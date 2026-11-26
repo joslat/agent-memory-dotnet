@@ -5,7 +5,7 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from time import monotonic
+from time import perf_counter
 
 from speech_mds.api import ProviderDefinition
 
@@ -41,7 +41,7 @@ class Reader:
             return ()
 
         def retrieve():
-            remaining = int((request.deadline - monotonic()) * 1000)
+            remaining = int((request.deadline - perf_counter()) * 1000)
             if remaining < 1:
                 return ()
             result = self.client.get_context(

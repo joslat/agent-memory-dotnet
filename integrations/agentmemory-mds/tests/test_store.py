@@ -95,7 +95,7 @@ def test_private_native_recall(monkeypatch):
                         owner=("museum", "issuer", who),
                         text=query,
                         session_id="session-" + who,
-                        deadline=time.monotonic() + 10,
+                        deadline=time.perf_counter() + 10,
                         max_bytes=1024,
                     )
                     return await reader.prepare_context(request)
