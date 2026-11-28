@@ -127,6 +127,18 @@ def test_missing_local_ollama_model_is_pulled_by_name(monkeypatch):
     ]
 
 
+def test_model_identity_and_store_provenance_are_separate(monkeypatch):
+    from agentmemory_mds import health
+
+    config = {"embedding": {"model": "bge-m3", "dimensions": 2, "endpoint": {"url": "http://localhost/v1/embeddings"}}}
+    response = {"model": "different", "data": [{"embedding": [0.25, 0.75]}]}
+    monkeypatch.setattr(health, "http_json", lambda *args, **kwargs: response)
+    assert health.embedding_check(config)["code"] == "model_mismatch"
+    response["model"] = "bge-m3:latest"
+    check = health.embedding_check(config)
+    assert check["status"] == "pass" and check["store_model_provenance"] == "unverified"
+
+
 def test_preflight_failure_leaves_binding_untouched(tmp_path, monkeypatch):
     from agentmemory_mds import cli
 

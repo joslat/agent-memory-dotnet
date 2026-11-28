@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import sys
 import tempfile
 from pathlib import Path
 
@@ -16,12 +17,21 @@ from .health import install_model, live_checks
 
 
 def mds_command(argv):
-    return mds.run(mds.parser().parse_args(argv), argv)
+    args, unknown = mds.parser().parse_known_args(argv)
+    if unknown:
+        raise ValueError("The installed MDS CLI lacks the private setup option")
+    return mds.run(args, argv)
 
 
 def report(checks, **values):
     ok = all(c["status"] != "fail" for c in checks)
-    return {"schema_version": 1, "status": "pass" if ok else "fail", **values, "checks": checks}
+    return {
+        "schema_version": 1,
+        "status": "pass" if ok else "fail",
+        "python": sys.executable,
+        **values,
+        "checks": checks,
+    }
 
 
 def setup(args, prefix):
@@ -41,13 +51,12 @@ def setup(args, prefix):
         raise ValueError("Owner mappings must belong to the selected tenant")
     if not mds.validate_host():
         raise ValueError("Missing speech host hook")
-    if args.install_models:
-        install_model(config["embedding"])
+    model = install_model(config["embedding"]) if args.install_models else "not_requested"
     # Setup verifies connectivity before selecting anything. The live doctor separately
     # measures recall within the actual operator-selected serving deadline.
     checks = asyncio.run(live_checks(settings, 5000))
     if any(c["status"] == "fail" for c in checks):
-        return report(checks, activated=False)
+        return report(checks, activated=False, model_provisioning=model)
     policy = {
         "scope": {"mode": "private", "tenant": args.tenant},
         "authentication": {"distribution": args.auth_distribution, "entry": args.auth_entry},
@@ -56,26 +65,42 @@ def setup(args, prefix):
         s, p = Path(tmp) / "settings.json", Path(tmp) / "policy.json"
         write(s, settings)
         write(p, policy)
-        receipt = mds_command(
-            [
-                *prefix,
-                "providers",
-                "add",
-                "--installed",
-                "agentmemory-mds",
-                "--non-interactive",
-                "--profile",
-                args.profile,
-                "--provider",
-                "agentmemory",
-                "--settings",
-                str(s),
-                "--deployment-policy",
-                str(p),
-            ]
-        )
+        activation = [
+            *prefix,
+            "providers",
+            "add",
+            "--installed",
+            "agentmemory-mds",
+            "--non-interactive",
+            "--profile",
+            args.profile,
+            "--provider",
+            "agentmemory",
+            "--settings",
+            str(s),
+            "--deployment-policy",
+            str(p),
+        ]
+        try:
+            receipt = mds_command(activation)
+        except (ValueError, KeyError, OSError, ImportError) as error:
+            return report(
+                [
+                    *checks,
+                    {
+                        "name": "activation",
+                        "status": "fail",
+                        "code": type(error).__name__,
+                        "hint": "Check the installed MDS version and authentication entry. Use a separate binding for a different tenant or a shared deployment.",
+                    },
+                ],
+                activated=False,
+                model_provisioning=model,
+            )
     static = mds_command([*prefix, "doctor", "--json"])
-    return report(checks, activated=True, **receipt, prepare_timeout_ms=static["prepare_timeout_ms"])
+    return report(
+        checks, activated=True, model_provisioning=model, **receipt, prepare_timeout_ms=static["prepare_timeout_ms"]
+    )
 
 
 def doctor(args, prefix):

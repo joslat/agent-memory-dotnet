@@ -78,6 +78,8 @@ def install_model(embedding):
         result = http_json(root + "/api/pull", {"model": model, "stream": False}, timeout=1800)
         if result.get("status") != "success":
             raise ValueError("Ollama model installation failed")
+        return "downloaded"
+    return "already_installed"
 
 
 def embedding_check(config):
@@ -99,10 +101,18 @@ def embedding_check(config):
             or not all(type(v) in (float, int) and math.isfinite(v) for v in vector)
         ):
             return check("embedding", start, "fail", "vector_mismatch")
+        reported = response.get("model")
+        if reported is not None and (
+            not isinstance(reported, str)
+            or reported.removesuffix(":latest") != embedding["model"].removesuffix(":latest")
+        ):
+            return check("embedding", start, "fail", "model_mismatch")
         return {
             **check("embedding", start, "pass", "vector_valid"),
             "dimensions": len(vector),
             "model": embedding["model"],
+            "response_model": "matched" if reported else "unverified",
+            "store_model_provenance": "unverified",
         }
     except Exception:
         return check("embedding", start, "fail", "embedding_request_failed")
@@ -112,6 +122,10 @@ async def live_checks(settings, budget_ms, require_canary=False):
     config, _ = configuration(settings)
     checks = [await asyncio.to_thread(embedding_check, config)]
     if checks[0]["status"] != "pass":
+        return checks
+    repeat = await asyncio.to_thread(embedding_check, config)
+    checks.append({**repeat, "name": "repeat_embedding"})
+    if repeat["status"] != "pass":
         return checks
     start = perf_counter()
     try:
