@@ -4,6 +4,8 @@ This read-only adapter maps an authenticated MDS owner to an explicitly configur
 
 Start a fresh private deployment with `agentmemory-mds setup` as shown below. It records the tenant, authentication middleware and owner mappings together. In `owners.json`, each entry in the `owners` array maps a unique `tenant`, `issuer` and `subject` tuple to a unique `native_id`.
 
+User and canary native IDs must be nonblank and fit in 256 UTF-16 code units. Configure HTTPS for a remote embedding endpoint that uses an API key. Localhost and loopback IP addresses also accept HTTP.
+
 A guest has no personal native lookup. Set the deployment's `prepare_timeout_ms` to a measured budget for its embedding and database services. A missed deadline falls back to ordinary speech. Diagnostics for successful configuration establish settings validity; opening the running provider additionally checks native capabilities. Credentials stay in the deployment environment.
 
 ## Setup in a fresh environment

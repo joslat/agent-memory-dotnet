@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from speech_mds.api import ReadRequest
 
-from . import configuration, open_reader
+from . import configuration, open_reader, validate_endpoint
 
 
 def check(name, start, status, code):
@@ -47,9 +47,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def http_json(url, body=None, api_key=None, timeout=10):
-    parsed = urlsplit(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
-        raise ValueError("Expected an HTTP embedding endpoint")
+    validate_endpoint(url, api_key)
     request = Request(
         url, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json"}
     )

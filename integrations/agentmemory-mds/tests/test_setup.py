@@ -6,6 +6,70 @@ import pytest
 from agentmemory_mds import Reader, configuration
 
 
+@pytest.mark.parametrize(
+    "url,key,allowed",
+    [
+        ("http://service.example.test/v1/embeddings", "fixture", False),
+        ("http://service.example.test/v1/embeddings", None, True),
+        ("https://service.example.test/v1/embeddings", "fixture", True),
+        ("http://127.0.0.1/v1/embeddings", "fixture", True),
+        ("http://[::1]/v1/embeddings", "fixture", True),
+        ("http://localhost/v1/embeddings", "fixture", True),
+    ],
+)
+def test_embedding_endpoint_transport_before_io(monkeypatch, url, key, allowed):
+    import io
+
+    from agentmemory_mds import health
+
+    sent = []
+
+    class Opener:
+        def open(self, request, timeout):
+            sent.append(request.get_header("Authorization"))
+            return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(health, "build_opener", lambda *handlers: Opener())
+    config = {
+        "profile": "read_only",
+        "owner": {"mode": "per_request"},
+        "embedding": {"endpoint": {"url": url, "apiKey": key}},
+    }
+    monkeypatch.setenv("FIXTURE_CONFIG", json.dumps(config))
+    settings = {"owners": [], "config_env": "FIXTURE_CONFIG"}
+    if allowed:
+        configuration(settings)
+        health.http_json(url, {}, api_key=key)
+        assert sent == ["Bearer fixture" if key else None]
+    else:
+        with pytest.raises(ValueError, match="HTTPS"):
+            health.http_json(url, {}, api_key=key)
+        with pytest.raises(ValueError, match="HTTPS"):
+            configuration(settings)
+        assert not sent
+
+
+@pytest.mark.parametrize("in_canary", [True, False])
+@pytest.mark.parametrize("native_id,ok", [("   ", False), ("a" * 257, False), ("🙂" * 129, False), ("🙂" * 128, True)])
+def test_native_owner_contract(monkeypatch, in_canary, native_id, ok):
+    config = {
+        "profile": "read_only",
+        "owner": {"mode": "per_request"},
+        "embedding": {"endpoint": {"url": "http://localhost/v1/embeddings"}},
+    }
+    monkeypatch.setenv("FIXTURE_CONFIG", json.dumps(config))
+    settings = {
+        "config_env": "FIXTURE_CONFIG",
+        "owners": [{"tenant": "t", "issuer": "i", "subject": "s", "native_id": "user" if in_canary else native_id}],
+        "canary": {"native_id": native_id if in_canary else "probe", "query": "fixture", "marker": "sample"},
+    }
+    if ok:
+        configuration(settings)
+    else:
+        with pytest.raises(ValueError, match="native owner ID"):
+            configuration(settings)
+
+
 def test_canary_owner_cannot_be_mapped_to_users(monkeypatch):
     monkeypatch.setenv(
         "TEST_CONFIG",

@@ -6,11 +6,37 @@ import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from ipaddress import ip_address
 from time import perf_counter
+from urllib.parse import urlsplit
 
 from speech_mds.api import ProviderDefinition
 
 logger = logging.getLogger(__name__)
+
+
+def validate_endpoint(url, api_key=None):
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise ValueError("Expected an HTTP embedding endpoint without user information")
+    if api_key and parsed.scheme == "http" and parsed.hostname != "localhost":
+        try:
+            local = ip_address(parsed.hostname).is_loopback
+        except ValueError:
+            local = False
+        if not local:
+            raise ValueError("Keyed embedding endpoints require HTTPS or loopback HTTP")
+
+
+def validate_native_owner(value):
+    # The native API measures the length of a .NET string in UTF-16 code units.
+    if not isinstance(value, str) or not value.strip() or len(value.encode("utf-16-le")) > 512:
+        raise ValueError("Expected a nonblank native owner ID of at most 256 UTF-16 code units")
 
 
 def configuration(settings):
@@ -27,12 +53,18 @@ def configuration(settings):
         or config.get("owner") != {"mode": "per_request"}
     ):
         raise ValueError("AgentMemory requires the read_only profile with per_request ownership")
-    if not config.get("embedding", {}).get("endpoint"):
+    endpoint = config.get("embedding", {}).get("endpoint")
+    if not isinstance(endpoint, dict) or not isinstance(endpoint.get("url"), str):
         raise ValueError("Text recall requires a configured embedding endpoint")
+    validate_endpoint(endpoint["url"], endpoint.get("apiKey"))
+    for row in settings["owners"]:
+        validate_native_owner(row["native_id"])
     owners = {(r["tenant"], r["issuer"], r["subject"]): r["native_id"] for r in settings["owners"]}
     if len(owners) != len(settings["owners"]) or len(set(owners.values())) != len(owners):
         raise ValueError("Expected a one-to-one native owner mapping")
     canary = settings.get("canary")
+    if canary:
+        validate_native_owner(canary["native_id"])
     if canary and canary["native_id"] in owners.values():
         raise ValueError("The canary must have a dedicated native owner")
     if settings.get("warmup") and not canary:
