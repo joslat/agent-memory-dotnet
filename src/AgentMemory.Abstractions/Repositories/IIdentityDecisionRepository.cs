@@ -81,6 +81,17 @@ public interface IIdentityDecisionRepository
     Task<long> CountPendingAsync(string? ownerId, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This backend does not count identity proposals for review.");
 
+    /// <summary>
+    /// ER-EXPLAIN: the decisions whose stored record names an entity (its own observation's, those confirmed into it, those
+    /// proposing it, and those that were offered it as a candidate), oldest first, at most <paramref name="limit"/> (1 to
+    /// 256), in the exact owner scope; a null owner reads shared decisions only. What <see cref="IdentityExplanation"/>
+    /// reads: <c>HowResolved(id, decisions)</c>, and <c>WhySeparate(a, b, ...)</c> over both entities' lists. A review-time
+    /// read, not for the write path. Backends without it reject it.
+    /// </summary>
+    Task<IReadOnlyList<IdentityDecision>> ListForEntityAsync(string entityId, string? ownerId, int limit = 64,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This backend does not list an entity's identity decisions.");
+
     /// <summary>Read the current decision only in its exact owner scope.</summary>
     Task<IdentityDecision?> GetAsync(string decisionId, string? ownerId = null,
         CancellationToken cancellationToken = default);

@@ -2282,4 +2282,8 @@ to another named person than the candidate's name does; everything else review-o
 `IIdentityDecisionRepository.ListPendingAsync` gives hosts a bounded review queue of open proposals,
 `CountPendingAsync` its size, and `IdentityMatchKey.For(decision)` one stable line of what decided a decision and
 what held it back ("same by writer-reference", "possibly-same: ambiguous-name, uncertain", "new: different"),
-also from a stored row's parts (`IdentityMatchKey.For(status, review, diagnostics)`).
+also from a stored row's parts (`IdentityMatchKey.For(status, review, diagnostics)`). For a review,
+`ListForEntityAsync(entityId, ownerId)` reads the decisions whose record names an entity, and `IdentityExplanation`
+reads them: `HowResolved(id, decisions)` lists the decisions that resolve to it, oldest first, each with its match key,
+and `WhySeparate(a, b, decisions)` says why two identities are apart (`proposed`, `rejected-on-review`, `different`,
+`offered-not-chosen`, `never-offered`) with the decision behind it.

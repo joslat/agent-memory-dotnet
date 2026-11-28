@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **How an identity came together, and why two are apart, can be read** (ER-EXPLAIN, after Senzing's "how" and
+  "why not"). `IIdentityDecisionRepository.ListForEntityAsync(entityId, ownerId, limit)` reads, oldest first and in
+  the exact owner scope, the decisions whose stored record names an entity: its own observation's, those confirmed
+  into it, those proposing it and those offered it as a candidate. `IdentityExplanation.HowResolved(id, decisions)`
+  lists the decisions that resolve to it with each one's match key, the key that started it and the open proposals
+  that name it; `IdentityExplanation.WhySeparate(a, b, decisions)` gives one stable reason (`same`, `proposed`,
+  `rejected-on-review`, `revoked-on-review`, `different`, `offered-not-chosen`, `never-offered`) with the decision
+  behind it, its match key and the reason recorded for the candidate. Nothing is decided by them. Backends without
+  the read throw `NotSupportedException` (a default interface member).
+
 - **Every identity decision reads as a match key** (ER-EXPLAIN, after Senzing's match keys and AWS Entity
   Resolution's rule numbers). `IdentityMatchKey.For(decision)` gives one short, stable line of what decided it and what
   held it back: `same by writer-reference`, `possibly-same: ambiguous-name, uncertain`, `new: different`, computed from

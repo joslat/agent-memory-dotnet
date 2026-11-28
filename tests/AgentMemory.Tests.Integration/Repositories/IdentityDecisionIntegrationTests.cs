@@ -781,6 +781,26 @@ public sealed class IdentityDecisionIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_entity_s_decisions_are_read_in_the_owner_s_scope_and_explain_how_it_resolved_and_why_apart()
+    {
+        // ER-EXPLAIN: "how resolved" and "why separate" read the decisions whose record names each entity.
+        var input=await PendingReviewInput();
+        var observation=input.Decision.Observation.EntityId;
+        var named=await _decisions.ListForEntityAsync(input.Target,"pablito");
+        named.Should().ContainSingle("the pending decision proposes the target").Which.DecisionId.Should().Be(input.Decision.DecisionId);
+        (await _decisions.ListForEntityAsync(observation,"pablito")).Should().ContainSingle();
+        (await _decisions.ListForEntityAsync(input.Target,"other")).Should().BeEmpty();
+        (await _decisions.ListForEntityAsync(input.Target,null)).Should().BeEmpty("a null owner reads shared decisions only");
+        var why=IdentityExplanation.WhySeparate(input.Target,observation,named);
+        why.Reason.Should().Be("proposed"); why.DecisionId.Should().Be(input.Decision.DecisionId);
+        await ApplyReview(ReviewRequest(input.Decision,"confirm-explain",IdentityReviewAction.Confirm,input.Target));
+        var how=IdentityExplanation.HowResolved(input.Target,await _decisions.ListForEntityAsync(input.Target,"pablito"));
+        how.Steps.Should().ContainSingle().Which.MatchKey.Should().Be("same by review");
+        var act=()=>_decisions.ListForEntityAsync(input.Target,"pablito",0);
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
     public async Task The_review_queue_s_size_is_counted_in_the_owner_s_scope_only()
     {
         // IBP-10: a growing review queue is seen without paging through it.

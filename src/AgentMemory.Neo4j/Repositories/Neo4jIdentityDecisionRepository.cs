@@ -120,6 +120,26 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<IdentityDecision>> ListForEntityAsync(string entityId, string? ownerId, int limit = 64,
+        CancellationToken cancellationToken = default)
+    {
+        Check(cancellationToken); Text(entityId);
+        if (limit is < 1 or > 256) throw new ArgumentOutOfRangeException(nameof(limit), "An entity's decisions are read 1 to 256 at a time.");
+        if (ownerId is not null) Text(ownerId);
+        return await tx.ReadAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(IdentityDecisionQueries.ListForEntity,
+                new { ownerScope = Scope(ownerId), entityId, limit }).ConfigureAwait(false);
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            // The query matches the id anywhere in the record; keep the decisions that name it as an entity.
+            return (IReadOnlyList<IdentityDecision>)[.. rows.Select(row => IdentityDecisionPayload.Decode(row["identity_record_json"].As<string>()))
+                .Where(d => d.Observation.EntityId == entityId || d.ConfirmedEntityId == entityId ||
+                            d.PendingEntityIds.Contains(entityId, StringComparer.Ordinal) ||
+                            d.EvidenceJson.Contains('"' + entityId + '"', StringComparison.Ordinal))];
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IdentityDecision?> GetAsync(string decisionId, string? ownerId = null, CancellationToken cancellationToken = default)
     {
         Check(cancellationToken); Text(decisionId);
