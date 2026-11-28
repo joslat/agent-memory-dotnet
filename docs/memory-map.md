@@ -1,5 +1,7 @@
 # The Memory Map
 
+**Read-only speech adapter.** The Python wheel supports private profile setup, live embedding and recall checks, and optional startup warm-up against an isolated canary owner. A guest or unmapped identity receives no private records. [Configuration and verification](../integrations/agentmemory-mds/README.md)
+
 **Mind convention reader — BUILT / focused native-pack tests; WIRED in DemoBrain; automated qualification passed, human review pending.**
 The explicit experimental `MindReader` reads verified E0 composites, validates owned semantic roles,
 strict contracts and member versions, and generates deterministic bounded every-turn core/stage text.

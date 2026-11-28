@@ -1,0 +1,196 @@
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+from agentmemory_mds import Reader, configuration
+
+
+def test_canary_owner_cannot_be_mapped_to_users(monkeypatch):
+    monkeypatch.setenv(
+        "TEST_CONFIG",
+        json.dumps(
+            {
+                "profile": "read_only",
+                "owner": {"mode": "per_request"},
+                "embedding": {"endpoint": {"url": "http://localhost/v1/embeddings"}},
+            }
+        ),
+    )
+    settings = {
+        "config_env": "TEST_CONFIG",
+        "owners": [{"tenant": "t", "issuer": "i", "subject": "s", "native_id": "reserved"}],
+        "canary": {"native_id": "reserved", "query": "probe", "marker": "expected"},
+    }
+    with pytest.raises(ValueError, match="canary"):
+        configuration(settings)
+
+
+def test_warmup_needs_an_explicit_canary(monkeypatch):
+    monkeypatch.setenv(
+        "TEST_CONFIG",
+        json.dumps(
+            {
+                "profile": "read_only",
+                "owner": {"mode": "per_request"},
+                "embedding": {"endpoint": {"url": "http://localhost/v1/embeddings"}},
+            }
+        ),
+    )
+    with pytest.raises(ValueError, match="canary"):
+        configuration({"config_env": "TEST_CONFIG", "owners": [], "warmup": True})
+
+
+def test_probe_uses_reserved_owner_and_checks_marker():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from agentmemory_mds.health import probe
+
+    calls = []
+
+    def recall(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(
+            status="ok", facts=[SimpleNamespace(subject="beacon", predicate="is", object="expected")], preferences=[]
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        reader = Reader(SimpleNamespace(get_context=recall), executor, {})
+        canary = {"native_id": "reserved", "query": "probe", "marker": "expected"}
+        assert asyncio.run(probe(reader, canary, 400))["status"] == "pass"
+        assert asyncio.run(probe(reader, dict(canary, marker="different"), 400))["status"] == "fail"
+    assert all(c["owner"] == "reserved" and 0 < c["timeout_ms"] <= 400 for c in calls)
+
+
+@pytest.mark.parametrize("enabled,outcome", [(False, "pass"), (True, "pass"), (True, "fail")])
+def test_startup_probes_only_when_enabled_and_yields_same_reader(monkeypatch, enabled, outcome):
+    from contextlib import asynccontextmanager
+
+    import agentmemory_mds as adapter
+    from agentmemory_mds import health
+
+    reader, calls = object(), []
+
+    @asynccontextmanager
+    async def opened(settings):
+        yield reader
+
+    async def checked(instance, canary, deadline):
+        calls.append((instance, canary, deadline))
+        return {"status": outcome, "code": "test", "elapsed_ms": 1.0}
+
+    monkeypatch.setattr(adapter, "open_reader", opened)
+    monkeypatch.setattr(health, "probe", checked)
+
+    async def run():
+        async with adapter.open_provider({"warmup": enabled, "canary": "fixture"}) as real:
+            assert real is reader
+
+    asyncio.run(run())
+    assert calls == ([(reader, "fixture", 5000)] if enabled else [])
+
+
+def test_bad_embeddings_and_optional_model_install(monkeypatch):
+    from agentmemory_mds import health
+
+    embedding = {"model": "bge-m3", "dimensions": 2, "endpoint": {"url": "http://localhost:11434/v1/embeddings"}}
+    requests = []
+
+    def request(url, *args, **kwargs):
+        requests.append(url)
+        if url.endswith("tags"):
+            return {"models": [{"name": "bge-m3:latest"}]}
+        return {"data": [{"embedding": [0.1, float("nan")]}]}
+
+    monkeypatch.setattr(health, "http_json", request)
+    health.install_model(embedding)
+    assert len(requests) == 1 and requests[0].endswith("tags")
+    assert health.embedding_check({"embedding": embedding})["code"] == "vector_mismatch"
+    with pytest.raises(ValueError, match="local Ollama"):
+        health.install_model(dict(embedding, endpoint={"url": "https://external.invalid/v1/embeddings"}))
+
+
+def test_missing_local_ollama_model_is_pulled_by_name(monkeypatch):
+    from agentmemory_mds import health
+
+    calls = []
+
+    def request(url, body=None, **kwargs):
+        calls.append((url, body))
+        return {"models": []} if url.endswith("/api/tags") else {"status": "success"}
+
+    monkeypatch.setattr(health, "http_json", request)
+    health.install_model({"endpoint": {"url": "http://127.0.0.1:11434/v1/embeddings"}, "model": "bge-m3"})
+    assert calls == [
+        ("http://127.0.0.1:11434/api/tags", None),
+        ("http://127.0.0.1:11434/api/pull", {"model": "bge-m3", "stream": False}),
+    ]
+
+
+def test_preflight_failure_leaves_binding_untouched(tmp_path, monkeypatch):
+    from agentmemory_mds import cli
+
+    binding = tmp_path / "binding.json"
+    monkeypatch.setenv("S2S_CONTEXT_BINDING", str(binding))
+    monkeypatch.setenv(
+        "AGENTMEMORY_CONFIG_JSON",
+        json.dumps(
+            {
+                "profile": "read_only",
+                "owner": {"mode": "per_request"},
+                "embedding": {"endpoint": {"url": "http://localhost/v1/embeddings"}},
+            }
+        ),
+    )
+    owners = tmp_path / "owners.json"
+    owners.write_text(json.dumps({"owners": [{"tenant": "t", "issuer": "i", "subject": "s", "native_id": "id"}]}))
+
+    async def offline(*args):
+        return [{"name": "native", "status": "fail", "code": "native_open_failed"}]
+
+    monkeypatch.setattr(cli, "live_checks", offline)
+    assert (
+        cli.main(
+            [
+                "setup",
+                "--owners",
+                str(owners),
+                "--tenant",
+                "t",
+                "--auth-entry",
+                "auth",
+                "--auth-distribution",
+                "fixture",
+            ]
+        )
+        == 1
+    )
+    assert not binding.exists()
+
+
+@pytest.mark.parametrize(
+    "budget,status,code", [(0, "fail", "retrieval_disabled"), (None, "fail", "host_budget_unknown")]
+)
+def test_strict_doctor_requires_a_serving_budget(monkeypatch, budget, status, code):
+    from contextlib import asynccontextmanager
+
+    from agentmemory_mds import health
+
+    class Reader:
+        async def prepare_context(self, request):
+            return ()
+
+    @asynccontextmanager
+    async def opened(settings):
+        yield Reader()
+
+    async def recall(*args):
+        return {"status": "pass", "code": "canary_found"}
+
+    monkeypatch.setattr(health, "configuration", lambda settings: ({}, {}))
+    monkeypatch.setattr(health, "embedding_check", lambda config: {"status": "pass"})
+    monkeypatch.setattr(health, "open_reader", opened)
+    monkeypatch.setattr(health, "probe", recall)
+    checks = asyncio.run(health.live_checks({"canary": {"native_id": "health"}}, budget, require_canary=True))
+    repeat = next(c for c in checks if c.get("name") == "repeat_recall")
+    assert (repeat["status"], repeat["code"]) == (status, code)

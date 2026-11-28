@@ -2,12 +2,15 @@
 
 import asyncio
 import json
+import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from time import perf_counter
 
 from speech_mds.api import ProviderDefinition
+
+logger = logging.getLogger(__name__)
 
 
 def configuration(settings):
@@ -18,13 +21,22 @@ def configuration(settings):
         config = json.loads(encoded)
     except ValueError:
         raise ValueError("Invalid AgentMemory configuration JSON") from None
-    if config.get("profile") != "read_only" or config.get("owner") != {"mode": "per_request"}:
+    if (
+        not isinstance(config, dict)
+        or config.get("profile") != "read_only"
+        or config.get("owner") != {"mode": "per_request"}
+    ):
         raise ValueError("AgentMemory requires the read_only profile with per_request ownership")
     if not config.get("embedding", {}).get("endpoint"):
         raise ValueError("Text recall requires a configured embedding endpoint")
     owners = {(r["tenant"], r["issuer"], r["subject"]): r["native_id"] for r in settings["owners"]}
     if len(owners) != len(settings["owners"]) or len(set(owners.values())) != len(owners):
         raise ValueError("Expected a one-to-one native owner mapping")
+    canary = settings.get("canary")
+    if canary and canary["native_id"] in owners.values():
+        raise ValueError("The canary must have a dedicated native owner")
+    if settings.get("warmup") and not canary:
+        raise ValueError("Startup warm-up requires a canary")
     return config, owners
 
 
@@ -39,33 +51,22 @@ class Reader:
         person = self.owners.get(request.owner)
         if person is None or request.owner[0] != request.tenant or len(self.work) >= 4:
             return ()
+        result = await self.lookup(person, request.session_id, request.text, request.deadline)
+        return self.records(result, request.max_bytes)
 
+    async def lookup(self, person, session_id, text, deadline):
         def retrieve():
-            remaining = int((request.deadline - perf_counter()) * 1000)
+            remaining = int((deadline - perf_counter()) * 1000)
             if remaining < 1:
-                return ()
-            result = self.client.get_context(
-                session_id=request.session_id,
-                query=request.text,
+                return None
+            return self.client.get_context(
+                session_id=session_id,
+                query=text,
                 owner=person,
                 timeout_ms=remaining,
                 max_facts=4,
                 max_preferences=4,
             )
-            if result.status != "ok":
-                return ()
-            candidates = [f"{fact.subject} {fact.predicate} {fact.object}" for fact in result.facts]
-            candidates.extend(pref.text for pref in result.preferences)
-            budget = request.max_bytes
-            records = []
-            for text in candidates:
-                size = len(text.encode("utf-8"))
-                if 0 < size <= budget:
-                    records.append(text)
-                    budget -= size
-                    if len(records) == 4:
-                        break
-            return tuple(records)
 
         future = asyncio.get_running_loop().run_in_executor(self.executor, retrieve)
         self.work.add(future)
@@ -78,9 +79,25 @@ class Reader:
         future.add_done_callback(finished)
         return await asyncio.shield(future)
 
+    @staticmethod
+    def records(result, budget):
+        if result is None or result.status != "ok":
+            return ()
+        candidates = [f"{fact.subject} {fact.predicate} {fact.object}" for fact in result.facts]
+        candidates.extend(pref.text for pref in result.preferences)
+        records = []
+        for text in candidates:
+            size = len(text.encode("utf-8"))
+            if 0 < size <= budget:
+                records.append(text)
+                budget -= size
+                if len(records) == 4:
+                    break
+        return tuple(records)
+
 
 @asynccontextmanager
-async def open_provider(settings):
+async def open_reader(settings):
     from agentmemory_native import MemoryClient
 
     config, owners = configuration(settings)
@@ -104,6 +121,23 @@ async def open_provider(settings):
             await loop.run_in_executor(executor, client.close)
 
 
+@asynccontextmanager
+async def open_provider(settings):
+    from .health import probe
+
+    async with open_reader(settings) as reader:
+        if settings.get("warmup"):
+            check = await probe(reader, settings["canary"], 5000)
+            logger.log(
+                logging.INFO if check["status"] == "pass" else logging.WARNING,
+                "AgentMemory startup probe %s in %.2f ms (%s)",
+                check["status"],
+                check["elapsed_ms"],
+                check["code"],
+            )
+        yield reader
+
+
 def describe():
     string = {"type": "string", "minLength": 1}
     fields = {k: string for k in ("tenant", "issuer", "subject", "native_id")}
@@ -113,6 +147,17 @@ def describe():
         "required": ["config_env", "owners"],
         "properties": {
             "config_env": string,
+            "warmup": {"type": "boolean"},
+            "canary": {
+                "type": ["object", "null"],
+                "additionalProperties": False,
+                "required": ["native_id", "query", "marker"],
+                "properties": {
+                    "native_id": string,
+                    "query": {**string, "maxLength": 2048},
+                    "marker": {**string, "maxLength": 1024},
+                },
+            },
             "owners": {
                 "type": "array",
                 "items": {

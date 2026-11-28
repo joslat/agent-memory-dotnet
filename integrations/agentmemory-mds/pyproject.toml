@@ -9,6 +9,9 @@ requires-python = ">=3.11"
 description = "Read-only AgentMemory adapter for speech-mds"
 dependencies = ["speech-mds>=0.1.0.dev0,<0.2", "agentmemory-native>=0.2.1,<0.3"]
 
+[project.scripts]
+agentmemory-mds = "agentmemory_mds.cli:main"
+
 [project.entry-points."speech_mds.providers.v1"]
 agentmemory = "agentmemory_mds:describe"
 
