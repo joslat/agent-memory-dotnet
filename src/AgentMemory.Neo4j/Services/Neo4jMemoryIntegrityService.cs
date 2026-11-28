@@ -40,6 +40,8 @@ internal sealed class Neo4jMemoryIntegrityService(INeo4jTransactionRunner tx, Ti
                     Examples = record["examples"].As<List<object>>().Select(e => e?.ToString() ?? "").ToList(),
                 });
             }
+            // RM-311: likely duplicate entities, paired in code (folding and similarity are not Cypher's).
+            results.Add(await LikelyDuplicatesRule.CheckAsync(runner, owner).ConfigureAwait(false));
             return results;
         }, cancellationToken).ConfigureAwait(false);
         return new MemoryIntegrityReport { CheckedAtUtc = clock.GetUtcNow(), OwnerId = owner, Rules = found };

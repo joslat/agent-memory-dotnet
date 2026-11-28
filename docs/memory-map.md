@@ -2287,3 +2287,8 @@ also from a stored row's parts (`IdentityMatchKey.For(status, review, diagnostic
 reads them: `HowResolved(id, decisions)` lists the decisions that resolve to it, oldest first, each with its match key,
 and `WhySeparate(a, b, decisions)` says why two identities are apart (`proposed`, `rejected-on-review`, `different`,
 `offered-not-chosen`, `never-offered`) with the decision behind it.
+The integrity check (`IMemoryIntegrityService`, `agentmemory integrity`) adds the warning
+`identity.likely-duplicates` (RM-311): per owner and type, the pairs of live entities that are probably one
+thing (the same name once case, accents, punctuation and a leading "the" are folded; an alias that is the
+other's name; a one-word name that is a word of the other's; a token-sort ratio of 90 or more), leaving out
+the pairs an open proposal holds. Pairs, not verdicts.

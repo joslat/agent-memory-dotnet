@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The integrity check counts likely duplicate entities** (RM-311, after Neo4j agent-memory's stats query). The
+  new warning `identity.likely-duplicates` of `IMemoryIntegrityService.CheckAsync` (and `agentmemory integrity`)
+  counts, per owner and type, the pairs of live entities that are probably one thing: the same name once case,
+  accents, punctuation and a leading "the" are folded; an alias that is the other's name; a one-word name of three
+  letters or more that is a word of the other's ("Priya" and "Priya Nair"); or a token-sort ratio of 90 or more.
+  Its examples are the first five pairs as `id ~ id (reason)`. Pairs an open identity proposal holds are left out
+  (`CountPendingAsync` counts those). Pairs, not verdicts: nothing is merged or proposed, and a warning never fails
+  the check.
+
 - **How an identity came together, and why two are apart, can be read** (ER-EXPLAIN, after Senzing's "how" and
   "why not"). `IIdentityDecisionRepository.ListForEntityAsync(entityId, ownerId, limit)` reads, oldest first and in
   the exact owner scope, the decisions whose stored record names an entity: its own observation's, those confirmed
