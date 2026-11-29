@@ -39,8 +39,11 @@ internal sealed class IdentityPlanner
                 ["The selected identity backend must guarantee bounded reads, calendar lookup and configured verified-key lookup."]);
     }
 
+    // IBP-6: self is a stored observation planned again; its own identity is no candidate of itself, and its snapshot, if
+    // a lookup finds it, is returned as IdentityResolutionPlan.Self.
     public async Task<IdentityResolutionPlan> PlanAsync(ExtractedEntity mention,
-        EntityIdentityResolutionContext context, MemoryScope? scope = null, CancellationToken cancellationToken = default)
+        EntityIdentityResolutionContext context, MemoryScope? scope = null, CancellationToken cancellationToken = default,
+        string? self = null)
     {
         if (!_configuration.Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -62,9 +65,10 @@ internal sealed class IdentityPlanner
         var literal = IdentityPolicy.IsCalendarLiteral(mention, context, policy, out var value);
         var candidates = new List<IdentityCandidate>();
         var diagnostics = new List<string>();
+        IdentityCandidate? selfSnapshot = null;
         IdentityPolicyResult Evaluate() => IdentityPolicy.Evaluate(mention, candidates, context, policy, effectiveScope);
         if (literal && value?.IsComplete != true)
-            return MakePlan(mention, context, owner, Evaluate(), candidates, diagnostics);
+            return MakePlan(mention, context, owner, Evaluate(), candidates, diagnostics) with { Self = selfSnapshot };
 
         var query = new IdentityCandidateQuery
         {
@@ -84,6 +88,7 @@ internal sealed class IdentityPlanner
         var exact = await _provider.FindExactCandidatesAsync(query, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         AddCandidates(exact, query.Limit, candidates, effectiveScope);
+        selfSnapshot = TakeSelf(candidates, self) ?? selfSnapshot;
         var result = Evaluate();
         if (!exact.ExactIdentityLookupComplete)
         {
@@ -92,11 +97,11 @@ internal sealed class IdentityPlanner
                 result = result with { Decision = IdentityDecisionKind.Pending, PendingEntityIds = [result.ConfirmedEntityId!],
                     ConfirmedEntityId = null, CanAdjudicate = false };
             else result = result with { CanAdjudicate = false };
-            return MakePlan(mention, context, owner, result, candidates, diagnostics);
+            return MakePlan(mention, context, owner, result, candidates, diagnostics) with { Self = selfSnapshot };
         }
         if (literal || result.Decision == IdentityDecisionKind.Confirmed ||
             result.Decision == IdentityDecisionKind.Pending && !result.CanAdjudicate)
-            return MakePlan(mention, context, owner, result, candidates, diagnostics);
+            return MakePlan(mention, context, owner, result, candidates, diagnostics) with { Self = selfSnapshot };
 
         var remaining = _configuration.MaxCandidates - exact.Candidates.Count;
         if (remaining > 0 && (_fuzzy || _semantic || query.ContextSourceMessageIds.Count > 0))
@@ -128,10 +133,21 @@ internal sealed class IdentityPlanner
                     .ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 AddCandidates(approximate, asked, candidates, effectiveScope, maxNew: remaining);
+                selfSnapshot = TakeSelf(candidates, self) ?? selfSnapshot;
                 result = Evaluate();
             }
         }
-        return MakePlan(mention, context, owner, result, candidates, diagnostics);
+        return MakePlan(mention, context, owner, result, candidates, diagnostics) with { Self = selfSnapshot };
+    }
+
+    private static IdentityCandidate? TakeSelf(List<IdentityCandidate> candidates, string? self)
+    {
+        if (self is null) return null;
+        var index = candidates.FindIndex(candidate => candidate.Entity.EntityId == self);
+        if (index < 0) return null;
+        var found = candidates[index];
+        candidates.RemoveAt(index);
+        return found;
     }
 
     private IdentityResolutionPlan MakePlan(ExtractedEntity mention, EntityIdentityResolutionContext context,
@@ -194,4 +210,6 @@ internal sealed record IdentityResolutionPlan(Entity Entity, bool Created, Ident
     IReadOnlyList<IdentityCandidate> Candidates, EntityIdentityResolutionContext Context, IReadOnlyList<string> Diagnostics)
 {
     public IdentityContextualResult? ContextualEvidence { get; init; }
+    /// <summary>IBP-6: the planned observation's own stored identity, when it was planned again and a lookup found it.</summary>
+    public IdentityCandidate? Self { get; init; }
 }

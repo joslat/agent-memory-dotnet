@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Open identity proposals can be settled once they gather evidence** (IBP-6). The new `IIdentityProposalSettler`
+  runs one pass over an owner's review queue, within a budget of identity adjudicator calls (1 to 64 a pass, continued
+  with `AfterDecisionId`). It skips what a review touched, plans each observation again with the write path's rules,
+  and asks only when a candidate, or the observation's own identity, has a turn the decision was not offered when it
+  was made; that later turn of the observation is offered as context too. A quoted "same" that the type's policy
+  allows is applied through the review path as the actor `agent-memory:settle`: version-checked, idempotent, every
+  deterministic veto re-checked, kept in the history and revocable. Nothing else is changed: "different" and
+  "uncertain" leave the proposal open, and it never confirms into shared memory for an owner. Nothing runs unless a
+  host calls it. `IdentitySettlementReport` says what became of each decision (`IdentitySettlementOutcome`), and why a
+  pass could not run (identity off, no adjudicator, no source capability).
+
 - **The opt-in namesake filter reads the cues it missed** (NAMESAKE-FILTER-CUES). Measured on who's-who v4 to v6, the
   filter (`RecallOptions.NamesakeFilter`) dropped nothing: the question gave its relation as a title or an apposition
   ("Auntie Rosa", "Ines, the girl next door"), the namesake was known by a title ("Pastor Marco") or as "at the office",
