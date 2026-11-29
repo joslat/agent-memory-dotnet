@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+import logging
 import math
+from contextlib import asynccontextmanager
 from time import perf_counter
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -11,6 +13,9 @@ from uuid import uuid4
 from speech_mds.api import ReadRequest
 
 from . import configuration, open_reader, validate_endpoint
+
+KEEP_WARM_INTERVAL = 90
+logger = logging.getLogger(__name__)
 
 
 def check(name, start, status, code):
@@ -58,6 +63,40 @@ def http_json(url, body=None, api_key=None, timeout=10):
     if len(payload) > 2_000_000:
         raise ValueError("Unexpectedly large service response")
     return json.loads(payload)
+
+
+@asynccontextmanager
+async def keep_embedding_warm(embedding):
+    endpoint = embedding["endpoint"]
+    stopped = asyncio.Event()
+
+    async def touch():
+        try:
+            await asyncio.to_thread(
+                http_json,
+                endpoint["url"],
+                {"model": embedding["model"], "input": ["."]},
+                api_key=endpoint.get("apiKey"),
+                timeout=min(5, endpoint.get("timeoutMs", 5000) / 1000),
+            )
+        except Exception as error:
+            logger.warning("Embedding keep-warm request failed (%s)", type(error).__name__)
+
+    async def renew():
+        while True:
+            try:
+                await asyncio.wait_for(stopped.wait(), KEEP_WARM_INTERVAL)
+                return
+            except TimeoutError:
+                await touch()
+
+    await touch()
+    task = asyncio.create_task(renew(), name="agentmemory-mds-keep-warm")
+    try:
+        yield
+    finally:
+        stopped.set()
+        await task
 
 
 def install_model(embedding):

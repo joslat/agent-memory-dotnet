@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - Add private speech profile setup, live diagnostics and optional in-process canary warm-up to the Python AgentMemory MDS adapter.
+- Add optional embedding keep-warm requests for the lifetime of the docked speech provider.
 
 - The coding packs link across layers (CO-2b, the coding ontology's slice 1, from the design the owner approved on 22 Nov
   2026). A link is stored by the pack whose source says it: a requirement that names its parent decomposes it

@@ -41,10 +41,13 @@ def setup(args, prefix):
         settings["canary"] = read(args.canary)
     if args.warmup is not None:
         settings["warmup"] = args.warmup
+    if args.keep_warm is not None:
+        settings["keep_warm"] = args.keep_warm
     # MDS merges settings when updating an existing profile. Clear omitted
     # optional fields so the exact configuration verified below is activated.
     settings.setdefault("canary", None)
     settings.setdefault("warmup", False)
+    settings.setdefault("keep_warm", False)
     resolved_settings(describe(), settings, args.owners.parent)
     config, owners = configuration(settings)
     if not owners or any(tenant != args.tenant for tenant, _, _ in owners):
@@ -145,6 +148,10 @@ def main(argv=None):
     add.add_argument("--profile", default="agentmemory")
     add.add_argument("--canary", type=Path)
     add.add_argument("--warmup", action=argparse.BooleanOptionalAction, default=None)
+    add.add_argument(
+        "--keep-warm", action=argparse.BooleanOptionalAction, default=None,
+        help="Send a small synthetic embedding request at startup and every 90 seconds while serving",
+    )
     add.add_argument("--install-models", action="store_true")
     diag = subs.add_parser("doctor")
     diag.add_argument("--live", action="store_true")

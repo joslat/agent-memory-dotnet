@@ -5,7 +5,7 @@ import json
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from ipaddress import ip_address
 from time import perf_counter
 from urllib.parse import urlsplit
@@ -73,10 +73,11 @@ def configuration(settings):
 
 
 class Reader:
-    def __init__(self, client, executor, owners):
+    def __init__(self, client, executor, owners, embedding=None):
         self.client = client
         self.executor = executor
         self.owners = owners
+        self.embedding = embedding
         self.work = set()
 
     async def prepare_context(self, request):
@@ -136,7 +137,7 @@ async def open_reader(settings):
     with ThreadPoolExecutor(max_workers=4, thread_name_prefix="agentmemory-mds") as executor:
         loop = asyncio.get_running_loop()
         client = await loop.run_in_executor(executor, MemoryClient, config)
-        reader = Reader(client, executor, owners)
+        reader = Reader(client, executor, owners, config["embedding"])
         try:
             caps = await loop.run_in_executor(executor, client.capabilities)
             if (
@@ -155,9 +156,11 @@ async def open_reader(settings):
 
 @asynccontextmanager
 async def open_provider(settings):
-    from .health import probe
+    from .health import keep_embedding_warm, probe
 
-    async with open_reader(settings) as reader:
+    async with open_reader(settings) as reader, AsyncExitStack() as lifespan:
+        if settings.get("keep_warm"):
+            await lifespan.enter_async_context(keep_embedding_warm(reader.embedding))
         if settings.get("warmup"):
             check = await probe(reader, settings["canary"], 5000)
             logger.log(
@@ -180,6 +183,7 @@ def describe():
         "properties": {
             "config_env": string,
             "warmup": {"type": "boolean"},
+            "keep_warm": {"type": "boolean"},
             "canary": {
                 "type": ["object", "null"],
                 "additionalProperties": False,
