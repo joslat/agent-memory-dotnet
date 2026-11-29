@@ -123,4 +123,36 @@ public sealed class PersonMentionsTests
     [Fact]
     public void A_one_letter_surface_names_nobody() =>
         PersonMentions.Named("I owe J a call.", [P("j", "J")]).Should().BeEmpty();
+
+    // PEOPLE-READ-FEWER: the candidates are who the question names before anyone's confirmation is known, so only they need
+    // the confirmation read.
+
+    [Fact]
+    public void Candidates_are_the_people_who_alone_hold_a_name_it_says_in_its_order_confirmed_or_not()
+    {
+        var people = new PersonMentions.Person[] { P("v", "Valentina"), new("pending", ["AK"], Confirmed: false), P("cousin", "Alex Kim"), P("colleague", "Alex Kim") };
+        PersonMentions.Candidates("Ping AK, then Valentina, about Alex Kim.", people).Should().Equal("pending", "v");
+        PersonMentions.Named("Ping AK, then Valentina, about Alex Kim.", people).Should().Equal("v");
+    }
+
+    [Fact]
+    public void Named_is_the_first_three_confirmed_candidates()
+    {
+        var people = new PersonMentions.Person[]
+        {
+            P("c", "Carolina"), P("m", "Martín"), new("v", ["Valentina"], Confirmed: false), P("t", "Tomás"), P("d", "Diego"),
+        };
+        const string question = "Diego, Valentina, Tomás, Martín and Carolina";
+        PersonMentions.Candidates(question, people).Should().Equal("d", "v", "t", "m", "c");
+        PersonMentions.Named(question, people).Should().Equal("d", "t", "m");
+    }
+
+    [Fact]
+    public void Candidates_are_bounded()
+    {
+        var people = Enumerable.Range(0, 40).Select(i => P($"p{i:D2}", $"Name{i:D2}")).ToArray();
+        var question = string.Join(", ", people.Select(person => person.Surfaces[0]));
+        PersonMentions.Candidates(question, people).Should().HaveCount(PersonMentions.MaxCandidates)
+            .And.Equal(people.Take(PersonMentions.MaxCandidates).Select(person => person.Id));
+    }
 }

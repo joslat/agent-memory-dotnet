@@ -111,8 +111,26 @@ internal static class PersonMentions
         return spellings.Any(surface => Key(surface) is { } key && keys.Contains(key));
     }
 
+    /// <summary>PEOPLE-READ-FEWER: candidates passed to the named read per question.</summary>
+    internal const int MaxCandidates = 16;
+
     /// <summary>The ids of the people the question names, in the order it names them, at most <see cref="MaxNamed"/>.</summary>
     internal static IReadOnlyList<string> Named(string question, IReadOnlyList<Person> people)
+    {
+        var confirmed = people.Where(person => person.Confirmed).Select(person => person.Id).ToHashSet(StringComparer.Ordinal);
+        return [.. Candidates(question, people, int.MaxValue).Where(confirmed.Contains).Take(MaxNamed)];
+    }
+
+    /// <summary>
+    /// PEOPLE-READ-FEWER: who the question could name before anyone's confirmation is known: each person who alone holds a
+    /// name it says (standing alone, written as a name), in the order it names them, at most <see cref="MaxCandidates"/>.
+    /// The people it names are the first <see cref="MaxNamed"/> confirmed candidates, so the store checks the
+    /// confirmation for these only. An unconfirmed person's name still makes a namesake ambiguous here.
+    /// </summary>
+    internal static IReadOnlyList<string> Candidates(string question, IReadOnlyList<Person> people) =>
+        Candidates(question, people, MaxCandidates);
+
+    private static IReadOnlyList<string> Candidates(string question, IReadOnlyList<Person> people, int limit)
     {
         if (string.IsNullOrWhiteSpace(question) || people.Count == 0) return [];
         var tokens = Tokens(question).Take(MaxQuestionWords).ToArray();
@@ -158,14 +176,13 @@ internal static class PersonMentions
         bool Capitalised(int at) => at >= 0 && at < tokens.Length && tokens[at].Capitalized && !tokens[at].SentenceStart && tokens[at].Word != "i";
         IEnumerable<int> Alone(string key) => starts[key].Where(start => !Bordered(start, Length(key)) && !said.Any(other => Length(other) > Length(key) &&
             starts[other].Any(at => at <= start && start + Length(key) <= at + Length(other))));
-        var confirmed = people.Where(person => person.Confirmed).Select(person => person.Id).ToHashSet(StringComparer.Ordinal);
         return said.Select(key => (Key: key, Alone: Alone(key).ToList()))
-            .Where(name => name.Alone.Count > 0 && owners[name.Key].Count == 1 && confirmed.Contains(owners[name.Key].Single()))
+            .Where(name => name.Alone.Count > 0 && owners[name.Key].Count == 1)
             .Select(name => (Id: owners[name.Key].Single(), Position: name.Alone.Min()))
             .GroupBy(named => named.Id, StringComparer.Ordinal)
             .Select(group => (Id: group.Key, Position: group.Min(named => named.Position)))
             .OrderBy(named => named.Position).ThenBy(named => named.Id, StringComparer.Ordinal)
-            .Take(MaxNamed).Select(named => named.Id).ToArray();
+            .Take(limit).Select(named => named.Id).ToArray();
     }
 
     /// <summary>

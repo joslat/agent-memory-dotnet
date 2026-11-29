@@ -502,6 +502,51 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await facts.GetPersonDetailsAsync([valentina.EntityId], [], 8, Scope)).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task The_names_page_and_the_named_read_agree_with_the_identities_and_details_reads()
+    {
+        // PEOPLE-READ-FEWER: recall's two reads give the people, names, named people and facts the three earlier reads gave.
+        using var host = Host(); using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        await Seed(services, "Tomás Pérez", "PERSON");
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Valentina", Type = "PERSON", Confidence = 1 }, new() { Name = "Tomás Pérez", Type = "PERSON", Confidence = 1 }],
+            Facts = [
+                new() { Subject = "Valentina", Predicate = "will monitor", Object = "the invoice queue remotely", Confidence = 1 },
+                new() { Subject = "Valentina", Predicate = "will prepare", Object = "a video tutorial for the clerks", Confidence = 1 },
+                new() { Subject = "Tomás Pérez", Predicate = "runs", Object = "the regression suite", Confidence = 1 }]
+        });
+        var facts = services.GetRequiredService<IFactRepository>();
+        var people = await facts.GetPersonIdentitiesAsync(1000, Scope);
+        people.Should().HaveCount(3, "precondition: Valentina, the open proposal and the person it may be");
+
+        var page = await facts.GetPersonNamesPageAsync(1000, Scope);
+        page.BoundReached.Should().BeFalse();
+        page.People.Select(p => (p.EntityId, string.Join("|", p.Surfaces), p.Complete))
+            .Should().Equal(people.Select(p => (p.EntityId, string.Join("|", p.Surfaces), p.Complete)), "the same people and names, without the confirmation");
+        var valentina = people.Single(p => p.Confirmed).EntityId;
+        var proposal = people.Single(p => !p.Confirmed && p.EntityId != "existing").EntityId;
+
+        // The open proposal and the person it may be are candidates the named read passes over.
+        var named = await facts.GetNamedPersonDetailsAsync([proposal, "existing", valentina], [], 8, Scope);
+        named.NamedIds.Should().Equal(valentina);
+        named.Facts.Select(f => f.FactId).Should().Equal((await facts.GetPersonDetailsAsync([valentina], [], 8, Scope)).Select(f => f.FactId));
+        named.Facts.Should().HaveCount(2).And.OnlyContain(f => f.Embedding == null, "traversal does not fabricate vector evidence");
+        var nobody = await facts.GetNamedPersonDetailsAsync([proposal], [], 8, Scope);
+        (nobody.NamedIds.Count, nobody.Facts.Count).Should().Be((0, 0), "nobody confirmed: one row, nobody named");
+        (await facts.GetNamedPersonDetailsAsync([valentina], [named.Facts[0].FactId], 8, Scope)).Facts
+            .Should().ContainSingle().Which.FactId.Should().Be(named.Facts[1].FactId);
+        (await facts.GetNamedPersonDetailsAsync([valentina], [], 1, Scope)).Facts.Should().ContainSingle();
+
+        var other = MemoryScope.For("other-owner", false);
+        (await facts.GetPersonNamesPageAsync(1000, other)).People.Should().BeEmpty();
+        (await facts.GetNamedPersonDetailsAsync([valentina], [], 8, other)).NamedIds.Should().BeEmpty();
+        // With the bound reached nobody is listed: three people against a bound of three, then of four.
+        var full = await facts.GetPersonNamesPageAsync(3, Scope);
+        (full.BoundReached, full.People.Count).Should().Be((true, 0));
+        (await facts.GetPersonNamesPageAsync(4, Scope)).People.Should().HaveCount(3);
+    }
+
     /// <summary>
     /// IDENTITY-CONFIRMED-ALIAS (the fourth paid check, statement 53 in 4 of 4 runs): the writer referred "Vale" to the
     /// stored designer, identity confirmed it, and the short form stayed on the decision's observation only, which is not

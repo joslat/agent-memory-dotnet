@@ -10,10 +10,11 @@ internal sealed partial class MemoryContextAssembler
     private bool PersonDetailsOn(RecallOptions options) => _identity?.PersonDetails(options.PersonDetails) ?? options.PersonDetails == true;
 
     /// <summary>
-    /// ILC-33: the facts bound to the confirmed people the question names, by a unique name only. Three bounded reads:
-    /// every spelling people are known by; only when one is in the question, the owner's people with their names; only
-    /// when the question names one of them, that person's facts. Also returns each named person's spellings, so the
-    /// hand-over to current values treats them as one subject (REV2-5).
+    /// ILC-33: the facts bound to the confirmed people the question names, by a unique name only. PEOPLE-READ-FEWER: two
+    /// bounded reads. The owner's people with their names (none when there are 1,000 or more: a namesake may lie past the
+    /// bound, so nobody is named); then, only when the question could name one of them, who of those candidates is
+    /// confirmed and their facts, in one read. Also returns each named person's spellings, so the hand-over to current
+    /// values treats them as one subject (REV2-5).
     /// </summary>
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyDictionary<string, string> Subjects)> ExpandPersonDetailsAsync(
         IReadOnlyList<Fact> facts, LookAheadResult lookAhead, ProspectiveDueResult due, string question, RecallOptions options,
@@ -31,28 +32,27 @@ internal sealed partial class MemoryContextAssembler
         if (expiry is not null) expiry.CancelAfter(remaining!.Value);
         var token = expiry?.Token ?? cancellationToken;
         IReadOnlyList<Fact> details;
-        IReadOnlyList<PersonIdentity> people;
         IReadOnlyList<PersonMentions.Person> known;
         IReadOnlyList<string> named;
         try
         {
-            // REV2-2: first every spelling people are known by, a light read; the full read only when one of them is in
-            // the question. A full page of spellings may leave one out, so it goes on to the full read: this step can
-            // skip work, never a person.
-            var spellings = await TimedAsync("memory.recall.person-names", () => _longTerm.GetPersonNamesAsync(
-                PersonMentions.MaxSpellingsRead, scope, token)).ConfigureAwait(false);
-            if (spellings.Count < PersonMentions.MaxSpellingsRead && !PersonMentions.Mentions(question, spellings)) return none;
-            people = await TimedAsync("memory.recall.person-identities", () => _longTerm.GetPersonIdentitiesAsync(
+            // PEOPLE-READ-FEWER: the people and their names, without who is confirmed. With the bound reached a namesake may
+            // lie past it, and a person whose names were cut off may carry any name, so no name is known to be unique:
+            // expand nobody (REV4-1, PR260-F2, N4).
+            var page = await TimedAsync("memory.recall.person-names", () => _longTerm.GetPersonNamesPageAsync(
                 PersonMentions.MaxPeopleRead, scope, token)).ConfigureAwait(false);
-            // A full page may leave a namesake past the bound, and a person whose names were cut off may carry any name, so
-            // no name is known to be unique: expand nobody (PR260-F2, N4).
-            if (people.Count >= PersonMentions.MaxPeopleRead || people.Any(person => !person.Complete)) return none;
-            known = people.Select(person => new PersonMentions.Person(person.EntityId, person.Surfaces, person.Confirmed)).ToArray();
-            named = PersonMentions.Named(question, known);
-            if (named.Count == 0) return none;
-            details = await TimedAsync("memory.recall.person-details", () => _longTerm.GetPersonDetailsAsync(
-                named, seen.Take(512).ToArray(), options.MaxPersonDetailFacts, scope, token)).ConfigureAwait(false);
+            if (page.BoundReached || page.People.Any(person => !person.Complete)) return none;
+            known = page.People.Select(person => new PersonMentions.Person(person.EntityId, person.Surfaces)).ToArray();
+            var candidates = PersonMentions.Candidates(question, known);
+            if (candidates.Count == 0) return none;
+            // The first three confirmed candidates are the people named; the store decides who is confirmed and reads
+            // their facts in the same read.
+            var read = await TimedAsync("memory.recall.person-details", () => _longTerm.GetNamedPersonDetailsAsync(
+                candidates, seen.Take(512).ToArray(), options.MaxPersonDetailFacts, scope, token)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            named = read.NamedIds;
+            details = read.Facts;
+            if (named.Count == 0) return none;
         }
         catch (OperationCanceledException) when (expiry is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested)
         {

@@ -65,22 +65,57 @@ internal static class PersonDetailQueries
     public const string Identities = LivePeople + "\n" + """
         // REV2-2b: read no further than the bound (the caller names nobody from a full page).
         WITH p LIMIT $limit
-        """ + "\n" + BoundNames + "\n" + """
-        WITH p, bound, EXISTS {
+        """ + "\n" + BoundNames + "\n" + "WITH p, bound, " + Confirmed + " AS confirmed\n" + "WITH p, confirmed, " + Spellings + """
+         AS spellings
+        // REV1-L12: spellings that differ only in case are one name (the first is kept, the primary name first). toString
+        // because the planner cannot tell the collected names are strings.
+        """ + "\nWITH p, confirmed, " + DistinctNames + """
+         AS names
+        RETURN p.id AS id, names[..32] AS surfaces, size(names) <= 32 AS complete, confirmed
+        ORDER BY id
+        """;
+
+    /// <summary>
+    /// Whether facts are bound to person <c>p</c> through a decided identity: <see cref="Identities"/> reads it for every
+    /// person, <see cref="Named"/> for the candidates only.
+    /// </summary>
+    private const string Confirmed = """
+        EXISTS {
           MATCH (p)<-[:RESOLVES_TO]-(b:IdentityFactBinding)-[:DECIDED_BY]->(d:IdentityDecision)
           // P231A-PART4: compared as lists, the binding's decision cannot be looked up in the bindings' index, so the check
           // starts from this person. As two equalities it let the planner scan every binding in the store and join them
           // back, for each person (with index samples from a smaller store: minutes for 1,000 people).
           WHERE [b.identity_decision_id, b.owner_scope]=[d.id, d.owner_scope]
             AND (NOT $hasOwner OR b.owner_id=$ownerId OR ($includeShared AND b.owner_id IS NULL))
-            AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() } } AS confirmed
-        WITH p, confirmed, [spelling IN [p.name] + coalesce(p.aliases, []) + bound WHERE spelling IS NOT NULL] AS spellings
-        // REV1-L12: spellings that differ only in case are one name (the first is kept, the primary name first). toString
-        // because the planner cannot tell the collected names are strings.
-        WITH p, confirmed, [i IN range(0, size(spellings) - 1)
-            WHERE NOT toLower(toString(spellings[i])) IN [j IN range(0, i - 1) | toLower(toString(spellings[j]))] | spellings[i]] AS names
-        RETURN p.id AS id, names[..32] AS surfaces, size(names) <= 32 AS complete, confirmed
-        ORDER BY id
+            AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() } }
+        """;
+
+    /// <summary>Person <c>p</c>'s spellings: its name, its aliases and the names its bound facts used (<c>bound</c>).</summary>
+    private const string Spellings = "[spelling IN [p.name] + coalesce(p.aliases, []) + bound WHERE spelling IS NOT NULL]";
+
+    /// <summary><c>spellings</c> with those that differ only in case dropped, the first kept (REV1-L12).</summary>
+    private const string DistinctNames = """
+        [i IN range(0, size(spellings) - 1)
+            WHERE NOT toLower(toString(spellings[i])) IN [j IN range(0, i - 1) | toLower(toString(spellings[j]))] | spellings[i]]
+        """;
+
+    /// <summary>
+    /// PEOPLE-READ-FEWER: recall's first read of people. Every live person in scope with its names, as
+    /// <see cref="Identities"/> lists them but without the confirmation, ordered by id; or, when the scope has
+    /// <c>$limit</c> people or more, nobody and <c>reached</c>. The people are counted before any per-person work, so a
+    /// large owner's read is the people index's seek and nothing else.
+    /// </summary>
+    public const string NamesPage = LivePeople + "\n" + """
+        WITH p LIMIT $limit
+        WITH collect(p) AS people
+        CALL (people) {
+          UNWIND CASE WHEN size(people) >= $limit THEN [] ELSE people END AS p
+        """ + "\n" + BoundNames + "\n" + "WITH p, " + Spellings + " AS spellings\n" + "WITH p, " + DistinctNames + """
+         AS names
+          ORDER BY p.id
+          RETURN collect({id: p.id, surfaces: names[..32], complete: size(names) <= 32}) AS rows
+        }
+        RETURN size(people) >= $limit AS reached, rows
         """;
 
     /// <summary>
@@ -101,6 +136,13 @@ internal static class PersonDetailQueries
     public const string Read = """
         UNWIND range(0,size($personIds)-1) AS personRank
         WITH personRank,$personIds[personRank] AS personId
+        """ + "\n" + BoundFacts + "\n" + "RETURN f {.*,embedding:null} AS f";
+
+    /// <summary>
+    /// The facts <see cref="Read"/> returns, from the person at <c>personId</c> of rank <c>personRank</c> to the ordered,
+    /// bounded <c>f</c> rows.
+    /// </summary>
+    private const string BoundFacts = """
         MATCH (p:Entity {id:personId})
         WHERE toUpper(p.type)='PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS NULL
           AND (NOT $hasOwner OR p.owner_id=$ownerId OR ($includeShared AND p.owner_id IS NULL))
@@ -127,6 +169,30 @@ internal static class PersonDetailQueries
         UNWIND range(0,size(bound)-1) AS turn
         WITH bound[turn] AS f, min(turn*3+personRank) AS rank
         ORDER BY rank, f.id LIMIT $limit
-        RETURN f {.*,embedding:null} AS f
+        """;
+
+    /// <summary>
+    /// PEOPLE-READ-FEWER: who a question names and their facts, in one read. Of <c>$candidateIds</c> (in the question's
+    /// order), the first three people confirmed as <see cref="Identities"/> decides it, checked for these candidates only,
+    /// as <c>named</c>; then their facts as <see cref="Read"/> reads them, as <c>facts</c>. One row, even when nobody is
+    /// named.
+    /// </summary>
+    public const string Named = """
+        UNWIND range(0,size($candidateIds)-1) AS candidateRank
+        WITH candidateRank,$candidateIds[candidateRank] AS candidateId
+        MATCH (p:Entity {id:candidateId})
+        WHERE toUpper(p.type)='PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS NULL
+          AND (NOT $hasOwner OR p.owner_id=$ownerId OR ($includeShared AND p.owner_id IS NULL))
+          AND
+        """ + " " + Confirmed + "\n" + """
+        WITH candidateRank, p.id AS id ORDER BY candidateRank LIMIT 3
+        WITH collect(id) AS named
+        CALL (named) {
+          UNWIND range(0,size(named)-1) AS personRank
+          WITH personRank,named[personRank] AS personId
+        """ + "\n" + BoundFacts + "\n" + """
+          RETURN collect(f {.*,embedding:null}) AS facts
+        }
+        RETURN named, facts
         """;
 }

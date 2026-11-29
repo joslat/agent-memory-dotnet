@@ -2216,7 +2216,9 @@ the owner is read with the names it is known by (at most 1,000); a name that app
 case and accents aside, and belongs to one person only, names that person (at most 3), who is expanded when facts are
 bound to them through a decided identity. Their live facts come through the same bindings, newest first, at most
 `MaxPersonDetailFacts` (default 8, maximum 64). A name two people share expands nothing, whether the other is confirmed,
-an open proposal (never followed) or a person with no bound facts; a full read of 1,000 people expands nobody. See
+an open proposal (never followed) or a person with no bound facts; an owner with 1,000 people or more expands nobody.
+Two reads at most (PEOPLE-READ-FEWER): the people with their names, counted to the bound before any per-person work,
+then, only when the question could name someone, who of those candidates is confirmed and their facts in one read. See
 [the identity extension](extensions/identity-evidence.md#recall-for-people).
 
 Extra facts enter `RelevantFacts` without invented vector scores, are de-duplicated against the date

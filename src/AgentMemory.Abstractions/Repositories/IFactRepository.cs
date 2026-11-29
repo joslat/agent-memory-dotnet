@@ -717,6 +717,47 @@ public interface IFactRepository
         throw new NotSupportedException("This backend does not support decision-bound person details.");
 
     /// <summary>
+    /// PEOPLE-READ-FEWER: recall's first read of people. Every live PERSON in scope with the names it is known by (as
+    /// <see cref="GetPersonIdentitiesAsync"/> lists them, without deciding who is confirmed), or nobody and
+    /// <see cref="PersonNamesPage.BoundReached"/> when the scope has <paramref name="limit"/> (0..1000) people or more.
+    /// The default reads <see cref="GetPersonIdentitiesAsync"/>, so a backend with only that read answers the same.
+    /// </summary>
+    async Task<PersonNamesPage> GetPersonNamesPageAsync(
+        int limit,
+        MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        var people = await GetPersonIdentitiesAsync(limit, scope, cancellationToken).ConfigureAwait(false);
+        return limit > 0 && people.Count >= limit
+            ? new PersonNamesPage { People = [], BoundReached = true }
+            : new PersonNamesPage { People = people };
+    }
+
+    /// <summary>
+    /// PEOPLE-READ-FEWER: who a question names and their facts, in one read. Of <paramref name="candidateIds"/> (the
+    /// people who alone hold a name the question says, in its order, at most 16), the first three confirmed people, and
+    /// their facts as <see cref="GetPersonDetailsAsync"/> reads them. The default reads
+    /// <see cref="GetPersonIdentitiesAsync"/> and <see cref="GetPersonDetailsAsync"/>, so a backend with only those
+    /// answers the same.
+    /// </summary>
+    async Task<NamedPersonDetails> GetNamedPersonDetailsAsync(
+        IReadOnlyList<string> candidateIds,
+        IReadOnlyCollection<string> excludeFactIds,
+        int limit,
+        MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidateIds);
+        if (candidateIds.Count == 0 || limit == 0) return new NamedPersonDetails { NamedIds = [], Facts = [] };
+        var confirmed = (await GetPersonIdentitiesAsync(1000, scope, cancellationToken).ConfigureAwait(false))
+            .Where(person => person.Confirmed).Select(person => person.EntityId).ToHashSet(StringComparer.Ordinal);
+        var named = candidateIds.Where(confirmed.Contains).Distinct(StringComparer.Ordinal).Take(3).ToArray();
+        if (named.Length == 0) return new NamedPersonDetails { NamedIds = [], Facts = [] };
+        var facts = await GetPersonDetailsAsync(named, excludeFactIds, limit, scope, cancellationToken).ConfigureAwait(false);
+        return new NamedPersonDetails { NamedIds = named, Facts = facts };
+    }
+
+    /// <summary>
     /// RECALL-NAMESAKE-LEAK: the live entities in scope that these facts are about (bound by identity or linked) and these
     /// messages mention, with what each is known as. At most 64 items and 32 entities. A backend that cannot tell returns
     /// none, and recall then filters nothing.

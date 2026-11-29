@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recall for people takes two reads instead of three** (PEOPLE-READ-FEWER). The people a question names are the
+  first three confirmed people among those who alone hold a name it says, so the confirmation is now read for those
+  candidates only. `GetPersonNamesPageAsync` lists the owner's people with their names, counted to the bound of 1,000
+  before any per-person work: an owner with that many people now stops at this read (it took two reads over 1,000
+  people before). `GetNamedPersonDetailsAsync` takes the candidates in the question's order and returns the first
+  three confirmed and their facts in one read. Both are new default members of `IFactRepository` and
+  `ILongTermMemoryService`, with `PersonNamesPage` and `NamedPersonDetails`; their defaults use the existing reads,
+  which stay. Who is named, and which facts come back, are unchanged.
+
 - **The integrity check counts likely duplicate entities** (RM-311, after Neo4j agent-memory's stats query). The
   new warning `identity.likely-duplicates` of `IMemoryIntegrityService.CheckAsync` (and `agentmemory integrity`)
   counts, per owner and type, the pairs of live entities that are probably one thing: the same name once case,
