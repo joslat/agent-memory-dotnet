@@ -1,5 +1,7 @@
 # Architecture Overview — Agent Memory for .NET
 
+The optional Python speech adapter opens a read-only native client with per-request ownership. A deployment can exercise a dedicated canary on that client during startup. Independently, the provider can send a synthetic input directly to the configured embedding endpoint on startup and every 90 seconds during its lifespan. MDS owns profile activation and the speech host owns the per-turn deadline. [Speech adapter](../integrations/agentmemory-mds/README.md)
+
 ## Experimental Mind application convention
 
 `AgentMemory.Extensibility.Ampack.MindReader.Read(verifiedFamily)` is an explicit, data-only reader for
