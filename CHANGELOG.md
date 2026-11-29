@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The opt-in namesake filter reads the cues it missed** (NAMESAKE-FILTER-CUES). Measured on who's-who v4 to v6, the
+  filter (`RecallOptions.NamesakeFilter`) dropped nothing: the question gave its relation as a title or an apposition
+  ("Auntie Rosa", "Ines, the girl next door"), the namesake was known by a title ("Pastor Marco") or as "at the office",
+  or both namesakes were dogs and one was the neighbour's. It now reads those cues, the longest spelling the question
+  uses picks the one meant ("the neighbour's dog Bruno" over "Bruno"), and when the one meant is a person known by a
+  people relation, a thing called by the same name (a canoe named after an aunt) is dropped too. The writer's identity
+  decisions, which share the cue reader, are unchanged. New span tags `memory.recall.namesakes.groups` and
+  `memory.recall.namesakes.meant` count the namesake groups and the ones the question picked out. Still off by default.
+
 - **Recall for people takes two reads instead of three** (PEOPLE-READ-FEWER). The people a question names are the
   first three confirmed people among those who alone hold a name it says, so the confirmation is now read for those
   candidates only. `GetPersonNamesPageAsync` lists the owner's people with their names, counted to the bound of 1,000

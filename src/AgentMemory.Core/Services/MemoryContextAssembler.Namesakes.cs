@@ -36,7 +36,10 @@ internal sealed partial class MemoryContextAssembler
         }
         cancellationToken.ThrowIfCancellationRequested();
 
-        var (drop, droppedEntities) = NamesakeFilter.Decide(question, links);
+        var (drop, droppedEntities) = NamesakeFilter.Decide(question, links, out var groups, out var meant);
+        // NAMESAKE-FILTER-CUES: how far the decision got, so a run shows which step held (no group, none meant, nothing to drop).
+        Activity.Current?.SetTag("memory.recall.namesakes.groups", groups);
+        Activity.Current?.SetTag("memory.recall.namesakes.meant", meant);
         Activity.Current?.SetTag("memory.recall.namesakes.dropped_items", drop.Count);
         if (drop.Count == 0) return unchanged;
         Activity.Current?.SetTag("memory.recall.namesakes.dropped_entities", droppedEntities.Count);
