@@ -1,0 +1,95 @@
+name: Publish agentmemory-mds (PyPI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version in pyproject.toml, for example 0.1.0
+        required: true
+        type: string
+      publish:
+        description: Upload the checked files to PyPI
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-agentmemory-mds
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: integrations/agentmemory-mds
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: python -m pip install "build==1.6.1" "twine==7.0.0"
+      - name: Verify release version
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+          from packaging.version import Version
+
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+          version = Version(project["version"])
+          if project["name"] != "agentmemory-mds" or project["version"] != os.environ["EXPECTED_VERSION"]:
+              raise SystemExit("Package or requested version differs from pyproject.toml")
+          if version.is_prerelease or version.local is not None:
+              raise SystemExit("Choose a stable public version")
+          PY
+      - name: Build the source distribution and its wheel
+        run: |
+          python -m build --outdir "$RUNNER_TEMP/dist"
+          python -m twine check --strict "$RUNNER_TEMP"/dist/*
+      - name: Install and exercise the release wheel
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          source "$RUNNER_TEMP/clean/bin/activate"
+          python -m pip --isolated install --index-url https://pypi.org/simple "$RUNNER_TEMP"/dist/*.whl
+          python -m pip check
+          speech-mds providers describe agentmemory --json
+          agentmemory-mds --help
+          python -m pip install pytest
+          python -m pytest -q tests/test_keep_warm.py tests/test_setup.py
+      - name: Save checked distributions
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: agentmemory-mds-dist
+          path: |
+            ${{ runner.temp }}/dist/*.whl
+            ${{ runner.temp }}/dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/agentmemory-mds/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: agentmemory-mds-dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
