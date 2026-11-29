@@ -176,8 +176,7 @@ internal sealed class Neo4jMemoryDoctor : IMemoryDoctor
                 {
                     Id = "store.open-proposals", Severity = MemoryDoctorSeverity.Info, Count = open,
                     Message = $"{open} identity decision(s) still hold open proposals (a possible same thing, left for review).",
-                    Fix = open == 0 ? null : "Review them (IIdentityDecisionRepository.ListPendingAsync, ReviewAsync), or settle the ones that " +
-                        "gathered evidence since (IIdentityProposalSettler)."
+                    Fix = open == 0 ? null : "Review them (IIdentityDecisionRepository.ListPendingAsync, ReviewAsync)."
                 });
             }
             catch (Exception exception) when (exception is not OperationCanceledException)

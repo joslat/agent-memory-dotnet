@@ -12,9 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `writer_reference_ambiguous` for a turn that names the person only by words another candidate holds;
   - the "also called" cue (`writer_reference_namesake_cue`);
   - the place-and-thing owner check (`contextual_same_owner_conflict`);
-  - identity's reading of an apposition with an article, and of "next door" as a neighbour.
-  Recall's namesake filter still reads the apposition. The general cannot-link rules stay. Stored runs that carry
-  these diagnostics still read as before.
+  - identity's reading of an apposition with an article, and of "next door" as a neighbour; recall's namesake filter
+    no longer reads them either.
+  The general cannot-link rules stay. Stored runs that carry these diagnostics still read as before.
 
 - **Who's who, tier 1, as an open test** (IKB-open). `benchmarks/whos-who-tier1/` publishes the 134 scripted identity
   cases (14 kinds of things crossed with 10 situations) as `cases.json`, with a dependency-free Python scorer
@@ -22,15 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   split or merged. Two naive reference systems (`naive.py`) show what it catches: one identity per name gets 79 right
   with 55 wrong merges, one per name and type 83 with 42, which is exactly what the previous resolver recorded, case for
   case. The case file is the harness's own generator output, pinned by a unit test. MIT.
-
-- **A fact about a name stored people share can be bound to the right one** (IBP-5, opt-in). With
-  `LlmExtractionOptions.MemoryWriterSharedNameFacts` on, in event-identity mode, a fact whose subject or object is a
-  proper name that two or more stored people (or organisations) shown to the writer share ("Bruno" beside "the
-  neighbour's dog Bruno") adds a mention of that name with no reference, marked `ExtractedEntity.ConfirmOnly`.
-  Evidence-based identity puts it to its adjudicator like any mention and keeps it only when that confirms one of them,
-  so the fact is bound to that identity; otherwise the mention is dropped with no decision and no proposal, and the
-  fact stays as it was. Decisions it confirms carry `writer_shared_name_fact` and the match key
-  `same by adjudicator-shared-name`. Off by default; nothing changes with it off.
 
 - **A doctor for hosts** (TOOL-doctor). `IMemoryDoctor.CheckAsync` (Neo4j) runs one read-only check of a host's own
   memory and `agentmemory doctor [--owner <id>] [--samples <n>]` prints it, each finding with its fix: the database
@@ -41,26 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the one-off conversion from the Upgrading note below). A check that cannot run says why; an unreachable
   database is the only reason the rest is skipped. It writes nothing. The command reads its own configuration's
   traps; a host checks its own by resolving `IMemoryDoctor`.
-
-- **Open identity proposals can be settled once they gather evidence** (IBP-6). The new `IIdentityProposalSettler`
-  runs one pass over an owner's review queue, within a budget of identity adjudicator calls (1 to 64 a pass, continued
-  with `AfterDecisionId`). It skips what a review touched, plans each observation again with the write path's rules,
-  and asks only when a candidate, or the observation's own identity, has a turn the decision was not offered when it
-  was made; that later turn of the observation is offered as context too. A quoted "same" that the type's policy
-  allows is applied through the review path as the actor `agent-memory:settle`: version-checked, idempotent, every
-  deterministic veto re-checked, kept in the history and revocable. Nothing else is changed: "different" and
-  "uncertain" leave the proposal open, and it never confirms into shared memory for an owner. Nothing runs unless a
-  host calls it. `IdentitySettlementReport` says what became of each decision (`IdentitySettlementOutcome`), and why a
-  pass could not run (identity off, no adjudicator, no source capability).
-
-- **The opt-in namesake filter reads the cues it missed** (NAMESAKE-FILTER-CUES). Measured on who's-who v4 to v6, the
-  filter (`RecallOptions.NamesakeFilter`) dropped nothing: the question gave its relation as a title or an apposition
-  ("Auntie Rosa", "Ines, the girl next door"), the namesake was known by a title ("Pastor Marco") or as "at the office",
-  or both namesakes were dogs and one was the neighbour's. It now reads those cues, the longest spelling the question
-  uses picks the one meant ("the neighbour's dog Bruno" over "Bruno"), and when the one meant is a person known by a
-  people relation, a thing called by the same name (a canoe named after an aunt) is dropped too. The writer's identity
-  decisions, which share the cue reader, are unchanged. New span tags `memory.recall.namesakes.groups` and
-  `memory.recall.namesakes.meant` count the namesake groups and the ones the question picked out. Still off by default.
 
 - **Recall for people takes two reads instead of three** (PEOPLE-READ-FEWER). The people a question names are the
   first three confirmed people among those who alone hold a name it says, so the confirmation is now read for those

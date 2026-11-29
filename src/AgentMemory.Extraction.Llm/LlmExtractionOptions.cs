@@ -189,15 +189,6 @@ public sealed class LlmExtractionOptions
     /// </summary>
     public bool? MemoryWriterEventIdentities { get; set; }
 
-    /// <summary>
-    /// IBP-5 (off by default): in event-identity mode, a fact whose subject or object is a proper name that two or more
-    /// stored people (or organisations) shown to the writer share, by that name or a name holding it, adds a mention of the
-    /// name marked <see cref="AgentMemory.Abstractions.Domain.ExtractedEntity.ConfirmOnly"/>. Evidence-based identity asks its
-    /// adjudicator which one it is and keeps the mention only when it confirms one, so the fact is bound to that identity;
-    /// otherwise nothing changes. No prompt change and no writer call: the adjudicator's calls come from the turn's budget.
-    /// </summary>
-    public bool MemoryWriterSharedNameFacts { get; set; }
-
 
     /// <summary>
     /// The writer's closings confirmed by this chat model when no outside update judge answers (none registered or enabled,

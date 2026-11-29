@@ -81,14 +81,11 @@ internal sealed class IdentityContextualAdjudication(
         }
     }
 
-    // IBP-6: callLimit is the calls a settlement pass allows, instead of the ingestion's per-write maximum.
     public async Task<IdentityResolutionPlan> ApplyAsync(ExtractedEntity mention, IdentityResolutionPlan plan,
-        IdentityAdjudicationBudget budget, CancellationToken cancellationToken = default, string? ownerId = null, bool includeShared = false,
-        int? callLimit = null)
+        IdentityAdjudicationBudget budget, CancellationToken cancellationToken = default, string? ownerId = null, bool includeShared = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var limit = callLimit ?? configuration.MaxAdjudicationsPerIngestion;
-        if (!configuration.Enabled || limit == 0 ||
+        if (!configuration.Enabled || configuration.MaxAdjudicationsPerIngestion == 0 ||
             plan.Result.Decision != IdentityDecisionKind.Pending || !plan.Result.CanAdjudicate ||
             IdentityPolicy.IsCalendarLiteral(mention, plan.Context, configuration.PolicyFor(mention.Type), out _)) return plan;
         IdentityResolutionPlan Keep(string diagnostic) => plan with { Diagnostics = [.. plan.Diagnostics, diagnostic] };
@@ -106,14 +103,14 @@ internal sealed class IdentityContextualAdjudication(
             sources[source.SourceId] = source.Text;
         }
         if (sources.Count == 0) return Keep("contextual_no_sources");
-        if (sourceProvider is not null && budget.HasRemaining(limit))
+        if (sourceProvider is not null && budget.HasRemaining(configuration.MaxAdjudicationsPerIngestion))
             plan = await HydrateAsync(plan, candidates, sources, ownerId, includeShared, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (!IdentityContextPayload.TryEncode(mention, candidates, plan.Context, sources,
             configuration.PolicyFor(mention.Type), configuration.MaxContextUtf8Bytes, out var json, out var diagnostic))
             return Keep(diagnostic);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!budget.TryConsume(limit)) return Keep("contextual_call_budget");
+        if (!budget.TryConsume(configuration.MaxAdjudicationsPerIngestion)) return Keep("contextual_call_budget");
         var (response, failure) = await AskAsync(json, cancellationToken).ConfigureAwait(false);
         if (failure is not null) return Keep(failure);
         var parsed = IdentityResponseValidation.Parse(response, allowed, sources);

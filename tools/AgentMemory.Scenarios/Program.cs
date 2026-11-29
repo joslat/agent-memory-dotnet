@@ -30,9 +30,6 @@ using Testcontainers.Neo4j;
 //   ... --identity-kinds-score --report <report.json> --scenario <scenario.json> [--gold <gold.json>]   (no model: re-score)
 //   ... --identity-kinds-sessions <n>: the first n sessions only and the key's mentions in them (a trial; not comparable)
 //   ... --paired-namesake-filter: each question also recalled twice on the same store, NamesakeFilter off and on, scored alike
-//   ... --identity-shared-name-facts: IBP-5, a fact naming a name stored people share is put to the adjudicator (writer option on)
-//   ... --paired-settle [--settle-calls <n>]: after the questions, each identity store's open proposals are settled (IBP-6, at
-//       most n adjudicator calls an owner, 192 by default) and the store is scored again: identity-kinds.json's afterSettle
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
 //
@@ -48,8 +45,6 @@ var identityValidation = args.Contains("--identity-validation");
 var identityWriter = args.Contains("--identity-writer");
 if (args.Contains("--identity-confirm-places-things")) Arms.ConfirmPlacesAndThings = true;
 if (args.Contains("--identity-review-places-things")) Arms.ConfirmPlacesAndThings = false;
-if (args.Contains("--identity-shared-name-facts")) Arms.SharedNameFacts = true;
-if (identityValidation && Arms.SharedNameFacts) Console.WriteLine("IBP-5: a fact naming a name stored people share is put to the adjudicator (--identity-shared-name-facts).");
 if (identityValidation) Console.WriteLine(Arms.ConfirmPlacesAndThings
     ? "IBP-2: places and things may be confirmed by the adjudicator (--identity-confirm-places-things)."
     : "IBP-2: places and things are kept for review (the library's default).");
@@ -57,15 +52,6 @@ var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.
 var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
-// IBP-6: after the questions, each identity store's open proposals are settled by the library's pass and the store is scored
-// again, so the same store is compared before and after (identity-kinds.json: scores before, afterSettle after).
-var pairedSettle = args.Contains("--paired-settle");
-var settleCalls = args.SkipWhile(a => a != "--settle-calls").Skip(1).Select(a => int.TryParse(a, out var n) ? n : -1).FirstOrDefault(192);
-if (pairedSettle && (!identityValidation || settleCalls < 1))
-{
-    Console.Error.WriteLine("--paired-settle requires --identity-validation, and --settle-calls a positive number.");
-    return 2;
-}
 if(identityFullScenario && (!identityValidation || !identityWriter))
 {
     Console.Error.WriteLine("--identity-full-scenario requires --identity-validation --identity-writer.");
@@ -340,10 +326,6 @@ var otherMemories = new List<GraphMemory>();
 var otherKindsScores = new Dictionary<string, IdentityKindsScore>();
 var otherStores = new Dictionary<string, object>();
 var isolation = new Dictionary<string, object>();
-var settled = new Dictionary<string, object>();
-var kindsAfterSettle = new Dictionary<string, IdentityKindsScore>();
-var otherKindsAfterSettle = new Dictionary<string, IdentityKindsScore>();
-var storesAfterSettle = new Dictionary<string, object>();
 try
 {
     // ── The memories ───────────────────────────────────────────────────────
@@ -629,48 +611,6 @@ try
         asked.Add(new { question = question.Id, question.Kind, question.Text, question.RightAnswer, budget, attempts });
     }
 
-    // ── IBP-6: settle open proposals, then score the same store again ──────
-    if (pairedSettle)
-    {
-        Console.WriteLine();
-        foreach (var (graph, isOther) in memories.OfType<GraphMemory>().Where(g => g.Writes && g.Arm.Identity is not null).Select(g => (g, false))
-                     .Concat(otherMemories.Where(g => g.Arm.Identity is not null).Select(g => (g, true))))
-        {
-            var key = isOther ? graph.Arm.Writes + " (other owner)" : graph.Arm.Writes;
-            spans.Scope = log.Scope = $"settle {key}";
-            IReadOnlyList<AgentMemory.Abstractions.Services.IdentitySettlementReport> passes;
-            try { passes = await graph.SettleOpenProposalsAsync(settleCalls); }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                failures.Add($"settle {key}: {exception.Message}");
-                continue;
-            }
-            var items = passes.SelectMany(p => p.Items).ToList();
-            var outcomes = items.GroupBy(i => i.Outcome.ToString()).ToDictionary(g => g.Key, g => g.Count());
-            settled[key] = new { calls = passes.Sum(p => p.Calls), passes = passes.Count, unavailable = passes.FirstOrDefault()?.Unavailable,
-                budgetSpent = passes.LastOrDefault()?.BudgetSpent ?? false, outcomes, items };
-            var snapshotAfter = await graph.SnapshotAsync();
-            var identityAfter = await graph.IdentitySnapshotAsync();
-            var entitiesAfter = await graph.EntitySnapshotAsync();
-            storesAfterSettle[key] = new { identity = identityAfter, entities = entitiesAfter };
-            var keyGold = isOther ? otherGold : kindsGold;
-            var keyScenario = isOther ? otherScenario : scenario;
-            var line = $"  settle {key}: {passes.Sum(p => p.Calls)} calls; {string.Join(", ", outcomes.Select(o => $"{o.Key} {o.Value}"))}";
-            if (keyGold is not null && keyScenario is not null)
-            {
-                var after = IdentityKindsScorer.Score(keyGold, keyScenario,
-                    JsonSerializer.SerializeToElement(new { identity = identityAfter, entities = entitiesAfter, snapshot = snapshotAfter }),
-                    IdentityGoldScorer.DecisionsView);
-                (isOther ? otherKindsAfterSettle : kindsAfterSettle)[graph.Arm.Writes] = after;
-                var before = (isOther ? otherKindsScores : kindsScores).GetValueOrDefault(graph.Arm.Writes);
-                if (after.WrongMerges > 0) acceptanceFailures.Add($"identity-kinds after settle{(isOther ? " (other owner)" : "")}: {after.WrongMerges} wrong merge(s)");
-                line += $"; identity kinds {before?.Right}/{before?.Things} right before, {after.Right}/{after.Things} after; wrong merges {before?.WrongMerges} before, " +
-                        $"{after.WrongMerges} after; splits {before?.Splits} before, {after.Splits} after; open proposals {before?.PendingDecisions} before, {after.PendingDecisions} after";
-            }
-            Console.WriteLine(line);
-        }
-    }
-
     // ── The report ─────────────────────────────────────────────────────────
     Console.WriteLine();
     Console.WriteLine("RESULT  ✓ every needed fact reached the prompt, each in one item · ✗ one did not");
@@ -734,8 +674,6 @@ async Task WriteReportAsync()
         arms = memories.Select(m => new { m.Name, m.How, seconds = Math.Round(took.GetValueOrDefault(m.Name).TotalSeconds, 1), writes = m is not GraphMemory g || g.Writes }),
         stores,
         otherOwnerStores = otherScenario is null ? null : otherStores,
-        storesAfterSettle = pairedSettle ? storesAfterSettle : null,
-        settled = pairedSettle ? settled : null,
         eventDetailProbes,
         asked,
         scoreboard,
@@ -764,8 +702,6 @@ async Task WriteReportAsync()
         rule = "Wrong merges must stay 0; splits are reported per kind and must not rise; right is a real thing held by exactly one identity that holds nothing else; no model judges.",
         scores = kindsScores,
         otherOwner = otherScenario is null ? null : new { scenario = otherScenario.Name, scenarioSha256 = otherScenario.Sha256, key = otherGold!.Name, scores = otherKindsScores, isolation },
-        // IBP-6 (--paired-settle): the same stores after the settlement pass; scores above are before it.
-        afterSettle = pairedSettle ? new { calls = settleCalls, scores = kindsAfterSettle, otherOwner = otherKindsAfterSettle, settled } : null,
     }, IdentityGold.Json));
     if (bounded is not null) await File.WriteAllTextAsync(Path.Combine(output,"identity-budget.json"),
         JsonSerializer.Serialize(new { plan=identityPlan,summary=bounded.Summary },new JsonSerializerOptions { WriteIndented=true }));

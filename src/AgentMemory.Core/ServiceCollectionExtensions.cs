@@ -484,21 +484,6 @@ public static class ServiceCollectionExtensions
                 configuration.MaxAdjudicationsPerIngestion > 0 ? sp.GetService<IIdentitySourceProvider>() : null);
         });
         services.TryAddScoped<IExtractionStage, ExtractionStage>();
-        // IBP-6: settling open identity proposals, a pass a host calls with its own budget; it reports why it cannot run
-        // (identity off, no adjudicator, no source capability) instead of throwing, so it can be resolved unconditionally.
-        services.TryAddScoped<IIdentityProposalSettler>(sp =>
-        {
-            var active = sp.GetRequiredService<IdentityActivation>().Active;
-            var candidates = active ? sp.GetService<IIdentityCandidateProvider>() : null;
-            var configuration = IdentityConfiguration.Capture(sp.GetRequiredService<IOptions<IdentityResolutionOptions>>().Value,
-                active, contextRootedLookup: candidates?.Capabilities?.ContextRootedLookup == true);
-            var clock = sp.GetRequiredService<TimeProvider>();
-            if (!configuration.Enabled) return new IdentityProposalSettlement(configuration, clock);
-            return new IdentityProposalSettlement(configuration, clock, candidates,
-                sp.GetService<Abstractions.Repositories.IIdentityDecisionRepository>(),
-                sp.GetRequiredService<IEmbeddingOrchestrator>(), sp.GetRequiredService<IIdGenerator>(),
-                sp.GetService<IIdentityAdjudicator>(), sp.GetService<IIdentitySourceProvider>());
-        });
 
         // each leg's tier, said once on the first write (and to a host that asks, IMemoryTiers). The gate adds
         // retrieval's; dreaming is off until the library has it.

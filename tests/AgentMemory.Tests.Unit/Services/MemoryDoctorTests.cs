@@ -139,7 +139,7 @@ public sealed class MemoryDoctorTests
         _store.OpenProposalsInStoreAsync(Arg.Any<CancellationToken>()).Returns(11L);
         var owner = Find(await Doctor().CheckAsync(new() { OwnerId = "ines" }), "store.open-proposals")!;
         owner.Count.Should().Be(4);
-        owner.Fix.Should().Contain("IIdentityProposalSettler");
+        owner.Fix.Should().Be("Review them (IIdentityDecisionRepository.ListPendingAsync, ReviewAsync).");
         Find(await Doctor().CheckAsync(new()), "store.open-proposals")!.Count.Should().Be(11);
         Find(await Doctor(identityStore: false).CheckAsync(new()), "store.open-proposals")!.Message.Should().Contain("not enabled");
     }

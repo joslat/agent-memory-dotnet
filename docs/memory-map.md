@@ -2294,9 +2294,6 @@ The integrity check (`IMemoryIntegrityService`, `agentmemory integrity`) adds th
 thing (the same name once case, accents, punctuation and a leading "the" are folded; an alias that is the
 other's name; a one-word name that is a word of the other's; a token-sort ratio of 90 or more), leaving out
 the pairs an open proposal holds. Pairs, not verdicts.
-`IIdentityProposalSettler` (IBP-6) settles open proposals that gathered evidence since they were made, within a budget
-of adjudicator calls, only when a host calls it: it confirms a quoted "same" through the review path as the actor
-`agent-memory:settle` and changes nothing else.
 `IMemoryDoctor` (TOOL-doctor, `agentmemory doctor`) is one read-only check of a host's memory: the database round trip,
 what each leg runs at, traps in the host's own options (identity with nothing that can confirm a repeat, recall waiting
 for its read note, no idle-connection check) and store health (the integrity rules, open proposals, creation times

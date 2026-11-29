@@ -46,12 +46,4 @@ public sealed record ExtractedEntity
     /// event-identity mode sets it; read only by evidence-based identity, never as identity proof.
     /// </summary>
     public ExtractedEntityReference? Reference { get; init; }
-
-    /// <summary>
-    /// IBP-5: a mention a store-aware writer added for a name its fact gives, where two or more stored entities it was shown
-    /// share that name. It carries no reference: evidence-based identity puts it to its adjudicator like any mention and
-    /// keeps it only when that confirms one stored entity; otherwise it is dropped, with no decision and no proposal, and
-    /// the fact stays as it was. Every other path ignores it.
-    /// </summary>
-    public bool ConfirmOnly { get; init; }
 }

@@ -288,29 +288,6 @@ internal sealed class GraphMemory : IMemory
         return new GraphSnapshot(facts, closed, entities, relationships, preferences);
     }
 
-    /// <summary>
-    /// IBP-6 (--paired-settle): settle this owner's open identity proposals through the library's settlement pass, at most
-    /// <paramref name="totalCalls"/> adjudicator calls over as many passes of up to 64 as the queue needs.
-    /// </summary>
-    public async Task<IReadOnlyList<IdentitySettlementReport>> SettleOpenProposalsAsync(int totalCalls, CancellationToken cancellationToken = default)
-    {
-        await using var scope = _services.CreateAsyncScope();
-        var settler = scope.ServiceProvider.GetRequiredService<IIdentityProposalSettler>();
-        var passes = new List<IdentitySettlementReport>();
-        string? after = null;
-        var left = totalCalls;
-        while (left > 0)
-        {
-            var report = await settler.SettleAsync(new() { OwnerId = Owner, MaxAdjudications = Math.Min(64, left), AfterDecisionId = after },
-                cancellationToken).ConfigureAwait(false);
-            passes.Add(report);
-            left -= report.Calls;
-            if (report.Unavailable is not null || report.NextDecisionId is null || (report.Calls == 0 && !report.BudgetSpent)) break;
-            after = report.NextDecisionId;
-        }
-        return passes;
-    }
-
     /// <summary>Original scoped decision/relationship receipts for the opt-in validation report.</summary>
     public async Task<object?> IdentitySnapshotAsync()
     {

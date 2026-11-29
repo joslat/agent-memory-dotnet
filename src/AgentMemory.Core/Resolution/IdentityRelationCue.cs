@@ -64,128 +64,29 @@ internal static class IdentityRelationCue
     /// </summary>
     public static IReadOnlySet<string> InText(string text, IEnumerable<string> names) => Collect(text, names, describes: true);
 
-    /// <summary>
-    /// RECALL-NAMESAKE-LEAK: the relations a question names for the speaker, with or without a name ("my dog", "our niece").
-    /// NAMESAKE-FILTER-CUES: also a title before a name ("Auntie Rosa", "Pastor Marco"), unless it is someone else's ("the
-    /// neighbour's dog Bruno"), and an apposition after a name ("Ines, the girl next door"); with the recall-only words.
-    /// </summary>
+    /// <summary>RECALL-NAMESAKE-LEAK: the relations a question names for the speaker, with or without a name ("my dog", "our niece").</summary>
     public static IReadOnlySet<string> InQuestion(string question)
     {
         var found = new HashSet<string>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(question)) return found;
-        question = NextDoor.Replace(question, "neighbour");
-        foreach (var pattern in QuestionPatterns)
-            foreach (Match m in pattern.Matches(question))
-                Add(found, m, recall: true);
+        foreach (Match m in Regex.Matches(question, @"\b(?:my|our)\s+(?<a>[\p{L}-]+)(?:\s+(?<b>[\p{L}-]+))?",
+                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)))
+            Add(found, m);
         return found;
     }
 
-    private static readonly Regex[] QuestionPatterns =
-    [
-        new(@"\b(?:my|our)\s+(?<a>[\p{L}-]+)(?:\s+(?<b>[\p{L}-]+))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)),
-        new(@"(?<!['’]s\s+(?:[\p{L}-]+\s+)?)\b(?<a>[\p{L}-]+)\s+(?=\p{Lu}[\p{L}\p{M}])", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)),
-        new(@"\b(?-i:\p{Lu})[\p{L}\p{M}'’-]*\s*,\s*(?:the|a|an|my|our)\s+(?<a>[\p{L}-]+)(?:\s+(?<b>[\p{L}-]+))?",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)),
-    ];
-
-    /// <summary>
-    /// NAMESAKE-FILTER-CUES: titles that say who someone is to the speaker's world, read by recall's namesake filter only. The
-    /// writer's identity decisions keep <see cref="Words"/> alone, so adding here moves no identity.
-    /// </summary>
-    private static readonly Dictionary<string, string> RecallOnlyWords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["pastor"] = "pastor", ["priest"] = "priest", ["vicar"] = "vicar", ["imam"] = "imam", ["rabbi"] = "rabbi",
-    };
-
-    /// <summary>The relations that are animals: a pet belongs to one household, where a relative's relative is often one's own.</summary>
-    private static readonly HashSet<string> Animals = new(StringComparer.Ordinal)
-    {
-        "dog", "cat", "horse", "bird", "rabbit", "hamster", "turtle", "fish",
-    };
-
-    /// <summary>NAMESAKE-FILTER-CUES: a relation read as someone else's ("the neighbour's dog") carries this suffix.</summary>
-    public const string OthersSuffix = "@others";
-
-    /// <summary>True for a relation between people ("aunt", "doctor"), false for an animal or someone else's pet.</summary>
-    public static bool IsPeopleRelation(string relation) => !relation.EndsWith(OthersSuffix, StringComparison.Ordinal) && !Animals.Contains(relation);
-
-    private static bool TryRelation(string word, bool recall, out string relation) =>
-        Words.TryGetValue(word, out relation!) || (recall && RecallOnlyWords.TryGetValue(word, out relation!));
-
-    private static void Add(HashSet<string> found, Match m, bool recall = false)
+    private static void Add(HashSet<string> found, Match m)
     {
         foreach (var group in new[] { "a", "b" })
-            if (m.Groups[group].Success && TryRelation(m.Groups[group].Value, recall, out var rel)) found.Add(rel);
+            if (m.Groups[group].Success && Words.TryGetValue(m.Groups[group].Value, out var rel)) found.Add(rel);
     }
 
-    /// <summary>
-    /// NAMESAKE-FILTER-CUES, for recall's namesake filter: <see cref="InText"/> with the recall-only words, and "NAME at the
-    /// office", "NAME at work" or "NAME from work" as a colleague.
-    /// </summary>
-    public static IReadOnlySet<string> InTextForRecall(string text, IEnumerable<string> names)
-    {
-        var list = names.Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
-        var found = new HashSet<string>(Collect(text, list, describes: true, recall: true), StringComparer.Ordinal);
-        if (string.IsNullOrWhiteSpace(text)) return found;
-        foreach (var name in NameWords(list))
-            if (Regex.IsMatch(text, $@"\b{Regex.Escape(name)}\s+(?:at\s+(?:the\s+)?(?:office|work)|from\s+(?:the\s+)?(?:office|work))\b",
-                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)))
-                found.Add("colleague");
-        return found;
-    }
-
-    /// <summary>NAMESAKE-FILTER-CUES: a title at the start of a name ("Pastor Marco", "Auntie Rosa") is what it is known as.</summary>
-    public static IReadOnlySet<string> Titles(IEnumerable<string> names)
-    {
-        var found = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var name in names.Where(n => !string.IsNullOrWhiteSpace(n)))
-        {
-            var m = Regex.Match(name, @"^\s*(?<a>[\p{L}-]+)\s+\p{Lu}", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-            if (m.Success && TryRelation(m.Groups["a"].Value, recall: true, out var rel)) found.Add(rel);
-        }
-        return found;
-    }
-
-    /// <summary>
-    /// NAMESAKE-FILTER-CUES: the pets a name or a text gives as someone else's: "the neighbour's dog Bruno" as a name, or
-    /// "my sister's dog Luna" in a source. Pets only (<see cref="Animals"/>).
-    /// </summary>
-    public static IReadOnlySet<string> PetsOfOthers(IEnumerable<string> names, IEnumerable<string> texts)
-    {
-        var found = new HashSet<string>(StringComparer.Ordinal);
-        var list = names.Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
-        void Read(string text, string pattern)
-        {
-            foreach (Match m in Regex.Matches(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)))
-                if (Words.TryGetValue(m.Groups["a"].Value, out var rel) && Animals.Contains(rel)) found.Add(rel);
-        }
-        foreach (var name in list)
-            Read(name, Possessor + @"(?:[\p{L}-]+\s+)?(?<a>[\p{L}-]+)\s+(?-i:\p{Lu})");
-        foreach (var text in texts.Where(t => !string.IsNullOrWhiteSpace(t)))
-            foreach (var word in NameWords(list))
-                Read(text, Possessor + $@"(?:[\p{{L}}-]+\s+)?(?<a>[\p{{L}}-]+)\s+{Regex.Escape(word)}\b");
-        return found;
-    }
-
-    /// <summary>"X's " where X owns what follows; not a contraction ("that's the dog Bruno").</summary>
-    private const string Possessor = @"\b(?!(?:it|that|there|here|what|who|where|when|how|he|she|this|let)['’]s\b)[\p{L}\p{M}]+['’]s\s+";
-
-    private static List<string> NameWords(IEnumerable<string> names) => names
-        .SelectMany(n => Token.Matches(n).Select(m => m.Value))
-        .Where(w => w.Length >= 2 && char.IsUpper(w[0]))
-        .Distinct(StringComparer.Ordinal).ToList();
-
-    /// <summary>"the girl next door" is a neighbour: read by recall's namesake filter only (ER-GUARD-PRUNE).</summary>
-    private static readonly Regex NextDoor = new(@"\bnext[\s-]+door\b",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-
-    private static IReadOnlySet<string> Collect(string text, IEnumerable<string> names, bool describes, bool recall = false)
+    private static IReadOnlySet<string> Collect(string text, IEnumerable<string> names, bool describes)
     {
         var found = new HashSet<string>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(text)) return found;
-        // ER-GUARD-PRUNE (29 Nov): identity no longer reads "next door" or an article apposition (ER-APPOSITION-GUARD fired
-        // on one v4 statement only); recall's namesake filter (NAMESAKE-FILTER-CUES) still does.
-        if (recall) text = NextDoor.Replace(text, "neighbour");
+        // ER-GUARD-PRUNE (29 Nov): "next door" and an apposition with an article are not read, by identity or by recall's
+        // namesake filter (ER-APPOSITION-GUARD was fitted to one v4 statement).
         var words = names.Where(n => !string.IsNullOrWhiteSpace(n))
             .SelectMany(n => Token.Matches(n).Select(m => m.Value))
             .Where(w => w.Length >= 2 && char.IsUpper(w[0]))
@@ -207,8 +108,6 @@ internal static class IdentityRelationCue
                 // IDENTITY-HARD-CASES A2: an apposition or a list after the relation ("my mum, Marta", "my parents, Iker and Marta").
                 $@"\b(?:my|our)\s+(?<a>[\p{{L}}-]+)\s*,\s*{listed}{n}\b",
             };
-            // An apposition with an article says what the text calls the person ("Hazel, the nurse educator on 4B,").
-            if (recall) patterns.Add($@"\b{n}\s*,\s*(?:the|a|an)\s+{two}");
             if (describes)
                 patterns.AddRange(
                 [
@@ -222,7 +121,7 @@ internal static class IdentityRelationCue
                 ]);
             foreach (var pattern in patterns)
                 foreach (Match m in Regex.Matches(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)))
-                    Add(found, m, recall);
+                    Add(found, m);
         }
         return found;
     }

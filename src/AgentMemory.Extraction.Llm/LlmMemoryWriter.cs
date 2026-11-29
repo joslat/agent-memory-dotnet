@@ -121,8 +121,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                 "Memory writer: {Count} replacement(s) name no memory of their kind shown in this call and are written as additions; the memory each meant stays live: {Ops}.",
                 unresolved.Count, string.Join(" ; ", unresolved.Select(o => $"{o.Action} {o.Id} {o.Kind}: {o.Text}")));
         }
-        var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message, earlierTurns,
-            _options.MemoryWriterSharedNameFacts);
+        var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message, earlierTurns);
         if (_options.DatesFromText)
         {
             // The dates the facts' own words state, as date fields too (the words stay as written). A yearless date is
@@ -1015,7 +1014,7 @@ internal static class MemoryWriterOps
     /// target is preserved without requiring separately persisted entity endpoints. Anything else is simply added.
     /// </summary>
     internal static UnifiedExtractionResult ToResult(IReadOnlyList<Op> ops, IReadOnlyList<Stored> stored, string? owner, string? referenceMessage = null,
-        IReadOnlyList<Message>? earlierTurns = null, bool sharedNameFacts = false)
+        IReadOnlyList<Message>? earlierTurns = null)
     {
         var byLabel = stored.ToDictionary(s => s.Label, StringComparer.OrdinalIgnoreCase);
         var facts = new List<ExtractedFact>();
@@ -1149,7 +1148,7 @@ internal static class MemoryWriterOps
         {
             SameTurnAliases(entities, referenceMessage);
             entities.AddRange(ConnectionEnds(connectionOps, stored, entities, referenceMessage));
-            entities.AddRange(FactEnds(factOps, stored, entities, referenceMessage, earlierTurns ?? [], sharedNameFacts));
+            entities.AddRange(FactEnds(factOps, stored, entities, referenceMessage, earlierTurns ?? []));
         }
         return new UnifiedExtractionResult
         {
@@ -1222,40 +1221,13 @@ internal static class MemoryWriterOps
     /// turn's facts that name it.
     /// </summary>
     private static IEnumerable<ExtractedEntity> FactEnds(IReadOnlyList<(string Subject, string Object, Op Op)> facts,
-        IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message, IReadOnlyList<Message> earlier,
-        bool sharedNames = false)
+        IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message, IReadOnlyList<Message> earlier)
     {
         var added = new List<ExtractedEntity>();
         foreach (var (subject, @object, op) in facts)
             foreach (var end in new[] { subject, @object })
-                if (StoredEnd(end, op, stored, mentioned, added, message, implied: true, earlier, sharedNames) is { } referred) added.Add(referred);
+                if (StoredEnd(end, op, stored, mentioned, added, message, implied: true, earlier) is { } referred) added.Add(referred);
         return added;
-    }
-
-    /// <summary>
-    /// IBP-5 (<see cref="LlmExtractionOptions.MemoryWriterSharedNameFacts"/>): a fact's end that is a proper name two or more
-    /// shown people (or two or more organisations) share, by that very name or a name that holds it ("Bruno" beside "the
-    /// neighbour's dog Bruno"), is a mention of that name with no reference, marked
-    /// <see cref="ExtractedEntity.ConfirmOnly"/>: which one it is, is the identity adjudicator's to decide, and identity keeps
-    /// the mention only if it confirms one. The writer's reference is refused there on purpose (IDENTITY-HARD-CASES D).
-    /// Not for a name the message describes by a relation, nor one the fact's located quote does not hold.
-    /// </summary>
-    private static ExtractedEntity? SharedName(string end, Op op, IReadOnlyList<Stored> stored, string message)
-    {
-        var said = end.Trim();
-        var proper = ProperNameWords(said);
-        if (proper.Count == 0) return null;
-        var name = MemoryWriterContract.Canonical(said);
-        var namesakes = stored.Where(s => s.Letter == 'E' && s.Entity is { } e && EntityType(e.Type) is "PERSON" or "ORGANIZATION" &&
-                (MemoryWriterContract.Canonical(e.Name) == name || ProperNameWords(e.Name).IsSupersetOf(proper)))
-            .Select(s => EntityType(s.Entity!.Type)).ToList();
-        var shared = namesakes.GroupBy(type => type).Where(group => group.Count() >= 2).Select(group => group.Key).ToList();
-        if (shared.Count != 1) return null;
-        if (op.QuoteStart is not int start || op.QuoteEnd is not int stop || start < 0 || stop > message.Length || start >= stop) return null;
-        if (Described(message, said)) return null;
-        if (!Regex.IsMatch(message[start..stop], $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(said)}(?![\p{{L}}\p{{M}}])",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50))) return null;
-        return new ExtractedEntity { Name = said, Type = shared[0], ConfirmOnly = true };
     }
 
     /// <summary>
@@ -1264,7 +1236,7 @@ internal static class MemoryWriterOps
     /// a thing or a place, a person the message describes by a relation, or words the quote does not hold.
     /// </summary>
     private static ExtractedEntity? StoredEnd(string end, Op op, IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned,
-        IReadOnlyList<ExtractedEntity> added, string message, bool implied, IReadOnlyList<Message>? earlier = null, bool sharedNames = false)
+        IReadOnlyList<ExtractedEntity> added, string message, bool implied, IReadOnlyList<Message>? earlier = null)
     {
         var name = MemoryWriterContract.Canonical(end);
         if (name.Length == 0 || MemoryUserNames.IsSelf(end) ||
@@ -1272,8 +1244,6 @@ internal static class MemoryWriterOps
         // A namesake this reply names apart ("user's landlord Arun" beside a stored "Arun"): which one a bare end
         // means is not the writer's word.
         if (mentioned.Any(e => HoldsWord(e.Name, end.Trim()))) return null;
-        // IBP-5: a name stored people share is the adjudicator's to decide, never an implied reference.
-        if (implied && sharedNames && SharedName(end, op, stored, message) is { } shared) return shared;
         var shown = stored.Where(s => s.Letter == 'E' && s.Entity is { } e && MemoryWriterContract.Canonical(e.Name) == name).ToList();
         if (shown is not [{ Entity: { } entity } only] || op.QuoteStart is not int start || op.QuoteEnd is not int stop ||
             start < 0 || stop > message.Length || start >= stop) return null;

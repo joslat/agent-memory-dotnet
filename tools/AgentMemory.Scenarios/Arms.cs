@@ -20,13 +20,6 @@ internal static class Arms
     public static bool ConfirmPlacesAndThings { get; set; } =
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().ConfirmPlacesAndThings;
 
-    /// <summary>
-    /// IBP-5: whether the identity writer arms add a confirm-only mention for a fact's name that stored people share
-    /// (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterSharedNameFacts"/>, off by default);
-    /// <c>--identity-shared-name-facts</c> turns it on.
-    /// </summary>
-    public static bool SharedNameFacts { get; set; }
-
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -115,7 +108,7 @@ internal static class Arms
             "graph-identity-writer", "identity-writer",
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
-            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true; o.MemoryWriterSharedNameFacts=SharedNameFacts; },
+            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
@@ -138,7 +131,7 @@ internal static class Arms
             "graph-identity-writer-filled", "identity-writer",
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
-            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true; o.MemoryWriterSharedNameFacts=SharedNameFacts; },
+            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>

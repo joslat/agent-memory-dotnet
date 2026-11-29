@@ -334,18 +334,18 @@ public sealed class IdentityWriterReferenceTests
         IdentityRelationCue.InTurn(text, [name]).Should().Contain(relation);
 
     /// <summary>
-    /// ER-GUARD-PRUNE (29 Nov): identity no longer reads an apposition with an article, or "next door" as a neighbour
-    /// (ER-APPOSITION-GUARD fired on one v4 statement only, in every stored run). Recall's namesake filter still does.
+    /// ER-GUARD-PRUNE (29 Nov): an apposition with an article, or "next door" as a neighbour, is read by neither identity
+    /// nor recall's namesake filter (ER-APPOSITION-GUARD fired on one v4 statement only, in every stored run).
     /// </summary>
     [Theory]
-    [InlineData("Grace, the girl next door, babysits Ama on Friday nights.", "Grace", "neighbor")]
-    [InlineData("Hazel, the nurse educator on 4B, asked for a session.", "Hazel", "nurse")]
-    [InlineData("Kwame, a teacher at the school, came to dinner.", "Kwame", "teacher")]
-    public void An_apposition_with_an_article_is_read_by_recall_s_namesake_filter_only(string text, string name, string relation)
+    [InlineData("Grace, the girl next door, babysits Ama on Friday nights.", "Grace")]
+    [InlineData("Hazel, the nurse educator on 4B, asked for a session.", "Hazel")]
+    [InlineData("Kwame, a teacher at the school, came to dinner.", "Kwame")]
+    public void An_apposition_with_an_article_is_read_by_neither_identity_nor_recall(string text, string name)
     {
         IdentityRelationCue.InTurn(text, [name]).Should().BeEmpty();
         IdentityRelationCue.InText(text, [name]).Should().BeEmpty();
-        IdentityRelationCue.InTextForRecall(text, [name]).Should().Contain(relation);
+        IdentityRelationCue.InQuestion(text).Should().BeEmpty();
     }
 
     [Theory]

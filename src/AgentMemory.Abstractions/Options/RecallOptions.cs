@@ -335,10 +335,6 @@ public sealed record RecallOptions
     /// has, "Vale"), the items about a namesake known as something else ("a cat" against "a dog") are dropped. A namesake
     /// with no known role is kept, and so is an item also about the one the question means. One bounded read, only when
     /// the recalled items link to two namesakes; no model call. Off (default): nothing is read and nothing changes.
-    /// It also reads (NAMESAKE-FILTER-CUES) a title or an apposition in the question ("Auntie Rosa", "Ines, the girl next
-    /// door"), a title in a namesake's name ("Pastor Marco"), "at the office" as a colleague, and a pet given as someone
-    /// else's ("the neighbour's dog Bruno" is not "our dog"); when the one meant is a person known by a people relation, a
-    /// thing called by the same name (a canoe named after an aunt) is dropped too.
     /// </summary>
     public bool NamesakeFilter { get; init; }
 
