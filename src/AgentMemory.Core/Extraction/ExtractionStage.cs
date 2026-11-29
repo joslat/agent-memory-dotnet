@@ -380,7 +380,8 @@ internal sealed class ExtractionStage : IExtractionStage
                     var plan = await _identity.PlanAsync(extracted, window, scope, cancellationToken, identityBudget).ConfigureAwait(false);
                     // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
                     // mention of its own: no decision and no proposal, and the turn's facts stay as they were.
-                    if (extracted.Reference is { Implied: true } && plan.Decision.Status != IdentityDecisionKind.Confirmed) continue;
+                    // IBP-5: a confirm-only mention (a fact's shared name) the adjudicator did not confirm is dropped the same way.
+                    if ((extracted.Reference is { Implied: true } || extracted.ConfirmOnly) && plan.Decision.Status != IdentityDecisionKind.Confirmed) continue;
                     var baseKey = plan.Decision.ObservationKey;
                     var occurrence = identityOccurrences.GetValueOrDefault(baseKey);
                     identityOccurrences[baseKey] = occurrence + 1;

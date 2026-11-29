@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A fact about a name stored people share can be bound to the right one** (IBP-5, opt-in). With
+  `LlmExtractionOptions.MemoryWriterSharedNameFacts` on, in event-identity mode, a fact whose subject or object is a
+  proper name that two or more stored people (or organisations) shown to the writer share ("Bruno" beside "the
+  neighbour's dog Bruno") adds a mention of that name with no reference, marked `ExtractedEntity.ConfirmOnly`.
+  Evidence-based identity puts it to its adjudicator like any mention and keeps it only when that confirms one of them,
+  so the fact is bound to that identity; otherwise the mention is dropped with no decision and no proposal, and the
+  fact stays as it was. Decisions it confirms carry `writer_shared_name_fact` and the match key
+  `same by adjudicator-shared-name`. Off by default; nothing changes with it off.
+
 - **A doctor for hosts** (TOOL-doctor). `IMemoryDoctor.CheckAsync` (Neo4j) runs one read-only check of a host's own
   memory and `agentmemory doctor [--owner <id>] [--samples <n>]` prints it, each finding with its fix: the database
   round trip (median and 95th percentile of a one-statement read, and a warning when the store is more than 25 ms

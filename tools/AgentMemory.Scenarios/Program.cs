@@ -30,6 +30,7 @@ using Testcontainers.Neo4j;
 //   ... --identity-kinds-score --report <report.json> --scenario <scenario.json> [--gold <gold.json>]   (no model: re-score)
 //   ... --identity-kinds-sessions <n>: the first n sessions only and the key's mentions in them (a trial; not comparable)
 //   ... --paired-namesake-filter: each question also recalled twice on the same store, NamesakeFilter off and on, scored alike
+//   ... --identity-shared-name-facts: IBP-5, a fact naming a name stored people share is put to the adjudicator (writer option on)
 //   ... --paired-settle [--settle-calls <n>]: after the questions, each identity store's open proposals are settled (IBP-6, at
 //       most n adjudicator calls an owner, 192 by default) and the store is scored again: identity-kinds.json's afterSettle
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
@@ -47,6 +48,8 @@ var identityValidation = args.Contains("--identity-validation");
 var identityWriter = args.Contains("--identity-writer");
 if (args.Contains("--identity-confirm-places-things")) Arms.ConfirmPlacesAndThings = true;
 if (args.Contains("--identity-review-places-things")) Arms.ConfirmPlacesAndThings = false;
+if (args.Contains("--identity-shared-name-facts")) Arms.SharedNameFacts = true;
+if (identityValidation && Arms.SharedNameFacts) Console.WriteLine("IBP-5: a fact naming a name stored people share is put to the adjudicator (--identity-shared-name-facts).");
 if (identityValidation) Console.WriteLine(Arms.ConfirmPlacesAndThings
     ? "IBP-2: places and things may be confirmed by the adjudicator (--identity-confirm-places-things)."
     : "IBP-2: places and things are kept for review (the library's default).");

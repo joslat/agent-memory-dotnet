@@ -112,6 +112,8 @@ internal sealed partial class IdentityIngestion
         // as a confirmation; the extraction stage drops it otherwise, so it never reaches the adjudicator.
         var implied = mention.Reference is { Implied: true };
         if (implied) plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_implied"] };
+        // IBP-5: a fact's shared name, added by the writer without a reference: the adjudicator's to decide, kept only if it confirms.
+        if (mention.ConfirmOnly) plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_shared_name_fact"] };
         if (_contextual is not null && !implied)
             plan = await _contextual.ApplyAsync(mention, plan, budget ?? CreateAdjudicationBudget(), cancellationToken,
                 owner, scope?.IncludeShared ?? false).ConfigureAwait(false);

@@ -8,7 +8,7 @@ namespace AgentMemory.Abstractions.Domain;
 /// </summary>
 /// <remarks>
 /// The grammar, kept stable: <c>same by RULE</c>, where RULE is <c>review</c>, <c>verified-key</c>,
-/// <c>writer-reference</c>, <c>writer-reference-implied</c>, <c>adjudicator</c>, <c>in-batch</c> or <c>rule</c>;
+/// <c>writer-reference</c>, <c>writer-reference-implied</c>, <c>adjudicator-shared-name</c> (IBP-5), <c>adjudicator</c>, <c>in-batch</c> or <c>rule</c>;
 /// <c>possibly-same: HELD[, HELD]</c>, where each HELD is <c>ambiguous-name</c>, <c>uncertain</c>,
 /// <c>type-review-only</c>, <c>owner-conflict</c>, <c>shared-candidate</c>, <c>relation-conflict</c>,
 /// <c>no-second-opinion</c> or <c>review</c>; and <c>new: WHY</c>, where WHY is <c>rejected-on-review</c>,
@@ -49,6 +49,7 @@ public static class IdentityMatchKey
             case IdentityDecisionKind.Confirmed:
                 return "same by " + (review == IdentityReviewAction.Confirm ? "review"
                     : Has("verified_key_equal") ? "verified-key"
+                    : Has("writer_shared_name_fact") && Has("contextual_confirmed") ? "adjudicator-shared-name"
                     : Has("writer_reference_implied") ? "writer-reference-implied"
                     : Has("writer_reference_confirmed") ? "writer-reference"
                     : Has("contextual_confirmed") ? "adjudicator"
