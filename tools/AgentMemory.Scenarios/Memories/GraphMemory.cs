@@ -197,6 +197,35 @@ internal sealed class GraphMemory : IMemory
         };
     }
 
+    /// <summary>
+    /// NAMESAKE-FILTER-WHERE-IT-LEAKS: the recall with <see cref="RecallOptions.NamesakeFilter"/> set as asked and the
+    /// arm's other recall options as they are, its items rendered as one text the same way whichever way the filter is
+    /// set (every fact section, the messages, entities, relationships and preferences), so one question is scored off
+    /// and on over the same store. It writes nothing.
+    /// </summary>
+    public async Task<string> RecallItemsAsync(string question, bool namesakeFilter, CancellationToken cancellationToken = default)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        var memory = scope.ServiceProvider.GetRequiredService<IMemoryService>();
+        var result = await memory.RecallAsync(new RecallRequest
+        {
+            SessionId = $"{Owner}-ask",
+            UserId = Owner,
+            Query = question,
+            Question = question,
+            Options = _options.Recall with { NamesakeFilter = namesakeFilter },
+        }, cancellationToken).ConfigureAwait(false);
+        var context = result.Context;
+        var facts = context.RelevantFacts.Items.Concat(context.WindowFacts.Items).Concat(context.UpcomingFacts.Items)
+            .Concat(context.OverlappingFacts.Items).Concat(context.DueFacts.Items).Concat(context.ExpiringFacts.Items)
+            .DistinctBy(fact => fact.FactId).Select(Describe);
+        var messages = context.RecentMessages.Items.Concat(context.RelevantMessages.Items).DistinctBy(m => m.MessageId).Select(m => m.Content);
+        var entities = context.RelevantEntities.Items.Select(e => $"{e.Name} ({e.Type}){(e.Description is { } d ? ": " + d : "")}");
+        var relationships = context.RelevantRelationships.Items.Select(r => $"{r.SourceName} → {r.TargetName}");
+        var preferences = context.RelevantPreferences.Items.Select(p => p.PreferenceText);
+        return string.Join("\n", facts.Concat(messages).Concat(entities).Concat(relationships).Concat(preferences));
+    }
+
     /// <summary>Probe native event support on the actual written store, with no vector/model retrieval.</summary>
     public async Task<EventDetailProbe> ProbeEventDetailsAsync(DateTimeOffset start, DateTimeOffset end,
         CancellationToken cancellationToken = default)

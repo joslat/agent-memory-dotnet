@@ -29,6 +29,7 @@ using Testcontainers.Neo4j;
 //   ... --scenario scenarios/identity-kinds/whos-who-v1.json --identity-validation --identity-writer [--legacy-comparison]
 //   ... --identity-kinds-score --report <report.json> --scenario <scenario.json> [--gold <gold.json>]   (no model: re-score)
 //   ... --identity-kinds-sessions <n>: the first n sessions only and the key's mentions in them (a trial; not comparable)
+//   ... --paired-namesake-filter: each question also recalled twice on the same store, NamesakeFilter off and on, scored alike
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
 //
@@ -48,6 +49,9 @@ if (identityValidation) Console.WriteLine(Arms.ConfirmPlacesAndThings
     ? "IBP-2: places and things may be confirmed by the adjudicator (--identity-confirm-places-things)."
     : "IBP-2: places and things are kept for review (the library's default).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
+// NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
+// and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.
+var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
 if(identityFullScenario && (!identityValidation || !identityWriter))
 {
     Console.Error.WriteLine("--identity-full-scenario requires --identity-validation --identity-writer.");
@@ -529,6 +533,30 @@ try
             }
         }
 
+        var paired = new Dictionary<string, object>();
+        if (pairedNamesakeFilter)
+            foreach (var graph in memories.OfType<GraphMemory>())
+            {
+                spans.Scope = log.Scope = $"ask {question.Id} {graph.Name} paired";
+                try
+                {
+                    var off = await graph.RecallItemsAsync(question.Text, namesakeFilter: false);
+                    var on = await graph.RecallItemsAsync(question.Text, namesakeFilter: true);
+                    paired[graph.Name] = new
+                    {
+                        off = new { needs = Checks.Needs(question, off), forbidden = Checks.Forbidden(question, off), tokens = Checks.Tokens(off) },
+                        on = new { needs = Checks.Needs(question, on), forbidden = Checks.Forbidden(question, on), tokens = Checks.Tokens(on) },
+                    };
+                    var lost = Checks.Needs(question, off).Count(n => n.Found) - Checks.Needs(question, on).Count(n => n.Found);
+                    var kept = Checks.Forbidden(question, off).Count(f => f.Found) - Checks.Forbidden(question, on).Count(f => f.Found);
+                    Console.WriteLine($"    paired {graph.Name}: the namesake filter drops {kept} namesake mention(s) and loses {lost} needed fact(s)");
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failures.Add($"paired {question.Id} {graph.Name}: {exception.Message}");
+                }
+            }
+
         // The line memories get exactly the room the budget arm's prompt took, so nobody wins by a bigger prompt.
         var budget = budgetFrom is not null && prompts.TryGetValue(budgetFrom, out var budgetPrompt) && budgetPrompt.Length > 0
             ? Checks.Tokens(budgetPrompt)
@@ -576,6 +604,7 @@ try
                 prompt,
                 explained = explained.GetValueOrDefault(memory.Name),
                 answer,
+                pairedNamesakeFilter = paired.GetValueOrDefault(memory.Name),
             });
         }
 
