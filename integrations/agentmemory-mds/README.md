@@ -1,6 +1,6 @@
 # agentmemory-mds
 
-This read-only adapter maps an authenticated MDS owner to an explicitly configured native owner. Supply a native JSON configuration through `AGENTMEMORY_CONFIG_JSON`. Use `profile: read_only`, `owner: {"mode":"per_request"}`, a Neo4j store, and an embedding endpoint. See the [native contract](../../native/CONTRACT.md).
+This read-only adapter maps an authenticated MDS owner to an explicitly configured native owner. Supply a native JSON configuration through `AGENTMEMORY_CONFIG_JSON`. Use `profile: read_only`, `owner: {"mode":"per_request"}`, a Neo4j store, and an embedding endpoint. See the [native contract](https://github.com/joslat/agent-memory-dotnet/blob/main/native/CONTRACT.md).
 
 Start a fresh private deployment with `agentmemory-mds setup` as shown below. It records the tenant, authentication middleware and owner mappings together. In `owners.json`, each entry in the `owners` array maps a unique `tenant`, `issuer` and `subject` tuple to a unique `native_id`.
 
@@ -10,7 +10,14 @@ A guest has no personal native lookup. Set the deployment's `prepare_timeout_ms`
 
 ## Setup in a fresh environment
 
-Install the hook-enabled speech host, the companion MDS build with the `providers add --deployment-policy` option, this wheel, and your deployment's authentication middleware into the same Python environment. Configure `AGENTMEMORY_CONFIG_JSON` in the environment used by both setup and the running service. Its `embedding.model`, `embedding.dimensions` and `embedding.endpoint.url` must describe the model used to index the store. The store operator provisions the schema and any test data separately.
+For version 0.1.0, use Python 3.11 or later on a platform supported by [agentmemory-native](https://pypi.org/project/agentmemory-native/). In the speech server's environment, run:
+
+```sh
+python -m pip install agentmemory-mds
+speech-mds providers describe agentmemory --json
+```
+
+The installation brings in `speech-mds` and the native reader. Install the [hook-enabled speech host](https://github.com/huggingface/speech-to-speech/pull/906) and your deployment's authentication middleware in that environment. Configure `AGENTMEMORY_CONFIG_JSON` in the environment used by both setup and the running service. Its `embedding.model`, `embedding.dimensions` and `embedding.endpoint.url` must describe the model used to index the store. The store operator provisions the schema and any test data separately.
 
 ```sh
 agentmemory-mds setup --owners owners.json --tenant museum --auth-distribution museum-auth --auth-entry staff --canary canary.json --warmup --json
