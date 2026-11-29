@@ -203,7 +203,8 @@ def test_model_identity_and_store_provenance_are_separate(monkeypatch):
     assert check["status"] == "pass" and check["store_model_provenance"] == "unverified"
 
 
-def test_preflight_failure_leaves_binding_untouched(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("host_installed", "expected_exit"), [(False, 2), (True, 1)])
+def test_preflight_failure_leaves_binding_untouched(tmp_path, monkeypatch, host_installed, expected_exit):
     from agentmemory_mds import cli
 
     binding = tmp_path / "binding.json"
@@ -221,9 +222,13 @@ def test_preflight_failure_leaves_binding_untouched(tmp_path, monkeypatch):
     owners = tmp_path / "owners.json"
     owners.write_text(json.dumps({"owners": [{"tenant": "t", "issuer": "i", "subject": "s", "native_id": "id"}]}))
 
+    probes = []
+
     async def offline(*args):
+        probes.append(True)
         return [{"name": "native", "status": "fail", "code": "native_open_failed"}]
 
+    monkeypatch.setattr(cli.mds, "validate_host", lambda: host_installed)
     monkeypatch.setattr(cli, "live_checks", offline)
     assert (
         cli.main(
@@ -239,8 +244,9 @@ def test_preflight_failure_leaves_binding_untouched(tmp_path, monkeypatch):
                 "fixture",
             ]
         )
-        == 1
+        == expected_exit
     )
+    assert len(probes) == int(host_installed)
     assert not binding.exists()
 
 
