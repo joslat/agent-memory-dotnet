@@ -261,20 +261,20 @@ public sealed class IdentityWriterReferenceTests
     }
 
     /// <summary>
-    /// IDENTITY-FIRSTNAME-NAMESAKES (the fourth paid check, 24 Nov: its three wrong merges were one problem): the turn names a
-    /// person by a first name two stored people share, and the writer writes it out as one of them's full name ("Inés lost
-    /// her first tooth" as "Inés Varela"). The turn's own words say nothing of which one: the writer's guess is kept for
-    /// review, a split rather than a merge.
+    /// ER-GUARD-PRUNE (29 Nov): the branch that held a writer's full name when the turn named the person only by a first name
+    /// another stored person holds (IDENTITY-FIRSTNAME-NAMESAKES) was wrong in 118 of its scored refusals across the stored
+    /// runs, and its 4 right ones ended in a wrong merge anyway. It is gone: the writer saw both and chose, and the checks
+    /// for a bare name another candidate holds and for a relation the turn gives still apply.
     /// </summary>
     [Fact]
-    public async Task A_first_name_the_writer_wrote_out_as_one_stored_person_s_full_name_is_not_confirmed_when_another_shares_it()
+    public async Task A_first_name_the_writer_wrote_out_as_one_stored_person_s_full_name_confirms_beside_a_namesake()
     {
         var decision = await Plan(new() { EntityId = "ines-varela", Quote = "Inés lost her first tooth" },
             [Candidate("ines-varela", "Inés Varela", "PERSON"), Candidate("ines", "Inés", "PERSON")], withModel: false, type: "PERSON",
             text: "Inés lost her first tooth yesterday.", name: "Inés Varela");
 
-        decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
-        decision.Diagnostics.Should().Contain("writer_reference_ambiguous");
+        decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        decision.Diagnostics.Should().NotContain("writer_reference_ambiguous");
     }
 
     [Fact]
@@ -334,16 +334,19 @@ public sealed class IdentityWriterReferenceTests
         IdentityRelationCue.InTurn(text, [name]).Should().Contain(relation);
 
     /// <summary>
-    /// ER-APPOSITION-GUARD (who's-who v4, statement 36): "Grace, the girl next door, babysits Ama" was put under the stored
-    /// office manager Grace Addo in 6 of 36 runs, and the two Graces merged in all six. An apposition with an article says
-    /// what the turn calls the person, as one with "my" does, and "next door" is a neighbour.
+    /// ER-GUARD-PRUNE (29 Nov): identity no longer reads an apposition with an article, or "next door" as a neighbour
+    /// (ER-APPOSITION-GUARD fired on one v4 statement only, in every stored run). Recall's namesake filter still does.
     /// </summary>
     [Theory]
     [InlineData("Grace, the girl next door, babysits Ama on Friday nights.", "Grace", "neighbor")]
     [InlineData("Hazel, the nurse educator on 4B, asked for a session.", "Hazel", "nurse")]
     [InlineData("Kwame, a teacher at the school, came to dinner.", "Kwame", "teacher")]
-    public void An_apposition_with_an_article_says_what_the_turn_calls_the_person(string text, string name, string relation) =>
-        IdentityRelationCue.InTurn(text, [name]).Should().Contain(relation);
+    public void An_apposition_with_an_article_is_read_by_recall_s_namesake_filter_only(string text, string name, string relation)
+    {
+        IdentityRelationCue.InTurn(text, [name]).Should().BeEmpty();
+        IdentityRelationCue.InText(text, [name]).Should().BeEmpty();
+        IdentityRelationCue.InTextForRecall(text, [name]).Should().Contain(relation);
+    }
 
     [Theory]
     [InlineData("Adwoa named him after Rocky, the boxing film, which she loves.", "Rocky")]
@@ -489,24 +492,7 @@ public sealed class IdentityWriterReferenceTests
         else found.Should().Contain(expected);
     }
 
-    /// <summary>
-    /// IDENTITY-THING-NAMESAKES (the sealed v4, 25 Nov, one run of three): the first mention of a second team, "our team is
-    /// also called the Eagles", was referred by the writer to the one Eagles stored and confirmed, and every later mention of
-    /// either team went to that one identity. The turn itself says the name is shared: the writer's guess is kept for review.
-    /// </summary>
-    [Theory]
-    [InlineData("On Saturdays I play football with my neighbours, and our team is also called the Eagles.")]
-    [InlineData("My cousin has a band that is also named the Eagles.")]
-    public async Task A_turn_that_says_the_name_is_also_another_things_does_not_confirm_the_writer_s_reference(string text)
-    {
-        var decision = await Plan(new() { EntityId = "team-a", Quote = "also" }, [Candidate("team-a", "the Eagles", "ORGANIZATION")],
-            type: "ORGANIZATION", text: text, name: "the Eagles");
-
-        decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
-        decision.Diagnostics.Should().Contain("writer_reference_namesake_cue");
-    }
-
-    /// <summary>The cue is the name's own: an alias given with "also called" still lets a supported reference confirm.</summary>
+    /// <summary>An alias given with "also called" lets a supported reference confirm.</summary>
     [Fact]
     public async Task An_alias_given_with_also_called_is_not_a_namesake_cue()
     {

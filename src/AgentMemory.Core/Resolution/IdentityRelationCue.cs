@@ -175,7 +175,7 @@ internal static class IdentityRelationCue
         .Where(w => w.Length >= 2 && char.IsUpper(w[0]))
         .Distinct(StringComparer.Ordinal).ToList();
 
-    /// <summary>ER-APPOSITION-GUARD: "the girl next door" is a neighbour.</summary>
+    /// <summary>"the girl next door" is a neighbour: read by recall's namesake filter only (ER-GUARD-PRUNE).</summary>
     private static readonly Regex NextDoor = new(@"\bnext[\s-]+door\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
 
@@ -183,7 +183,9 @@ internal static class IdentityRelationCue
     {
         var found = new HashSet<string>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(text)) return found;
-        text = NextDoor.Replace(text, "neighbour");
+        // ER-GUARD-PRUNE (29 Nov): identity no longer reads "next door" or an article apposition (ER-APPOSITION-GUARD fired
+        // on one v4 statement only); recall's namesake filter (NAMESAKE-FILTER-CUES) still does.
+        if (recall) text = NextDoor.Replace(text, "neighbour");
         var words = names.Where(n => !string.IsNullOrWhiteSpace(n))
             .SelectMany(n => Token.Matches(n).Select(m => m.Value))
             .Where(w => w.Length >= 2 && char.IsUpper(w[0]))
@@ -204,10 +206,9 @@ internal static class IdentityRelationCue
                 $@"\b{n}\s*\(\s*(?:my|our)\s+{two}",
                 // IDENTITY-HARD-CASES A2: an apposition or a list after the relation ("my mum, Marta", "my parents, Iker and Marta").
                 $@"\b(?:my|our)\s+(?<a>[\p{{L}}-]+)\s*,\s*{listed}{n}\b",
-                // ER-APPOSITION-GUARD (who's-who v4, statement 36): an apposition with an article says what the turn calls the
-                // person too ("Grace, the girl next door," "Hazel, the nurse educator on 4B,").
-                $@"\b{n}\s*,\s*(?:the|a|an)\s+{two}",
             };
+            // An apposition with an article says what the text calls the person ("Hazel, the nurse educator on 4B,").
+            if (recall) patterns.Add($@"\b{n}\s*,\s*(?:the|a|an)\s+{two}");
             if (describes)
                 patterns.AddRange(
                 [

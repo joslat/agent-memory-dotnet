@@ -54,20 +54,9 @@ internal static class IdentityWriterReference
         // IDENTITY-NICKNAME-SPLIT: a person the writer refers to under a short form ("Bea") comes under the stored name with
         // the short form as an alias; the turn names the alias, so its relation is read there too ("my niece Bea").
         var turnText = string.Join("\n", plan.Context.Sources.Where(fragment => roots.Contains(fragment.SourceId)).Select(fragment => fragment.Text));
-        // IDENTITY-FIRSTNAME-NAMESAKES (the fourth paid check, 24 Nov: its three wrong merges were one problem): the turn names the
-        // person only by words another stored person's name holds too, a first name two people share, and the writer wrote it out
-        // as one of them's full name ("Inés lost her first tooth" as "Inés Varela"). The turn says nothing of which one: the
-        // writer's guess is kept for review, a split rather than a merge. The full name, or a short form no other candidate
-        // holds, in the turn still decides.
-        if (NamedOnlyByShared(turnText, target, mention, plan.Candidates, result.RejectedEntityIds))
-            return Note("writer_reference_ambiguous");
-        // IDENTITY-THING-NAMESAKES (the sealed v4, 25 Nov, one run of three): "our team is also called the Eagles", the first
-        // mention of a second team, was referred by the writer to the one Eagles stored and confirmed, and every later mention
-        // of either team went to that identity. When the turn says something is also called the very name the writer matched,
-        // the name is shared, not the thing: the guess is kept for review, a split rather than a merge. An alias names
-        // something else ("the Eagles, also called the Birds"; "Roberto is also called Bob") and is no cue.
-        if (MemoryTripleCanonicalizer.CanonicalValue(mention.Name) == name && SaysAlsoCalled(turnText, mention.Name))
-            return Note("writer_reference_namesake_cue");
+        // ER-GUARD-PRUNE (29 Nov): the shared-first-name branch (IDENTITY-FIRSTNAME-NAMESAKES) and the "also called" cue
+        // (IDENTITY-THING-NAMESAKES) were removed: the first was wrong in 118 of its scored refusals and its right ones ended in a
+        // wrong merge anyway; the second fired on one v4 statement only.
         if (IdentityRelationCue.Disagree(IdentityRelationCue.InTurn(turnText, [mention.Name, target.Name, .. mention.Aliases]),
                 IdentityRelationCue.Known(targetCandidate!)))
             return Note("writer_reference_relation_conflict");
@@ -89,32 +78,5 @@ internal static class IdentityWriterReference
                 PendingEntityIds = [], CanAdjudicate = false, Reasons = reasons },
             Diagnostics = [.. plan.Diagnostics, "writer_reference_confirmed"], ContextualEvidence = evidence
         };
-    }
-
-    // Whether the turn says something "is (was, are, were) also called" or "also named" the name, whole: the predicate of a
-    // namesake ("a dog that is also called Rocky"). Case-insensitive; bounded, as the turn is the user's text.
-    private static bool SaysAlsoCalled(string turn, string name) =>
-        !string.IsNullOrWhiteSpace(name) && System.Text.RegularExpressions.Regex.IsMatch(turn,
-            @"\b(?:is|are|was|were)\s+also\s+(?:called|named)\s+" + System.Text.RegularExpressions.Regex.Escape(name.Trim()) + @"(?![\p{L}\p{N}])",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
-            TimeSpan.FromMilliseconds(100));
-
-    // Whether the turn names the target only by words another candidate of its type is also called by: the target's full name
-    // and the mention's short forms are looked for whole in the turn first; any of them no other candidate holds decides. With
-    // none there, the words of the target's name the turn does use are shared when another candidate's name holds them all. A
-    // turn that names neither (a pronoun the writer resolved) is left to the other checks.
-    private static bool NamedOnlyByShared(string turn, Entity target, ExtractedEntity mention, IReadOnlyList<IdentityCandidate> candidates,
-        IReadOnlyCollection<string> rejected)
-    {
-        var others = candidates.Where(candidate => candidate.Entity.EntityId != target.EntityId && !rejected.Contains(candidate.Entity.EntityId) &&
-            string.Equals(candidate.Entity.Type, target.Type, StringComparison.OrdinalIgnoreCase)).Select(candidate => candidate.Entity.Name).ToList();
-        if (others.Count == 0) return false;
-        static bool Called(string name, string words) =>
-            MemoryTripleCanonicalizer.CanonicalValue(name) == MemoryTripleCanonicalizer.CanonicalValue(words) || IdentityPolicy.HoldsName(name, words);
-        foreach (var form in mention.Aliases.Prepend(target.Name).Where(form => !string.IsNullOrWhiteSpace(form)))
-            if (IdentityPolicy.HoldsName(turn, form) && !others.Any(other => Called(other, form))) return false;
-        var spoken = target.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(word => IdentityPolicy.HoldsName(turn, word)).ToList();
-        return spoken.Count > 0 && others.Any(other => spoken.All(word => Called(other, word)));
     }
 }

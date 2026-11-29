@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Five identity guards removed** (ER-GUARD-PRUNE). An audit over 257 stored benchmark runs found that five guards fitted
+  their own case or refused more right joins than wrong ones:
+  - the writer contract's fuller-name refusal (a reference to a stored one-word name whose quote gives a fuller name);
+  - `writer_reference_ambiguous` for a turn that names the person only by words another candidate holds;
+  - the "also called" cue (`writer_reference_namesake_cue`);
+  - the place-and-thing owner check (`contextual_same_owner_conflict`);
+  - identity's reading of an apposition with an article, and of "next door" as a neighbour.
+  Recall's namesake filter still reads the apposition. The general cannot-link rules stay. Stored runs that carry
+  these diagnostics still read as before.
+
 - **Who's who, tier 1, as an open test** (IKB-open). `benchmarks/whos-who-tier1/` publishes the 134 scripted identity
   cases (14 kinds of things crossed with 10 situations) as `cases.json`, with a dependency-free Python scorer
   (`score.py`) any memory system can be judged by: for each mention, the identity it is stored under; each case right,

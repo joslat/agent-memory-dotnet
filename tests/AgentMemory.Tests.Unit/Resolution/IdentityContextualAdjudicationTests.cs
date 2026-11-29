@@ -141,29 +141,6 @@ public sealed class IdentityContextualAdjudicationTests
     }
 
     [Theory]
-    [InlineData("user's bicycle", "Kwame also lends out his old bicycle, so Ama borrowed it when ours had a flat tyre.")]
-    [InlineData("user's bicycle", "Kwame's bicycle is faster than ours.")]
-    [InlineData("user's bicycle", "We went to the market, and later Efua lent us her blue bicycle.")]
-    [InlineData("Ama's parents' bicycle", "Kwame also lends out his old bicycle, so we took it.")]
-    public async Task A_things_same_is_held_for_review_when_the_turn_gives_it_to_another_named_person(string candidate, string turn)
-    {
-        var result = await AdjudicateThing(candidate, turn);
-
-        result.Entity.EntityId.Should().Be("new");
-        result.Result.Decision.Should().Be(IdentityDecisionKind.Pending, "it stays for review");
-        result.Diagnostics.Should().Contain("contextual_same_owner_conflict");
-    }
-
-    [Fact]
-    public async Task A_places_same_is_held_for_review_when_the_turn_gives_it_to_another_named_person()
-    {
-        var result = await AdjudicateThing("user's shack at the beach", "We spent the weekend at Mensah's shack, near the lagoon.", "LOCATION");
-
-        result.Result.Decision.Should().Be(IdentityDecisionKind.Pending);
-        result.Diagnostics.Should().Contain("contextual_same_owner_conflict");
-    }
-
-    [Theory]
     [InlineData("Kwame's bicycle", "Kwame lent us his bicycle again.", null)] // the turn's owner is the candidate's
     [InlineData("the red bicycle", "Kwame rode his bicycle to school.", null)] // the candidate's name has no owner
     [InlineData("user's bicycle", "Then his bicycle broke, so Ama walked.", null)] // no named owner before "his"

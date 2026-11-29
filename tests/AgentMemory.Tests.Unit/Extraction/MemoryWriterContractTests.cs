@@ -205,49 +205,25 @@ public sealed class MemoryWriterContractTests : IDisposable
     }
 
     /// <summary>
-    /// ER-FULLER-NAME-GUARD (who's-who v4, 40 stored runs: 3 such references, all wrong merges): "Our structural engineer on
-    /// the clinic is Esi Quarcoo" was referred to the stored friend "Esi". The turn names the person in full, with a name word
-    /// the stored person is not known by, and says nothing of a rename: someone else. The entity and its facts keep the
-    /// turn's fuller name, and nothing is asked again.
+    /// ER-GUARD-PRUNE (29 Nov): the fuller-name guard refused 7 references in the audit's stored runs and 4 were wrong, all
+    /// four on v6: a person first stored by one name and later named in full. A reference to a stored one-word name whose
+    /// quote gives that name in full stands; the writer saw the stored person and the turn together.
     /// </summary>
     [Fact]
-    public async Task A_person_the_turn_names_in_full_is_not_referred_to_a_stored_namesake_known_by_the_first_name_alone()
+    public async Task A_reference_whose_quote_gives_a_stored_one_word_name_in_full_stands()
     {
-        ShowStored("stored-1", "Esi", "PERSON");
-        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Esi (PERSON)","quote":"Esi Quarcoo","ref":"E1"},{"op":"add","kind":"fact","text":"Esi | is | the structural engineer on the clinic","quote":"Our structural engineer on the clinic is Esi Quarcoo"}]}""");
+        ShowStored("stored-1", "Mireille", "PERSON");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Mireille (PERSON)","quote":"Mireille Okafor","ref":"E1"},{"op":"add","kind":"fact","text":"Mireille | called back about | the lease","quote":"Mireille Okafor called back about the lease"}]}""");
 
-        var result = await Write("Our structural engineer on the clinic is Esi Quarcoo, and she is very strict about the steel.");
+        var result = await Write("Mireille Okafor called back about the lease, and she will send the papers tomorrow.");
 
-        _calls.Should().ContainSingle("the refusal is deterministic: no correction call");
-        var entity = result.Entities.Should().ContainSingle().Which;
-        entity.Name.Should().Be("Esi Quarcoo");
-        entity.Reference.Should().BeNull();
-        result.Facts.Should().ContainSingle().Which.Subject.Should().Be("Esi Quarcoo");
+        _calls.Should().ContainSingle("nothing is refused, so nothing is asked again");
+        result.Entities.Should().ContainSingle().Which.Reference!.EntityId.Should().Be("stored-1");
+        result.Facts.Should().ContainSingle().Which.Subject.Should().Be("Mireille");
     }
 
-    /// <summary>
-    /// ER-FULLER-NAME-GUARD, second design (the first design's harm check, v4 run 4, statement 122): "My brother Kofi is in
-    /// Accra for a job interview, and he finally met Kofi Fitter at our Saturday game". The writer referred "Kofi", quoting
-    /// "My brother Kofi is in Accra", to the stored brother, which was right. The first design read the whole turn, refused
-    /// it for the "Kofi Fitter" said elsewhere, and moved the brother's fact to Kofi Fitter. Only the reference's own quote
-    /// counts, and only operations whose own quote says the fuller name are renamed.
-    /// </summary>
-    [Fact]
-    public async Task A_fuller_name_said_elsewhere_in_the_turn_leaves_a_reference_whose_quote_says_only_the_stored_name()
-    {
-        ShowStored("stored-1", "Kofi", "PERSON");
-        _replies.Enqueue("""{"ops":[{"op":"add","kind":"fact","text":"Kofi | is in Accra for | a job interview","quote":"My brother Kofi is in Accra for a job interview"},{"op":"add","kind":"entity","text":"Kofi (PERSON)","quote":"My brother Kofi is in Accra","ref":"E1"},{"op":"add","kind":"entity","text":"Kofi Fitter (PERSON)","quote":"he finally met Kofi Fitter"}]}""");
-
-        var result = await Write("My brother Kofi is in Accra for a job interview, and he finally met Kofi Fitter at our Saturday game.");
-
-        result.Entities.Single(e => e.Name == "Kofi").Reference!.EntityId.Should().Be("stored-1");
-        result.Facts.Should().ContainSingle().Which.Subject.Should().Be("Kofi", "the brother's fact stays his");
-    }
-
-    /// <summary>
-    /// ER-FULLER-NAME-GUARD: a fuller name the stored person is already known by, a turn that says only the stored name, or a
-    /// rename in the turn leaves the reference as it was.
-    /// </summary>
+    /// <summary>A fuller name the stored person is already known by, a turn that says only the stored name, or a rename leaves
+    /// the reference as it was.</summary>
     [Theory]
     [InlineData("Esi Quarcoo sent the steel schedule today.", "Esi Quarcoo")]
     [InlineData("Esi sent the steel schedule today.", null)]
@@ -1176,38 +1152,6 @@ public sealed class MemoryWriterContractTests : IDisposable
         await Write("Vale and I presented Atlas to the client.", eventIdentities: false);
 
         await _entities.DidNotReceiveWithAnyArgs().FindLiveBySeenNameAsync(default!, default!, default, default);
-    }
-
-    /// <summary>
-    /// ER-APPOSITION-GUARD (who's-who v4, statement 36, 6 of 36 stored runs): shown the stored office manager "Grace Addo",
-    /// the writer put "Grace, the girl next door, babysits Ama" under her name, and the next turn named the girl "Grace
-    /// Addo" too, so the two Graces merged. The apposition calls her a neighbour, which the office manager is not known as:
-    /// the facts keep the message's own name.
-    /// </summary>
-    [Fact]
-    public async Task Facts_the_message_gives_a_namesake_described_in_apposition_keep_the_message_s_name()
-    {
-        var manager = new Entity
-        {
-            EntityId = "identity-observation-grace-addo", Name = "Grace Addo", Type = "PERSON", OwnerId = "bruna", Confidence = 1,
-            SourceMessageIds = ["m-manager"], CreatedAtUtc = DateTimeOffset.UnixEpoch,
-        };
-        _messages.GetByIdAsync("m-manager", Arg.Any<CancellationToken>()).Returns(new Message
-        {
-            MessageId = "m-manager", ConversationId = "c", SessionId = "s", Role = "user",
-            Content = "Grace Addo, our office manager, sends out the invoices and keeps the whole place running.",
-            TimestampUtc = DateTimeOffset.UnixEpoch,
-        });
-        ShowStoredEntities(manager);
-        _replies.Enqueue("""
-            {"ops":[
-              {"op":"add","kind":"fact","text":"Grace Addo | babysits | Ama on Friday nights","quote":"babysits Ama on Friday nights","ref":null}
-            ]}
-            """);
-
-        var result = await Write("Grace, the girl next door, babysits Ama on Friday nights when Adwoa has an event.");
-
-        result.Facts.Should().ContainSingle().Which.Subject.Should().Be("Grace", "the girl next door is not the office manager");
     }
 
     // ── IDENTITY-FACT-NAME-GUARD (the fifth paid check, cover5-2 and cover5-4 statement 13: the writer answered only facts,

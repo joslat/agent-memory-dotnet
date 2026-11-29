@@ -303,7 +303,7 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
     /// <summary>
     /// IDENTITY-FIRSTNAME-NAMESAKES against the real lookup: the writer wrote a first name out as one stored person's full name.
     /// The lookup for that full name must bring the stored person called by the first name alone among the candidates, or the
-    /// writer-reference check (it reads the candidates, no I/O) could not see that the turn's words name two people.
+    /// namesake checks (they read the candidates, no I/O) could not see that the turn's words name two people.
     /// </summary>
     [Fact]
     public async Task A_full_name_s_candidates_include_the_stored_person_called_by_its_first_name_alone()
