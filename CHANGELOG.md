@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A doctor for hosts** (TOOL-doctor). `IMemoryDoctor.CheckAsync` (Neo4j) runs one read-only check of a host's own
+  memory and `agentmemory doctor [--owner <id>] [--samples <n>]` prints it, each finding with its fix: the database
+  round trip (median and 95th percentile of a one-statement read, and a warning when the store is more than 25 ms
+  away), what each leg of memory runs at, three configuration traps in the host's own options (evidence-based
+  identity with nothing that can confirm a repeat, recall waiting for its read note, no idle-connection check), and
+  store health (the integrity rules, open identity proposals, and entities whose creation time is still stored as text,
+  with the one-off conversion from the Upgrading note below). A check that cannot run says why; an unreachable
+  database is the only reason the rest is skipped. It writes nothing. The command reads its own configuration's
+  traps; a host checks its own by resolving `IMemoryDoctor`.
+
 - **Open identity proposals can be settled once they gather evidence** (IBP-6). The new `IIdentityProposalSettler`
   runs one pass over an owner's review queue, within a budget of identity adjudicator calls (1 to 64 a pass, continued
   with `AfterDecisionId`). It skips what a review touched, plans each observation again with the write path's rules,

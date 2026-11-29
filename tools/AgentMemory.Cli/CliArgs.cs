@@ -180,6 +180,10 @@ public static class CliHelp
               integrity [--owner <id>]
                                      Check the store's integrity rules (no edge across owners, closed facts
                                      have successors, ordered validity windows, sources). Read-only.
+              doctor [--owner <id>] [--samples <n>]
+                                     The database round trip, what each leg of memory runs at, traps in
+                                     this command's configuration, and store health, each with its fix.
+                                     Read-only. A host runs IMemoryDoctor to check its own options.
               routing-score --set <file> [--split <dev|heldout|all>] [--policy <today|everything|rules>] [--misses]
                                      Score a routing policy on a frozen routing set: which memory kinds
                                      it reads against the kinds that hold each answer. No store, no model.

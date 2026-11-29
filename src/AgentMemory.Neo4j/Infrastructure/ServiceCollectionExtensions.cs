@@ -175,6 +175,10 @@ public static class ServiceCollectionExtensions
         // G6 (40.50). Store integrity rules; read-only.
         services.TryAddTransient<IMemoryIntegrityService, Neo4jMemoryIntegrityService>();
 
+        // TOOL-doctor: one read-only check of this host's memory (the round trip, what runs, traps in these options, store health).
+        services.TryAddScoped<IMemoryDoctorStore, Neo4jMemoryDoctorStore>();
+        services.TryAddScoped<IMemoryDoctor, Neo4jMemoryDoctor>();
+
         // G3 (40.47). Erase, export and import an owner's data. Scoped: it writes through the scoped repositories.
         services.TryAddScoped<IMemoryOwnerDataService, Neo4jMemoryOwnerDataService>();
         services.TryAddScoped<Neo4jConversationOwnerBackfill>();
