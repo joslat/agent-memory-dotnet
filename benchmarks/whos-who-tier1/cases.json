@@ -1,0 +1,6382 @@
+{
+  "name": "whos-who-tier1",
+  "version": 1,
+  "license": "MIT",
+  "about": "Who's who, tier 1: 14 kinds of things crossed with 10 situations, 134 short scripted conversations. Each mention gives its name, its type and the real thing it is about (thing 100 and above is unrelated filler, not scored). A system reads each case's turns in order and reports the identity each mention is stored under.",
+  "kinds": [
+    {
+      "id": "person",
+      "name": "Valentina",
+      "type": "PERSON",
+      "otherType": "PERSON"
+    },
+    {
+      "id": "event",
+      "name": "Marta's wedding",
+      "type": "EVENT",
+      "otherType": "EVENT"
+    },
+    {
+      "id": "company",
+      "name": "Acme",
+      "type": "ORGANIZATION",
+      "otherType": "LOCATION"
+    },
+    {
+      "id": "team",
+      "name": "platform team",
+      "type": "ORGANIZATION",
+      "otherType": "OBJECT"
+    },
+    {
+      "id": "brand",
+      "name": "Patagonia",
+      "type": "ORGANIZATION",
+      "otherType": "OBJECT"
+    },
+    {
+      "id": "pet",
+      "name": "Luna",
+      "type": "OBJECT",
+      "otherType": "PERSON"
+    },
+    {
+      "id": "venue",
+      "name": "Café Tortoni",
+      "type": "LOCATION",
+      "otherType": "ORGANIZATION"
+    },
+    {
+      "id": "town",
+      "name": "Córdoba",
+      "type": "LOCATION",
+      "otherType": "LOCATION"
+    },
+    {
+      "id": "home",
+      "name": "lake house",
+      "type": "LOCATION",
+      "otherType": "OBJECT"
+    },
+    {
+      "id": "product",
+      "name": "Kindle",
+      "type": "OBJECT",
+      "otherType": "ORGANIZATION"
+    },
+    {
+      "id": "vehicle",
+      "name": "Corolla",
+      "type": "OBJECT",
+      "otherType": "OBJECT"
+    },
+    {
+      "id": "work",
+      "name": "Dune",
+      "type": "OBJECT",
+      "otherType": "EVENT"
+    },
+    {
+      "id": "project",
+      "name": "Atlas",
+      "type": "OBJECT",
+      "otherType": "EVENT"
+    },
+    {
+      "id": "document",
+      "name": "Q3 report",
+      "type": "OBJECT",
+      "otherType": "OBJECT"
+    }
+  ],
+  "situations": [
+    {
+      "id": "S01-again",
+      "what": "The same thing named in three turns"
+    },
+    {
+      "id": "S02-later",
+      "what": "Named again after six unrelated turns"
+    },
+    {
+      "id": "S03-session",
+      "what": "Named again in another session a week later"
+    },
+    {
+      "id": "S04-namesake",
+      "what": "Two different things with the same name"
+    },
+    {
+      "id": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again"
+    },
+    {
+      "id": "S06-type",
+      "what": "The same thing given another type in the second turn"
+    },
+    {
+      "id": "S07-person-namesake",
+      "what": "The thing, and a person with the same name"
+    },
+    {
+      "id": "S08-order",
+      "what": "The turns of S05 in another order"
+    },
+    {
+      "id": "S09-one-turn",
+      "what": "Named twice inside one turn"
+    },
+    {
+      "id": "S10-times",
+      "what": "The turns of S01 stored with times running backwards"
+    }
+  ],
+  "cases": [
+    {
+      "id": "person.S01-again",
+      "kind": "person",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My colleague Valentina joined the platform team.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Valentina is leading the migration.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Valentina moved to Madrid.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "person.S02-later",
+      "kind": "person",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My colleague Valentina joined the platform team.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "Valentina is leading the migration.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "person.S03-session",
+      "kind": "person",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My colleague Valentina joined the platform team.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Valentina is leading the migration.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "person.S04-namesake",
+      "kind": "person",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My colleague Valentina joined the platform team.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My niece Valentina started school this year.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "person.S05-namesake-again",
+      "kind": "person",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My colleague Valentina joined the platform team.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My niece Valentina started school this year.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Valentina is leading the migration.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "person.S08-order",
+      "kind": "person",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My niece Valentina started school this year.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "My colleague Valentina joined the platform team.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Valentina is leading the migration.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "person.S09-one-turn",
+      "kind": "person",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My colleague Valentina joined the platform team. Valentina is leading the migration.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            },
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "person.S10-times",
+      "kind": "person",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My colleague Valentina joined the platform team.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Valentina is leading the migration.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Valentina moved to Madrid.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Valentina",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event.S01-again",
+      "kind": "event",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Marta's wedding is on 14 March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Marta's wedding will be in Bariloche.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I am the best man at Marta's wedding.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event.S02-later",
+      "kind": "event",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Marta's wedding is on 14 March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "Marta's wedding will be in Bariloche.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event.S03-session",
+      "kind": "event",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Marta's wedding is on 14 March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Marta's wedding will be in Bariloche.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event.S04-namesake",
+      "kind": "event",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Marta's wedding is on 14 March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My cousin is another Marta, and Marta's wedding is in June in Mendoza.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event.S05-namesake-again",
+      "kind": "event",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "Marta's wedding is on 14 March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My cousin is another Marta, and Marta's wedding is in June in Mendoza.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Marta's wedding will be in Bariloche.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event.S07-person-namesake",
+      "kind": "event",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Marta's wedding is on 14 March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Marta's wedding from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event.S08-order",
+      "kind": "event",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My cousin is another Marta, and Marta's wedding is in June in Mendoza.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Marta's wedding is on 14 March.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Marta's wedding will be in Bariloche.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event.S09-one-turn",
+      "kind": "event",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Marta's wedding is on 14 March. Marta's wedding will be in Bariloche.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            },
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event.S10-times",
+      "kind": "event",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Marta's wedding is on 14 March.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Marta's wedding will be in Bariloche.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I am the best man at Marta's wedding.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Marta's wedding",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S01-again",
+      "kind": "company",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I started at Acme in March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Acme is moving its office.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Acme pays on the 25th.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S02-later",
+      "kind": "company",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I started at Acme in March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "Acme is moving its office.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S03-session",
+      "kind": "company",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I started at Acme in March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Acme is moving its office.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S04-namesake",
+      "kind": "company",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I started at Acme in March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My brother's gym is also called Acme.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S05-namesake-again",
+      "kind": "company",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "I started at Acme in March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My brother's gym is also called Acme.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Acme is moving its office.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S06-type",
+      "kind": "company",
+      "situation": "S06-type",
+      "what": "The same thing given another type in the second turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I started at Acme in March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Acme is moving its office.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Acme pays on the 25th.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S07-person-namesake",
+      "kind": "company",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I started at Acme in March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Acme from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S08-order",
+      "kind": "company",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My brother's gym is also called Acme.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "I started at Acme in March.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Acme is moving its office.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S09-one-turn",
+      "kind": "company",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I started at Acme in March. Acme is moving its office.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            },
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "company.S10-times",
+      "kind": "company",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I started at Acme in March.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Acme is moving its office.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Acme pays on the 25th.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Acme",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S01-again",
+      "kind": "team",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "The platform team ships on Thursdays.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The platform team owns the billing service.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The platform team is hiring.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S02-later",
+      "kind": "team",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "The platform team ships on Thursdays.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "The platform team owns the billing service.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S03-session",
+      "kind": "team",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "The platform team ships on Thursdays.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The platform team owns the billing service.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S04-namesake",
+      "kind": "team",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "The platform team ships on Thursdays.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "At my old job the platform team ran the data centre.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S05-namesake-again",
+      "kind": "team",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "The platform team ships on Thursdays.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "At my old job the platform team ran the data centre.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "The platform team owns the billing service.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S06-type",
+      "kind": "team",
+      "situation": "S06-type",
+      "what": "The same thing given another type in the second turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "The platform team ships on Thursdays.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The platform team owns the billing service.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The platform team is hiring.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S07-person-namesake",
+      "kind": "team",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "The platform team ships on Thursdays.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "platform team from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S08-order",
+      "kind": "team",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "At my old job the platform team ran the data centre.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "The platform team ships on Thursdays.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The platform team owns the billing service.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S09-one-turn",
+      "kind": "team",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "The platform team ships on Thursdays. The platform team owns the billing service.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            },
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team.S10-times",
+      "kind": "team",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "The platform team ships on Thursdays.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The platform team owns the billing service.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The platform team is hiring.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "platform team",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S01-again",
+      "kind": "brand",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I only buy jackets from Patagonia.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia repairs its clothes for free.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia opened a store downtown.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S02-later",
+      "kind": "brand",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I only buy jackets from Patagonia.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "Patagonia repairs its clothes for free.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S03-session",
+      "kind": "brand",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I only buy jackets from Patagonia.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia repairs its clothes for free.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S04-namesake",
+      "kind": "brand",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I only buy jackets from Patagonia.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia is also the name of my cousin's bakery.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S05-namesake-again",
+      "kind": "brand",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "I only buy jackets from Patagonia.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia is also the name of my cousin's bakery.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Patagonia repairs its clothes for free.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S06-type",
+      "kind": "brand",
+      "situation": "S06-type",
+      "what": "The same thing given another type in the second turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I only buy jackets from Patagonia.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia repairs its clothes for free.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia opened a store downtown.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S07-person-namesake",
+      "kind": "brand",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I only buy jackets from Patagonia.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S08-order",
+      "kind": "brand",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "Patagonia is also the name of my cousin's bakery.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "I only buy jackets from Patagonia.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia repairs its clothes for free.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S09-one-turn",
+      "kind": "brand",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I only buy jackets from Patagonia. Patagonia repairs its clothes for free.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            },
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "brand.S10-times",
+      "kind": "brand",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I only buy jackets from Patagonia.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia repairs its clothes for free.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Patagonia opened a store downtown.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Patagonia",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S01-again",
+      "kind": "pet",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My dog Luna is a border collie.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Luna is four years old.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Luna had knee surgery in May.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S02-later",
+      "kind": "pet",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My dog Luna is a border collie.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "Luna is four years old.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S03-session",
+      "kind": "pet",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My dog Luna is a border collie.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Luna is four years old.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S04-namesake",
+      "kind": "pet",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My dog Luna is a border collie.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My sister's cat is also called Luna, a grey Persian.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S05-namesake-again",
+      "kind": "pet",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My dog Luna is a border collie.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My sister's cat is also called Luna, a grey Persian.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Luna is four years old.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S06-type",
+      "kind": "pet",
+      "situation": "S06-type",
+      "what": "The same thing given another type in the second turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My dog Luna is a border collie.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Luna is four years old.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "PERSON",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Luna had knee surgery in May.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S07-person-namesake",
+      "kind": "pet",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My dog Luna is a border collie.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Luna from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S08-order",
+      "kind": "pet",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My sister's cat is also called Luna, a grey Persian.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "My dog Luna is a border collie.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Luna is four years old.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S09-one-turn",
+      "kind": "pet",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My dog Luna is a border collie. Luna is four years old.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            },
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pet.S10-times",
+      "kind": "pet",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My dog Luna is a border collie.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Luna is four years old.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Luna had knee surgery in May.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Luna",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S01-again",
+      "kind": "venue",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We met at Café Tortoni.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni closes at midnight.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni has live tango on Fridays.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S02-later",
+      "kind": "venue",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We met at Café Tortoni.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni closes at midnight.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S03-session",
+      "kind": "venue",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We met at Café Tortoni.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni closes at midnight.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S04-namesake",
+      "kind": "venue",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We met at Café Tortoni.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "There is another Café Tortoni in Rosario, much smaller.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S05-namesake-again",
+      "kind": "venue",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "We met at Café Tortoni.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "There is another Café Tortoni in Rosario, much smaller.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni closes at midnight.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S06-type",
+      "kind": "venue",
+      "situation": "S06-type",
+      "what": "The same thing given another type in the second turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We met at Café Tortoni.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni closes at midnight.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni has live tango on Fridays.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S07-person-namesake",
+      "kind": "venue",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We met at Café Tortoni.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S08-order",
+      "kind": "venue",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "There is another Café Tortoni in Rosario, much smaller.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "We met at Café Tortoni.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni closes at midnight.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S09-one-turn",
+      "kind": "venue",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We met at Café Tortoni. Café Tortoni closes at midnight.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            },
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "venue.S10-times",
+      "kind": "venue",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We met at Café Tortoni.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni closes at midnight.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Café Tortoni has live tango on Fridays.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Café Tortoni",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "town.S01-again",
+      "kind": "town",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We are going to Córdoba in July.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Córdoba is hot in summer.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My parents live near Córdoba.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "town.S02-later",
+      "kind": "town",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We are going to Córdoba in July.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "Córdoba is hot in summer.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "town.S03-session",
+      "kind": "town",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We are going to Córdoba in July.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Córdoba is hot in summer.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "town.S04-namesake",
+      "kind": "town",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We are going to Córdoba in July.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Córdoba in Spain has the famous mosque.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "town.S05-namesake-again",
+      "kind": "town",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "We are going to Córdoba in July.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Córdoba in Spain has the famous mosque.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Córdoba is hot in summer.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "town.S07-person-namesake",
+      "kind": "town",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We are going to Córdoba in July.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Córdoba from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "town.S08-order",
+      "kind": "town",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "Córdoba in Spain has the famous mosque.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "We are going to Córdoba in July.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Córdoba is hot in summer.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "town.S09-one-turn",
+      "kind": "town",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We are going to Córdoba in July. Córdoba is hot in summer.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            },
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "town.S10-times",
+      "kind": "town",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We are going to Córdoba in July.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Córdoba is hot in summer.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My parents live near Córdoba.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Córdoba",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S01-again",
+      "kind": "home",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We bought the lake house in 2019.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The lake house needs a new roof.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The lake house has three bedrooms.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S02-later",
+      "kind": "home",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We bought the lake house in 2019.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "The lake house needs a new roof.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S03-session",
+      "kind": "home",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We bought the lake house in 2019.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The lake house needs a new roof.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S04-namesake",
+      "kind": "home",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We bought the lake house in 2019.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My uncle has a lake house too, on another lake.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S05-namesake-again",
+      "kind": "home",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "We bought the lake house in 2019.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My uncle has a lake house too, on another lake.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "The lake house needs a new roof.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S06-type",
+      "kind": "home",
+      "situation": "S06-type",
+      "what": "The same thing given another type in the second turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We bought the lake house in 2019.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The lake house needs a new roof.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The lake house has three bedrooms.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S07-person-namesake",
+      "kind": "home",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We bought the lake house in 2019.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "lake house from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S08-order",
+      "kind": "home",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My uncle has a lake house too, on another lake.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "We bought the lake house in 2019.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The lake house needs a new roof.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S09-one-turn",
+      "kind": "home",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We bought the lake house in 2019. The lake house needs a new roof.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            },
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home.S10-times",
+      "kind": "home",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "We bought the lake house in 2019.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The lake house needs a new roof.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The lake house has three bedrooms.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "lake house",
+              "type": "LOCATION",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S01-again",
+      "kind": "product",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I bought a Kindle.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Kindle battery lasts weeks.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I lost the Kindle on the train.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S02-later",
+      "kind": "product",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I bought a Kindle.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "The Kindle battery lasts weeks.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S03-session",
+      "kind": "product",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I bought a Kindle.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Kindle battery lasts weeks.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S04-namesake",
+      "kind": "product",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I bought a Kindle.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My mother has her own Kindle, an older one.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S05-namesake-again",
+      "kind": "product",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "I bought a Kindle.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My mother has her own Kindle, an older one.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "The Kindle battery lasts weeks.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S06-type",
+      "kind": "product",
+      "situation": "S06-type",
+      "what": "The same thing given another type in the second turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I bought a Kindle.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Kindle battery lasts weeks.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "ORGANIZATION",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I lost the Kindle on the train.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S07-person-namesake",
+      "kind": "product",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I bought a Kindle.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Kindle from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S08-order",
+      "kind": "product",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My mother has her own Kindle, an older one.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "I bought a Kindle.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Kindle battery lasts weeks.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S09-one-turn",
+      "kind": "product",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I bought a Kindle. The Kindle battery lasts weeks.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            },
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product.S10-times",
+      "kind": "product",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I bought a Kindle.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Kindle battery lasts weeks.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I lost the Kindle on the train.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Kindle",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle.S01-again",
+      "kind": "vehicle",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My Corolla needs new tyres.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Corolla passed its inspection.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I park the Corolla on the street.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle.S02-later",
+      "kind": "vehicle",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My Corolla needs new tyres.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "The Corolla passed its inspection.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle.S03-session",
+      "kind": "vehicle",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My Corolla needs new tyres.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Corolla passed its inspection.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle.S04-namesake",
+      "kind": "vehicle",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My Corolla needs new tyres.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My neighbour's Corolla was stolen.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle.S05-namesake-again",
+      "kind": "vehicle",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My Corolla needs new tyres.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "My neighbour's Corolla was stolen.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "The Corolla passed its inspection.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle.S07-person-namesake",
+      "kind": "vehicle",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My Corolla needs new tyres.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Corolla from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle.S08-order",
+      "kind": "vehicle",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "My neighbour's Corolla was stolen.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "My Corolla needs new tyres.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Corolla passed its inspection.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle.S09-one-turn",
+      "kind": "vehicle",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My Corolla needs new tyres. The Corolla passed its inspection.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            },
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle.S10-times",
+      "kind": "vehicle",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "My Corolla needs new tyres.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Corolla passed its inspection.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I park the Corolla on the street.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Corolla",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S01-again",
+      "kind": "work",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am reading Dune.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Dune has six sequels.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I lent Dune to Marco.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S02-later",
+      "kind": "work",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am reading Dune.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "Dune has six sequels.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S03-session",
+      "kind": "work",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am reading Dune.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Dune has six sequels.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S04-namesake",
+      "kind": "work",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am reading Dune.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "We watched Dune at the cinema, the new film.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S05-namesake-again",
+      "kind": "work",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "I am reading Dune.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "We watched Dune at the cinema, the new film.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Dune has six sequels.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S06-type",
+      "kind": "work",
+      "situation": "S06-type",
+      "what": "The same thing given another type in the second turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am reading Dune.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Dune has six sequels.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I lent Dune to Marco.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S07-person-namesake",
+      "kind": "work",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am reading Dune.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Dune from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S08-order",
+      "kind": "work",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "We watched Dune at the cinema, the new film.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "I am reading Dune.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Dune has six sequels.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S09-one-turn",
+      "kind": "work",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am reading Dune. Dune has six sequels.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            },
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "work.S10-times",
+      "kind": "work",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am reading Dune.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Dune has six sequels.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "I lent Dune to Marco.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Dune",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S01-again",
+      "kind": "project",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Atlas is our migration project.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Atlas is two weeks late.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Atlas goes live in March.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S02-later",
+      "kind": "project",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Atlas is our migration project.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "Atlas is two weeks late.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S03-session",
+      "kind": "project",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Atlas is our migration project.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Atlas is two weeks late.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S04-namesake",
+      "kind": "project",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Atlas is our migration project.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "At home, Atlas is what we call the kitchen renovation.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S05-namesake-again",
+      "kind": "project",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "Atlas is our migration project.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "At home, Atlas is what we call the kitchen renovation.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Atlas is two weeks late.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S06-type",
+      "kind": "project",
+      "situation": "S06-type",
+      "what": "The same thing given another type in the second turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Atlas is our migration project.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Atlas is two weeks late.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "EVENT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Atlas goes live in March.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S07-person-namesake",
+      "kind": "project",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Atlas is our migration project.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Atlas from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S08-order",
+      "kind": "project",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "At home, Atlas is what we call the kitchen renovation.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "Atlas is our migration project.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Atlas is two weeks late.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S09-one-turn",
+      "kind": "project",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Atlas is our migration project. Atlas is two weeks late.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            },
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project.S10-times",
+      "kind": "project",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "Atlas is our migration project.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Atlas is two weeks late.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Atlas goes live in March.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Atlas",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document.S01-again",
+      "kind": "document",
+      "situation": "S01-again",
+      "what": "The same thing named in three turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am writing the Q3 report.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Q3 report is due Friday.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Q3 report has forty pages.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document.S02-later",
+      "kind": "document",
+      "situation": "S02-later",
+      "what": "Named again after six unrelated turns",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am writing the Q3 report.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 1: the invoice batch 1 was archived.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "invoice batch 1",
+              "type": "OBJECT",
+              "thing": 101
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 2: the invoice batch 2 was archived.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "invoice batch 2",
+              "type": "OBJECT",
+              "thing": 102
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 3: the invoice batch 3 was archived.",
+          "session": "s1",
+          "atSeconds": 180,
+          "mentions": [
+            {
+              "name": "invoice batch 3",
+              "type": "OBJECT",
+              "thing": 103
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 4: the invoice batch 4 was archived.",
+          "session": "s1",
+          "atSeconds": 240,
+          "mentions": [
+            {
+              "name": "invoice batch 4",
+              "type": "OBJECT",
+              "thing": 104
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 5: the invoice batch 5 was archived.",
+          "session": "s1",
+          "atSeconds": 300,
+          "mentions": [
+            {
+              "name": "invoice batch 5",
+              "type": "OBJECT",
+              "thing": 105
+            }
+          ]
+        },
+        {
+          "text": "Unrelated note 6: the invoice batch 6 was archived.",
+          "session": "s1",
+          "atSeconds": 360,
+          "mentions": [
+            {
+              "name": "invoice batch 6",
+              "type": "OBJECT",
+              "thing": 106
+            }
+          ]
+        },
+        {
+          "text": "The Q3 report is due Friday.",
+          "session": "s1",
+          "atSeconds": 420,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document.S03-session",
+      "kind": "document",
+      "situation": "S03-session",
+      "what": "Named again in another session a week later",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am writing the Q3 report.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Q3 report is due Friday.",
+          "session": "s2",
+          "atSeconds": 604800,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document.S04-namesake",
+      "kind": "document",
+      "situation": "S04-namesake",
+      "what": "Two different things with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am writing the Q3 report.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Finance has its own Q3 report, a separate one.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document.S05-namesake-again",
+      "kind": "document",
+      "situation": "S05-namesake-again",
+      "what": "Two namesakes, then the first one again",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "I am writing the Q3 report.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Finance has its own Q3 report, a separate one.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "The Q3 report is due Friday.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document.S07-person-namesake",
+      "kind": "document",
+      "situation": "S07-person-namesake",
+      "what": "The thing, and a person with the same name",
+      "realThings": 2,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am writing the Q3 report.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "Q3 report from accounting approved the budget.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "PERSON",
+              "thing": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document.S08-order",
+      "kind": "document",
+      "situation": "S08-order",
+      "what": "The turns of S05 in another order",
+      "realThings": 2,
+      "lastMustJoinThing": 0,
+      "turns": [
+        {
+          "text": "Finance has its own Q3 report, a separate one.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 1
+            }
+          ]
+        },
+        {
+          "text": "I am writing the Q3 report.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Q3 report is due Friday.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document.S09-one-turn",
+      "kind": "document",
+      "situation": "S09-one-turn",
+      "what": "Named twice inside one turn",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am writing the Q3 report. The Q3 report is due Friday.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            },
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document.S10-times",
+      "kind": "document",
+      "situation": "S10-times",
+      "what": "The turns of S01 stored with times running backwards",
+      "realThings": 1,
+      "lastMustJoinThing": null,
+      "turns": [
+        {
+          "text": "I am writing the Q3 report.",
+          "session": "s1",
+          "atSeconds": 120,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Q3 report is due Friday.",
+          "session": "s1",
+          "atSeconds": 60,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        },
+        {
+          "text": "The Q3 report has forty pages.",
+          "session": "s1",
+          "atSeconds": 0,
+          "mentions": [
+            {
+              "name": "Q3 report",
+              "type": "OBJECT",
+              "thing": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

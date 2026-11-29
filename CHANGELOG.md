@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Who's who, tier 1, as an open test** (IKB-open). `benchmarks/whos-who-tier1/` publishes the 134 scripted identity
+  cases (14 kinds of things crossed with 10 situations) as `cases.json`, with a dependency-free Python scorer
+  (`score.py`) any memory system can be judged by: for each mention, the identity it is stored under; each case right,
+  split or merged. Two naive reference systems (`naive.py`) show what it catches: one identity per name gets 79 right
+  with 55 wrong merges, one per name and type 83 with 42, which is exactly what the previous resolver recorded, case for
+  case. The case file is the harness's own generator output, pinned by a unit test. MIT.
+
 - **A fact about a name stored people share can be bound to the right one** (IBP-5, opt-in). With
   `LlmExtractionOptions.MemoryWriterSharedNameFacts` on, in event-identity mode, a fact whose subject or object is a
   proper name that two or more stored people (or organisations) shown to the writer share ("Bruno" beside "the
