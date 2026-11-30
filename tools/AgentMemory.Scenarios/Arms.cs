@@ -45,6 +45,14 @@ internal static class Arms
     public static bool OfferUnsaidOneWordNames { get; set; } =
         new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterOfferUnsaidOneWordNames;
 
+    /// <summary>
+    /// ER-FULL-NAME: whether the identity-writer arms' writer makes a shown person's full name said in the turn an implied
+    /// reference (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterFullNameMentions"/>). The library's
+    /// default (off); <c>--writer-full-name-mentions</c> turns it on.
+    /// </summary>
+    public static bool FullNameMentions { get; set; } =
+        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterFullNameMentions;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -134,7 +142,8 @@ internal static class Arms
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterOfferUnsaidOneWordNames=OfferUnsaidOneWordNames; },
+                o.MemoryWriterOfferUnsaidOneWordNames=OfferUnsaidOneWordNames;
+                o.MemoryWriterFullNameMentions=FullNameMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
@@ -160,7 +169,8 @@ internal static class Arms
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterOfferUnsaidOneWordNames=OfferUnsaidOneWordNames; },
+                o.MemoryWriterOfferUnsaidOneWordNames=OfferUnsaidOneWordNames;
+                o.MemoryWriterFullNameMentions=FullNameMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>

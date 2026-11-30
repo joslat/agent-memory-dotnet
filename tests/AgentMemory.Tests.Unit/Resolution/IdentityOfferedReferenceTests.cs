@@ -168,6 +168,16 @@ public sealed class IdentityOfferedReferenceTests
         plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
     }
 
+    /// <summary>ER-FULL-NAME: an implied reference from a full name said in the turn is counted under its own code.</summary>
+    [Fact]
+    public async Task An_implied_full_name_reference_says_so_on_the_decision_and_never_reaches_the_adjudicator()
+    {
+        var plan = await Plan(new() { EntityId = StoredId, Quote = "Iggy", Implied = true, FullName = true });
+
+        _modelCalls.Should().Be(0);
+        plan.Decision.Diagnostics.Should().Contain(["writer_reference_implied", "writer_reference_full_name"]);
+    }
+
     [Fact]
     public async Task An_implied_reference_not_offered_still_never_reaches_the_adjudicator()
     {

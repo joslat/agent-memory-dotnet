@@ -1958,6 +1958,84 @@ public sealed class MemoryWriterContractTests : IDisposable
         }, MemoryScope.For("bruna", false)));
     }
 
+    private Task<UnifiedExtractionResult> WriteFullNames(string text, bool on = true)
+    {
+        var writer = new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions
+        { UseMemoryWriter = true, MemoryWriterEventIdentities = true, MemoryWriterFullNameMentions = on }), _services, _log);
+        return writer.WriteAsync(new(ExtractionWindow.ForTargets([new() { MessageId = "current", ConversationId = "c", SessionId = "s",
+            Role = "user", Content = text, TimestampUtc = DateTimeOffset.UnixEpoch }]), MemoryScope.For("bruna", false)));
+    }
+
+    [Fact]
+    public void Full_name_mentions_are_off_by_default() =>
+        new LlmExtractionOptions().MemoryWriterFullNameMentions.Should().BeFalse("ER-FULL-NAME is opt-in");
+
+    /// <summary>
+    /// ER-FULL-NAME (the narrowed ER-SHORT-FORM): the writer is told a stored person needs no new entity, so a turn that says
+    /// a shown person's full name and stores nothing about them leaves no mention. A shown person's exact name of two or more
+    /// name words, said whole in the turn, is an implied reference to that person. Replayed as built on every stored run
+    /// before code: 530 right, 0 wrong over 205 owner-runs; 8.3 right links a run on the sealed v6's main conversation.
+    /// </summary>
+    [Fact]
+    public async Task With_the_option_a_shown_persons_full_name_said_in_the_turn_is_an_implied_reference()
+    {
+        ShowStoredPerson();
+
+        var result = await WriteFullNames("Beatriz Molina called me about the lease this morning.");
+
+        var beatriz = result.Entities.Should().ContainSingle().Which;
+        beatriz.Name.Should().Be("Beatriz Molina");
+        beatriz.Reference!.EntityId.Should().Be(PersonId);
+        beatriz.Reference.Quote.Should().Be("Beatriz Molina");
+        beatriz.Reference.Implied.Should().BeTrue("identity keeps it only when its checks confirm it");
+        beatriz.Reference.FullName.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Without_the_option_a_full_name_said_in_passing_is_no_mention()
+    {
+        ShowStoredPerson();
+
+        var result = await WriteFullNames("Beatriz Molina called me about the lease this morning.", on: false);
+
+        result.Entities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_full_name_the_reply_already_mentions_is_not_added_again()
+    {
+        ShowStoredPerson();
+        ReplyWithFact("Beatriz Molina | called | user about the lease", "Beatriz Molina called me about the lease");
+
+        var result = await WriteFullNames("Beatriz Molina called me about the lease this morning.");
+
+        result.Entities.Should().ContainSingle("the fact's end already refers to her").Which.Reference!.FullName.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Tomás", "PERSON", "Tomás called me about the lease.")]
+    [InlineData("Atlas Planner", "OBJECT", "I opened Atlas Planner again this morning.")]
+    [InlineData("Beatriz Molina", "PERSON", "I wrote to beatriz molina about the lease.")]
+    [InlineData("Beatriz Molina", "PERSON", "Beatriz called me about the lease.")]
+    public async Task Only_a_persons_name_of_two_or_more_words_said_whole_is_a_full_name_mention(string name, string type, string text)
+    {
+        ShowStored("identity-observation-x", name, type);
+
+        var result = await WriteFullNames(text);
+
+        result.Entities.Should().BeEmpty("a one-word name, a thing, a name not written as a name or a part of it is no full-name mention");
+    }
+
+    [Fact]
+    public async Task A_full_name_two_shown_entities_share_is_no_mention()
+    {
+        ShowStoredEntities(StoredPerson("identity-observation-a", "Beatriz Molina"), StoredPerson("identity-observation-b", "Beatriz Molina"));
+
+        var result = await WriteFullNames("Beatriz Molina called me about the lease this morning.");
+
+        result.Entities.Should().BeEmpty("which of the two is meant is not the writer's to say");
+    }
+
     [Fact]
     public void Offering_one_word_names_not_said_before_is_off_by_default() =>
         new LlmExtractionOptions().MemoryWriterOfferUnsaidOneWordNames.Should().BeFalse("ER-BIND-ONE-WORD is opt-in");

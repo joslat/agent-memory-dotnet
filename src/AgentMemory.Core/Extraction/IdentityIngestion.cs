@@ -59,6 +59,7 @@ internal sealed partial class IdentityIngestion
         // adjudicator) unless it is an offer identity reads.
         var implied = mention.Reference is { Implied: true };
         var impliedOffer = implied && mention.Reference is { Offered: true } && _configuration.OfferRefusedWriterReferences;
+        var fullName = implied && mention.Reference is { FullName: true };
         // ER-REFUSE-TO-ASK: an offered reference is read only when the option is on; otherwise the mention is planned as one
         // without a reference, exactly as before the writer carried it.
         if (mention.Reference is { Offered: true } && !_configuration.OfferRefusedWriterReferences) mention = mention with { Reference = null };
@@ -123,6 +124,8 @@ internal sealed partial class IdentityIngestion
         // adjudicator's quoted "same" alone may confirm it, and anything else leaves it to be dropped the same way.
         if (implied) plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_implied"] };
         if (impliedOffer) plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_implied_offered"] };
+        // ER-FULL-NAME: an implied reference from a shown person's full name said in the turn, counted under its own code.
+        if (fullName) plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_full_name"] };
         if (_contextual is not null && (!implied || impliedOffer))
             plan = await _contextual.ApplyAsync(mention, plan, budget ?? CreateAdjudicationBudget(), cancellationToken,
                 owner, scope?.IncludeShared ?? false).ConfigureAwait(false);

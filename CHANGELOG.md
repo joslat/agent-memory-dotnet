@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A stored person's full name said in a turn is a mention of them, opt-in** (ER-FULL-NAME). The store-aware writer is
+  told a stored person needs no new entity, so a turn that said a shown person's full name and stored nothing about them
+  left no mention. With `LlmExtractionOptions.MemoryWriterFullNameMentions`, a shown person whose exact name has two or
+  more name words and is said whole in the message, where no other shown entity has that name and the reply does not
+  mention them, is an implied reference to that person (`ExtractedEntityReference.FullName`), which identity keeps only
+  when its checks confirm it (`writer_reference_full_name`; `memory.write.implied_full_name` on the writer's span). No
+  model call. Replayed as built on every stored benchmark run before code: 530 right links and none wrong over 205
+  owner-runs of four conversations. Off by default. The scenario tool turns it on with `--writer-full-name-mentions`.
+
 - **A fact naming a stored person by a one-word name not said recently can be put to the adjudicator, opt-in**
   (ER-BIND-ONE-WORD). Today the store-aware writer refuses such a fact end, since a namesake not yet stored may carry the
   name. With `LlmExtractionOptions.MemoryWriterOfferUnsaidOneWordNames` it comes as an implied reference that is only

@@ -202,6 +202,16 @@ public sealed class LlmExtractionOptions
     /// </summary>
     public bool MemoryWriterOfferUnsaidOneWordNames { get; set; }
 
+    /// <summary>
+    /// ER-FULL-NAME (default false; opt-in): a stored person the writer was shown whose exact name has two or more name words
+    /// and is said whole in the last message, where no other shown entity has that name and the reply does not mention them,
+    /// is an implied reference to that person (<c>ExtractedEntityReference.FullName</c>), which evidence-based identity
+    /// keeps only when its checks confirm it. The writer is told a stored person needs no new entity, so such a turn left no
+    /// mention. No model call. Needs MemoryWriterEventIdentities. Replayed as built on every stored benchmark run before
+    /// code: 530 right and 0 wrong over 205 owner-runs; 8.3 right links a run on the sealed v6's main conversation.
+    /// </summary>
+    public bool MemoryWriterFullNameMentions { get; set; }
+
 
     /// <summary>
     /// The writer's closings confirmed by this chat model when no outside update judge answers (none registered or enabled,

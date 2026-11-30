@@ -32,4 +32,12 @@ public sealed record ExtractedEntityReference
     /// is kept only on a quoted "same", and dropped unread when the option above is off.
     /// </summary>
     public bool Offered { get; init; }
+
+    /// <summary>
+    /// ER-FULL-NAME: true, with <see cref="Implied"/>, when the writer's reply did not mention the stored person but the
+    /// current message says their exact name of two or more name words
+    /// (<c>LlmExtractionOptions.MemoryWriterFullNameMentions</c>). Identity re-checks it as any implied reference; the flag
+    /// only names its origin on the decision (<c>writer_reference_full_name</c>).
+    /// </summary>
+    public bool FullName { get; init; }
 }

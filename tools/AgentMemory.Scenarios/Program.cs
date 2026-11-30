@@ -60,6 +60,10 @@ if (identityValidation && Arms.JoinExactNameThings)
 if (args.Contains("--writer-offer-one-word-names")) Arms.OfferUnsaidOneWordNames = true;
 if (identityValidation && Arms.OfferUnsaidOneWordNames)
     Console.WriteLine("ER-BIND-ONE-WORD: a fact end naming a stored one-word name not said before is offered to the adjudicator (--writer-offer-one-word-names).");
+// ER-FULL-NAME: the identity-writer arms' writer makes a shown person's full name said in the turn an implied reference.
+if (args.Contains("--writer-full-name-mentions")) Arms.FullNameMentions = true;
+if (identityValidation && Arms.FullNameMentions)
+    Console.WriteLine("ER-FULL-NAME: a shown person's full name said in the turn is an implied reference (--writer-full-name-mentions).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.
