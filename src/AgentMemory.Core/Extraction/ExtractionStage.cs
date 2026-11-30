@@ -380,7 +380,12 @@ internal sealed class ExtractionStage : IExtractionStage
                     var plan = await _identity.PlanAsync(extracted, window, scope, cancellationToken, identityBudget).ConfigureAwait(false);
                     // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
                     // mention of its own: no decision and no proposal, and the turn's facts stay as they were.
-                    if (extracted.Reference is { Implied: true } && plan.Decision.Status != IdentityDecisionKind.Confirmed) continue;
+                    if (extracted.Reference is { Implied: true } && plan.Decision.Status != IdentityDecisionKind.Confirmed)
+                    {
+                        // ER-YARD-TRACE: counted, so the implied references identity refused leave a number in the run's trace.
+                        SpanCounts.Add(resolutionActivity, "identity.implied_reference_refused");
+                        continue;
+                    }
                     var baseKey = plan.Decision.ObservationKey;
                     var occurrence = identityOccurrences.GetValueOrDefault(baseKey);
                     identityOccurrences[baseKey] = occurrence + 1;

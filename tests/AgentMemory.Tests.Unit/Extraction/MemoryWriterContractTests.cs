@@ -1653,6 +1653,104 @@ public sealed class MemoryWriterContractTests : IDisposable
         result.Entities.Should().NotContain(e => e.Name == "Tomás", "off is byte-identical");
     }
 
+    // ── ER-YARD-TRACE: the writer's silent drops leave a count on its span ──
+
+    /// <summary>
+    /// The writer's spans of one test: a parent span is started here and only its children are kept, so tests running in
+    /// parallel cannot add theirs.
+    /// </summary>
+    private sealed class WriterSpans : IDisposable
+    {
+        private static readonly System.Diagnostics.ActivitySource Test = new("AgentMemory.Tests.WriterSpans");
+        private readonly System.Diagnostics.ActivityListener _listener;
+        private readonly System.Diagnostics.Activity _parent;
+        private readonly List<System.Diagnostics.Activity> _spans = [];
+
+        public WriterSpans()
+        {
+            _listener = new()
+            {
+                ShouldListenTo = source => source.Name is AgentMemory.Abstractions.Diagnostics.AgentMemoryDiagnostics.SourceName or "AgentMemory.Tests.WriterSpans",
+                Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                    System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = activity => { lock (_spans) _spans.Add(activity); },
+            };
+            System.Diagnostics.ActivitySource.AddActivityListener(_listener);
+            _parent = Test.StartActivity("writer-spans-test")!;
+        }
+
+        public int Count(string tag)
+        {
+            lock (_spans)
+                return _spans.Where(span => span.OperationName == "memory.write.store_aware" && span.ParentSpanId == _parent.SpanId)
+                    .Sum(span => span.GetTagItem(tag) as int? ?? 0);
+        }
+
+        public void Dispose()
+        {
+            _parent.Dispose();
+            _listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task A_stored_thing_referred_to_again_and_left_out_is_counted_on_the_writer_span()
+    {
+        using var spans = new WriterSpans();
+        ShowStored("thing-atlas", "Atlas", "OBJECT");
+        _replies.Enqueue("""
+            {"ops":[
+              {"op":"add","kind":"entity","text":"Atlas (OBJECT)","quote":"Atlas","ref":"E1"},
+              {"op":"add","kind":"fact","text":"Atlas | is | two weeks late","quote":"Atlas is two weeks late","ref":null}
+            ]}
+            """);
+
+        var result = await Write("Atlas is two weeks late.");
+
+        result.Entities.Should().BeEmpty();
+        spans.Count("memory.write.removed.stored_thing_ref").Should().Be(1);
+        spans.Count("memory.write.removed.stored_thing_name").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_fact_naming_a_stored_thing_is_no_implied_reference_and_says_why_on_the_writer_span()
+    {
+        using var spans = new WriterSpans();
+        ShowStored("thing-atlas", "Atlas", "OBJECT");
+        ReplyWithFact("Atlas | is | two weeks late", "Atlas is two weeks late");
+
+        var result = await Write("Atlas is two weeks late.");
+
+        result.Entities.Should().BeEmpty("a reference cannot confirm a thing or a place");
+        spans.Count("memory.write.implied_refused.thing_or_place").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_fact_naming_a_stored_person_the_message_describes_by_a_relation_says_why_on_the_writer_span()
+    {
+        using var spans = new WriterSpans();
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"));
+        ReplyWithFact("Tomás Etxeberria | slept over at | the cabin", "My son's friend Tomás Etxeberria slept over");
+
+        var result = await Write("My son's friend Tomás Etxeberria slept over at the cabin.");
+
+        result.Entities.Should().BeEmpty();
+        spans.Count("memory.write.implied_refused.described").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_reply_without_json_is_counted_on_the_writer_span()
+    {
+        using var spans = new WriterSpans();
+        _replies.Enqueue("I could not decide.");
+        _replies.Enqueue("""{"ops":[]}""");
+
+        await Write("Atlas is two weeks late.");
+
+        spans.Count("memory.write.reply_without_json").Should().Be(1);
+        spans.Count("memory.write.reply_cut_by_length").Should().Be(0);
+    }
+
     // ── ER-BIND-REMENTIONS: a fact that names a stored entity by its stored name implies the writer's reference ──
 
     private void ReplyWithFact(string fact, string quote, string entityOp = "") => _replies.Enqueue($$"""

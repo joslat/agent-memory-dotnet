@@ -52,6 +52,9 @@ if (identityValidation) Console.WriteLine(Arms.ConfirmPlacesAndThings
 if (args.Contains("--identity-offer-refused-references")) Arms.OfferRefusedWriterReferences = true;
 if (identityValidation && Arms.OfferRefusedWriterReferences)
     Console.WriteLine("ER-REFUSE-TO-ASK: a writer's reference turned away for its name is offered to the adjudicator (--identity-offer-refused-references).");
+if (args.Contains("--identity-join-exact-names")) Arms.JoinExactNameThingsAndEvents = true;
+if (identityValidation && Arms.JoinExactNameThingsAndEvents)
+    Console.WriteLine("ER-JOIN-EXACT: a thing or event whose only candidate has its exact proper name and type joins it (--identity-join-exact-names).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.
@@ -447,6 +450,8 @@ try
                                   $"{kinds.Splits} splits ({string.Join(", ", kinds.ByKind.Where(k => k.Value.Splits > 0).Select(k => $"{k.Key} {k.Value.Splits}"))}), " +
                                   $"{kinds.Missed} never stored, {kinds.PendingDecisions} open proposals; {kinds.LabelledMentions} labelled / {kinds.UnlabelledMentions} unlabelled mentions; " +
                                   $"covers {kinds.Coverage.Linked}/{kinds.Coverage.KeyMentions} of the key's mentions ({kinds.Coverage.OnlyFromBoundFacts} only through bound facts)");
+                if (kinds.Yardstick is { } yard && kinds.NameYardstick is { } named)
+                    Console.WriteLine("  " + YardLine(yard, named));
                 // ER-EXPLAIN: which rule made the joins, and which of them were wrong.
                 if (kinds.JoinsByMatchKey.Count > 0)
                     Console.WriteLine("  joins by match key: " + string.Join("; ",
@@ -480,6 +485,8 @@ try
         if (shared.Count > 0) acceptanceFailures.Add($"identity-kinds isolation: {shared.Count} identity(ies) hold both owners' things");
         Console.WriteLine($"  other owner ({view}): {otherKinds.Right}/{otherKinds.Things} real things right, {otherKinds.WrongMerges} wrong merges, " +
                           $"{otherKinds.Splits} splits, {otherKinds.Missed} never stored; {shared.Count} identities hold both owners' things");
+        if (otherKinds.Yardstick is { } otherYard && otherKinds.NameYardstick is { } otherNamed)
+            Console.WriteLine("  other owner " + YardLine(otherYard, otherNamed));
     }
 
     // ── Asking: a new conversation on the scenario's day ───────────────────
@@ -768,6 +775,19 @@ static string? GitCommit(string root)
     {
         return null;
     }
+}
+
+/// <summary>
+/// ER-YARD-TRACE: the identity win analysis's yardstick as one line: right mentions by the scorer's rule (every label, then
+/// the labels that rest on a name), linked, mentions in a wrong merge, stray turns and whole-key B-cubed.
+/// </summary>
+static string YardLine(IdentityKindsYardstick all, IdentityKindsYardstick named)
+{
+    static string Share(int part, int whole) => whole == 0 ? "0.0%" : (100.0 * part / whole).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+    return $"yardstick: {all.Right}/{all.KeyMentions} mentions right ({Share(all.Right, all.KeyMentions)}; on name-based labels " +
+           $"{named.Right}, {Share(named.Right, named.KeyMentions)}), {all.Linked} linked ({Share(all.Linked, all.KeyMentions)}), " +
+           $"{all.InMerge} in a wrong merge, {all.StrayTurns} stray turns, whole-key B-cubed F1 " +
+           all.BCubedF1.ToString("0.000", CultureInfo.InvariantCulture);
 }
 
 /// <summary>The script's clock: three months are replayed in minutes, so "now" is wherever the script has reached.</summary>

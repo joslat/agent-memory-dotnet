@@ -64,6 +64,15 @@ public sealed class IdentityResolutionOptions
     public bool OfferRefusedWriterReferences { get; set; }
 
     /// <summary>
+    /// ER-JOIN-EXACT; opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) sets
+    /// <see cref="EntityIdentityPolicy.JoinSoleExactNameCandidate"/> for things (OBJECT) and events (EVENT): a mention whose only
+    /// candidate, once every lookup is in, has its type and its exact name, a proper name, joins that candidate with no model
+    /// call. Places (LOCATION) are left out: replayed on the stored benchmark runs of four conversations, the rule joined
+    /// things 140 times right and never wrong, events 16 and 0, places 126 and 2. Off by default.
+    /// </summary>
+    public bool JoinExactNameThingsAndEvents { get; set; }
+
+    /// <summary>
     /// The measured conversational policy set (Identity Lifecycle Benchmark, 2026-11): EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other
@@ -85,11 +94,18 @@ public sealed class IdentityResolutionOptions
                 var current = Policies.TryGetValue(type, out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
                 Policies[type] = current with { AllowContextualConfirmation = true };
             }
+        if (JoinExactNameThingsAndEvents)
+            foreach (var type in ExactNameJoinTypes)
+            {
+                var current = Policies.TryGetValue(type, out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
+                Policies[type] = current with { JoinSoleExactNameCandidate = true };
+            }
         return this;
     }
 
     private static readonly string[] ConversationalTypes = ["EVENT", "PERSON", "ORGANIZATION"];
     private static readonly string[] PlaceAndThingTypes = ["LOCATION", "OBJECT"];
+    private static readonly string[] ExactNameJoinTypes = ["OBJECT", "EVENT"];
 }
 
 /// <summary>Domain rules for one entity type. Similarity thresholds only select review candidates.</summary>
@@ -127,4 +143,13 @@ public sealed record EntityIdentityPolicy
     /// with <c>ContextRootedLookup</c>; costs one bounded query per mention and possibly an adjudication call.
     /// </summary>
     public bool ReviewContextRootedCandidates { get; init; }
+    /// <summary>
+    /// ER-JOIN-EXACT. A mention left for review whose only candidate, once every lookup is in, has this type and the
+    /// mention's exact name (whitespace and case aside), and whose name has a capitalised word other than "The", "A", "An",
+    /// "Of" or "And", is that candidate: confirmed with the reason <c>exact_name_sole_candidate</c>, with no model call. Two
+    /// candidates of that name, a rival found by any lookup, a compatible but different type, incomplete evidence or a
+    /// veto stop it. Default false. <see cref="IdentityResolutionOptions.JoinExactNameThingsAndEvents"/> sets it for things
+    /// and events.
+    /// </summary>
+    public bool JoinSoleExactNameCandidate { get; init; }
 }

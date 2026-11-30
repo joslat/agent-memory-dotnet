@@ -2190,6 +2190,35 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Count("(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {id:'existing'})")).Should().Be(offer ? 1 : 0);
     }
 
+    /// <summary>
+    /// ER-JOIN-EXACT, end to end on Neo4j: an event whose only candidate has its exact name and type joins it with no model
+    /// call, and the decision write's revalidation, which re-runs the policy, keeps the join. Without the rule the same
+    /// mention stays a proposal for review. A second stored event of the same name stops it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task An_event_whose_only_candidate_has_its_exact_name_joins_it_only_with_the_rule_on(bool join, bool namesake)
+    {
+        using var host = Host(identityPolicy: new() { JoinSoleExactNameCandidate = join });
+        using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        await Seed(services, "Acme go live");
+        if (namesake)
+            await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+            { EntityId = "namesake", Name = "Acme go live", Type = "EVENT", OwnerId = "pablito", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch });
+        await Ingest(services, Input());
+
+        var decision = await StoredDecision();
+        var joined = join && !namesake;
+        decision.Status.Should().Be(joined ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
+        decision.ConfirmedEntityId.Should().Be(joined ? "existing" : null);
+        decision.ContextualEvidence.Should().BeNull();
+        if (joined) decision.Diagnostics.Should().Contain("exact_name_sole_candidate").And.NotContain("identity_revalidated_without_confirmation");
+        else decision.Diagnostics.Should().NotContain("exact_name_sole_candidate");
+        (await Count("(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {id:'existing'})")).Should().Be(joined ? 1 : 0);
+    }
+
     [Fact]
     public async Task Relationship_claims_keep_their_original_record_and_decision_owned_endpoint_support()
     {

@@ -19,6 +19,13 @@ internal static class IdentityPolicy
     /// <summary>Review reason of a candidate whose longer name holds a bare name another candidate has exactly.</summary>
     internal const string NamesakeReview = "namesake_holds_name";
 
+    /// <summary>
+    /// ER-JOIN-EXACT: reason (and decision diagnostic) of a confirmation by
+    /// <see cref="EntityIdentityPolicy.JoinSoleExactNameCandidate"/>: the only candidate left for review has the mention's type
+    /// and exact proper name.
+    /// </summary>
+    internal const string ExactNameSoleCandidate = "exact_name_sole_candidate";
+
     /// <summary>Whether <paramref name="longer"/> holds <paramref name="name"/> as whole words, and is more than it.</summary>
     internal static bool HoldsName(string longer, string name) =>
         !string.IsNullOrWhiteSpace(name) && !SameName(longer, name) &&
@@ -27,9 +34,13 @@ internal static class IdentityPolicy
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
             TimeSpan.FromMilliseconds(50));
 
+    // candidatesFinal: whether the candidates are every candidate the decision will see. Only then may
+    // EntityIdentityPolicy.JoinSoleExactNameCandidate (ER-JOIN-EXACT) confirm: the planner's first pass, before its approximate
+    // lookup, says false, so a rival that lookup finds is still offered. The decision write's revalidation passes every
+    // candidate it has (the default).
     internal static IdentityPolicyResult Evaluate(ExtractedEntity mention,
         IReadOnlyList<IdentityCandidate> candidates, EntityIdentityResolutionContext context,
-        EntityIdentityPolicy policy, MemoryScope? scope)
+        EntityIdentityPolicy policy, MemoryScope? scope, bool candidatesFinal = true)
     {
         var rejected = new HashSet<string>(StringComparer.Ordinal);
         var review = new HashSet<string>(StringComparer.Ordinal);
@@ -183,6 +194,22 @@ internal static class IdentityPolicy
             return new(IdentityDecisionKind.Confirmed, confirmed.Single(), [], rejectedIds, false, reasons);
         if (confirmed.Count > 1)
             return new(IdentityDecisionKind.Pending, null, confirmed.Order(StringComparer.Ordinal).ToArray(), rejectedIds, false, reasons);
+        // ER-JOIN-EXACT (replayed on every stored run of four conversations before code: things 140 right joins, 0 wrong; events
+        // 16 and 0; places 126 and 2, so places are not set by the option): the only candidate left for review has the mention's
+        // own type and exact name, a proper name. Every record of that id must agree.
+        if (candidatesFinal && !literal && policy.JoinSoleExactNameCandidate && review.Count == 1)
+        {
+            var id = review.Single();
+            var records = candidates.Where(candidate => candidate.Entity.EntityId == id).ToList();
+            if (records.Count > 0 && records.All(candidate =>
+                    string.Equals(candidate.Entity.Type, mention.Type, StringComparison.OrdinalIgnoreCase) &&
+                    SameName(mention.Name, candidate.Entity.Name) && CandidateKind(candidate) == IdentitySubjectKind.Reference) &&
+                HasProperNameWord(mention.Name))
+            {
+                reasons[id] = ExactNameSoleCandidate;
+                return new(IdentityDecisionKind.Confirmed, id, [], rejectedIds, false, reasons);
+            }
+        }
         return review.Count > 0
             ? new(IdentityDecisionKind.Pending, null, review.Order(StringComparer.Ordinal).ToArray(), rejectedIds, !literal, reasons)
             : new(IdentityDecisionKind.New, null, [], rejectedIds, false, reasons);
@@ -312,6 +339,17 @@ internal static class IdentityPolicy
             return "cannot_link_very_short_name";
         return null;
     }
+
+    private static readonly System.Text.RegularExpressions.Regex ProperWord = new(@"(?<![\p{L}\p{M}])\p{Lu}[\p{L}\p{M}]*",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly HashSet<string> SmallNameWords = new(["the", "a", "an", "of", "and"], StringComparer.Ordinal);
+
+    /// <summary>
+    /// ER-JOIN-EXACT: whether the name has a capitalised word that is not "The", "A", "An", "Of" or "And" (the proper-word
+    /// test of the store-aware writer's fact ends, without its trims).
+    /// </summary>
+    internal static bool HasProperNameWord(string name) =>
+        ProperWord.Matches(name).Any(match => !SmallNameWords.Contains(match.Value.ToLowerInvariant()));
 
     private static bool SameName(string left, string right) =>
         string.Equals(string.Join(" ", left.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),

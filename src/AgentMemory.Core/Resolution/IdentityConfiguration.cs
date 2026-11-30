@@ -88,7 +88,8 @@ internal sealed record IdentityConfiguration
         }
         if (options.Enabled is null)
             // IBP-2: places and things are opened only when the host opted in, and never for context-rooted review.
-            foreach (var (type, policy) in new IdentityResolutionOptions { ConfirmPlacesAndThings = options.ConfirmPlacesAndThings }
+            foreach (var (type, policy) in new IdentityResolutionOptions
+                         { ConfirmPlacesAndThings = options.ConfirmPlacesAndThings, JoinExactNameThingsAndEvents = options.JoinExactNameThingsAndEvents }
                          .ApplyConversationalPolicies().Policies)
                 policies.TryAdd(type, policy with { ReviewContextRootedCandidates = contextRootedLookup && policy.ReviewContextRootedCandidates });
         if (errors.Count > 0) throw new OptionsValidationException(nameof(IdentityResolutionOptions), typeof(IdentityResolutionOptions), errors);

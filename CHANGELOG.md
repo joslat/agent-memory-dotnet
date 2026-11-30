@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A thing or event whose only candidate has its exact proper name joins it, opt-in** (ER-JOIN-EXACT). A mention left for
+  review (after the exact and the approximate lookups) whose only candidate has its type and its exact name, a name with
+  a capitalised word other than "The", "A", "An", "Of" or "And", is that candidate: confirmed with the reason
+  `exact_name_sole_candidate`, with no model call. A second candidate of any name, a compatible but different type,
+  incomplete evidence or a veto stops it. The rule is part of the identity policy, so the decision write's revalidation
+  keeps such a join, and a rival written before the commit stops it there. Per type with
+  `EntityIdentityPolicy.JoinSoleExactNameCandidate`; `IdentityResolutionOptions.JoinExactNameThingsAndEvents` sets it for
+  things (OBJECT) and events (EVENT), in automatic mode too. Places are left out: replayed on every stored benchmark run
+  of four conversations before code, the rule joined things 140 times right and never wrong, events 16 and 0, places 126
+  and 2. Off by default. The scenario tool turns it on with `--identity-join-exact-names`.
+
+- **Drops the writer and identity made without a trace now leave a count on their span** (ER-YARD-TRACE). On the
+  store-aware writer's span (`memory.write.store_aware`): `memory.write.removed.stored_thing_ref` and
+  `memory.write.removed.stored_thing_name` (a line about a stored place or thing left out), `memory.write.unfixed_over_cap`
+  (a correction past the operation cap), `memory.write.reply_without_json` and `memory.write.reply_cut_by_length`, and
+  `memory.write.implied_refused.<reason>` for a fact end that names a shown stored entity but is not made an implied
+  reference (`shared_name`, `no_quote`, `thing_or_place`, `no_proper_word`, `name_word_shared`,
+  `one_word_not_said_before`, `naming_act`, `introduces_new`, `described`, `quote_lacks_name`). On the resolution span
+  (`memory.extract.resolution`): `identity.implied_reference_refused`. A decision that joins the entity a writer offered
+  (ER-REFUSE-TO-ASK) now says so (`writer_offered_joined`), whatever its review reason. The scenario tool's identity-kinds
+  score adds the identity win analysis's yardstick (mentions under their one right identity, on every label and on the
+  name-based labels, linked, mentions in a wrong merge, stray turns and whole-key B-cubed) and prints it for both owners.
+
 - **A writer's reference turned away for its name can be offered to the identity adjudicator, opt-in**
   (ER-REFUSE-TO-ASK). The store-aware writer may say a mention is a stored entity it was shown, and its contract turns
   that reference away when the mention's text does not use the stored name ("Beatriz" for the stored Beatriz Molina).

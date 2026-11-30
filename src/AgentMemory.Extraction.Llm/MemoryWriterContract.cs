@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Exceptions;
+using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using Microsoft.Extensions.AI;
@@ -49,6 +50,9 @@ internal static class MemoryWriterContract
     /// Problems reported as they are, never sent for a correction: an operation past the limit, an empty connection end (only
     /// a new name could fix it), and a person reference the conversation's relation words refuse (nothing is left to decide).
     /// </summary>
+    /// <summary>ER-YARD-TRACE: the store-aware writer's span, on which the contract's silent removals are counted.</summary>
+    internal const string WriterSpan = "memory.write.store_aware";
+
     internal static bool ReportedOnly(MemoryWriterOps.DropReason reason) => reason is MemoryWriterOps.DropReason.OverLimit
         or MemoryWriterOps.DropReason.ConnectionEndEmpty or MemoryWriterOps.DropReason.ReferenceRelationConflict
         // writer-4: only a rewrite could fix it, and a correction is accepted for the same text: reported at once.
@@ -144,7 +148,8 @@ internal static class MemoryWriterContract
         // is (below). A writer's reference confirms only a person, an organisation or an event, so the re-mention would stay
         // a pending observation, another identity of it (the sixth paid check, cover6-1 statement 40: "Atlas (OBJECT)" with
         // "ref": "E1"). Its facts already carry the stored name. A valid ref here names the stored entity's exact name.
-        ops.RemoveAll(op => RefersToStoredThing(op, byLabel));
+        // ER-YARD-TRACE: counted, so the lines this removes leave a number in the run's trace.
+        SpanCounts.AddToCurrent(WriterSpan, "memory.write.removed.stored_thing_ref", ops.RemoveAll(op => RefersToStoredThing(op, byLabel)));
         // IDENTITY-PERSON-REF-GUARD: a person reference the conversation's own relation words contradict is refused before
         // anything is stored, and the facts it carried keep the message's name. The third paid check, cover3-2 statement 13:
         // "My niece Valentina started school this year, she is six." was referred to the stored designer Valentina Ríos and
@@ -354,7 +359,8 @@ internal static class MemoryWriterContract
             if (fix is not null && RefersToStoredThing(fix, byLabel))
             {
                 used.Add(fix);
-                if (issue.Kept is not null) result.Remove(issue.Kept);
+                if (issue.Kept is not null && result.Remove(issue.Kept))
+                    SpanCounts.AddToCurrent(WriterSpan, "memory.write.removed.stored_thing_ref");
                 continue;
             }
             // A place or a thing said again under exactly its stored name, with no name that tells it apart, is left out: its
@@ -363,7 +369,7 @@ internal static class MemoryWriterContract
             if (issue.RepeatedName is { } again && !issue.Confirmable && (fix is null || Canonical(EntityName(fix.Text)) == Canonical(again)))
             {
                 if (fix is not null) used.Add(fix);
-                result.Remove(issue.Kept!);
+                if (result.Remove(issue.Kept!)) SpanCounts.AddToCurrent(WriterSpan, "memory.write.removed.stored_thing_name");
                 continue;
             }
             // A repeated name is resolved by a ref, or by a name that tells the thing apart (Fixes checks it holds the old one).
@@ -388,7 +394,12 @@ internal static class MemoryWriterContract
                 if (at >= 0) result[at] = fix with { Index = issue.Kept.Index };
                 continue;
             }
-            if (result.Count >= cap || result.Any(op => SameOperation(op, fix))) { unfixed.Add(issue); continue; }
+            if (result.Count >= cap || result.Any(op => SameOperation(op, fix)))
+            {
+                if (result.Count >= cap) SpanCounts.AddToCurrent(WriterSpan, "memory.write.unfixed_over_cap");
+                unfixed.Add(issue);
+                continue;
+            }
             result.Add(fix with { Index = nextIndex++ });
         }
         return (result, unfixed);

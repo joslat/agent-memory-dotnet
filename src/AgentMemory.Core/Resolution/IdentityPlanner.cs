@@ -63,7 +63,7 @@ internal sealed class IdentityPlanner
         var literal = IdentityPolicy.IsCalendarLiteral(mention, context, policy, out var value);
         var candidates = new List<IdentityCandidate>();
         var diagnostics = new List<string>();
-        IdentityPolicyResult Evaluate() => IdentityPolicy.Evaluate(mention, candidates, context, policy, effectiveScope);
+        IdentityPolicyResult Evaluate(bool final = true) => IdentityPolicy.Evaluate(mention, candidates, context, policy, effectiveScope, final);
         if (literal && value?.IsComplete != true)
             return MakePlan(mention, context, owner, Evaluate(), candidates, diagnostics);
 
@@ -92,7 +92,10 @@ internal sealed class IdentityPlanner
         cancellationToken.ThrowIfCancellationRequested();
         var offering = query.OfferedEntityIds.Count > 0;
         AddCandidates(exact, query.Limit, candidates, effectiveScope, offering: offering);
-        var result = Evaluate();
+        var remaining = _configuration.MaxCandidates - exact.Candidates.Count;
+        var approximateLookup = remaining > 0 && (_fuzzy || _semantic || query.ContextSourceMessageIds.Count > 0 || offering);
+        // ER-JOIN-EXACT: the sole-exact-name rule waits for the approximate lookup, which may add a rival for review.
+        var result = Evaluate(final: !approximateLookup);
         if (!exact.ExactIdentityLookupComplete)
         {
             diagnostics.Add("exact_lookup_incomplete");
@@ -106,8 +109,7 @@ internal sealed class IdentityPlanner
             result.Decision == IdentityDecisionKind.Pending && !result.CanAdjudicate)
             return MakePlan(mention, context, owner, result, candidates, diagnostics);
 
-        var remaining = _configuration.MaxCandidates - exact.Candidates.Count;
-        if (remaining > 0 && (_fuzzy || _semantic || query.ContextSourceMessageIds.Count > 0 || offering))
+        if (approximateLookup)
         {
             float[]? vector = null;
             if (_semantic)
@@ -145,13 +147,20 @@ internal sealed class IdentityPlanner
                         diagnostics.Add("writer_offered_cannot_link");
                 }
             }
+            // ER-JOIN-EXACT: no approximate route ran after all (no embedding and nothing else to ask), so the candidates the
+            // first pass saw are every candidate: evaluated again as final.
+            else result = Evaluate();
         }
         return MakePlan(mention, context, owner, result, candidates, diagnostics);
     }
 
     private IdentityResolutionPlan MakePlan(ExtractedEntity mention, EntityIdentityResolutionContext context,
-        string? owner, IdentityPolicyResult result, IReadOnlyList<IdentityCandidate> candidates, IReadOnlyList<string> diagnostics)
+        string? owner, IdentityPolicyResult result, IReadOnlyList<IdentityCandidate> candidates, List<string> diagnostics)
     {
+        // ER-JOIN-EXACT: counted per run by its own code.
+        if (result.Decision == IdentityDecisionKind.Confirmed && result.ConfirmedEntityId is { } joined &&
+            result.Reasons.TryGetValue(joined, out var why) && why == IdentityPolicy.ExactNameSoleCandidate)
+            diagnostics.Add(IdentityPolicy.ExactNameSoleCandidate);
         var entity = result.Decision == IdentityDecisionKind.Confirmed
             ? candidates.First(candidate => candidate.Entity.EntityId == result.ConfirmedEntityId).Entity
             : new Entity

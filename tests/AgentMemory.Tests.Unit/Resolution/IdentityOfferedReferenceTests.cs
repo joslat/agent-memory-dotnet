@@ -114,9 +114,26 @@ public sealed class IdentityOfferedReferenceTests
         _modelCalls.Should().Be(1);
         plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
         plan.Decision.ConfirmedEntityId.Should().Be(StoredId);
-        plan.Decision.Diagnostics.Should().Contain(["writer_offered_candidate", "writer_reference_offered", "contextual_confirmed"])
+        plan.Decision.Diagnostics.Should().Contain(["writer_offered_candidate", "writer_reference_offered", "contextual_confirmed",
+                "writer_offered_joined"])
             .And.NotContain("writer_reference_confirmed");
         plan.Decision.ContextualEvidence!.Verdict.Should().Be(IdentityAdjudicationVerdict.Same);
+    }
+
+    /// <summary>
+    /// The harm check of 30 Nov: a join into the offered entity can carry another review reason (the turn's context nominated it
+    /// too), so the reason code alone undercounts what the offer joined. The decision says so itself.
+    /// </summary>
+    [Fact]
+    public async Task A_join_into_another_candidate_is_not_marked_as_the_offer_s()
+    {
+        _reply = "{\"decision\":\"same\",\"candidateId\":\"person-b\",\"evidence\":[{\"sourceId\":\"current\",\"quote\":\"Iggy fixed the gate latch\"}]}";
+        var other = Stored(name: "Iggy", id: "person-b", offered: false);
+        var plan = await Plan(Offered(), provider: Provider(Stored(), exact: [other]));
+
+        plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        plan.Decision.ConfirmedEntityId.Should().Be("person-b");
+        plan.Decision.Diagnostics.Should().Contain("writer_offered_candidate").And.NotContain("writer_offered_joined");
     }
 
     [Fact]

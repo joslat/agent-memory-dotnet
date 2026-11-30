@@ -186,6 +186,10 @@ internal static class IdentityKindsScorer
         var splitCauses = SplitCauses(gold, labelled, identitiesByThing, firstStatus, view);
         var attribution = view == IdentityGoldScorer.DecisionsView ? FactAttribution(store, Numbers, inStatement, thingsByIdentity) : null;
         var (matchKeys, joins) = MatchKeyTallies(rows, labels);
+        // ER-YARD-TRACE: the yardstick of the identity win analysis (strategy 09-identity-win), on every label and on the labels
+        // that rest on a name (not "the one thing of this type in the statement").
+        var yardstick = Yardstick(gold, labelled);
+        var nameYardstick = Yardstick(gold, labelled.Where(l => l.How != TypeOnly).ToList());
 
         return new IdentityKindsScore(
             view,
@@ -213,7 +217,59 @@ internal static class IdentityKindsScorer
             Coverage = coverage,
             MatchKeys = matchKeys,
             JoinsByMatchKey = joins,
+            Yardstick = yardstick,
+            NameYardstick = nameYardstick,
         };
+    }
+
+    /// <summary>The label that rests on a type alone: the statement holds one key thing of the mention's type.</summary>
+    internal const string TypeOnly = "the one thing of this type in the statement";
+
+    /// <summary>
+    /// ER-YARD-TRACE: the counts of the identity win analysis (strategy designs/entity/09-identity-win, 04 and 05), ported from
+    /// its verified Python (h2h/coverage/m_common.py, _count). A key mention is linked when an identity is labelled with its
+    /// thing in its statement, and right when, besides, its thing is held by exactly one identity that holds nothing else.
+    /// In a merge: linked, and one of the identities labelled with it holds two things or more. Stray turns: for each such
+    /// identity, the statements of all but its most-mentioned thing. B-cubed over every key mention, an unlinked one being a
+    /// cluster of its own (the clustering above counts labelled mentions only).
+    /// </summary>
+    internal static IdentityKindsYardstick Yardstick(IdentityKindsGold gold, IReadOnlyList<LabelledMention> labelled)
+    {
+        var thingsOf = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var identitiesOf = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var at = new Dictionary<(int, string), HashSet<string>>();
+        var turns = new Dictionary<(string, string), HashSet<int>>();
+        static HashSet<TValue> Get<TKey, TValue>(Dictionary<TKey, HashSet<TValue>> map, TKey key) where TKey : notnull =>
+            map.TryGetValue(key, out var set) ? set : map[key] = [];
+        foreach (var l in labelled)
+        {
+            Get(thingsOf, l.Identity).Add(l.Thing!);
+            Get(identitiesOf, l.Thing!).Add(l.Identity);
+            Get(at, (l.Statement, l.Thing!)).Add(l.Identity);
+            Get(turns, (l.Identity, l.Thing!)).Add(l.Statement);
+        }
+        var right = identitiesOf.Where(p => p.Value.Count == 1 && thingsOf[p.Value.Single()].Count == 1).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        var merges = thingsOf.Where(p => p.Value.Count > 1).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        var key = gold.Mentions.Select(m => (m.Statement, m.Thing)).ToList();
+        var linked = key.Where(k => at.ContainsKey(k)).ToList();
+        var stray = merges.Sum(i => thingsOf[i].Select(t => turns[(i, t)].Count).Order().SkipLast(1).Sum());
+        string Cluster((int Statement, string Thing) k) => at.TryGetValue(k, out var ids)
+            ? ids.Min(StringComparer.Ordinal)! : "\u0000alone\u0000" + k.Statement.ToString(CultureInfo.InvariantCulture) + "\u0000" + k.Thing;
+        var clusterOf = key.Distinct().ToDictionary(k => k, Cluster);
+        var byCluster = key.GroupBy(k => clusterOf[k], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var byThing = key.GroupBy(k => k.Thing, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        double precision = 0, recall = 0;
+        foreach (var k in key)
+        {
+            var members = byCluster[clusterOf[k]];
+            var same = members.Count(x => x.Thing == k.Thing);
+            precision += (double)same / members.Count;
+            recall += (double)same / byThing[k.Thing];
+        }
+        if (key.Count > 0) { precision /= key.Count; recall /= key.Count; }
+        return new IdentityKindsYardstick(key.Count, linked.Count, linked.Count(k => right.Contains(k.Thing)), right.Count, merges.Count,
+            identitiesOf.Values.Sum(v => Math.Max(0, v.Count - 1)), linked.Count(k => at[k].Overlaps(merges)), stray,
+            precision + recall > 0 ? 2 * precision * recall / (precision + recall) : 0, precision, recall);
     }
 
     /// <summary>One identity decision as the match-key tally reads it: when and in what order it came, and its observations.</summary>
@@ -390,7 +446,7 @@ internal static class IdentityKindsScorer
         // in, the town a house is in), not the one thing of its type. Only a role noun ("the vet") is labelled by type.
         if (IsProperName(o.Words)) return (null, "a name the key does not hold in this statement");
         var typed = candidates.Where(c => things[c].Type == kind).ToList();
-        if (typed.Count == 1) return (typed[0], "the one thing of this type in the statement");
+        if (typed.Count == 1) return (typed[0], TypeOnly);
         return (null, typed.Count == 0 ? "no thing of this name or type in the statement" : "two things of this type, neither named");
     }
 
@@ -535,7 +591,19 @@ internal sealed record IdentityKindsScore(
     public IReadOnlyDictionary<string, int> MatchKeys { get; init; } = new Dictionary<string, int>();
     /// <summary>ER-EXPLAIN: the confirmations joining a mention to an identity already holding a real thing, right and wrong, by match key.</summary>
     public IReadOnlyDictionary<string, IdentityKindsJoins> JoinsByMatchKey { get; init; } = new Dictionary<string, IdentityKindsJoins>();
+    /// <summary>ER-YARD-TRACE: the yardstick on every label.</summary>
+    public IdentityKindsYardstick? Yardstick { get; init; }
+    /// <summary>ER-YARD-TRACE: the yardstick on the labels that rest on a name.</summary>
+    public IdentityKindsYardstick? NameYardstick { get; init; }
 }
 
 /// <summary>ER-EXPLAIN: joins to an identity already holding a real thing: to that thing (right) or to another (wrong).</summary>
 internal sealed record IdentityKindsJoins(int Right, int Wrong);
+
+/// <summary>
+/// ER-YARD-TRACE: the identity win analysis's yardstick over the key's mentions (<see cref="KeyMentions"/>): linked, right
+/// (under their one right identity), things right, wrong merges, splits, mentions in a wrong merge, stray turns, and
+/// B-cubed over every key mention.
+/// </summary>
+internal sealed record IdentityKindsYardstick(int KeyMentions, int Linked, int Right, int ThingsRight, int WrongMerges, int Splits,
+    int InMerge, int StrayTurns, double BCubedF1, double BCubedPrecision, double BCubedRecall);

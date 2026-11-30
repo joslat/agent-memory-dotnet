@@ -170,8 +170,11 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                 ? await _runner.CompleteAsync(messages, room, json: false, cancellationToken).ConfigureAwait(false)
                 : await _runner.CompleteAsync(messages, room, format, cancellationToken).ConfigureAwait(false);
             reply = response.Text;
+            // ER-YARD-TRACE: a reply the model's output limit cut, and one with no JSON (asked again), are counted.
+            if (response.FinishReason == ChatFinishReason.Length) SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.reply_cut_by_length");
             if (MemoryWriterOps.TryParse(reply, _options.MemoryWriterMaxOperations, out var ops, out var dropped))
                 return (ops, dropped, reply);
+            SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.reply_without_json");
             _logger.LogWarning("Memory writer: the reply held no JSON (attempt {Attempt} of {Attempts}, {Room} tokens of room).", attempt, Attempts, room);
             // The default writer doubles its room once; the identity writer's retries drop the schema and keep the room.
             if (attempt == 1)
@@ -1258,11 +1261,18 @@ internal static class MemoryWriterOps
         // means is not the writer's word.
         if (mentioned.Any(e => HoldsWord(e.Name, end.Trim()))) return null;
         var shown = stored.Where(s => s.Letter == 'E' && s.Entity is { } e && MemoryWriterContract.Canonical(e.Name) == name).ToList();
-        if (shown is not [{ Entity: { } entity } only] || op.QuoteStart is not int start || op.QuoteEnd is not int stop ||
-            start < 0 || stop > message.Length || start >= stop) return null;
+        // ER-YARD-TRACE: an implied end that names a shown stored entity and is still refused is counted by its reason.
+        void Refused(string reason)
+        {
+            if (implied) SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.implied_refused." + reason);
+        }
+        if (shown.Count > 1) { Refused("shared_name"); return null; }
+        if (shown is not [{ Entity: { } entity } only]) return null;
+        if (op.QuoteStart is not int start || op.QuoteEnd is not int stop || start < 0 || stop > message.Length || start >= stop)
+        { Refused("no_quote"); return null; }
         // The paid check of 24 Nov (ihc1-v1-glm-1, statement 8): a reference cannot confirm a thing or a place, so one
         // to "Atlas" stayed open beside the stored project, a split. Only a person or an organisation is referred to.
-        if (EntityType(entity.Type) is not ("PERSON" or "ORGANIZATION")) return null;
+        if (EntityType(entity.Type) is not ("PERSON" or "ORGANIZATION")) { Refused("thing_or_place"); return null; }
         // ER-BIND-REMENTIONS, second design: the first one's paid after-run (27 Nov) merged exact one-word namesakes through
         // implied ends (the two Eagles, Auntie Esther and the canoe Esther), each where the other one was not stored under
         // that name. A bare first name is a mention only earlier facts decide, so an implied end needs two capitalised name
@@ -1275,33 +1285,33 @@ internal static class MemoryWriterOps
         if (implied)
         {
             var proper = ProperNameWords(end);
-            if (proper.Count == 0) return null;
+            if (proper.Count == 0) { Refused("no_proper_word"); return null; }
             if (proper.Count >= 2)
             {
                 if (stored.Any(s => s.Letter == 'E' && s.Entity is { } other && other.EntityId != entity.EntityId && ProperNameWords(other.Name).Overlaps(proper)) ||
-                    mentioned.Concat(added).Any(e => ProperNameWords(e.Name).Overlaps(proper))) return null;
+                    mentioned.Concat(added).Any(e => ProperNameWords(e.Name).Overlaps(proper))) { Refused("name_word_shared"); return null; }
             }
             else
             {
                 var word = proper.First();
                 var before = earlier ?? [];
-                if (!before.Any(turn => HoldsWord(turn.Content, word))) return null;
-                if (before.Select(turn => turn.Content).Append(message).Any(turn => NamingAct(turn, word))) return null;
+                if (!before.Any(turn => HoldsWord(turn.Content, word))) { Refused("one_word_not_said_before"); return null; }
+                if (before.Select(turn => turn.Content).Append(message).Any(turn => NamingAct(turn, word))) { Refused("naming_act"); return null; }
                 // ER-IMPLIED-NEW-NAMESAKE (the ER-RENAME-CUE after-run, v4 run 1, statement 64): "We have a new intern,
                 // Akosua" then "Akosua redrew all the clinic elevations" was bound to the stored sister; the intern was
                 // never shown. A turn that introduces the name as someone new makes it a shared one, unless the stored
                 // entity was written from that very turn.
                 if (before.Where(turn => !entity.SourceMessageIds.Contains(turn.MessageId, StringComparer.Ordinal))
-                        .Select(turn => turn.Content).Append(message).Any(turn => IntroducesNew(turn, word))) return null;
+                        .Select(turn => turn.Content).Append(message).Any(turn => IntroducesNew(turn, word))) { Refused("introduces_new"); return null; }
             }
         }
         // The blind whos-who-v3 run of 24 Nov: "Finn's best mate Sam slept over" (a second Sam) was referred to the
         // one stored Sam and confirmed, in all three runs. Only the end a relation is about ("Tomás" in "Tomás's
         // parents") is referred, never an end the message describes by it, whichever way the arrow was drawn.
-        if (Described(message, end.Trim())) return null;
+        if (Described(message, end.Trim())) { Refused("described"); return null; }
         var words = Regex.Match(message[start..stop], $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(end.Trim())}(?![\p{{L}}\p{{M}}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-        if (!words.Success) return null;
+        if (!words.Success) { Refused("quote_lacks_name"); return null; }
         return new ExtractedEntity
         {
             Name = entity.Name, Type = entity.Type,

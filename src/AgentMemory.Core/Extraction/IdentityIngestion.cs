@@ -118,6 +118,11 @@ internal sealed partial class IdentityIngestion
         if (_contextual is not null && !implied)
             plan = await _contextual.ApplyAsync(mention, plan, budget ?? CreateAdjudicationBudget(), cancellationToken,
                 owner, scope?.IncludeShared ?? false).ConfigureAwait(false);
+        // ER-REFUSE-TO-ASK, the harm check of 30 Nov: a join into the entity the writer offered can carry another review reason
+        // (the turn's context nominated it too), so the reason code alone undercounts what the offer joined. Said here.
+        if (plan.Result is { Decision: IdentityDecisionKind.Confirmed, ConfirmedEntityId: { } target } &&
+            plan.Candidates.Any(candidate => candidate.Signals.WriterOffered && candidate.Entity.EntityId == target))
+            plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_offered_joined"] };
         return IdentityDecisionPayload.Capture(initial with
         {
             Decision = initial.Decision with
