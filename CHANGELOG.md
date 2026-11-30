@@ -6,16 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **A thing or event whose only candidate has its exact proper name joins it, opt-in** (ER-JOIN-EXACT). A mention left for
+- **A thing whose only candidate has its exact proper name joins it, opt-in** (ER-JOIN-EXACT). A mention left for
   review (after the exact and the approximate lookups) whose only candidate has its type and its exact name, a name with
   a capitalised word other than "The", "A", "An", "Of" or "And", is that candidate: confirmed with the reason
   `exact_name_sole_candidate`, with no model call. A second candidate of any name, a compatible but different type,
   incomplete evidence or a veto stops it. The rule is part of the identity policy, so the decision write's revalidation
   keeps such a join, and a rival written before the commit stops it there. Per type with
-  `EntityIdentityPolicy.JoinSoleExactNameCandidate`; `IdentityResolutionOptions.JoinExactNameThingsAndEvents` sets it for
-  things (OBJECT) and events (EVENT), in automatic mode too. Places are left out: replayed on every stored benchmark run
-  of four conversations before code, the rule joined things 140 times right and never wrong, events 16 and 0, places 126
-  and 2. Off by default. The scenario tool turns it on with `--identity-join-exact-names`.
+  `EntityIdentityPolicy.JoinSoleExactNameCandidate`; `IdentityResolutionOptions.JoinExactNameThings` sets it for
+  things (OBJECT), in automatic mode too. Replayed on every stored benchmark run of four conversations before code, the
+  rule joined things 140 times right and never wrong, events 16 and 0, places 126 and 2; on the main conversation of two
+  paid runs of the sealed benchmark it joined 12 things that were left pending before and none wrong. Places are left
+  out for their replay and events for a wrong join on those two runs. Off by default. The scenario tool turns it on with
+  `--identity-join-exact-names`.
 
 - **Drops the writer and identity made without a trace now leave a count on their span** (ER-YARD-TRACE). On the
   store-aware writer's span (`memory.write.store_aware`): `memory.write.removed.stored_thing_ref` and

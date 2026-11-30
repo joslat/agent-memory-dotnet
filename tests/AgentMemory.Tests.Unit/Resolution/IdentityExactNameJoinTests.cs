@@ -12,12 +12,12 @@ using Xunit;
 namespace AgentMemory.Tests.Unit.Resolution;
 
 /// <summary>
-/// ER-JOIN-EXACT: a thing or event whose only candidate, once every lookup is in, has its type and its exact name (a proper
-/// name, with a capitalised word) is that candidate. Replayed before code on every stored run of four conversations: things
-/// 140 right joins and 0 wrong, events 16 and 0; places 126 and 2, so places stay out. Opt-in per type
-/// (<see cref="EntityIdentityPolicy.JoinSoleExactNameCandidate"/>), set for things and events by
-/// <see cref="IdentityResolutionOptions.JoinExactNameThingsAndEvents"/>. No model call. The rule is the policy's own, so the
-/// decision write's revalidation, which re-runs the policy, keeps the join.
+/// ER-JOIN-EXACT: a thing whose only candidate, once every lookup is in, has its type and its exact name (a proper name,
+/// with a capitalised word) is that candidate. Replayed before code on every stored run of four conversations: things 140
+/// right joins and 0 wrong, events 16 and 0; places 126 and 2, so places stay out. On the paid v6 pair events made a wrong
+/// join and were dropped, as registered. Opt-in per type (<see cref="EntityIdentityPolicy.JoinSoleExactNameCandidate"/>),
+/// set for things by <see cref="IdentityResolutionOptions.JoinExactNameThings"/>. No model call. The rule is the policy's
+/// own, so the decision write's revalidation, which re-runs the policy, keeps the join.
 /// </summary>
 public sealed class IdentityExactNameJoinTests
 {
@@ -88,17 +88,17 @@ public sealed class IdentityExactNameJoinTests
     [Fact]
     public void The_rule_is_off_by_default()
     {
-        new IdentityResolutionOptions().JoinExactNameThingsAndEvents.Should().BeFalse("ER-JOIN-EXACT is opt-in");
+        new IdentityResolutionOptions().JoinExactNameThings.Should().BeFalse("ER-JOIN-EXACT is opt-in");
         new EntityIdentityPolicy().JoinSoleExactNameCandidate.Should().BeFalse();
     }
 
     [Fact]
-    public void The_option_sets_the_rule_for_things_and_events_only()
+    public void The_option_sets_the_rule_for_things_only()
     {
-        var options = new IdentityResolutionOptions { JoinExactNameThingsAndEvents = true }.ApplyConversationalPolicies();
+        var options = new IdentityResolutionOptions { JoinExactNameThings = true }.ApplyConversationalPolicies();
 
         options.Policies["OBJECT"].JoinSoleExactNameCandidate.Should().BeTrue();
-        options.Policies["EVENT"].JoinSoleExactNameCandidate.Should().BeTrue();
+        options.Policies["EVENT"].JoinSoleExactNameCandidate.Should().BeFalse("events made a wrong join on the paid v6 pair and were dropped");
         options.Policies["EVENT"].AllowContextualConfirmation.Should().BeTrue("the conversational settings of EVENT are kept");
         options.Policies["OBJECT"].AllowContextualConfirmation.Should().BeFalse("joining by exact name opens no contextual confirmation");
         foreach (var type in new[] { "PERSON", "ORGANIZATION" })
@@ -111,11 +111,11 @@ public sealed class IdentityExactNameJoinTests
     [Fact]
     public void Automatic_mode_uses_the_option_for_types_left_unset()
     {
-        var on = IdentityConfiguration.Capture(new IdentityResolutionOptions { JoinExactNameThingsAndEvents = true }, true, true);
+        var on = IdentityConfiguration.Capture(new IdentityResolutionOptions { JoinExactNameThings = true }, true, true);
         var off = IdentityConfiguration.Capture(new IdentityResolutionOptions(), true, true);
 
         on.PolicyFor("OBJECT").JoinSoleExactNameCandidate.Should().BeTrue();
-        on.PolicyFor("EVENT").JoinSoleExactNameCandidate.Should().BeTrue();
+        on.PolicyFor("EVENT").JoinSoleExactNameCandidate.Should().BeFalse();
         on.PolicyFor("LOCATION").JoinSoleExactNameCandidate.Should().BeFalse();
         off.PolicyFor("OBJECT").JoinSoleExactNameCandidate.Should().BeFalse();
         off.PolicyFor("EVENT").JoinSoleExactNameCandidate.Should().BeFalse();
@@ -135,7 +135,7 @@ public sealed class IdentityExactNameJoinTests
     }
 
     [Fact]
-    public async Task An_event_joins_the_same_way_and_case_or_spacing_do_not_matter()
+    public async Task Another_type_a_host_opts_in_joins_the_same_way_and_case_or_spacing_do_not_matter()
     {
         var plan = await Plan(Provider([Stored(name: "Harbour  Lights Festival", type: "EVENT")]), name: "harbour lights Festival", type: "EVENT");
 

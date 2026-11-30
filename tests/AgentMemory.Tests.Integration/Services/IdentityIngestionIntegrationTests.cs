@@ -2191,15 +2191,16 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     }
 
     /// <summary>
-    /// ER-JOIN-EXACT, end to end on Neo4j: an event whose only candidate has its exact name and type joins it with no model
-    /// call, and the decision write's revalidation, which re-runs the policy, keeps the join. Without the rule the same
+    /// ER-JOIN-EXACT, end to end on Neo4j: a mention whose type's policy sets the rule (an event here, set on the policy by
+    /// the host; the option sets it for things only) and whose only candidate has its exact name and type joins it with no
+    /// model call, and the decision write's revalidation, which re-runs the policy, keeps the join. Without the rule the same
     /// mention stays a proposal for review. A second stored event of the same name stops it.
     /// </summary>
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]
-    public async Task An_event_whose_only_candidate_has_its_exact_name_joins_it_only_with_the_rule_on(bool join, bool namesake)
+    public async Task A_mention_whose_only_candidate_has_its_exact_name_joins_it_only_with_the_rule_on(bool join, bool namesake)
     {
         using var host = Host(identityPolicy: new() { JoinSoleExactNameCandidate = join });
         using var scope = host.CreateScope(); var services = scope.ServiceProvider;

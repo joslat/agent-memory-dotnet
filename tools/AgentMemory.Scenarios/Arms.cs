@@ -29,12 +29,12 @@ internal static class Arms
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().OfferRefusedWriterReferences;
 
     /// <summary>
-    /// ER-JOIN-EXACT: whether a thing or event whose only candidate has its exact proper name and type joins it
-    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.JoinExactNameThingsAndEvents"/>). The library's
+    /// ER-JOIN-EXACT: whether a thing whose only candidate has its exact proper name and type joins it
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.JoinExactNameThings"/>). The library's
     /// default (off); <c>--identity-join-exact-names</c> turns it on for the identity-writer arms.
     /// </summary>
-    public static bool JoinExactNameThingsAndEvents { get; set; } =
-        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().JoinExactNameThingsAndEvents;
+    public static bool JoinExactNameThings { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().JoinExactNameThings;
 
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
@@ -133,7 +133,7 @@ internal static class Arms
                 o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
                 o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
                 o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
-                o.JoinExactNameThingsAndEvents = JoinExactNameThingsAndEvents;
+                o.JoinExactNameThings = JoinExactNameThings;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -158,7 +158,7 @@ internal static class Arms
                 o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
                 o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
                 o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
-                o.JoinExactNameThingsAndEvents = JoinExactNameThingsAndEvents;
+                o.JoinExactNameThings = JoinExactNameThings;
                 o.ApplyConversationalPolicies();
             }),
     ];

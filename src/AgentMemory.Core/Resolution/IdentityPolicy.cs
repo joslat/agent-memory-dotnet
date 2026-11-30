@@ -195,8 +195,9 @@ internal static class IdentityPolicy
         if (confirmed.Count > 1)
             return new(IdentityDecisionKind.Pending, null, confirmed.Order(StringComparer.Ordinal).ToArray(), rejectedIds, false, reasons);
         // ER-JOIN-EXACT (replayed on every stored run of four conversations before code: things 140 right joins, 0 wrong; events
-        // 16 and 0; places 126 and 2, so places are not set by the option): the only candidate left for review has the mention's
-        // own type and exact name, a proper name. Every record of that id must agree.
+        // 16 and 0; places 126 and 2. The option sets it for things only: places failed the replay, events made a wrong join on
+        // the paid v6 pair): the only candidate left for review has the mention's own type and exact name, a proper name. Every
+        // record of that id must agree.
         if (candidatesFinal && !literal && policy.JoinSoleExactNameCandidate && review.Count == 1)
         {
             var id = review.Single();
