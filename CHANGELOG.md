@@ -15,17 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   model call. Replayed as built on every stored benchmark run before code: 530 right links and none wrong over 205
   owner-runs of four conversations. Off by default. The scenario tool turns it on with `--writer-full-name-mentions`.
 
-- **A fact naming a stored person by a one-word name not said recently can be put to the adjudicator, opt-in**
-  (ER-BIND-ONE-WORD). Today the store-aware writer refuses such a fact end, since a namesake not yet stored may carry the
-  name. With `LlmExtractionOptions.MemoryWriterOfferUnsaidOneWordNames` it comes as an implied reference that is only
-  offered (`ExtractedEntityReference.Offered`); with `IdentityResolutionOptions.OfferRefusedWriterReferences` identity
-  puts it to the adjudicator and joins it only on a quoted "same" (`writer_reference_implied_offered`); anything else
-  stores nothing, as a refused end does, and without the identity option the offer is dropped unread
-  (`identity.implied_offer_unread`). Every other check of an implied end stays. Replayed on every stored benchmark run
-  before code: on the sealed benchmark's main conversation 35.5 right links and 0.5 wrong merges begun a run if bound
-  unchecked; replayed through the adjudicator, it kept 72% of the right ones there and 13% of the wrong ones over all
-  conversations. Off by default. The scenario tool turns the writer side on with `--writer-offer-one-word-names`.
-
 - **A thing whose only candidate has its exact proper name joins it, opt-in** (ER-JOIN-EXACT). A mention left for
   review (after the exact and the approximate lookups) whose only candidate has its type and its exact name, a name with
   a capitalised word other than "The", "A", "An", "Of" or "And", is that candidate: confirmed with the reason

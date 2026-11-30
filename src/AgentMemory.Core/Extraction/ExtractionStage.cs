@@ -377,13 +377,6 @@ internal sealed class ExtractionStage : IExtractionStage
                 {
                     if (identityPlans.Count >= _identity.MaxMentions)
                         throw new InvalidOperationException("Identity ingestion exceeds MaxMentionsPerIngestion.");
-                    // ER-BIND-ONE-WORD: an implied reference the writer only offered is the adjudicator's to decide; where
-                    // identity does not read offers it is no mention at all, as the writer would have refused it.
-                    if (extracted.Reference is { Implied: true, Offered: true } && !_identity.ReadsOfferedReferences)
-                    {
-                        SpanCounts.Add(resolutionActivity, "identity.implied_offer_unread");
-                        continue;
-                    }
                     var plan = await _identity.PlanAsync(extracted, window, scope, cancellationToken, identityBudget).ConfigureAwait(false);
                     // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
                     // mention of its own: no decision and no proposal, and the turn's facts stay as they were.

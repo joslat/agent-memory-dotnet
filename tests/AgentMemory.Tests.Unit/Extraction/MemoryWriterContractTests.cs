@@ -1946,18 +1946,6 @@ public sealed class MemoryWriterContractTests : IDisposable
         tomas.Reference.Implied.Should().BeTrue();
     }
 
-    private Task<UnifiedExtractionResult> WriteOffering(string text, params string[] before)
-    {
-        var writer = new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions
-        { UseMemoryWriter = true, MemoryWriterEventIdentities = true, MemoryWriterOfferUnsaidOneWordNames = true }), _services, _log);
-        static Message Turn(string id, string content) => new() { MessageId = id, ConversationId = "c", SessionId = "s", Role = "user",
-            Content = content, TimestampUtc = DateTimeOffset.UnixEpoch };
-        return writer.WriteAsync(new(ExtractionWindow.ForTargets([Turn("current", text)]) with
-        {
-            Context = [.. before.Select((content, i) => Turn($"before-{i}", content))],
-        }, MemoryScope.For("bruna", false)));
-    }
-
     private Task<UnifiedExtractionResult> WriteFullNames(string text, bool on = true)
     {
         var writer = new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions
@@ -2034,58 +2022,6 @@ public sealed class MemoryWriterContractTests : IDisposable
         var result = await WriteFullNames("Beatriz Molina called me about the lease this morning.");
 
         result.Entities.Should().BeEmpty("which of the two is meant is not the writer's to say");
-    }
-
-    [Fact]
-    public void Offering_one_word_names_not_said_before_is_off_by_default() =>
-        new LlmExtractionOptions().MemoryWriterOfferUnsaidOneWordNames.Should().BeFalse("ER-BIND-ONE-WORD is opt-in");
-
-    /// <summary>
-    /// ER-BIND-ONE-WORD: a fact end that is one stored person's one-word name, not said in the turns the writer sees, is
-    /// refused today (a namesake not yet stored may carry it). With the option it comes as an implied reference that is only
-    /// offered: identity puts it to the adjudicator and keeps it only on a quoted "same". Replayed on every stored run
-    /// before code: 35.5 right links and 0.5 wrong merges begun a v6 run unchecked; the adjudicator kept 72% of the right
-    /// ones there and 13% of the wrong ones over all conversations.
-    /// </summary>
-    [Fact]
-    public async Task With_the_option_a_one_word_name_not_said_before_is_an_implied_reference_only_offered()
-    {
-        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
-        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
-
-        var result = await WriteOffering("Tomás started school in Bilbao today.");
-
-        var tomas = result.Entities.Should().ContainSingle().Which;
-        tomas.Reference!.EntityId.Should().Be(SonId);
-        tomas.Reference.Implied.Should().BeTrue();
-        tomas.Reference.Offered.Should().BeTrue("only the adjudicator's quoted same may join a bare name not said before");
-    }
-
-    [Fact]
-    public async Task With_the_option_a_one_word_name_said_before_is_still_an_implied_reference_not_an_offer()
-    {
-        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
-        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
-
-        var result = await WriteOffering("Tomás started school in Bilbao today.", "Tomás was nervous about the first day.");
-
-        var tomas = result.Entities.Should().ContainSingle().Which;
-        tomas.Reference!.Implied.Should().BeTrue();
-        tomas.Reference.Offered.Should().BeFalse("the turns the writer sees name him: today's implied reference, unchanged");
-    }
-
-    /// <summary>ER-BIND-ONE-WORD: the offer keeps every other check of an implied end; only the four-turn rule is lifted.</summary>
-    [Theory]
-    [InlineData("Tomás | came back | full of fish", "came back full of fish", "Tomás came back full of fish.")]
-    [InlineData("Tomás | came back | full of fish", "Tomás came back full of fish", "Tomás came back full of fish. We named the new boat Tomás.")]
-    public async Task With_the_option_a_one_word_name_the_other_checks_refuse_is_still_no_reference(string fact, string quote, string text)
-    {
-        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
-        ReplyWithFact(fact, quote);
-
-        var result = await WriteOffering(text);
-
-        result.Entities.Should().BeEmpty("a quote without the name, or a naming act for it, refuses the end as before");
     }
 
     [Theory]

@@ -37,15 +37,6 @@ internal static class Arms
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().JoinExactNameThings;
 
     /// <summary>
-    /// ER-BIND-ONE-WORD: whether the identity-writer arms' writer offers a fact end that is a stored one-word name not said
-    /// in the turns it sees (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterOfferUnsaidOneWordNames"/>).
-    /// The library's default (off); <c>--writer-offer-one-word-names</c> turns it on. Identity reads the offers only with
-    /// <c>--identity-offer-refused-references</c>.
-    /// </summary>
-    public static bool OfferUnsaidOneWordNames { get; set; } =
-        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterOfferUnsaidOneWordNames;
-
-    /// <summary>
     /// ER-FULL-NAME: whether the identity-writer arms' writer makes a shown person's full name said in the turn an implied
     /// reference (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterFullNameMentions"/>). The library's
     /// default (off); <c>--writer-full-name-mentions</c> turns it on.
@@ -142,7 +133,6 @@ internal static class Arms
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterOfferUnsaidOneWordNames=OfferUnsaidOneWordNames;
                 o.MemoryWriterFullNameMentions=FullNameMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
@@ -169,7 +159,6 @@ internal static class Arms
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterOfferUnsaidOneWordNames=OfferUnsaidOneWordNames;
                 o.MemoryWriterFullNameMentions=FullNameMentions; },
             o => o.ApplyRecommended(),
             Gate: null,

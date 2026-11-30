@@ -122,7 +122,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                 unresolved.Count, string.Join(" ; ", unresolved.Select(o => $"{o.Action} {o.Id} {o.Kind}: {o.Text}")));
         }
         var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message, earlierTurns,
-            _options.MemoryWriterOfferUnsaidOneWordNames, _options.MemoryWriterFullNameMentions);
+            _options.MemoryWriterFullNameMentions);
         if (_options.DatesFromText)
         {
             // The dates the facts' own words state, as date fields too (the words stay as written). A yearless date is
@@ -1025,7 +1025,7 @@ internal static class MemoryWriterOps
     /// target is preserved without requiring separately persisted entity endpoints. Anything else is simply added.
     /// </summary>
     internal static UnifiedExtractionResult ToResult(IReadOnlyList<Op> ops, IReadOnlyList<Stored> stored, string? owner, string? referenceMessage = null,
-        IReadOnlyList<Message>? earlierTurns = null, bool offerUnsaidOneWordNames = false, bool fullNameMentions = false)
+        IReadOnlyList<Message>? earlierTurns = null, bool fullNameMentions = false)
     {
         var byLabel = stored.ToDictionary(s => s.Label, StringComparer.OrdinalIgnoreCase);
         var facts = new List<ExtractedFact>();
@@ -1163,7 +1163,7 @@ internal static class MemoryWriterOps
         {
             SameTurnAliases(entities, referenceMessage);
             entities.AddRange(ConnectionEnds(connectionOps, stored, entities, referenceMessage));
-            entities.AddRange(FactEnds(factOps, stored, entities, referenceMessage, earlierTurns ?? [], offerUnsaidOneWordNames));
+            entities.AddRange(FactEnds(factOps, stored, entities, referenceMessage, earlierTurns ?? []));
             if (fullNameMentions) entities.AddRange(FullNameMentions(stored, entities, referenceMessage));
         }
         return new UnifiedExtractionResult
@@ -1239,13 +1239,12 @@ internal static class MemoryWriterOps
     /// turn's facts that name it.
     /// </summary>
     private static IEnumerable<ExtractedEntity> FactEnds(IReadOnlyList<(string Subject, string Object, Op Op)> facts,
-        IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message, IReadOnlyList<Message> earlier,
-        bool offerUnsaidOneWordNames = false)
+        IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message, IReadOnlyList<Message> earlier)
     {
         var added = new List<ExtractedEntity>();
         foreach (var (subject, @object, op) in facts)
             foreach (var end in new[] { subject, @object })
-                if (StoredEnd(end, op, stored, mentioned, added, message, implied: true, earlier, offerUnsaidOneWordNames) is { } referred) added.Add(referred);
+                if (StoredEnd(end, op, stored, mentioned, added, message, implied: true, earlier) is { } referred) added.Add(referred);
         return added;
     }
 
@@ -1286,14 +1285,11 @@ internal static class MemoryWriterOps
     /// <summary>
     /// The stored entity an operation's end names, as a reference in the operation's own quoted words, or null: an end that
     /// is the user, already a mention of this reply, a word a mention of this reply holds, a name two shown entities share,
-    /// a thing or a place, a person the message describes by a relation, or words the quote does not hold. ER-BIND-ONE-WORD:
-    /// with <paramref name="offerUnsaid"/>, an implied one-word end not said in the turns the writer sees is not refused but
-    /// only offered (<see cref="ExtractedEntityReference.Offered"/>): the adjudicator's quoted "same" alone can join it.
+    /// a thing or a place, a person the message describes by a relation, or words the quote does not hold.
     /// </summary>
     private static ExtractedEntity? StoredEnd(string end, Op op, IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned,
-        IReadOnlyList<ExtractedEntity> added, string message, bool implied, IReadOnlyList<Message>? earlier = null, bool offerUnsaid = false)
+        IReadOnlyList<ExtractedEntity> added, string message, bool implied, IReadOnlyList<Message>? earlier = null)
     {
-        var offerOnly = false;
         var name = MemoryWriterContract.Canonical(end);
         if (name.Length == 0 || MemoryUserNames.IsSelf(end) ||
             mentioned.Concat(added).Any(e => MemoryWriterContract.Canonical(e.Name) == name)) return null;
@@ -1335,13 +1331,7 @@ internal static class MemoryWriterOps
             {
                 var word = proper.First();
                 var before = earlier ?? [];
-                if (!before.Any(turn => HoldsWord(turn.Content, word)))
-                {
-                    // ER-BIND-ONE-WORD: replayed on every stored run, these ends were right 35.5 times and began 0.5 wrong
-                    // merges a v6 run; the adjudicator, shown the candidate's facts, kept 72% of the right and 13% of the wrong.
-                    if (!offerUnsaid) { Refused("one_word_not_said_before"); return null; }
-                    offerOnly = true;
-                }
+                if (!before.Any(turn => HoldsWord(turn.Content, word))) { Refused("one_word_not_said_before"); return null; }
                 if (before.Select(turn => turn.Content).Append(message).Any(turn => NamingAct(turn, word))) { Refused("naming_act"); return null; }
                 // ER-IMPLIED-NEW-NAMESAKE (the ER-RENAME-CUE after-run, v4 run 1, statement 64): "We have a new intern,
                 // Akosua" then "Akosua redrew all the clinic elevations" was bound to the stored sister; the intern was
@@ -1358,11 +1348,10 @@ internal static class MemoryWriterOps
         var words = Regex.Match(message[start..stop], $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(end.Trim())}(?![\p{{L}}\p{{M}}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
         if (!words.Success) { Refused("quote_lacks_name"); return null; }
-        if (offerOnly) SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.implied_offered.one_word_not_said_before");
         return new ExtractedEntity
         {
             Name = entity.Name, Type = entity.Type,
-            Reference = new() { EntityId = only.Id, Quote = words.Value, Implied = implied, Offered = offerOnly },
+            Reference = new() { EntityId = only.Id, Quote = words.Value, Implied = implied },
         };
 
         static bool HoldsWord(string text, string words) => Regex.IsMatch(text,

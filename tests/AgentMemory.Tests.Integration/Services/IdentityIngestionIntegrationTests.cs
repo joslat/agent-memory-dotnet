@@ -2393,62 +2393,6 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await services.GetRequiredService<IFactRepository>().GetPersonIdentitiesAsync(1000, Scope)).Should().ContainSingle();
     }
 
-    /// <summary>
-    /// ER-BIND-ONE-WORD: a fact naming a stored person by one word the writer did not see said before comes as an implied
-    /// reference that is only offered (LlmExtractionOptions.MemoryWriterOfferUnsaidOneWordNames). With the offer option on,
-    /// identity puts it to the adjudicator; a quoted "same" binds the turn's fact to the person met before.
-    /// </summary>
-    [Fact]
-    public async Task An_implied_reference_only_offered_binds_the_turns_fact_on_the_adjudicators_quoted_same()
-    {
-        var reply = "{\"decision\":\"uncertain\",\"candidateId\":null,\"evidence\":[]}";
-        var model = Substitute.For<IIdentityAdjudicator>();
-        model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns(_ => reply);
-        using var host = Host(conversationalPolicies: true, adjudicator: model, offerRefusedReferences: true); using var scope = host.CreateScope();
-        const string later = "Tomás scored his first goal on Saturday.";
-        var (services, tomas) = await TomasMetBefore(scope, later);
-        model.ClearReceivedCalls();
-        reply = "{\"decision\":\"same\",\"candidateId\":\"" + tomas + "\",\"evidence\":[{\"sourceId\":\"turn-2\",\"quote\":\"Tomás scored his first goal\"}]}";
-
-        await Ingest(services, OfferedTomas(tomas), messageId: "turn-2", content: later);
-
-        await model.ReceivedWithAnyArgs(1).GetDecisionAsync(default!, default);
-        (await Count($"(:Fact {{object:'his first goal on Saturday'}})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {{id:'{tomas}'}})"))
-            .Should().Be(1, "the adjudicator's quoted same joins the bare name to the Tomás met before");
-        var offered = (await StoredDecisions()).Should().ContainSingle(d => d.Diagnostics.Contains("writer_reference_implied_offered")).Which;
-        offered.Status.Should().Be(IdentityDecisionKind.Confirmed);
-        offered.ConfirmedEntityId.Should().Be(tomas);
-        (await services.GetRequiredService<IFactRepository>().GetPersonIdentitiesAsync(1000, Scope)).Should().ContainSingle("no second Tomás");
-    }
-
-    /// <summary>ER-BIND-ONE-WORD: without a quoted "same" an offered implied reference stores nothing, as a refused one does.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task An_implied_reference_only_offered_leaves_nothing_without_a_same_or_without_the_offer_option(bool offerOption)
-    {
-        var model = Substitute.For<IIdentityAdjudicator>();
-        model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns("{\"decision\":\"uncertain\",\"candidateId\":null,\"evidence\":[]}");
-        using var host = Host(conversationalPolicies: true, adjudicator: model, offerRefusedReferences: offerOption); using var scope = host.CreateScope();
-        const string later = "Tomás scored his first goal on Saturday.";
-        var (services, tomas) = await TomasMetBefore(scope, later);
-        model.ClearReceivedCalls();
-
-        await Ingest(services, OfferedTomas(tomas), messageId: "turn-2", content: later);
-
-        (await StoredDecisions()).Should().ContainSingle("only the first turn's decision: the unconfirmed offer is dropped");
-        (await Count("(:Fact {object:'his first goal on Saturday'})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)")).Should().Be(0);
-        (await services.GetRequiredService<IFactRepository>().GetPersonIdentitiesAsync(1000, Scope)).Should().ContainSingle("no second Tomás");
-        if (!offerOption) await model.DidNotReceiveWithAnyArgs().GetDecisionAsync(default!, default);
-    }
-
-    private static UnifiedExtractionResult OfferedTomas(string tomas) => new()
-    {
-        Entities = [new() { Name = "Tomás", Type = "PERSON", Confidence = 1,
-            Reference = new() { EntityId = tomas, Quote = "Tomás", Implied = true, Offered = true } }],
-        Facts = [new() { Subject = "Tomás", Predicate = "scored", Object = "his first goal on Saturday", Confidence = 1 }]
-    };
-
     // ── P231-A part 2 (17-P231A-KEPT-NAMES-RIPPLES.md): other paths and identity data ──
 
     /// <summary>Valentina, confirmed, two facts bound, one of them said of "Vale", her nickname (kept on her, as Bind keeps it).</summary>

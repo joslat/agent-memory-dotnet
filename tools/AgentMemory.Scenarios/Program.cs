@@ -55,11 +55,6 @@ if (identityValidation && Arms.OfferRefusedWriterReferences)
 if (args.Contains("--identity-join-exact-names")) Arms.JoinExactNameThings = true;
 if (identityValidation && Arms.JoinExactNameThings)
     Console.WriteLine("ER-JOIN-EXACT: a thing whose only candidate has its exact proper name and type joins it (--identity-join-exact-names).");
-// ER-BIND-ONE-WORD: the identity-writer arms' writer offers a stored one-word name it did not see said before; identity
-// reads the offer only with --identity-offer-refused-references.
-if (args.Contains("--writer-offer-one-word-names")) Arms.OfferUnsaidOneWordNames = true;
-if (identityValidation && Arms.OfferUnsaidOneWordNames)
-    Console.WriteLine("ER-BIND-ONE-WORD: a fact end naming a stored one-word name not said before is offered to the adjudicator (--writer-offer-one-word-names).");
 // ER-FULL-NAME: the identity-writer arms' writer makes a shown person's full name said in the turn an implied reference.
 if (args.Contains("--writer-full-name-mentions")) Arms.FullNameMentions = true;
 if (identityValidation && Arms.FullNameMentions)
