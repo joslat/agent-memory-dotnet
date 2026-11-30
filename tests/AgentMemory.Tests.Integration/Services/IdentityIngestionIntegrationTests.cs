@@ -34,7 +34,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     public Task DisposeAsync() => Task.CompletedTask;
 
     private ServiceProvider Host(bool enabled = true, bool extension = true, IIdentityContextProvider? hostContext = null, EntityIdentityPolicy? identityPolicy = null, IIdentityAdjudicator? adjudicator = null,
-        bool conversationalPolicies = false, bool extractedItemCaps = true)
+        bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -54,7 +54,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         });
         services.Configure<IdentityResolutionOptions>(options =>
         { options.Enabled = enabled; options.MaxAdjudicationsPerIngestion = adjudicator is null ? 0 : 2; if (identityPolicy is not null) options.Policies["EVENT"] = identityPolicy;
-          if (conversationalPolicies) options.ApplyConversationalPolicies(); });
+          if (conversationalPolicies) options.ApplyConversationalPolicies();
+          options.OfferRefusedWriterReferences = offerRefusedReferences; });
         if (hostContext is not null) services.AddSingleton(hostContext);
         if (adjudicator is not null) services.AddSingleton(adjudicator);
         services.AddNeo4jAgentMemory(options =>
@@ -2154,6 +2155,39 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await services.GetRequiredService<IFactRepository>().GetBySubjectAsync("Acme go live", Scope)).Should().ContainSingle();
         (await Count("()-[:SAME_AS|ABOUT]->()")).Should().Be(0);
         (await Count("(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {id:'existing'})")).Should().Be(allow ? 1 : 0);
+    }
+
+    /// <summary>
+    /// ER-REFUSE-TO-ASK, end to end on Neo4j: a writer's reference the contract turned away for its name offers the stored
+    /// entity, which no name or vector lookup finds, to the adjudicator; its quoted "same" confirms it and the decision
+    /// write's revalidation keeps the confirmation. With the option off the same mention is a new identity and nothing is asked.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_reference_turned_away_for_its_name_is_offered_to_the_adjudicator_only_with_the_option_on(bool offer)
+    {
+        var calls = 0;
+        var model = Substitute.For<IIdentityAdjudicator>();
+        model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            calls++;
+            return "{\"decision\":\"same\",\"candidateId\":\"existing\",\"evidence\":[{\"sourceId\":\"source\",\"quote\":\"Acme go live\"}]}";
+        });
+        using var host = Host(identityPolicy: new() { AllowContextualConfirmation = true }, adjudicator: model, offerRefusedReferences: offer);
+        using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        await Seed(services, "Billing launch");
+        var input = Input();
+        await Ingest(services, input with { Entities = [input.Entities[0] with
+            { Reference = new() { EntityId = "existing", Quote = "Acme go live", Offered = true } }] });
+
+        var decision = await StoredDecision();
+        decision.Status.Should().Be(offer ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.New);
+        decision.ConfirmedEntityId.Should().Be(offer ? "existing" : null);
+        calls.Should().Be(offer ? 1 : 0);
+        if (offer) decision.Diagnostics.Should().Contain(["writer_offered_candidate", "writer_reference_offered", "contextual_confirmed"]);
+        else decision.Diagnostics.Should().NotContain(diagnostic => diagnostic.StartsWith("writer_", StringComparison.Ordinal));
+        (await Count("(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {id:'existing'})")).Should().Be(offer ? 1 : 0);
     }
 
     [Fact]

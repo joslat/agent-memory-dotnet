@@ -48,6 +48,10 @@ if (args.Contains("--identity-review-places-things")) Arms.ConfirmPlacesAndThing
 if (identityValidation) Console.WriteLine(Arms.ConfirmPlacesAndThings
     ? "IBP-2: places and things may be confirmed by the adjudicator (--identity-confirm-places-things)."
     : "IBP-2: places and things are kept for review (the library's default).");
+// ER-REFUSE-TO-ASK: the identity-writer arms offer a reference the writer contract turned away for its name to the adjudicator.
+if (args.Contains("--identity-offer-refused-references")) Arms.OfferRefusedWriterReferences = true;
+if (identityValidation && Arms.OfferRefusedWriterReferences)
+    Console.WriteLine("ER-REFUSE-TO-ASK: a writer's reference turned away for its name is offered to the adjudicator (--identity-offer-refused-references).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.

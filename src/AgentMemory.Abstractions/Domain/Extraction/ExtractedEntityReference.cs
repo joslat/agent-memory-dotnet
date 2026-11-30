@@ -20,4 +20,13 @@ public sealed record ExtractedEntityReference
     /// mention is dropped, with no proposal and no adjudication, and the fact stays as it was.
     /// </summary>
     public bool Implied { get; init; }
+
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: true when the store-aware writer gave the reference but its writer contract turned it away, because
+    /// the mention's text does not use the stored entity's name. Evidence-based identity only offers that stored entity to
+    /// the identity adjudicator as a candidate held for review, and never confirms on the reference itself: only the
+    /// adjudicator's quoted "same", where the type policy allows it, can. Ignored, as if there were no reference, unless
+    /// <c>IdentityResolutionOptions.OfferRefusedWriterReferences</c> is on.
+    /// </summary>
+    public bool Offered { get; init; }
 }

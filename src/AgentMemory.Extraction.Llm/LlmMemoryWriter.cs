@@ -740,6 +740,13 @@ internal static class MemoryWriterOps
         /// gave it. Read only in event-identity mode, and kept only after it is checked against the labels shown.
         /// </summary>
         public string? Ref { get; init; }
+
+        /// <summary>
+        /// ER-REFUSE-TO-ASK: the label of a <see cref="Ref"/> the contract turned away because the entity's text does not use
+        /// the stored name (<see cref="DropReason.ReferenceNameMismatch"/>), kept only to be offered to identity, never as a
+        /// reference (<see cref="ExtractedEntityReference.Offered"/>). Null for every other operation.
+        /// </summary>
+        public string? OfferedRef { get; init; }
     }
 
     /// <summary>Why an operation in a reply was not kept (#250).</summary>
@@ -1119,13 +1126,17 @@ internal static class MemoryWriterOps
                     // also called so: the stored name, which tells namesakes apart, and the short form as an alias.
                     var referred = reference is not null && byLabel.TryGetValue(op.Ref!, out var shown) ? shown : null;
                     var alsoCalled = referred is null ? null : MemoryWriterContract.AlsoCalled(op, referred, referenceMessage);
+                    // ER-REFUSE-TO-ASK: a reference the contract turned away for its name comes along only as an offer, which
+                    // evidence-based identity reads when its option is on; the entity keeps the name it was written with.
+                    var offered = reference is null && referenceMessage is not null
+                        ? MemoryWriterContract.Offered(op, byLabel, referenceMessage) : null;
                     entities.Add(new ExtractedEntity
                     {
                         Name = alsoCalled is not null ? MemoryWriterContract.EntityName(referred!.Text)
                             : entity.Success ? entity.Groups["n"].Value : op.Text.Trim(),
                         Type = entity.Success ? EntityType(entity.Groups["t"].Value) : "OBJECT",
                         Aliases = alsoCalled is null ? [] : [alsoCalled],
-                        Reference = reference,
+                        Reference = reference ?? offered,
                     });
                     break;
                 case "relationship":
@@ -1179,10 +1190,12 @@ internal static class MemoryWriterOps
             {
                 if (i == j || i >= entities.Count || j >= entities.Count) continue;
                 var (first, second) = (entities[i], entities[j]);
-                if (first.Reference is not null || second.Reference is not null ||
+                // ER-REFUSE-TO-ASK: an offered reference is no reference, so it joins as it did before it was offered; the
+                // joined entity keeps an offer either one carried.
+                if (first.Reference is { Offered: false } || second.Reference is { Offered: false } ||
                     !string.Equals(first.Type, second.Type, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(first.Name, second.Name, StringComparison.OrdinalIgnoreCase) || !Gives(first.Name, second.Name)) continue;
-                entities[i] = first with { Aliases = [.. first.Aliases, second.Name, .. second.Aliases] };
+                entities[i] = first with { Aliases = [.. first.Aliases, second.Name, .. second.Aliases], Reference = first.Reference ?? second.Reference };
                 entities.RemoveAt(j);
                 if (j < i) i--;
                 j = -1;

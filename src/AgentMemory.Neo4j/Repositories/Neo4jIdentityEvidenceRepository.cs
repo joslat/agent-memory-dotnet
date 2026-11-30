@@ -28,7 +28,11 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
 
     public bool IsEnabled => _options.Value.Extensions.Contains("identity-evidence");
     public IdentityCandidateCapabilities Capabilities => new()
-    { BoundedReads = IsEnabled, VerifiedKeyLookup = IsEnabled, CalendarValueLookup = IsEnabled, ContextRootedLookup = IsEnabled };
+    { BoundedReads = IsEnabled, VerifiedKeyLookup = IsEnabled, CalendarValueLookup = IsEnabled, ContextRootedLookup = IsEnabled,
+      WriterOfferedLookup = IsEnabled };
+
+    /// <summary>ER-REFUSE-TO-ASK: the most offered entity ids one approximate read looks up.</summary>
+    internal const int MaxOfferedIds = 4;
 
     public Task AssertKeyAsync(string entityId, VerifiedIdentityKey key, IReadOnlyList<string> identityProperties,
         string? ownerId = null, CancellationToken cancellationToken = default)
@@ -200,12 +204,16 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
         if (embedding is not null && (embedding.Length == 0 || embedding.Length > 65536 ||
             embedding.Any(value => !float.IsFinite(value)) || !embedding.Any(value => value != 0)))
             throw new ArgumentException("The embedding must be a finite, nonzero vector.", nameof(embedding));
-        if (!query.UseFuzzyCandidates && embedding is null && query.ContextSourceMessageIds.Count == 0) return new();
+        // ER-REFUSE-TO-ASK: at most four ids, each a non-empty one.
+        var offeredIds = query.OfferedEntityIds.Where(id => !string.IsNullOrWhiteSpace(id) && id.Length <= 4096)
+            .Distinct(StringComparer.Ordinal).Take(MaxOfferedIds).ToArray();
+        if (!query.UseFuzzyCandidates && embedding is null && query.ContextSourceMessageIds.Count == 0 && offeredIds.Length == 0) return new();
         var parameters = Parameters(query);
         parameters["lucene"] = LuceneQueryEscaper.Escape(query.Name);
         parameters["poolLimit"] = Math.Min(1024, query.Limit * 8);
         parameters["embedding"] = embedding;
         parameters["contextIds"] = query.ContextSourceMessageIds.Take(32).ToArray();
+        if (offeredIds.Length > 0) parameters["offeredIds"] = offeredIds;
         parameters["namePatterns"] = NamePatterns(query.Name);
         var (owned, shared) = (query.OwnerId is not null, query.OwnerId is null || query.IncludeShared);
         return await _tx.ReadAsync(async runner =>
@@ -213,6 +221,21 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
             var rank = new Dictionary<string, double>(StringComparer.Ordinal);
             var cosine = new Dictionary<string, double>(StringComparer.Ordinal);
             var rooted = new HashSet<string>(StringComparer.Ordinal);
+            var offered = new HashSet<string>(StringComparer.Ordinal);
+            if (offeredIds.Length > 0)
+            {
+                // ER-REFUSE-TO-ASK: ranked ahead of every route's hits, so a full candidate budget cannot cut the entity the
+                // writer named; the policy holds it for review only.
+                var cursor = await runner.RunAsync(IdentityEvidenceQueries.OfferedIds, parameters).ConfigureAwait(false);
+                var rows = await cursor.ToListAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                foreach (var row in rows)
+                {
+                    var id = row["id"].As<string>();
+                    offered.Add(id);
+                    rank[id] = rank.GetValueOrDefault(id) + 1.0;
+                }
+            }
             if (query.ContextSourceMessageIds.Count > 0)
             {
                 var cursor = await runner.RunAsync(IdentityEvidenceQueries.ContextRootedIds, parameters).ConfigureAwait(false);
@@ -244,7 +267,9 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
                 .Take(query.Limit).Select(pair => pair.Key).ToArray();
             var candidates = await Hydrate(runner, query, ids, cosine, cancellationToken).ConfigureAwait(false);
             return new IdentityCandidateSet { Candidates = [.. candidates.Select(candidate => rooted.Contains(candidate.Entity.EntityId)
-                ? candidate with { Signals = candidate.Signals with { ContextRooted = true } } : candidate)] };
+                ? candidate with { Signals = candidate.Signals with { ContextRooted = true } } : candidate)
+                .Select(candidate => offered.Contains(candidate.Entity.EntityId)
+                    ? candidate with { Signals = candidate.Signals with { WriterOffered = true } } : candidate)] };
         }, cancellationToken).ConfigureAwait(false);
     }
 

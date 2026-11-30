@@ -14,6 +14,8 @@ internal sealed record IdentityConfiguration
     public int MaxAdjudicationsPerIngestion { get; private init; }
     public int AdjudicatorMaxOutputTokens { get; private init; }
     public TimeSpan AdjudicationTimeout { get; private init; }
+    /// <summary>ER-REFUSE-TO-ASK: <see cref="IdentityResolutionOptions.OfferRefusedWriterReferences"/>.</summary>
+    public bool OfferRefusedWriterReferences { get; private init; }
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
         new ReadOnlyDictionary<string, EntityIdentityPolicy>(new Dictionary<string, EntityIdentityPolicy>());
     private static readonly EntityIdentityPolicy DefaultPolicy = new();
@@ -95,6 +97,7 @@ internal sealed record IdentityConfiguration
             Enabled = true, MaxCandidates = options.MaxCandidates, MaxMentionsPerIngestion = options.MaxMentionsPerIngestion, MaxContextUtf8Bytes = options.MaxContextUtf8Bytes,
             MaxAdjudicationsPerIngestion = options.MaxAdjudicationsPerIngestion,
             AdjudicatorMaxOutputTokens = options.AdjudicatorMaxOutputTokens, AdjudicationTimeout = options.AdjudicationTimeout,
+            OfferRefusedWriterReferences = options.OfferRefusedWriterReferences,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };
     }

@@ -34,7 +34,8 @@ internal sealed class IdentityPlanner
         if (capabilities is null || !capabilities.BoundedReads || !capabilities.CalendarValueLookup ||
             configuration.HasIdentityProperties && !capabilities.VerifiedKeyLookup ||
             configuration.RequiresCaseInsensitiveIdentityNames && !capabilities.CaseInsensitiveIdentityNameLookup ||
-            configuration.RequiresContextRootedLookup && !capabilities.ContextRootedLookup)
+            configuration.RequiresContextRootedLookup && !capabilities.ContextRootedLookup ||
+            configuration.OfferRefusedWriterReferences && !capabilities.WriterOfferedLookup)
             throw new OptionsValidationException(nameof(IdentityResolutionOptions), typeof(IdentityResolutionOptions),
                 ["The selected identity backend must guarantee bounded reads, calendar lookup and configured verified-key lookup."]);
     }
@@ -80,10 +81,17 @@ internal sealed class IdentityPlanner
                 ? Array.AsReadOnly(context.Sources.Select(source => source.SourceId).Where(id => !context.SourceMessageIds.Contains(id))
                     .Distinct(StringComparer.Ordinal).Take(32).ToArray())
                 : [],
+            // ER-REFUSE-TO-ASK: the stored entity a writer's reference named before its contract turned it away for the name;
+            // only with the option on, for review only.
+            OfferedEntityIds = _configuration.OfferRefusedWriterReferences && !literal &&
+                mention.Reference is { Offered: true, EntityId: { } offered } && !string.IsNullOrWhiteSpace(offered)
+                ? Array.AsReadOnly(new[] { offered })
+                : [],
         };
         var exact = await _provider.FindExactCandidatesAsync(query, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        AddCandidates(exact, query.Limit, candidates, effectiveScope);
+        var offering = query.OfferedEntityIds.Count > 0;
+        AddCandidates(exact, query.Limit, candidates, effectiveScope, offering: offering);
         var result = Evaluate();
         if (!exact.ExactIdentityLookupComplete)
         {
@@ -99,7 +107,7 @@ internal sealed class IdentityPlanner
             return MakePlan(mention, context, owner, result, candidates, diagnostics);
 
         var remaining = _configuration.MaxCandidates - exact.Candidates.Count;
-        if (remaining > 0 && (_fuzzy || _semantic || query.ContextSourceMessageIds.Count > 0))
+        if (remaining > 0 && (_fuzzy || _semantic || query.ContextSourceMessageIds.Count > 0 || offering))
         {
             float[]? vector = null;
             if (_semantic)
@@ -117,7 +125,7 @@ internal sealed class IdentityPlanner
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
-            if (_fuzzy || vector is not null || query.ContextSourceMessageIds.Count > 0)
+            if (_fuzzy || vector is not null || query.ContextSourceMessageIds.Count > 0 || offering)
             {
                 // IDENTITY-THING-NAMESAKES (the sealed v4, 25 Nov): the approximate routes find the exact candidates again, often
                 // first, and each such hit took one of their slots ("Adom" found the stored caterer twice, so the supplier also
@@ -127,8 +135,15 @@ internal sealed class IdentityPlanner
                 var approximate = await _provider.FindApproximateCandidatesAsync(query with { Limit = asked }, vector, cancellationToken)
                     .ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                AddCandidates(approximate, asked, candidates, effectiveScope, maxNew: remaining);
+                AddCandidates(approximate, asked, candidates, effectiveScope, maxNew: remaining, offering: offering);
                 result = Evaluate();
+                // ER-REFUSE-TO-ASK: counted per run: the offered entity came back as a candidate, and a cannot-link rule refused it.
+                foreach (var candidate in candidates.Where(candidate => candidate.Signals.WriterOffered))
+                {
+                    diagnostics.Add("writer_offered_candidate");
+                    if (result.Reasons.TryGetValue(candidate.Entity.EntityId, out var why) && why.StartsWith("cannot_link_", StringComparison.Ordinal))
+                        diagnostics.Add("writer_offered_cannot_link");
+                }
             }
         }
         return MakePlan(mention, context, owner, result, candidates, diagnostics);
@@ -150,7 +165,8 @@ internal sealed class IdentityPlanner
             candidates.ToArray(), context, diagnostics.ToArray());
     }
 
-    private static void AddCandidates(IdentityCandidateSet set, int limit, List<IdentityCandidate> target, MemoryScope scope, int? maxNew = null)
+    private static void AddCandidates(IdentityCandidateSet set, int limit, List<IdentityCandidate> target, MemoryScope scope, int? maxNew = null,
+        bool offering = false)
     {
         var added = 0;
         if (set is null || set.Candidates is null || set.Candidates.Count > limit)
@@ -173,7 +189,9 @@ internal sealed class IdentityPlanner
             target.Add(candidate with
             {
                 VerifiedKeys = Array.AsReadOnly(candidate.VerifiedKeys.Select(Freeze).ToArray()),
-                VerifiedAliases = Array.AsReadOnly(candidate.VerifiedAliases.ToArray())
+                VerifiedAliases = Array.AsReadOnly(candidate.VerifiedAliases.ToArray()),
+                // ER-REFUSE-TO-ASK: only a query that offered an entity may nominate one through the backend's mark.
+                Signals = candidate.Signals.WriterOffered && !offering ? candidate.Signals with { WriterOffered = false } : candidate.Signals
             });
         }
     }

@@ -121,8 +121,9 @@ internal sealed class IdentityContextualAdjudication(
         // evidence. (An identical second ask was tried and withdrawn: at temperature 0, 27 of 28 replays repeated the reply.)
         if (parsed.Verdict == IdentityContextualVerdict.Different && parsed.CandidateId is null)
         {
+            // ER-REFUSE-TO-ASK: a nomination offered only by a writer's turned-away reference is withdrawn the same way.
             var dropped = plan.Result.PendingEntityIds.Where(id =>
-                plan.Result.Reasons.TryGetValue(id, out var why) && why == IdentityPolicy.ContextRootedReview).ToArray();
+                plan.Result.Reasons.TryGetValue(id, out var why) && WithdrawnWhenDifferent(why)).ToArray();
             var kept = plan.Result.PendingEntityIds.Except(dropped, StringComparer.Ordinal).ToArray();
             var reasonsAfter = plan.Result.Reasons.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
             foreach (var id in dropped) reasonsAfter[id] = "contextual_different";
@@ -138,9 +139,10 @@ internal sealed class IdentityContextualAdjudication(
             };
         }
         if (parsed.Verdict == IdentityContextualVerdict.Different && parsed.CandidateId is { } different &&
-            plan.Result.Reasons.TryGetValue(different, out var why) && why == IdentityPolicy.ContextRootedReview)
+            plan.Result.Reasons.TryGetValue(different, out var why) && WithdrawnWhenDifferent(why))
         {
             // A proximity-only nomination judged different with quotes leaves no proposal; same-name ones stay for review.
+            // ER-REFUSE-TO-ASK: so does one offered only by a writer's turned-away reference.
             var remaining = plan.Result.PendingEntityIds.Where(id => id != different).ToArray();
             var reasonsAfter = plan.Result.Reasons.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
             reasonsAfter[different] = "contextual_different";
@@ -230,6 +232,13 @@ internal sealed class IdentityContextualAdjudication(
             Diagnostics = [.. plan.Diagnostics, .. diagnostics]
         };
     }
+
+    /// <summary>
+    /// Whether a candidate's review reason is a nomination with no name to review, which a quoted "different" withdraws:
+    /// context-rooted, or offered by a writer's reference the contract turned away (ER-REFUSE-TO-ASK).
+    /// </summary>
+    private static bool WithdrawnWhenDifferent(string reason) =>
+        reason is IdentityPolicy.ContextRootedReview or IdentityPolicy.WriterOfferedReview;
 
     private static void CancelOwned(CancellationTokenSource cancellation)
     {

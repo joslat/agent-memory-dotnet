@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A writer's reference turned away for its name can be offered to the identity adjudicator, opt-in**
+  (ER-REFUSE-TO-ASK). The store-aware writer may say a mention is a stored entity it was shown, and its contract turns
+  that reference away when the mention's text does not use the stored name ("Beatriz" for the stored Beatriz Molina).
+  The mention then reached identity with no link to that entity; the names differ, so the name lookup seldom found it,
+  and it became a new identity, a split. With `IdentityResolutionOptions.OfferRefusedWriterReferences` (off by default)
+  identity adds that stored entity to the mention's candidates, held for review, so the adjudicator is asked about it.
+  The reference alone never confirms anything: only the adjudicator's quoted "same" does, where the type policy allows
+  contextual confirmation, as for any other candidate held for review. Cannot-link rules still refuse it, and a quoted
+  "different" withdraws it. The writer now carries such a reference as `ExtractedEntityReference.Offered`, which
+  identity treats as no reference while the option is off. Neo4j reads the offered entity by id, only within the
+  query's owner scope and types, resolved to its current identity (`IdentityCandidateQuery.OfferedEntityIds`,
+  `IdentityCandidateCapabilities.WriterOfferedLookup`, `IdentityCandidateSignals.WriterOffered`); with the option on, a
+  backend without that lookup is refused by the capability check context-rooted review has. Runs can count
+  `writer_reference_offered`, `writer_offered_candidate` and `writer_offered_cannot_link`. The scenario tool turns it on
+  for the identity-writer arms with `--identity-offer-refused-references`.
+
 - **Five identity guards removed** (ER-GUARD-PRUNE). An audit over 257 stored benchmark runs found that five guards fitted
   their own case or refused more right joins than wrong ones:
   - the writer contract's fuller-name refusal (a reference to a stored one-word name whose quote gives a fuller name);

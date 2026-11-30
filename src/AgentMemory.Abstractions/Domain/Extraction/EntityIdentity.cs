@@ -76,6 +76,12 @@ public sealed record IdentityCandidateSignals
     /// for review only when the type policy opts in (<c>ReviewContextRootedCandidates</c>); never identity proof.
     /// </summary>
     public bool ContextRooted { get; init; }
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: the backend returned the candidate because the query offered it by id
+    /// (<c>IdentityCandidateQuery.OfferedEntityIds</c>): the stored entity a writer's turned-away reference named. Selects it
+    /// for review only; never identity proof.
+    /// </summary>
+    public bool WriterOffered { get; init; }
 }
 
 /// <summary>A scoped candidate plus evidence supplied by an identity-capable backend or host.</summary>

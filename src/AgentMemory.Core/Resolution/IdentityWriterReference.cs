@@ -18,6 +18,9 @@ internal static class IdentityWriterReference
     {
         if (mention.Reference is not { } reference) return plan;
         IdentityResolutionPlan Note(string diagnostic) => plan with { Diagnostics = [.. plan.Diagnostics, diagnostic] };
+        // ER-REFUSE-TO-ASK: a reference the writer contract turned away for its name is no writer reference. The planner only
+        // offered its stored entity as a candidate held for review; whatever decides it is the adjudicator's, never this.
+        if (reference.Offered) return Note("writer_reference_offered");
         var result = plan.Result;
         if (result.Decision == IdentityDecisionKind.Confirmed)
             return Note(string.Equals(result.ConfirmedEntityId, reference.EntityId, StringComparison.Ordinal)

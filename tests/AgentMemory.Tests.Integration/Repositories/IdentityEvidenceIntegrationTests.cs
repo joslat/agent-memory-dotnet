@@ -377,6 +377,62 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
         _identity.Capabilities.ContextRootedLookup.Should().BeTrue();
     }
 
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: the entities a query offers by id (a writer's reference the contract turned away for its name) come
+    /// back only within the query's owner scope and types, resolved to their current identity and marked WriterOffered. An id
+    /// of another owner never comes back, not even as the shared entity its own decision resolved to; nor does a shared id
+    /// for an owner-only query, an entity of another type, or an id that is not stored.
+    /// </summary>
+    [Fact]
+    public async Task Offered_entities_are_read_by_id_within_the_owner_scope_and_resolved_to_their_current_identity()
+    {
+        await _fixture.TransactionRunner.WriteAsync(async runner =>
+        {
+            await runner.RunAsync("""
+                CREATE (:Entity {id:'person-a', name:'Ignatius Halvard', type:'PERSON', owner_id:'pablito'}),
+                       (:Entity {id:'foreign', name:'Ignatius Halvard', type:'PERSON', owner_id:'other'}),
+                       (:Entity {id:'shared-person', name:'Ignatius Halvard', type:'PERSON'}),
+                       (:Entity {id:'place', name:'Halvard Street', type:'LOCATION', owner_id:'pablito'}),
+                       (:Entity {id:'identity-observation-k', name:'Iggy', type:'PERSON', owner_id:'pablito', identity_observation_key:'k'}),
+                       (t:Entity {id:'person-t', name:'Ignatius Ostrow', type:'PERSON', owner_id:'pablito'}),
+                       (:IdentityDecision {id:'identity-decision-k', identity_observation_key:'k', owner_scope:'owned:pablito', owner_id:'pablito'})-[:RESOLVES_TO]->(t),
+                       (:Entity {id:'identity-observation-f', name:'Iggy', type:'PERSON', owner_id:'other', identity_observation_key:'f'}),
+                       (s:Entity {id:'shared-target', name:'Ignatius Varn', type:'PERSON'}),
+                       (:IdentityDecision {id:'identity-decision-f', identity_observation_key:'f', owner_scope:'owned:other', owner_id:'other'})-[:RESOLVES_TO]->(s)
+                """);
+        });
+        Task<IdentityCandidateSet> Offer(bool includeShared, params string[] ids) => _identity.FindApproximateCandidatesAsync(new IdentityCandidateQuery
+        { Name = "Iggy", Type = "PERSON", OwnerId = "pablito", IncludeShared = includeShared, Limit = 8, UseFuzzyCandidates = false, OfferedEntityIds = ids }, null);
+
+        var own = await Offer(false, "person-a", "foreign", "place", "identity-observation-k");
+        own.Candidates.Select(c => c.Entity.EntityId).Should().BeEquivalentTo(["person-a", "person-t"]);
+        own.Candidates.Should().OnlyContain(c => c.Signals.WriterOffered && !c.Signals.ContextRooted);
+
+        (await Offer(false, "shared-person", "missing")).Candidates.Should().BeEmpty("an owner-only query reads no shared entity");
+        var shared = await Offer(true, "shared-person", "identity-observation-f");
+        shared.Candidates.Select(c => c.Entity.EntityId).Should().Equal("shared-person");
+        _identity.Capabilities.WriterOfferedLookup.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Offered_entities_are_bounded_and_ranked_ahead_of_the_name_routes()
+    {
+        foreach (var name in new[] { "Iggy Dunmore", "Iggy Brackett", "Iggy Juno" }) await Seed(name);
+        var offered = new List<string>();
+        foreach (var name in new[] { "Silas Pembry", "Juno Ostrow", "Thaddeus Varn", "Halvard Brackett", "Dunmore Silas" }) offered.Add((await Seed(name)).EntityId);
+        await _fixture.TransactionRunner.ReadAsync(async runner => { await runner.RunAsync("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()"); });
+
+        var first = await _identity.FindApproximateCandidatesAsync(Query("Iggy", limit: 1) with { OfferedEntityIds = [offered[0]] }, null);
+        first.Candidates.Should().ContainSingle().Which.Entity.EntityId.Should().Be(offered[0], "the entity the writer named is never cut by the name routes");
+        first.Candidates[0].Signals.WriterOffered.Should().BeTrue();
+
+        var bounded = await _identity.FindApproximateCandidatesAsync(Query("Iggy", limit: 8) with { UseFuzzyCandidates = false, OfferedEntityIds = offered }, null);
+        bounded.Candidates.Select(c => c.Entity.EntityId).Should().BeEquivalentTo(offered.Take(4), "at most four offered ids are read");
+
+        var none = await _identity.FindApproximateCandidatesAsync(Query("Iggy", limit: 8), null);
+        none.Candidates.Should().HaveCount(3).And.OnlyContain(c => !c.Signals.WriterOffered, "nothing is offered unless the query offers it");
+    }
+
     [Fact]
     public async Task Candidate_source_reads_refuse_when_the_identity_extension_is_off()
     {

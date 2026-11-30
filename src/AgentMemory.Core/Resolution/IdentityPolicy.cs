@@ -10,6 +10,12 @@ internal static class IdentityPolicy
     /// <summary>Review reason of a candidate nominated only because it was observed in a context turn.</summary>
     internal const string ContextRootedReview = "context_rooted_review";
 
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: review reason of a candidate nominated only because a writer's reference, turned away by the writer
+    /// contract for its name, named it.
+    /// </summary>
+    internal const string WriterOfferedReview = "writer_offered_review";
+
     /// <summary>Review reason of a candidate whose longer name holds a bare name another candidate has exactly.</summary>
     internal const string NamesakeReview = "namesake_holds_name";
 
@@ -137,6 +143,13 @@ internal static class IdentityPolicy
                 // Nominated only by turn proximity: a quoted "different" verdict may withdraw it (no name to review).
                 review.Add(id);
                 reasons[id] = ContextRootedReview;
+            }
+            else if (candidate.Signals.WriterOffered)
+            {
+                // ER-REFUSE-TO-ASK: nominated only by a writer's reference its contract turned away for the name. Held for
+                // review so the adjudicator is asked; its quoted "different" withdraws it, and cannot-link above still refuses.
+                review.Add(id);
+                reasons[id] = WriterOfferedReview;
             }
         }
 

@@ -52,6 +52,18 @@ public sealed class IdentityResolutionOptions
     public bool ConfirmPlacesAndThings { get; set; }
 
     /// <summary>
+    /// ER-REFUSE-TO-ASK; opt-in. The store-aware writer may say a mention is a stored entity it was shown, and its contract
+    /// turns that reference away when the mention's text does not use the stored name. The mention then reached identity
+    /// with no link to that entity, and since the names differ the name lookup seldom found it: a new identity, a split.
+    /// When set, identity adds that stored entity to the mention's candidates, held for review, so the identity
+    /// adjudicator is asked about it. The reference alone never confirms anything: only the adjudicator's quoted "same",
+    /// where the type policy allows contextual confirmation, as for any other candidate held for review; cannot-link rules
+    /// still refuse it and a quoted "different" withdraws it. Costs one bounded read by id and possibly an adjudication call
+    /// per such mention, and needs a backend with <c>WriterOfferedLookup</c>. Off by default: nothing is read or asked.
+    /// </summary>
+    public bool OfferRefusedWriterReferences { get; set; }
+
+    /// <summary>
     /// The measured conversational policy set (Identity Lifecycle Benchmark, 2026-11): EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other

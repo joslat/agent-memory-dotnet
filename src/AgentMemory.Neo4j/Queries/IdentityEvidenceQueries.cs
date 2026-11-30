@@ -112,6 +112,28 @@ internal static class IdentityEvidenceQueries
         RETURN e.id AS id, 1.0 AS score ORDER BY id LIMIT $limit
         """;
 
+    // ER-REFUSE-TO-ASK: the entities a writer's turned-away reference named, by id (entity_id's index). The named entity must itself
+    // be visible in the query's scope, so another owner's id never comes back, not even through what its decision resolved
+    // to; it is then resolved through its own decision to its current identity, as ContextRootedIds is, and the result is
+    // type-checked and visible as every candidate is. Review-only nomination; bounded by $offeredIds and $limit.
+    internal const string OfferedIds = """
+        UNWIND $offeredIds AS offeredId
+        MATCH (o:Entity {id: offeredId})
+        WHERE
+        """ + OfferedVisible + """
+
+        OPTIONAL MATCH (d:IdentityDecision)-[:RESOLVES_TO]->(target:Entity)
+        WHERE o.identity_observation_key IS NOT NULL AND d.identity_observation_key = o.identity_observation_key
+          AND d.owner_scope = CASE WHEN o.owner_id IS NULL THEN 'shared' ELSE 'owned:' + o.owner_id END AND target.id <> o.id
+        WITH DISTINCT coalesce(target, o) AS e
+        WHERE
+        """ + Visible + " AND " + Typed + """
+        RETURN e.id AS id, 1.0 AS score ORDER BY id LIMIT $limit
+        """;
+
+    /// <summary><see cref="Visible"/> for the entity a query offered, before it is resolved.</summary>
+    private const string OfferedVisible = "(($ownerId IS NULL AND o.owner_id IS NULL) OR ($ownerId IS NOT NULL AND (o.owner_id = $ownerId OR ($includeShared AND o.owner_id IS NULL))))";
+
     internal const string Hydrate = """
         MATCH (e:Entity) WHERE e.id IN $ids AND
         """ + Visible + " AND " + Typed + """

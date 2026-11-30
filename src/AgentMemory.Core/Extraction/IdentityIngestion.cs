@@ -53,6 +53,9 @@ internal sealed partial class IdentityIngestion
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
         AssertOwnsTransactionBoundary();
+        // ER-REFUSE-TO-ASK: an offered reference is read only when the option is on; otherwise the mention is planned as one
+        // without a reference, exactly as before the writer carried it.
+        if (mention.Reference is { Offered: true } && !_configuration.OfferRefusedWriterReferences) mention = mention with { Reference = null };
         var owner = SharedScopes.WriteOwner(scope);
         var roots = window.Targets.Select(message => message.MessageId).Distinct(StringComparer.Ordinal).ToArray();
         var fragments = new List<IdentitySourceFragment>();
@@ -152,7 +155,8 @@ internal sealed partial class IdentityIngestion
     private async Task<(ExtractedEntity Mention, IdentityResolutionPlan Plan)> ResolveReferenceAsync(ExtractedEntity mention,
         IdentityResolutionPlan plan, string? owner, CancellationToken cancellationToken)
     {
-        if (mention.Reference is not { } reference || plan.Result.Decision != IdentityDecisionKind.Pending ||
+        // ER-REFUSE-TO-ASK: an offered reference confirms nothing, and the backend resolved its entity for the planner; no read.
+        if (mention.Reference is not { Offered: false } reference || plan.Result.Decision != IdentityDecisionKind.Pending ||
             !reference.EntityId.StartsWith(ObservationPrefix, StringComparison.Ordinal) ||
             plan.Candidates.Any(candidate => candidate.Entity.EntityId == reference.EntityId)) return (mention, plan);
         var decision = await _repository!.GetAsync(DecisionPrefix + reference.EntityId[ObservationPrefix.Length..], owner, cancellationToken)

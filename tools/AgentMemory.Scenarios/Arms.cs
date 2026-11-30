@@ -20,6 +20,14 @@ internal static class Arms
     public static bool ConfirmPlacesAndThings { get; set; } =
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().ConfirmPlacesAndThings;
 
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: whether the identity-writer arms offer a writer's reference turned away for its name to the
+    /// adjudicator (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.OfferRefusedWriterReferences"/>).
+    /// The library's default (off); <c>--identity-offer-refused-references</c> turns it on.
+    /// </summary>
+    public static bool OfferRefusedWriterReferences { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().OfferRefusedWriterReferences;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -116,6 +124,7 @@ internal static class Arms
                 o.Enabled=true; o.MaxCandidates=4; o.MaxAdjudicationsPerIngestion=2;
                 o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
                 o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
+                o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -139,6 +148,7 @@ internal static class Arms
                 o.Enabled=true; o.MaxCandidates=4; o.MaxAdjudicationsPerIngestion=2;
                 o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
                 o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
+                o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
                 o.ApplyConversationalPolicies();
             }),
     ];

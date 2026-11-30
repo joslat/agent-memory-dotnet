@@ -379,8 +379,103 @@ public sealed class MemoryWriterContractTests : IDisposable
         _replies.Enqueue("""{"ops":[]}""");
         var result = await Write("The cutover happens on-site.");
         _calls.Should().HaveCount(2);
+        // ER-REFUSE-TO-ASK: not kept as a reference; only offered to identity, which reads it when its option is on.
+        result.Entities.Should().ContainSingle().Which.Reference!.Offered.Should().BeTrue();
+        result.Outcomes.Should().ContainSingle();
+    }
+
+    // ── ER-REFUSE-TO-ASK: a reference turned away for its name is carried to identity as an offer, never as a reference ──
+
+    /// <summary>
+    /// The contract turns a reference away when the entity's text does not use the stored name, and the entity reached identity
+    /// with no link to the stored one. The entity is still kept as written and the rejection still reported; the stored
+    /// entity the writer named now comes with it as an offered reference, which identity reads only when its option is on.
+    /// </summary>
+    [Fact]
+    public async Task A_reference_turned_away_for_its_name_is_kept_only_as_an_offer_to_identity()
+    {
+        ShowStoredPerson();
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished the floor plans today","ref":"E1"}]}""");
+        _replies.Enqueue("""{"ops":[]}""");
+
+        var result = await Write("Beatriz finished the floor plans today.");
+
+        _calls.Should().HaveCount(2, "the name mismatch is still sent for its one correction");
+        var entity = result.Entities.Should().ContainSingle().Which;
+        entity.Name.Should().Be("Beatriz");
+        entity.Aliases.Should().BeEmpty();
+        entity.Reference.Should().NotBeNull();
+        entity.Reference!.Offered.Should().BeTrue();
+        entity.Reference.Implied.Should().BeFalse();
+        entity.Reference.EntityId.Should().Be(PersonId);
+        entity.Reference.Quote.Should().Be("Beatriz finished the floor plans today");
+        result.Outcomes.Should().ContainSingle().Which.ErrorMessage.Should().StartWith("ReferenceNameMismatch");
+    }
+
+    [Fact]
+    public async Task A_correction_that_still_does_not_use_the_stored_name_keeps_the_offer()
+    {
+        ShowStoredPerson();
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished the floor plans today","ref":"E1"}]}""");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished","ref":"E1"}]}""");
+
+        var result = await Write("Beatriz finished the floor plans today.");
+
+        var reference = result.Entities.Should().ContainSingle().Which.Reference;
+        reference!.Offered.Should().BeTrue();
+        reference.EntityId.Should().Be(PersonId);
+    }
+
+    [Fact]
+    public async Task A_dropped_entity_corrected_with_a_reference_turned_away_for_its_name_is_offered()
+    {
+        ShowStoredPerson();
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatrix finished","ref":"E1"}]}""");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished","ref":"E1"}]}""");
+
+        var result = await Write("Beatriz finished the floor plans today.");
+
+        var entity = result.Entities.Should().ContainSingle().Which;
+        entity.Name.Should().Be("Beatriz");
+        entity.Reference!.Offered.Should().BeTrue();
+        entity.Reference.EntityId.Should().Be(PersonId);
+        entity.Reference.Quote.Should().Be("Beatriz finished");
+    }
+
+    /// <summary>Only a name mismatch is offered: a label that was not shown, or a reference with no quote, offers nothing.</summary>
+    [Theory]
+    [InlineData("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished","ref":"E7"}]}""")]
+    [InlineData("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":null,"ref":"E1"}]}""")]
+    public async Task Other_reference_problems_offer_nothing(string reply)
+    {
+        ShowStoredPerson();
+        _replies.Enqueue(reply);
+        _replies.Enqueue("""{"ops":[]}""");
+
+        var result = await Write("Beatriz finished the floor plans today.");
+
         result.Entities.Should().ContainSingle().Which.Reference.Should().BeNull();
         result.Outcomes.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// ER-SAME-TURN-ALIAS still joins a second name the turn gives an entity whose reference was turned away: with identity's
+    /// option off the extraction is what it was before the offer existed.
+    /// </summary>
+    [Fact]
+    public async Task An_offered_reference_does_not_keep_a_second_name_the_turn_gives_apart()
+    {
+        ShowStored("stored-1", "Thaddeus Pembry", "PERSON");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Thaddeus (PERSON)","quote":"The new site lead is Thaddeus","ref":"E1"},{"op":"add","kind":"entity","text":"Teddy (PERSON)","quote":"everybody calls him Teddy"}]}""");
+        _replies.Enqueue("""{"ops":[]}""");
+
+        var result = await Write("The new site lead is Thaddeus, though everybody calls him Teddy.");
+
+        var entity = result.Entities.Should().ContainSingle().Which;
+        entity.Name.Should().Be("Thaddeus");
+        entity.Aliases.Should().Equal("Teddy");
+        entity.Reference!.Offered.Should().BeTrue();
+        entity.Reference.EntityId.Should().Be("stored-1");
     }
 
     // ── IDENTITY-NICKNAME-SPLIT (whos-who-v1 tier 2: "Vale" for the stored "Valentina Ríos" stayed a person of its own) ──
@@ -428,7 +523,7 @@ public sealed class MemoryWriterContractTests : IDisposable
         _calls.Should().HaveCount(2, "the name mismatch is corrected as before");
         var entity = result.Entities.Should().ContainSingle().Which;
         entity.Name.Should().Be(said);
-        entity.Reference.Should().BeNull();
+        entity.Reference!.Offered.Should().BeTrue("ER-REFUSE-TO-ASK: not kept as a reference, only offered to identity");
         entity.Aliases.Should().BeEmpty();
     }
 
@@ -442,7 +537,7 @@ public sealed class MemoryWriterContractTests : IDisposable
         var result = await Write("Beatriz finished the floor plans today.");
 
         _calls.Should().HaveCount(2);
-        result.Entities.Should().ContainSingle().Which.Reference.Should().BeNull();
+        result.Entities.Should().ContainSingle().Which.Reference!.Offered.Should().BeTrue("ER-REFUSE-TO-ASK: not kept as a reference, only offered to identity");
     }
 
     [Theory]
@@ -458,7 +553,7 @@ public sealed class MemoryWriterContractTests : IDisposable
         var result = await Write(message + ".");
 
         _calls.Should().HaveCount(2);
-        result.Entities.Should().ContainSingle().Which.Reference.Should().BeNull();
+        result.Entities.Should().ContainSingle().Which.Reference!.Offered.Should().BeTrue("ER-REFUSE-TO-ASK: not kept as a reference, only offered to identity");
     }
 
     [Fact]

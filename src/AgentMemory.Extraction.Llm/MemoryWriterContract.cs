@@ -134,7 +134,9 @@ internal static class MemoryWriterContract
             if (ops[i].Kind != "entity" || ops[i].Action != "add") { ops[i] = ops[i] with { Ref = null }; continue; }
             var (reason, problem) = ReferenceProblem(ops[i], byLabel, message);
             if (reason is null) continue;
-            var kept = ops[i] with { Ref = null };
+            // ER-REFUSE-TO-ASK: a reference turned away only because the text does not use the stored name keeps its label as
+            // an offer to identity, which may ask the adjudicator about that entity; never kept as the reference itself.
+            var kept = ops[i] with { Ref = null, OfferedRef = reason == MemoryWriterOps.DropReason.ReferenceNameMismatch ? ops[i].Ref : null };
             issues.Add(new(reason.Value, ops[i].Index, ops[i].Kind, ops[i].Text, problem!) { Kept = kept });
             ops[i] = kept;
         }
@@ -343,7 +345,9 @@ internal static class MemoryWriterContract
                 used.Add(fix);
                 continue;
             }
-            if (fix is not null && fix.Ref is not null && ReferenceProblem(fix, byLabel, message).Reason is not null) fix = fix with { Ref = null };
+            // ER-REFUSE-TO-ASK: a correction whose reference still does not use the stored name keeps it as an offer only.
+            if (fix is not null && fix.Ref is not null && ReferenceProblem(fix, byLabel, message).Reason is { } refused)
+                fix = fix with { Ref = null, OfferedRef = refused == MemoryWriterOps.DropReason.ReferenceNameMismatch ? fix.Ref : null };
             // IDENTITY-THING-REF-LEFT-OUT holds for a correction too (the paid check of 24 Nov, ihc1-v1-glm-1 statement 54:
             // a malformed "Luna (OBJECT) (also called: Luna) (OBJECT)" fixed as "Luna (OBJECT)" with "ref": "E1" was stored,
             // and the re-mention stayed pending as another identity of the stored thing).
@@ -421,6 +425,15 @@ internal static class MemoryWriterContract
         op.Ref is { } label && byLabel.TryGetValue(label, out var item) && item.Letter == 'E' && op.Kind == "entity" && op.Action == "add" &&
         op.QuoteStart is int start && op.QuoteEnd is int end && start >= 0 && end <= message.Length && start < end
             ? new() { EntityId = item.Id, Quote = message[start..end] }
+            : null;
+
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: the entity a reference turned away for its name named (<see cref="MemoryWriterOps.Op.OfferedRef"/>), as
+    /// an offered reference, under the checks <see cref="Reference"/> makes; null otherwise.
+    /// </summary>
+    internal static ExtractedEntityReference? Offered(MemoryWriterOps.Op op, IReadOnlyDictionary<string, MemoryWriterOps.Stored> byLabel, string message) =>
+        op.OfferedRef is { } label && Reference(op with { Ref = label, OfferedRef = null }, byLabel, message) is { } reference
+            ? reference with { Offered = true }
             : null;
 
     private static (MemoryWriterOps.DropReason? Reason, string? Problem) ReferenceProblem(MemoryWriterOps.Op op,
