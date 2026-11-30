@@ -26,7 +26,10 @@ public sealed record ExtractedEntityReference
     /// the mention's text does not use the stored entity's name. Evidence-based identity only offers that stored entity to
     /// the identity adjudicator as a candidate held for review, and never confirms on the reference itself: only the
     /// adjudicator's quoted "same", where the type policy allows it, can. Ignored, as if there were no reference, unless
-    /// <c>IdentityResolutionOptions.OfferRefusedWriterReferences</c> is on.
+    /// <c>IdentityResolutionOptions.OfferRefusedWriterReferences</c> is on. ER-BIND-ONE-WORD: also true, with
+    /// <see cref="Implied"/>, on a fact end naming a stored one-word name the writer did not see said before
+    /// (<c>LlmExtractionOptions.MemoryWriterOfferUnsaidOneWordNames</c>): the one implied reference the adjudicator sees; it
+    /// is kept only on a quoted "same", and dropped unread when the option above is off.
     /// </summary>
     public bool Offered { get; init; }
 }

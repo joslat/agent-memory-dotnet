@@ -189,6 +189,19 @@ public sealed class LlmExtractionOptions
     /// </summary>
     public bool? MemoryWriterEventIdentities { get; set; }
 
+    /// <summary>
+    /// ER-BIND-ONE-WORD (default false; opt-in): a fact's subject or object that is one shown stored person's or
+    /// organisation's one-word name, not said in the turns the writer sees, comes as an implied reference that is only
+    /// offered (<c>ExtractedEntityReference.Offered</c>) instead of being refused. Evidence-based identity then puts it to
+    /// the adjudicator and keeps it only on a quoted "same"; anything else stores nothing, as a refused end does. Every
+    /// other check of an implied end stays. Needs MemoryWriterEventIdentities and
+    /// <c>IdentityResolutionOptions.OfferRefusedWriterReferences</c>; without the latter identity drops the offer unread.
+    /// Replayed on every stored run before code: 35.5 right links and 0.5 wrong merges begun a v6 run if bound unchecked;
+    /// the adjudicator kept 72% of the right ones on v6 (67% over all conversations) and 13% of the wrong ones. It costs
+    /// about 40 adjudicator calls a v6 run.
+    /// </summary>
+    public bool MemoryWriterOfferUnsaidOneWordNames { get; set; }
+
 
     /// <summary>
     /// The writer's closings confirmed by this chat model when no outside update judge answers (none registered or enabled,

@@ -22,6 +22,8 @@ internal sealed partial class IdentityIngestion
     private readonly TimeProvider _clock;
     public bool Enabled => _configuration.Enabled;
     public int MaxMentions => _configuration.MaxMentionsPerIngestion;
+    /// <summary>ER-REFUSE-TO-ASK: whether a writer's offered references are read (otherwise an implied one is no mention at all).</summary>
+    public bool ReadsOfferedReferences => _configuration.OfferRefusedWriterReferences;
 
     public IdentityIngestion(IdentityConfiguration configuration, TimeProvider clock,
         IIdentityCandidateProvider? candidates = null, IIdentityDecisionRepository? repository = null,
@@ -53,6 +55,10 @@ internal sealed partial class IdentityIngestion
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
         AssertOwnsTransactionBoundary();
+        // ER-BIND-ONE-WORD: read before an unread offer is set aside below. An implied reference stays implied (never put to the
+        // adjudicator) unless it is an offer identity reads.
+        var implied = mention.Reference is { Implied: true };
+        var impliedOffer = implied && mention.Reference is { Offered: true } && _configuration.OfferRefusedWriterReferences;
         // ER-REFUSE-TO-ASK: an offered reference is read only when the option is on; otherwise the mention is planned as one
         // without a reference, exactly as before the writer carried it.
         if (mention.Reference is { Offered: true } && !_configuration.OfferRefusedWriterReferences) mention = mention with { Reference = null };
@@ -112,10 +118,12 @@ internal sealed partial class IdentityIngestion
         (mention, plan) = await ResolveReferenceAsync(mention, plan, owner, cancellationToken).ConfigureAwait(false);
         plan = IdentityWriterReference.Apply(mention, plan, _configuration.PolicyFor(mention.Type));
         // ER-BIND-REMENTIONS: a reference the writer implied (a fact naming a stored entity by its stored name) is kept only
-        // as a confirmation; the extraction stage drops it otherwise, so it never reaches the adjudicator.
-        var implied = mention.Reference is { Implied: true };
+        // as a confirmation; the extraction stage drops it otherwise, so it never reaches the adjudicator. ER-BIND-ONE-WORD: the
+        // one exception is an implied reference the writer only offered (a one-word name not said in the turns it saw): the
+        // adjudicator's quoted "same" alone may confirm it, and anything else leaves it to be dropped the same way.
         if (implied) plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_implied"] };
-        if (_contextual is not null && !implied)
+        if (impliedOffer) plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_implied_offered"] };
+        if (_contextual is not null && (!implied || impliedOffer))
             plan = await _contextual.ApplyAsync(mention, plan, budget ?? CreateAdjudicationBudget(), cancellationToken,
                 owner, scope?.IncludeShared ?? false).ConfigureAwait(false);
         // ER-REFUSE-TO-ASK, the harm check of 30 Nov: a join into the entity the writer offered can carry another review reason

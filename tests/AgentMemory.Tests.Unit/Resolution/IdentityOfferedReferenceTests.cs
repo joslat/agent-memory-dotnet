@@ -136,6 +136,56 @@ public sealed class IdentityOfferedReferenceTests
         plan.Decision.Diagnostics.Should().Contain("writer_offered_candidate").And.NotContain("writer_offered_joined");
     }
 
+    private static ExtractedEntityReference ImpliedOffered(string id = StoredId) =>
+        new() { EntityId = id, Quote = "Iggy", Implied = true, Offered = true };
+
+    /// <summary>
+    /// ER-BIND-ONE-WORD: a fact end naming a stored person by one word not said in the turns the writer saw comes as an
+    /// implied reference that is only offered. It is the one implied reference the adjudicator sees, and it joins only on
+    /// the adjudicator's quoted "same"; anything else leaves it unconfirmed, and the extraction stage then drops it.
+    /// </summary>
+    [Fact]
+    public async Task An_implied_reference_only_offered_is_put_to_the_adjudicator_and_joins_on_its_quoted_same()
+    {
+        var plan = await Plan(ImpliedOffered());
+
+        _modelCalls.Should().Be(1);
+        plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        plan.Decision.ConfirmedEntityId.Should().Be(StoredId);
+        plan.Decision.Diagnostics.Should().Contain(["writer_reference_implied", "writer_reference_implied_offered", "writer_offered_joined"]);
+    }
+
+    [Theory]
+    [InlineData(Different)]
+    [InlineData("{\"decision\":\"uncertain\",\"candidateId\":null,\"evidence\":[]}")]
+    public async Task An_implied_reference_only_offered_stays_unconfirmed_without_a_same(string reply)
+    {
+        _reply = reply;
+
+        var plan = await Plan(ImpliedOffered());
+
+        _modelCalls.Should().Be(1);
+        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
+    }
+
+    [Fact]
+    public async Task An_implied_reference_not_offered_still_never_reaches_the_adjudicator()
+    {
+        var plan = await Plan(new() { EntityId = StoredId, Quote = "Iggy", Implied = true });
+
+        _modelCalls.Should().Be(0);
+        plan.Decision.Diagnostics.Should().Contain("writer_reference_implied").And.NotContain("writer_reference_implied_offered");
+    }
+
+    [Fact]
+    public async Task With_the_option_off_an_implied_reference_only_offered_is_never_adjudicated_nor_confirmed()
+    {
+        var plan = await Plan(ImpliedOffered(), option: false, provider: Provider(Stored(), returnsUnasked: true));
+
+        _modelCalls.Should().Be(0);
+        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
+    }
+
     [Fact]
     public async Task The_offered_reference_alone_never_confirms()
     {

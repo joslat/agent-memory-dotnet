@@ -36,6 +36,15 @@ internal static class Arms
     public static bool JoinExactNameThings { get; set; } =
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().JoinExactNameThings;
 
+    /// <summary>
+    /// ER-BIND-ONE-WORD: whether the identity-writer arms' writer offers a fact end that is a stored one-word name not said
+    /// in the turns it sees (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterOfferUnsaidOneWordNames"/>).
+    /// The library's default (off); <c>--writer-offer-one-word-names</c> turns it on. Identity reads the offers only with
+    /// <c>--identity-offer-refused-references</c>.
+    /// </summary>
+    public static bool OfferUnsaidOneWordNames { get; set; } =
+        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterOfferUnsaidOneWordNames;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -124,7 +133,8 @@ internal static class Arms
             "graph-identity-writer", "identity-writer",
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
-            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true; },
+            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
+                o.MemoryWriterOfferUnsaidOneWordNames=OfferUnsaidOneWordNames; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
@@ -149,7 +159,8 @@ internal static class Arms
             "graph-identity-writer-filled", "identity-writer",
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
-            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true; },
+            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
+                o.MemoryWriterOfferUnsaidOneWordNames=OfferUnsaidOneWordNames; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
