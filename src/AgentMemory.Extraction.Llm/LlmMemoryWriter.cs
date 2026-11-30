@@ -1253,7 +1253,7 @@ internal static class MemoryWriterOps
     /// shown person's full name and stores nothing about them left no mention. A shown person whose exact name has two or more
     /// name words and is said whole in the message, where no other shown entity has that name and the reply does not mention
     /// them, is an implied reference to that person, in the name's own words; identity keeps it only when its checks confirm
-    /// it. Replayed as built on every stored benchmark run before code: 530 right and 0 wrong over 205 owner-runs, where pure
+    /// it. Replayed as built on every stored benchmark run before code: 530 right and 0 wrong over 222 owner-runs, where pure
     /// short forms were wrong in up to six links of ten.
     /// </summary>
     private static IEnumerable<ExtractedEntity> FullNameMentions(IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message)

@@ -12,8 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more name words and is said whole in the message, where no other shown entity has that name and the reply does not
   mention them, is an implied reference to that person (`ExtractedEntityReference.FullName`), which identity keeps only
   when its checks confirm it (`writer_reference_full_name`; `memory.write.implied_full_name` on the writer's span). No
-  model call. Replayed as built on every stored benchmark run before code: 530 right links and none wrong over 205
-  owner-runs of four conversations. Off by default. The scenario tool turns it on with `--writer-full-name-mentions`.
+  model call. Replayed as built on every stored benchmark run before code: 530 right links and none wrong over 222
+  owner-runs of five conversations. Off by default. The scenario tool turns it on with `--writer-full-name-mentions`.
 
 - **A thing whose only candidate has its exact proper name joins it, opt-in** (ER-JOIN-EXACT). A mention left for
   review (after the exact and the approximate lookups) whose only candidate has its type and its exact name, a name with

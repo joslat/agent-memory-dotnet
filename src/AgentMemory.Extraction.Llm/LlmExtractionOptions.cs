@@ -195,7 +195,7 @@ public sealed class LlmExtractionOptions
     /// is an implied reference to that person (<c>ExtractedEntityReference.FullName</c>), which evidence-based identity
     /// keeps only when its checks confirm it. The writer is told a stored person needs no new entity, so such a turn left no
     /// mention. No model call. Needs MemoryWriterEventIdentities. Replayed as built on every stored benchmark run before
-    /// code: 530 right and 0 wrong over 205 owner-runs; 8.3 right links a run on the sealed v6's main conversation.
+    /// code: 530 right and 0 wrong over 222 owner-runs; 8.3 right links a run on the sealed v6's main conversation.
     /// </summary>
     public bool MemoryWriterFullNameMentions { get; set; }
 

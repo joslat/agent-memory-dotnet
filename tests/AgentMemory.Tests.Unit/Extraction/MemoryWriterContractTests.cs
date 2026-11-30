@@ -1962,7 +1962,7 @@ public sealed class MemoryWriterContractTests : IDisposable
     /// ER-FULL-NAME (the narrowed ER-SHORT-FORM): the writer is told a stored person needs no new entity, so a turn that says
     /// a shown person's full name and stores nothing about them leaves no mention. A shown person's exact name of two or more
     /// name words, said whole in the turn, is an implied reference to that person. Replayed as built on every stored run
-    /// before code: 530 right, 0 wrong over 205 owner-runs; 8.3 right links a run on the sealed v6's main conversation.
+    /// before code: 530 right, 0 wrong over 222 owner-runs; 8.3 right links a run on the sealed v6's main conversation.
     /// </summary>
     [Fact]
     public async Task With_the_option_a_shown_persons_full_name_said_in_the_turn_is_an_implied_reference()
