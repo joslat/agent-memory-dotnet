@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentmemory-mds"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "Read-only AgentMemory adapter for speech-mds"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["speech-mds>=0.1.0,<0.2", "agentmemory-native>=0.2.1,<0.3"]
+
+[project.urls]
+Source = "https://github.com/joslat/agent-memory-dotnet/tree/main/integrations/agentmemory-mds"
+"Native contract" = "https://github.com/joslat/agent-memory-dotnet/blob/main/native/CONTRACT.md"
+
+[project.scripts]
+agentmemory-mds = "agentmemory_mds.cli:main"
+
+[project.entry-points."speech_mds.providers.v1"]
+agentmemory = "agentmemory_mds:describe"
+
+[tool.setuptools.packages.find]
+where = ["src"]

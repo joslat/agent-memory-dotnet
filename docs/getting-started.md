@@ -1,5 +1,7 @@
 # Getting Started — Agent Memory for .NET
 
+For the Python speech integration, install the adapter into the speech server's environment, activate the private profile with `agentmemory-mds setup`, then run `agentmemory-mds doctor --live`. Pass `--keep-warm` to setup for an embedding model that evicts after inactivity. [Speech setup and example configuration](../integrations/agentmemory-mds/README.md)
+
 ## Optional Mind contract inspection
 
 After normal signature/lock/policy verification with `PackFamilies.LoadComposite`, an experimental host
