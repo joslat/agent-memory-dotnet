@@ -118,6 +118,9 @@ internal sealed partial class IdentityIngestion
         // ER-FULL-NAME: an implied reference from a shown person's full name said in the turn, counted under its own code.
         if (implied && mention.Reference is { FullName: true })
             plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_full_name"] };
+        // ER-SECOND-ANSWER: an implied reference from the writer's second reply, counted under its own code.
+        if (implied && mention.Reference is { SecondAnswer: true })
+            plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_second_answer"] };
         if (_contextual is not null && !implied)
             plan = await _contextual.ApplyAsync(mention, plan, budget ?? CreateAdjudicationBudget(), cancellationToken,
                 owner, scope?.IncludeShared ?? false).ConfigureAwait(false);

@@ -146,6 +146,17 @@ public sealed class IdentityOfferedReferenceTests
         plan.Decision.Diagnostics.Should().Contain(["writer_reference_implied", "writer_reference_full_name"]);
     }
 
+    /// <summary>ER-SECOND-ANSWER: an implied reference from the writer's second reply is counted under its own code.</summary>
+    [Fact]
+    public async Task An_implied_second_answer_reference_says_so_on_the_decision_and_never_reaches_the_adjudicator()
+    {
+        var plan = await Plan(new() { EntityId = StoredId, Quote = "Iggy", Implied = true, SecondAnswer = true });
+
+        _modelCalls.Should().Be(0);
+        plan.Decision.Diagnostics.Should().Contain(["writer_reference_implied", "writer_reference_second_answer"]);
+        plan.Decision.Diagnostics.Should().NotContain("writer_reference_full_name");
+    }
+
     [Fact]
     public async Task The_offered_reference_alone_never_confirms()
     {

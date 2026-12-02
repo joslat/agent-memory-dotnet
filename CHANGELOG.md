@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A second reply from the writer, kept only where it refers to a shown person the first left out, opt-in**
+  (ER-SECOND-ANSWER). At temperature 0 and low reasoning effort the store-aware writer is not repeatable: two replies to
+  one request differ for about a quarter of later mentions. With `LlmExtractionOptions.MemoryWriterSecondAnswer`, when a
+  shown stored person, organisation or event has a capitalised name word in the message and the reply neither refers to
+  it nor names it, the same request is asked once more. Of that second reply only entity lines that refer to a shown
+  person, organisation or event under the contract's reference checks, and that the first reply did not mention, are
+  kept, each as an implied reference (`ExtractedEntityReference.SecondAnswer`) that identity keeps only when its checks
+  confirm it (`writer_reference_second_answer`; `memory.write.second_answer_asked` and
+  `memory.write.implied_second_answer` on the writer's span). Nothing else of the second reply is written, and a second
+  reply with no JSON leaves the first as it was. One more model call on the turns it fires on. Measured before code by
+  resending the recorded writer requests of one stored benchmark run: about 34 new right references a run and none
+  wrong; it fires on 57% of turns. Off by default. The scenario tool turns it on with `--writer-second-answer`.
+
 - **A stored person's full name said in a turn is a mention of them, opt-in** (ER-FULL-NAME). The store-aware writer is
   told a stored person needs no new entity, so a turn that said a shown person's full name and stored nothing about them
   left no mention. With `LlmExtractionOptions.MemoryWriterFullNameMentions`, a shown person whose exact name has two or

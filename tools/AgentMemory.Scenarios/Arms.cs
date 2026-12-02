@@ -44,6 +44,15 @@ internal static class Arms
     public static bool FullNameMentions { get; set; } =
         new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterFullNameMentions;
 
+    /// <summary>
+    /// ER-SECOND-ANSWER: whether the identity-writer arms' writer asks the same request once more where a shown person,
+    /// organisation or event is named in the turn and the reply left it out, keeping only its checked references
+    /// (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterSecondAnswer"/>). The library's default (off);
+    /// <c>--writer-second-answer</c> turns it on.
+    /// </summary>
+    public static bool SecondAnswer { get; set; } =
+        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterSecondAnswer;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -133,7 +142,7 @@ internal static class Arms
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterFullNameMentions=FullNameMentions; },
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterSecondAnswer=SecondAnswer; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
@@ -159,7 +168,7 @@ internal static class Arms
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterFullNameMentions=FullNameMentions; },
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterSecondAnswer=SecondAnswer; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>

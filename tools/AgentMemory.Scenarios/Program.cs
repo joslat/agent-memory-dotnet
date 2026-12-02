@@ -59,6 +59,10 @@ if (identityValidation && Arms.JoinExactNameThings)
 if (args.Contains("--writer-full-name-mentions")) Arms.FullNameMentions = true;
 if (identityValidation && Arms.FullNameMentions)
     Console.WriteLine("ER-FULL-NAME: a shown person's full name said in the turn is an implied reference (--writer-full-name-mentions).");
+// ER-SECOND-ANSWER: the identity-writer arms' writer asks once more where a shown person is named and the reply left them out.
+if (args.Contains("--writer-second-answer")) Arms.SecondAnswer = true;
+if (identityValidation && Arms.SecondAnswer)
+    Console.WriteLine("ER-SECOND-ANSWER: a second reply's checked references to shown people the first left out are implied references (--writer-second-answer).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.

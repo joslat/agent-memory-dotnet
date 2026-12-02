@@ -2024,6 +2024,111 @@ public sealed class MemoryWriterContractTests : IDisposable
         result.Entities.Should().BeEmpty("which of the two is meant is not the writer's to say");
     }
 
+    private Task<UnifiedExtractionResult> WriteSecondAnswer(string text, bool on = true)
+    {
+        var writer = new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions
+        { UseMemoryWriter = true, MemoryWriterEventIdentities = true, MemoryWriterSecondAnswer = on }), _services, _log);
+        return writer.WriteAsync(new(ExtractionWindow.ForTargets([new() { MessageId = "current", ConversationId = "c", SessionId = "s",
+            Role = "user", Content = text, TimestampUtc = DateTimeOffset.UnixEpoch }]), MemoryScope.For("bruna", false)));
+    }
+
+    [Fact]
+    public void Second_answers_are_off_by_default() =>
+        new LlmExtractionOptions().MemoryWriterSecondAnswer.Should().BeFalse("ER-SECOND-ANSWER is opt-in");
+
+    /// <summary>
+    /// ER-SECOND-ANSWER: the writer is not repeatable at low effort, so a turn that names a shown person the first reply left
+    /// out is asked once more, and a checked reference of the second reply to that person is an implied reference. Measured
+    /// before code on one stored run of the sealed v6, both owners: about 34 new right references a run, none wrong.
+    /// </summary>
+    [Fact]
+    public async Task With_the_option_a_second_replys_checked_reference_to_a_person_the_first_left_out_is_an_implied_reference()
+    {
+        ShowStoredPerson();
+        ReplyWithFact("user | met | someone at the café", "I met Beatriz at the café");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz Molina (PERSON)","quote":"Beatriz","ref":"E1"},{"op":"add","kind":"fact","text":"user | met | Beatriz Molina at the café","quote":"I met Beatriz at the café"}]}""");
+
+        var result = await WriteSecondAnswer("I met Beatriz at the café this morning.");
+
+        _calls.Should().HaveCount(2, "the turn names a shown person the first reply left out");
+        var beatriz = result.Entities.Should().ContainSingle().Which;
+        beatriz.Name.Should().Be("Beatriz Molina");
+        beatriz.Reference!.EntityId.Should().Be(PersonId);
+        beatriz.Reference.Quote.Should().Be("Beatriz");
+        beatriz.Reference.Implied.Should().BeTrue("identity keeps it only when its checks confirm it");
+        beatriz.Reference.SecondAnswer.Should().BeTrue();
+        result.Facts.Should().ContainSingle("nothing but the second reply's references is written");
+    }
+
+    [Fact]
+    public async Task Without_the_option_no_second_reply_is_asked()
+    {
+        ShowStoredPerson();
+        ReplyWithFact("user | met | someone at the café", "I met Beatriz at the café");
+
+        var result = await WriteSecondAnswer("I met Beatriz at the café this morning.", on: false);
+
+        _calls.Should().ContainSingle();
+        result.Entities.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("I met someone at the café this morning.")]
+    [InlineData("I met beatriz at the café this morning.")]
+    public async Task No_second_reply_is_asked_when_no_shown_persons_name_word_is_written_as_a_name(string text)
+    {
+        ShowStoredPerson();
+        ReplyWithFact("user | met | someone at the café", "I met");
+
+        await WriteSecondAnswer(text);
+
+        _calls.Should().ContainSingle("no shown person, organisation or event is named in the turn");
+    }
+
+    [Fact]
+    public async Task No_second_reply_is_asked_when_the_first_reply_already_refers_to_the_person()
+    {
+        ShowStoredPerson();
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz Molina (PERSON)","quote":"Beatriz","ref":"E1"}]}""");
+
+        var result = await WriteSecondAnswer("I met Beatriz at the café this morning.");
+
+        _calls.Should().ContainSingle();
+        result.Entities.Should().ContainSingle().Which.Reference!.SecondAnswer.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Atlas Planner", "OBJECT", "I opened Atlas Planner again this morning.", """{"ops":[{"op":"add","kind":"entity","text":"Atlas Planner (OBJECT)","quote":"Atlas Planner","ref":"E1"}]}""")]
+    [InlineData("Beatriz Molina", "PERSON", "I met Beatriz at the café this morning.", """{"ops":[{"op":"add","kind":"entity","text":"Bea Molina (PERSON)","quote":"Beatriz","ref":"E1"}]}""")]
+    [InlineData("Beatriz Molina", "PERSON", "I met Beatriz at the café this morning.", """{"ops":[{"op":"add","kind":"entity","text":"Beatriz Molina (PERSON)","quote":"Beatrix","ref":"E1"}]}""")]
+    [InlineData("Beatriz Molina", "PERSON", "I met Beatriz at the café this morning.", """{"ops":[{"op":"add","kind":"entity","text":"Beatriz Molina (PERSON)","quote":"Beatriz","ref":null}]}""")]
+    public async Task A_second_reply_line_is_kept_only_as_a_checked_reference_to_a_shown_person_organisation_or_event(
+        string name, string type, string text, string second)
+    {
+        ShowStored(PersonId, name, type);
+        ReplyWithFact("user | did | something", text.Split(' ')[0] + " " + text.Split(' ')[1]);
+        _replies.Enqueue(second);
+
+        var result = await WriteSecondAnswer(text);
+
+        result.Entities.Should().BeEmpty("a thing, another name, a quote not in the message and a line without a reference are not kept");
+    }
+
+    [Fact]
+    public async Task A_second_reply_with_no_json_leaves_the_first_reply_as_it_was()
+    {
+        ShowStoredPerson();
+        ReplyWithFact("user | met | someone at the café", "I met Beatriz at the café");
+        _replies.Enqueue("not json");
+        _replies.Enqueue("still not json");
+        _replies.Enqueue("never json");
+
+        var result = await WriteSecondAnswer("I met Beatriz at the café this morning.");
+
+        result.Facts.Should().ContainSingle();
+        result.Entities.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("We have a new intern, Tomás, who has just finished his degree.", true)]
     [InlineData("A boy called Tomás moved in next door.", true)]
