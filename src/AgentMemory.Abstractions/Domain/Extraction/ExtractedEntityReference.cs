@@ -37,12 +37,4 @@ public sealed record ExtractedEntityReference
     /// only names its origin on the decision (<c>writer_reference_full_name</c>).
     /// </summary>
     public bool FullName { get; init; }
-
-    /// <summary>
-    /// ER-SECOND-ANSWER: true, with <see cref="Implied"/>, when the writer's first reply did not mention the stored entity
-    /// and a second reply to the same request referred to it under the contract's checks
-    /// (<c>LlmExtractionOptions.MemoryWriterSecondAnswer</c>). Identity re-checks it as any implied reference; the flag only
-    /// names its origin on the decision (<c>writer_reference_second_answer</c>).
-    /// </summary>
-    public bool SecondAnswer { get; init; }
 }

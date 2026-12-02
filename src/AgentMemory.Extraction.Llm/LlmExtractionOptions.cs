@@ -199,19 +199,6 @@ public sealed class LlmExtractionOptions
     /// </summary>
     public bool MemoryWriterFullNameMentions { get; set; }
 
-    /// <summary>
-    /// ER-SECOND-ANSWER (default false; opt-in): when a stored person, organisation or event the writer was shown has a
-    /// capitalised name word in the last message and the reply neither refers to it nor names it, the writer is asked the
-    /// same request once more. From that second reply only entity lines that refer to a shown person, organisation or event
-    /// under the contract's reference checks, and that the first reply did not mention, are kept, each as an implied
-    /// reference (<c>ExtractedEntityReference.SecondAnswer</c>) that evidence-based identity keeps only when its checks
-    /// confirm it; nothing else of the second reply is written. The writer is not repeatable at temperature 0 and low effort:
-    /// two replies to one request differ for about a quarter of later mentions. Measured before code on one stored run of the
-    /// sealed v6, both owners: about 34 new right references a run and none wrong; the second call is made on 57% of turns.
-    /// One more model call on those turns. Needs MemoryWriterEventIdentities.
-    /// </summary>
-    public bool MemoryWriterSecondAnswer { get; set; }
-
 
     /// <summary>
     /// The writer's closings confirmed by this chat model when no outside update judge answers (none registered or enabled,

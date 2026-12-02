@@ -447,10 +447,6 @@ internal static class MemoryWriterContract
             ? reference with { Offered = true }
             : null;
 
-    /// <summary>ER-SECOND-ANSWER: whether a reference passes the checks the contract makes of a first reply's reference.</summary>
-    internal static bool ReferenceHolds(MemoryWriterOps.Op op, IReadOnlyDictionary<string, MemoryWriterOps.Stored> byLabel, string message) =>
-        op.Ref is not null && ReferenceProblem(op, byLabel, message).Reason is null;
-
     private static (MemoryWriterOps.DropReason? Reason, string? Problem) ReferenceProblem(MemoryWriterOps.Op op,
         IReadOnlyDictionary<string, MemoryWriterOps.Stored> byLabel, string? message = null)
     {

@@ -123,10 +123,6 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
         }
         var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message, earlierTurns,
             _options.MemoryWriterFullNameMentions);
-        // ER-SECOND-ANSWER: the writer is not repeatable, so where a shown person, organisation or event is named in the turn
-        // and the reply left it out, a second reply to the same request may refer to it; only such references are kept.
-        if (_options.MemoryWriterSecondAnswer && _operationFormat is not null && MemoryWriterOps.SecondAnswerCanPay(stored, result.Entities, message))
-            result = await SecondAnswerAsync(system, context, stored, message, result, activity, cancellationToken).ConfigureAwait(false);
         if (_options.DatesFromText)
         {
             // The dates the facts' own words state, as date fields too (the words stay as written). A yearless date is
@@ -244,33 +240,6 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
     /// returns what is still wrong as ingestion outcomes. A correction that cannot be read or reached fixes nothing; it
     /// never costs the turn the operations that were already valid. Never a third call.
     /// </summary>
-    /// <summary>
-    /// ER-SECOND-ANSWER: the same request asked once more. From the second reply only entity lines that refer to a shown
-    /// person, organisation or event under the contract's reference checks, and that the first reply did not mention, are
-    /// kept, as implied references identity keeps only when its checks confirm them. A second reply with no JSON adds nothing;
-    /// the first reply stands either way, and nothing else of the second is written.
-    /// </summary>
-    private async Task<UnifiedExtractionResult> SecondAnswerAsync(string system, string context, IReadOnlyList<MemoryWriterOps.Stored> stored,
-        string message, UnifiedExtractionResult result, System.Diagnostics.Activity? activity, CancellationToken cancellationToken)
-    {
-        SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.second_answer_asked");
-        IReadOnlyList<MemoryWriterOps.Op> answered;
-        IReadOnlyList<MemoryWriterOps.DroppedOp> dropped;
-        try
-        {
-            (answered, dropped, _) = await AskAsync(system, context, cancellationToken).ConfigureAwait(false);
-        }
-        catch (FormatException)
-        {
-            SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.second_answer_without_json");
-            return result;
-        }
-        var (ops, _) = Locate(answered, dropped, message, _options.MemoryWriterRequireQuotes);
-        var added = MemoryWriterOps.SecondAnswerMentions(ops, stored, result.Entities, message);
-        activity?.SetTag("memory.write.second_answer_mentions", added.Count);
-        return added.Count == 0 ? result : result with { Entities = [.. result.Entities, .. added] };
-    }
-
     private async Task<(List<MemoryWriterOps.Op> Ops, List<MemoryWriterOps.DroppedOp> Drops, IReadOnlyList<IngestionItemOutcome> Rejected)> EnforceAsync(
         string system, string context, string reply, List<MemoryWriterOps.Op> ops, List<MemoryWriterOps.DroppedOp> drops,
         IReadOnlyList<MemoryWriterOps.Stored> stored, string? owner, string message, IReadOnlyList<string> earlier,
@@ -1287,59 +1256,6 @@ internal static class MemoryWriterOps
     /// it. Replayed as built on every stored benchmark run before code: 530 right and 0 wrong over 222 owner-runs, where pure
     /// short forms were wrong in up to six links of ten.
     /// </summary>
-    /// <summary>ER-SECOND-ANSWER: the stored types a writer's reference may confirm (MemoryWriterContract, IdentityResolutionOptions).</summary>
-    private static readonly HashSet<string> SecondAnswerTypes = new(StringComparer.Ordinal) { "PERSON", "ORGANIZATION", "EVENT" };
-
-    /// <summary>
-    /// ER-SECOND-ANSWER: whether a second reply can add a reference: a shown person, organisation or event has a capitalised
-    /// name word in the message, and the first reply neither refers to it nor carries its name. Measured before code on one
-    /// stored run of the sealed v6: true on 57% of turns, and every new right reference of a second reply fell there.
-    /// </summary>
-    internal static bool SecondAnswerCanPay(IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message)
-    {
-        var said = ProperWord.Matches(message ?? "").Select(m => m.Value.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
-        foreach (var item in stored)
-        {
-            if (item.Letter != 'E' || item.Entity is not { } entity || !SecondAnswerTypes.Contains(EntityType(entity.Type))) continue;
-            if (!ProperNameWords(entity.Name).Overlaps(said)) continue;
-            var name = MemoryWriterContract.Canonical(entity.Name);
-            if (mentioned.Any(e => string.Equals(e.Reference?.EntityId, item.Id, StringComparison.Ordinal) ||
-                MemoryWriterContract.Canonical(e.Name) == name)) continue;
-            return true;
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// ER-SECOND-ANSWER: the second reply's entity lines that refer to a shown person, organisation or event under the
-    /// contract's reference checks (a shown label, a quote located in the message, the stored name or a short form of it) and
-    /// that neither the first reply nor an earlier line of this one mentions, as implied references in the stored name.
-    /// </summary>
-    internal static IReadOnlyList<ExtractedEntity> SecondAnswerMentions(IReadOnlyList<Op> ops, IReadOnlyList<Stored> stored,
-        IReadOnlyList<ExtractedEntity> mentioned, string message)
-    {
-        var byLabel = stored.ToDictionary(s => s.Label, StringComparer.OrdinalIgnoreCase);
-        var added = new List<ExtractedEntity>();
-        foreach (var op in ops)
-        {
-            if (op.Kind != "entity" || op.Action != "add" || op.Ref is null) continue;
-            if (!byLabel.TryGetValue(op.Ref, out var item) || item.Letter != 'E' || item.Entity is not { } entity) continue;
-            if (!SecondAnswerTypes.Contains(EntityType(entity.Type))) continue;
-            if (!MemoryWriterContract.ReferenceHolds(op, byLabel, message) || MemoryWriterContract.Reference(op, byLabel, message) is not { } reference)
-                continue;
-            var name = MemoryWriterContract.Canonical(entity.Name);
-            if (mentioned.Concat(added).Any(e => string.Equals(e.Reference?.EntityId, item.Id, StringComparison.Ordinal) ||
-                MemoryWriterContract.Canonical(e.Name) == name)) continue;
-            SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.implied_second_answer");
-            added.Add(new ExtractedEntity
-            {
-                Name = entity.Name, Type = entity.Type,
-                Reference = reference with { Implied = true, SecondAnswer = true },
-            });
-        }
-        return added;
-    }
-
     private static IEnumerable<ExtractedEntity> FullNameMentions(IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message)
     {
         var added = new List<ExtractedEntity>();
