@@ -351,3 +351,35 @@ automated storage, event-detail and prompt checks pass; against a frozen stateme
 split four ways). Labelled possible-same evidence at answer time (an unconfirmed hop) was considered and
 deferred: the confirmed path now carries the event details, and unconfirmed evidence in a prompt is a
 hallucination risk the measurements do not justify.
+
+## Addendum, 3 December 2026: gated candidates, decided by a reader shown the entity's own facts (LINK-SLICE)
+
+The writer's references are right 96-100% of the time, but the guards that protect them also refuse links the writer
+saw correctly: a first name not said before, a name word another entity shares, a relation the message describes it by.
+On readable conversations those refusals left most named mentions of held people unlinked. Rules alone could not tell
+the good refusals from the bad ones above the 91% a link needs at the evaluation's weight (w = 10), and a reader shown
+everything the store says near the name mixed in namesakes. A reader shown only what is **bound** to the entity could.
+
+With `LlmExtractionOptions.MemoryWriterGatedCandidates` (off by default):
+
+1. **The writer proposes, it never confirms.** A refused fact end that names exactly one shown stored person,
+   organisation or place, and a shown stored name the message says whole while the reply is silent about it, become a
+   reference marked `Gated`. Refusals for a shared exact name or a quote without a proper word stay refused.
+2. **One reader call decides.** Identity sends one request on the existing adjudicator seam
+   (`IdentityAdjudicationRequest.VerdictReply`): the name as said, the held entity's first source sentence and its own
+   live facts (`IdentityCandidate.KnownFacts`, newest first, read by the existing candidate hydration: facts bound to
+   it, never facts whose text merely holds the name), its namesakes among the candidates, the turns before and the
+   message. Only "same" confirms (reason `gated_link`).
+3. **Every existing guard still holds.** The target must be a Pending, adjudicable candidate the evidence did not
+   reject (a veto wins); the quote must be in the current turn; an owner's mention never binds to shared memory; the
+   type policy decides confirmation or review (places are kept for review by default).
+4. **Bounded and fail-closed.** At most 8 reads an ingestion, the adjudication timeout and output bound; a timeout,
+   failure or unreadable reply links nothing. Every dropped reference is counted by its reason
+   (`identity.refused.<code>`), so a run shows why a candidate was not linked.
+5. **Off changes nothing.** With the option off the writer's prompt, its references, identity's queries and its model
+   calls are as before; the candidate's facts come from the hydration query that already read them for relation cues.
+
+Measured live on six runs of five readable conversations against the same conversations with the option off: mentions
+under their right identity from 22-29% to 40-46%, utility at w = 10 up 0.09 on average, the option's own links right
+392 times and wrong 7. Considered and not built: a reader that chooses among two or more namesakes (right 87% over eight
+sets, under the bar).
