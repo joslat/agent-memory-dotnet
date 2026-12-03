@@ -37,4 +37,13 @@ public sealed record ExtractedEntityReference
     /// only names its origin on the decision (<c>writer_reference_full_name</c>).
     /// </summary>
     public bool FullName { get; init; }
+
+    /// <summary>
+    /// LINK-SLICE: true, with <see cref="Implied"/>, for a candidate link the writer's rules propose where today's guards
+    /// refuse one (<c>LlmExtractionOptions.MemoryWriterGatedCandidates</c>): a fact end, or a stored name the message says
+    /// while the reply is silent about it, that names exactly one shown stored person, organisation or place. Evidence-based
+    /// identity confirms it only when a reader, shown what the store has bound to that entity, says the message means it;
+    /// otherwise it is dropped as any refused implied reference is (decision code <c>gated_link</c>).
+    /// </summary>
+    public bool Gated { get; init; }
 }

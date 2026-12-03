@@ -290,12 +290,17 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
             var namespaces = bounded.Where(item => item["assertion_kind"].As<string>() == "namespace" &&
                 item["surface"].As<string>() == entity.Name).Select(item => item["namespace"].As<string>()).Distinct(StringComparer.Ordinal).ToArray();
             var known = row["known"].As<List<Dictionary<string, object>>>()
-                .Select(fact => ((string?)fact["subject"].As<string>(), (string?)fact["predicate"].As<string>(), (string?)fact["object"].As<string>()));
+                .Select(fact => ((string?)fact["subject"].As<string>(), (string?)fact["predicate"].As<string>(), (string?)fact["object"].As<string>()))
+                .ToList();
             var texts = row["texts"].As<List<string>>();
             var boundSources = row["boundSources"].As<List<string>>();
             return new IdentityCandidate
             {
                 Entity = entity, KnownAs = AgentMemory.Core.Resolution.IdentityRelationCue.FromFactsAndSources(entity, known, texts),
+                // LINK-PROFILE: the same facts and source messages, as they are, for the gated candidates' reader.
+                KnownFacts = known.Select(fact => string.Join(" | ", new[] { fact.Item1, fact.Item2, fact.Item3 }.Where(part => !string.IsNullOrWhiteSpace(part))))
+                    .Where(text => text.Length > 0).ToArray(),
+                SourceTexts = texts,
                 BoundSourceIds = boundSources, EvidenceComplete = evidence.Count <= MaxEvidence && kinds.Select(item => item["subject_kind"].As<string>()).Distinct().Count() <= 1,
                 EvidenceVersion = row["version"].As<long>(),
                 NameNamespace = namespaces.Contains(query.NameNamespace, StringComparer.Ordinal) ? query.NameNamespace : null,

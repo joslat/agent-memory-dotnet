@@ -59,6 +59,10 @@ if (identityValidation && Arms.JoinExactNameThings)
 if (args.Contains("--writer-full-name-mentions")) Arms.FullNameMentions = true;
 if (identityValidation && Arms.FullNameMentions)
     Console.WriteLine("ER-FULL-NAME: a shown person's full name said in the turn is an implied reference (--writer-full-name-mentions).");
+// LINK-SLICE: the writer proposes gated candidates that identity's reader decides on what the store bound to the entity.
+if (args.Contains("--identity-gated-candidates")) Arms.GatedCandidates = true;
+if (identityValidation && Arms.GatedCandidates)
+    Console.WriteLine("LINK-SLICE: refused links and stored names the reply is silent about are gated candidates a reader decides (--identity-gated-candidates).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.

@@ -44,6 +44,14 @@ internal static class Arms
     public static bool FullNameMentions { get; set; } =
         new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterFullNameMentions;
 
+    /// <summary>
+    /// LINK-SLICE: whether the identity-writer arms' writer proposes gated candidates that identity's reader decides
+    /// (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterGatedCandidates"/>). The library's default
+    /// (off); <c>--identity-gated-candidates</c> turns it on.
+    /// </summary>
+    public static bool GatedCandidates { get; set; } =
+        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterGatedCandidates;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -133,7 +141,7 @@ internal static class Arms
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterFullNameMentions=FullNameMentions; },
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
@@ -159,7 +167,7 @@ internal static class Arms
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterFullNameMentions=FullNameMentions; },
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>

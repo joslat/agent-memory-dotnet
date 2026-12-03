@@ -30,6 +30,19 @@ internal sealed class IdentityAdjudicationBudget
             if (Interlocked.CompareExchange(ref _consumed, current + 1, current) == current) return true;
         }
     }
+
+    private int _gatedReads;
+
+    /// <summary>LINK-SLICE: the gated candidates' reader calls, counted apart from the adjudication budget.</summary>
+    public bool TryConsumeGatedRead(int maximum)
+    {
+        while (true)
+        {
+            var current = Volatile.Read(ref _gatedReads);
+            if (current >= maximum) return false;
+            if (Interlocked.CompareExchange(ref _gatedReads, current + 1, current) == current) return true;
+        }
+    }
 }
 
 /// <summary>Optional bounded contextual evidence; never persists or repairs a deterministic veto.</summary>

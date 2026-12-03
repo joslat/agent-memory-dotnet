@@ -117,6 +117,14 @@ public sealed record IdentityCandidate
     /// of them through the owner-scoped source capability. Empty when the backend reads none.
     /// </summary>
     public IReadOnlyList<string> BoundSourceIds { get; init; } = Array.Empty<string>();
+    /// <summary>
+    /// LINK-PROFILE: the candidate's own live facts, bound to it or about it, newest first, as "subject | predicate | object",
+    /// read by the backend with <see cref="KnownAs"/>. A profile of what the store holds about THIS entity, never facts whose
+    /// text merely holds its name (a shared name's facts would mix its namesakes). Data only, never identity proof.
+    /// </summary>
+    public IReadOnlyList<string> KnownFacts { get; init; } = Array.Empty<string>();
+    /// <summary>LINK-PROFILE: the text of the candidate's own source messages, oldest stored first; data only.</summary>
+    public IReadOnlyList<string> SourceTexts { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>A source fragment and its root origins, allowing correlated evidence to stay identifiable.</summary>

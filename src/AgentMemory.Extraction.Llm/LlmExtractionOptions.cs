@@ -199,6 +199,18 @@ public sealed class LlmExtractionOptions
     /// </summary>
     public bool MemoryWriterFullNameMentions { get; set; }
 
+    /// <summary>
+    /// LINK-SLICE (event-identity mode; default false): the links today's guards refuse become gated candidates
+    /// (<c>ExtractedEntityReference.Gated</c>) that evidence-based identity confirms only on a reader's "same": a fact end
+    /// naming exactly one shown stored person, organisation or place that is refused for a one-word name not said in the
+    /// shown turns, a name word another shown entity holds, a naming act, an introduction as someone new, a relation the
+    /// message describes it by, or a quote that lacks the name while the message holds it; a place at a fact end; and a
+    /// shown stored person, organisation or place whose exact name the message says while the reply is silent about it.
+    /// Measured before code on 166 stored runs and four unseen conversations (strategy 10-decision-model/04-checkpoint-1.md
+    /// sections 13 to 16): the reader's "same", shown what the store bound to the entity, was right 95 to 99% of the time.
+    /// </summary>
+    public bool MemoryWriterGatedCandidates { get; set; }
+
 
     /// <summary>
     /// The writer's closings confirmed by this chat model when no outside update judge answers (none registered or enabled,

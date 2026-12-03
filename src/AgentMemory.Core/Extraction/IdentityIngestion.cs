@@ -34,6 +34,7 @@ internal sealed partial class IdentityIngestion
             throw new InvalidOperationException("Evidence-based identity requires its enabled schema, bounded candidates and atomic ingestion storage.");
         _repository = repository;
         _hostContext = hostContext;
+        _reader = adjudicator;
         if (adjudicator is not null && configuration.MaxAdjudicationsPerIngestion > 0)
             _contextual = new(adjudicator, configuration, clock, sources);
         _planner = new(candidates, embeddings, ids, clock, configuration);
@@ -110,7 +111,13 @@ internal sealed partial class IdentityIngestion
         var plan = await _planner!.PlanAsync(mention, initial.Decision.Context, scope, cancellationToken).ConfigureAwait(false);
         // A writer's checked stored-entity reference first: it needs no call; whatever it refuses reaches the adjudicator.
         (mention, plan) = await ResolveReferenceAsync(mention, plan, owner, cancellationToken).ConfigureAwait(false);
-        plan = IdentityWriterReference.Apply(mention, plan, _configuration.PolicyFor(mention.Type));
+        // LINK-SLICE: a gated candidate is never confirmed on the writer's word; the reader decides it (IdentityIngestion.Gated).
+        if (mention.Reference is { Gated: true })
+        {
+            budget ??= CreateAdjudicationBudget();
+            plan = await ReadGatedAsync(mention, plan, window, owner, budget, cancellationToken).ConfigureAwait(false);
+        }
+        else plan = IdentityWriterReference.Apply(mention, plan, _configuration.PolicyFor(mention.Type));
         // ER-BIND-REMENTIONS: a reference the writer implied (a fact naming a stored entity by its stored name) is kept only
         // as a confirmation; the extraction stage drops it otherwise, so it never reaches the adjudicator.
         var implied = mention.Reference is { Implied: true };

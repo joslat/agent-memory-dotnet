@@ -122,7 +122,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                 unresolved.Count, string.Join(" ; ", unresolved.Select(o => $"{o.Action} {o.Id} {o.Kind}: {o.Text}")));
         }
         var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message, earlierTurns,
-            _options.MemoryWriterFullNameMentions);
+            _options.MemoryWriterFullNameMentions, _options.MemoryWriterGatedCandidates);
         if (_options.DatesFromText)
         {
             // The dates the facts' own words state, as date fields too (the words stay as written). A yearless date is
@@ -1025,7 +1025,7 @@ internal static class MemoryWriterOps
     /// target is preserved without requiring separately persisted entity endpoints. Anything else is simply added.
     /// </summary>
     internal static UnifiedExtractionResult ToResult(IReadOnlyList<Op> ops, IReadOnlyList<Stored> stored, string? owner, string? referenceMessage = null,
-        IReadOnlyList<Message>? earlierTurns = null, bool fullNameMentions = false)
+        IReadOnlyList<Message>? earlierTurns = null, bool fullNameMentions = false, bool gatedCandidates = false)
     {
         var byLabel = stored.ToDictionary(s => s.Label, StringComparer.OrdinalIgnoreCase);
         var facts = new List<ExtractedFact>();
@@ -1163,8 +1163,9 @@ internal static class MemoryWriterOps
         {
             SameTurnAliases(entities, referenceMessage);
             entities.AddRange(ConnectionEnds(connectionOps, stored, entities, referenceMessage));
-            entities.AddRange(FactEnds(factOps, stored, entities, referenceMessage, earlierTurns ?? []));
+            entities.AddRange(FactEnds(factOps, stored, entities, referenceMessage, earlierTurns ?? [], gatedCandidates));
             if (fullNameMentions) entities.AddRange(FullNameMentions(stored, entities, referenceMessage));
+            if (gatedCandidates) entities.AddRange(StoredNameCandidates(stored, entities, referenceMessage));
         }
         return new UnifiedExtractionResult
         {
@@ -1239,14 +1240,51 @@ internal static class MemoryWriterOps
     /// turn's facts that name it.
     /// </summary>
     private static IEnumerable<ExtractedEntity> FactEnds(IReadOnlyList<(string Subject, string Object, Op Op)> facts,
-        IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message, IReadOnlyList<Message> earlier)
+        IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message, IReadOnlyList<Message> earlier,
+        bool gated = false)
     {
         var added = new List<ExtractedEntity>();
         foreach (var (subject, @object, op) in facts)
             foreach (var end in new[] { subject, @object })
-                if (StoredEnd(end, op, stored, mentioned, added, message, implied: true, earlier) is { } referred) added.Add(referred);
+                if (StoredEnd(end, op, stored, mentioned, added, message, implied: true, earlier, gated) is { } referred) added.Add(referred);
         return added;
     }
+
+    /// <summary>
+    /// LINK-SLICE, the stored-name candidates: a shown stored person, organisation or place whose exact name the message says
+    /// whole, which no other shown entity is called, and which the reply neither mentions nor holds in a mention's name, is
+    /// a gated candidate (<see cref="ExtractedEntityReference.Gated"/>): the writer stored nothing about it this turn, so the
+    /// reference is identity's reader's to confirm. On the stored runs such names were the largest refused group (02 §2).
+    /// </summary>
+    private static IEnumerable<ExtractedEntity> StoredNameCandidates(IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned,
+        string message)
+    {
+        var added = new List<ExtractedEntity>();
+        var shown = stored.Where(s => s.Letter == 'E' && s.Entity is not null).ToList();
+        foreach (var only in shown)
+        {
+            var entity = only.Entity!;
+            if (EntityType(entity.Type) is not ("PERSON" or "ORGANIZATION" or "LOCATION") || MemoryUserNames.IsSelf(entity.Name) ||
+                ProperNameWords(entity.Name).Count == 0) continue;
+            var name = MemoryWriterContract.Canonical(entity.Name);
+            if (shown.Count(s => MemoryWriterContract.Canonical(s.Entity!.Name) == name) != 1) continue;
+            if (mentioned.Concat(added).Any(e => MemoryWriterContract.Canonical(e.Name) == name || SaidIn(e.Name, entity.Name.Trim()) is not null ||
+                string.Equals(e.Reference?.EntityId, only.Id, StringComparison.Ordinal))) continue;
+            if (SaidIn(message, entity.Name.Trim()) is not { } said) continue;
+            SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.gated_candidate.said_in_message");
+            added.Add(new ExtractedEntity
+            {
+                Name = entity.Name, Type = entity.Type,
+                Reference = new() { EntityId = only.Id, Quote = said, Implied = true, Gated = true },
+            });
+        }
+        return added;
+    }
+
+    /// <summary>The words as the text says them, whole and in any case, or null: the quote a gated candidate rests on.</summary>
+    private static string? SaidIn(string text, string words) =>
+        words.Length == 0 ? null : Regex.Match(text, $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(words)}(?![\p{{L}}\p{{M}}])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)) is { Success: true } m ? m.Value : null;
 
     /// <summary>
     /// ER-FULL-NAME (the narrowed ER-SHORT-FORM): the writer is told a stored person needs no new entity, so a turn that says a
@@ -1288,7 +1326,7 @@ internal static class MemoryWriterOps
     /// a thing or a place, a person the message describes by a relation, or words the quote does not hold.
     /// </summary>
     private static ExtractedEntity? StoredEnd(string end, Op op, IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned,
-        IReadOnlyList<ExtractedEntity> added, string message, bool implied, IReadOnlyList<Message>? earlier = null)
+        IReadOnlyList<ExtractedEntity> added, string message, bool implied, IReadOnlyList<Message>? earlier = null, bool gated = false)
     {
         var name = MemoryWriterContract.Canonical(end);
         if (name.Length == 0 || MemoryUserNames.IsSelf(end) ||
@@ -1304,11 +1342,25 @@ internal static class MemoryWriterOps
         }
         if (shown.Count > 1) { Refused("shared_name"); return null; }
         if (shown is not [{ Entity: { } entity } only]) return null;
+        // LINK-SLICE: with gated candidates on, an implied end naming one shown person, organisation or place, which the
+        // message says by name, is not refused for the reasons below but proposed, for identity's reader to decide.
+        var said = gated && implied && (EntityType(entity.Type) is "PERSON" or "ORGANIZATION" or "LOCATION") &&
+            ProperNameWords(end).Count > 0 ? SaidIn(message, end.Trim()) : null;
+        ExtractedEntity? Refuse(string reason)
+        {
+            if (said is null) { Refused(reason); return null; }
+            SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.gated_candidate." + reason);
+            return new ExtractedEntity
+            {
+                Name = entity.Name, Type = entity.Type,
+                Reference = new() { EntityId = only.Id, Quote = said, Implied = true, Gated = true },
+            };
+        }
         if (op.QuoteStart is not int start || op.QuoteEnd is not int stop || start < 0 || stop > message.Length || start >= stop)
-        { Refused("no_quote"); return null; }
+            return Refuse("no_quote");
         // The paid check of 24 Nov (ihc1-v1-glm-1, statement 8): a reference cannot confirm a thing or a place, so one
         // to "Atlas" stayed open beside the stored project, a split. Only a person or an organisation is referred to.
-        if (EntityType(entity.Type) is not ("PERSON" or "ORGANIZATION")) { Refused("thing_or_place"); return null; }
+        if (EntityType(entity.Type) is not ("PERSON" or "ORGANIZATION")) return Refuse("thing_or_place");
         // ER-BIND-REMENTIONS, second design: the first one's paid after-run (27 Nov) merged exact one-word namesakes through
         // implied ends (the two Eagles, Auntie Esther and the canoe Esther), each where the other one was not stored under
         // that name. A bare first name is a mention only earlier facts decide, so an implied end needs two capitalised name
@@ -1325,29 +1377,29 @@ internal static class MemoryWriterOps
             if (proper.Count >= 2)
             {
                 if (stored.Any(s => s.Letter == 'E' && s.Entity is { } other && other.EntityId != entity.EntityId && ProperNameWords(other.Name).Overlaps(proper)) ||
-                    mentioned.Concat(added).Any(e => ProperNameWords(e.Name).Overlaps(proper))) { Refused("name_word_shared"); return null; }
+                    mentioned.Concat(added).Any(e => ProperNameWords(e.Name).Overlaps(proper))) return Refuse("name_word_shared");
             }
             else
             {
                 var word = proper.First();
                 var before = earlier ?? [];
-                if (!before.Any(turn => HoldsWord(turn.Content, word))) { Refused("one_word_not_said_before"); return null; }
-                if (before.Select(turn => turn.Content).Append(message).Any(turn => NamingAct(turn, word))) { Refused("naming_act"); return null; }
+                if (!before.Any(turn => HoldsWord(turn.Content, word))) return Refuse("one_word_not_said_before");
+                if (before.Select(turn => turn.Content).Append(message).Any(turn => NamingAct(turn, word))) return Refuse("naming_act");
                 // ER-IMPLIED-NEW-NAMESAKE (the ER-RENAME-CUE after-run, v4 run 1, statement 64): "We have a new intern,
                 // Akosua" then "Akosua redrew all the clinic elevations" was bound to the stored sister; the intern was
                 // never shown. A turn that introduces the name as someone new makes it a shared one, unless the stored
                 // entity was written from that very turn.
                 if (before.Where(turn => !entity.SourceMessageIds.Contains(turn.MessageId, StringComparer.Ordinal))
-                        .Select(turn => turn.Content).Append(message).Any(turn => IntroducesNew(turn, word))) { Refused("introduces_new"); return null; }
+                        .Select(turn => turn.Content).Append(message).Any(turn => IntroducesNew(turn, word))) return Refuse("introduces_new");
             }
         }
         // The blind whos-who-v3 run of 24 Nov: "Finn's best mate Sam slept over" (a second Sam) was referred to the
         // one stored Sam and confirmed, in all three runs. Only the end a relation is about ("Tomás" in "Tomás's
         // parents") is referred, never an end the message describes by it, whichever way the arrow was drawn.
-        if (Described(message, end.Trim())) { Refused("described"); return null; }
+        if (Described(message, end.Trim())) return Refuse("described");
         var words = Regex.Match(message[start..stop], $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(end.Trim())}(?![\p{{L}}\p{{M}}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-        if (!words.Success) { Refused("quote_lacks_name"); return null; }
+        if (!words.Success) return Refuse("quote_lacks_name");
         return new ExtractedEntity
         {
             Name = entity.Name, Type = entity.Type,

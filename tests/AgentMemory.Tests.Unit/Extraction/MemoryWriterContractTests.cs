@@ -2107,4 +2107,117 @@ public sealed class MemoryWriterContractTests : IDisposable
         result.Entities.Should().ContainSingle(e => e.Name == "Tomás").Which.Reference!.Implied.Should().BeFalse(
             "connection ends keep their behaviour; only fact ends are dropped when identity does not confirm them");
     }
+
+    // ---- LINK-SLICE: gated candidates (strategy 10-decision-model/04-checkpoint-1.md sections 13 to 16) ----
+
+    private Task<UnifiedExtractionResult> WriteGated(string text, bool on = true, params string[] before)
+    {
+        var writer = new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions
+        { UseMemoryWriter = true, MemoryWriterEventIdentities = true, MemoryWriterGatedCandidates = on }), _services, _log);
+        static Message Turn(string id, string content) => new() { MessageId = id, ConversationId = "c", SessionId = "s", Role = "user",
+            Content = content, TimestampUtc = DateTimeOffset.UnixEpoch };
+        return writer.WriteAsync(new(ExtractionWindow.ForTargets([Turn("current", text)]) with
+        {
+            Context = [.. before.Select((content, i) => Turn($"before-{i}", content))],
+        }, MemoryScope.For("bruna", false)));
+    }
+
+    private static Entity Stored(string id, string name, string type) => StoredPerson(id, name) with { Type = type };
+
+    [Fact]
+    public void Gated_candidates_are_off_by_default() =>
+        new LlmExtractionOptions().MemoryWriterGatedCandidates.Should().BeFalse("LINK-SLICE is opt-in");
+
+    /// <summary>A one-word name the shown turns never said is refused today; with the option it is a gated candidate.</summary>
+    [Fact]
+    public async Task A_refused_one_word_fact_end_becomes_a_gated_candidate_only_with_the_option()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
+        (await WriteGated("Tomás started school in Bilbao today.", on: false)).Entities.Should().BeEmpty("today's guard refuses it");
+
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
+        var tomas = (await WriteGated("Tomás started school in Bilbao today.")).Entities.Should().ContainSingle().Which;
+
+        tomas.Name.Should().Be("Tomás");
+        tomas.Reference!.EntityId.Should().Be(SonId);
+        tomas.Reference.Gated.Should().BeTrue();
+        tomas.Reference.Implied.Should().BeTrue();
+        tomas.Reference.Quote.Should().Be("Tomás", "the quote is the name as the message says it");
+    }
+
+    /// <summary>A naming act or an introduction as someone new is refused today; the reader sees those words and decides.</summary>
+    [Fact]
+    public async Task A_fact_end_after_a_naming_act_is_a_gated_candidate_with_the_option()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | came back | full of fish", "Tomás came back full of fish");
+
+        var result = await WriteGated("Tomás came back full of fish.", true, "My uncle built a new boat and named it Tomás, after my son.");
+
+        result.Entities.Should().ContainSingle().Which.Reference!.Gated.Should().BeTrue();
+    }
+
+    /// <summary>A place is never referred to today; with the option a place at a fact end is a gated candidate.</summary>
+    [Fact]
+    public async Task A_place_at_a_fact_end_is_a_gated_candidate_but_a_thing_is_not()
+    {
+        ShowStoredEntities(Stored("identity-observation-piha", "Piha", "LOCATION"));
+        ReplyWithFact("user | walked on | Piha", "walked on Piha");
+        (await WriteGated("We walked on Piha beach all morning.", true, "Piha was windy last week."))
+            .Entities.Should().ContainSingle().Which.Reference!.Gated.Should().BeTrue();
+
+        ShowStoredEntities(Stored("identity-observation-plan", "Care Plan", "OBJECT"));
+        ReplyWithFact("user | filled in | Care Plan", "filled in the Care Plan");
+        (await WriteGated("I filled in the Care Plan twice today.")).Entities.Should().BeEmpty(
+            "objects with shared titles were the confident wrong links; they stay as today");
+    }
+
+    /// <summary>A name two shown entities share is still refused: which one is not the writer's word to propose.</summary>
+    [Fact]
+    public async Task A_name_two_shown_entities_share_is_still_refused()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"), StoredPerson("identity-observation-other-tomas", "Tomás"));
+        ReplyWithFact("Tomás | came back | full of fish", "Tomás came back full of fish");
+
+        (await WriteGated("Tomás came back full of fish.")).Entities.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The stored-name candidates: a shown stored person whose exact name the message says while the reply is silent about
+    /// them is a gated candidate; never when the reply mentions them, and never with the option off.
+    /// </summary>
+    [Fact]
+    public async Task A_stored_name_the_message_says_while_the_reply_is_silent_is_a_gated_candidate()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("user | bought | a new bike", "bought a new bike");
+        var tomas = (await WriteGated("I bought a new bike, Tomás helped me choose it.")).Entities.Should().ContainSingle().Which;
+        tomas.Reference!.EntityId.Should().Be(SonId);
+        tomas.Reference.Gated.Should().BeTrue();
+
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("user | bought | a new bike", "bought a new bike");
+        (await WriteGated("I bought a new bike, Tomás helped me choose it.", on: false)).Entities.Should().BeEmpty();
+
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("user | bought | a new bike", "bought a new bike", """{"op":"add","kind":"entity","text":"Tomás Ruiz (PERSON)","quote":"Tomás","ref":null},""");
+        (await WriteGated("I bought a new bike, Tomás helped me choose it.")).Entities.Should().NotContain(e => e.Reference != null && e.Reference.Gated,
+            "a reply mention holding the name is the writer's own word about it");
+    }
+
+    /// <summary>A reference today's guards accept stays an ordinary implied reference: the option adds, it never replaces.</summary>
+    [Fact]
+    public async Task A_fact_end_today_accepts_is_not_gated()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
+
+        var tomas = (await WriteGated("Tomás started school in Bilbao today.", true, "Tomás was nervous about the first day."))
+            .Entities.Should().ContainSingle().Which;
+
+        tomas.Reference!.Implied.Should().BeTrue();
+        tomas.Reference.Gated.Should().BeFalse();
+    }
 }
