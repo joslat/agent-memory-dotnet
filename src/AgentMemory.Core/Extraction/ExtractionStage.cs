@@ -384,6 +384,12 @@ internal sealed class ExtractionStage : IExtractionStage
                     {
                         // ER-YARD-TRACE: counted, so the implied references identity refused leave a number in the run's trace.
                         SpanCounts.Add(resolutionActivity, "identity.implied_reference_refused");
+                        // LINK-SLICE: and why, by the last check's code (gated_different, gated_not_candidate,
+                        // writer_reference_ambiguous, ...): a dropped reference leaves no decision to read it from.
+                        if (plan.Decision.Diagnostics.LastOrDefault(code => code.StartsWith("gated_", StringComparison.Ordinal) ||
+                                code.StartsWith("writer_reference_", StringComparison.Ordinal) && code != "writer_reference_implied" &&
+                                code != "writer_reference_full_name") is { } why)
+                            SpanCounts.Add(resolutionActivity, "identity.refused." + why);
                         continue;
                     }
                     var baseKey = plan.Decision.ObservationKey;
