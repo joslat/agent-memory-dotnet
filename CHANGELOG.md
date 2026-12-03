@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Gated candidates: the links today's guards refuse, decided by a reader shown the entity's own facts, opt-in**
+  (LINK-SLICE). With `LlmExtractionOptions.MemoryWriterGatedCandidates`, the store-aware writer proposes, as
+  `ExtractedEntityReference.Gated`, the fact ends that name exactly one shown stored person, organisation or place but
+  are refused today (a one-word name not said in the shown turns, a shared name word, a naming act, an introduction as
+  someone new, a relation the message describes it by, a quote without the name), a place at a fact end, and a shown
+  stored name the message says while the reply is silent about it. Evidence-based identity never confirms one on the
+  writer's word: one call on the identity adjudicator's seam (`IdentityAdjudicationRequest.VerdictReply`), shown the
+  entity's own facts and the sentence it was first said in (`IdentityCandidate.KnownFacts`, `SourceTexts`, read by the
+  existing candidate hydration), its namesakes among the candidates, the turns before and the message, answers same,
+  different or unsure; only "same" confirms (reason `gated_link`), within the type policy and never into shared memory.
+  Anything else is dropped as a refused implied reference is, and each refusal is counted by its reason
+  (`identity.refused.<code>`). Measured before code on 166 stored runs and on four unseen conversations (a frozen model:
+  261 links, 3 wrong), then live on six runs of five readable conversations against the same conversations with the
+  option off: mentions under their right identity from 22-29% to 40-46%, utility at w = 10 up 0.09 on average (five
+  runs of six better), the option's own links right 392 times and wrong 7. Off by default. The scenario tool turns it on
+  with `--identity-gated-candidates`.
+
 - **A stored person's full name said in a turn is a mention of them, opt-in** (ER-FULL-NAME). The store-aware writer is
   told a stored person needs no new entity, so a turn that said a shown person's full name and stored nothing about them
   left no mention. With `LlmExtractionOptions.MemoryWriterFullNameMentions`, a shown person whose exact name has two or

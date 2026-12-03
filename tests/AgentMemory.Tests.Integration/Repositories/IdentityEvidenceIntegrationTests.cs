@@ -104,6 +104,42 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
         candidate.BoundSourceIds.Should().Equal("m7", "m6", "m5", "m2");
     }
 
+    /// <summary>
+    /// LINK-PROFILE: the candidate carries its own live facts as they are ("subject | predicate | object", newest first), the
+    /// profile the gated candidates' reader is shown: facts bound to it, never facts whose text merely holds its name; an
+    /// invalidated fact and another owner's binding give none.
+    /// </summary>
+    [Fact]
+    public async Task A_candidate_carries_its_own_live_facts_as_they_are_newest_first()
+    {
+        var kofi = await Seed("Kofi");
+        await _fixture.TransactionRunner.WriteAsync(async runner =>
+        {
+            foreach (var (fact, scope, predicate, @object, minutes, invalidated) in new (string, string, string, string, int, bool)[]
+            {
+                ("k1", "owned:pablito", "lives in", "Leeds", 1, false), ("k2", "owned:pablito", "coaches", "the under-12s", 2, false),
+                ("k3", "owned:pablito", "works at", "the old bakery", 3, true), ("k4", "owned:other", "plays", "five-a-side", 4, false),
+            })
+                await runner.RunAsync("""
+                    MATCH (e:Entity {id: $entityId})
+                    CREATE (f:Fact {id: $fact, owner_id: 'pablito', subject: 'Kofi', predicate: $predicate, object: $object,
+                        created_at: datetime('2026-12-03T01:00:00Z') + duration({minutes: $minutes})})
+                    SET f.invalidated_at = CASE WHEN $invalidated THEN datetime() ELSE null END
+                    CREATE (b:IdentityFactBinding {id: 'b-' + $fact, owner_scope: $scope, identity_source_ids: ['m-' + $fact],
+                        created_at: datetime('2026-12-03T01:00:00Z') + duration({minutes: $minutes})})
+                    CREATE (f)-[:HAS_IDENTITY_BINDING]->(b)-[:RESOLVES_TO]->(e)
+                    """, new { entityId = kofi.EntityId, fact, scope, predicate, @object, minutes, invalidated });
+        });
+        // An unbound fact whose text holds the name is no part of the profile.
+        await _fixture.TransactionRunner.WriteAsync(runner => runner.RunAsync(
+            "CREATE (:Fact {id: 'k5', owner_id: 'pablito', subject: 'Kofi', predicate: 'sells', object: 'coffee', created_at: datetime()})"));
+
+        var candidate = (await _identity.FindExactCandidatesAsync(Query("Kofi"))).Candidates.Should().ContainSingle().Subject;
+
+        candidate.KnownFacts.Should().Equal("Kofi | coaches | the under-12s", "Kofi | lives in | Leeds");
+        candidate.SourceTexts.Should().BeEmpty("the seeded entity names no source message");
+    }
+
     [Fact]
     public async Task Duplicate_exact_matches_report_truncation_before_context_hydration()
     {
