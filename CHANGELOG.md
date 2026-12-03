@@ -20,7 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`identity.refused.<code>`). Measured before code on 166 stored runs and on four unseen conversations (a frozen model:
   261 links, 3 wrong), then live on six runs of five readable conversations against the same conversations with the
   option off: mentions under their right identity from 22-29% to 40-46%, utility at w = 10 up 0.09 on average (five
-  runs of six better), the option's own links right 392 times and wrong 7. Off by default. The scenario tool turns it on
+  runs of six better), the option's own links right 392 times and wrong 7. On the sealed who's-who v6 (two runs, both
+  owners, against the same options off): mentions under their right identity from 33-34% to 45-49%, mentions linked
+  from 44% to 57%, B-cubed F1 from 0.45 to 0.59, utility at w = 10 up 0.070 and 0.048 (level at w = 20); the option's own links right 302 times and wrong 7, and wrong merges from 4 to 11 a run (both owners), 4 of
+  them begun by the option's own links. The scenario's questions: needed facts found level, about two questions of 28
+  fewer passed. More recall reach at a priced cost in wrong merges, so off by default. The scenario tool turns it on
   with `--identity-gated-candidates`.
 
 - **A stored person's full name said in a turn is a mention of them, opt-in** (ER-FULL-NAME). The store-aware writer is
