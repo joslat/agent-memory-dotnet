@@ -31,6 +31,10 @@ internal sealed class IdentityValidationClients : IDisposable
     internal const int FullScenarioChatAttempts=5400; // stays below the dollar cap even at full-size requests
     internal const int CampaignEmbeddingAttempts=10000;
     internal const decimal CampaignMaximumUsd=32m;
+    // 3 Dec 2026: with no retries the tool moved on after each refusal at about 30 calls a second, and a provider block
+    // (HTTP 429, then 403 from its firewall) refused 975 and 2130 calls in two runs before a guard script killed them.
+    // Past this many refusals in a row nothing more is sent: a run with refused calls is not measured anyway.
+    internal const int ProviderRefusalStop=5;
 
     internal const string Endpoint = "https://api-inference.bitdeer.ai/v1";
     internal const string ChatModel = "zai-org/GLM-5.3-Flash";
@@ -43,6 +47,8 @@ internal sealed class IdentityValidationClients : IDisposable
     public IEmbeddingGenerator<string,Embedding<float>> Embeddings { get; }
 
     public bool Exhausted => _budget.Exhausted;
+    /// <summary>Why the clients stopped sending when the provider refused calls; null otherwise (the budget's own cap included).</summary>
+    public string? ProviderStop => _budget.ProviderStop;
     public object Summary => _budget.Summary;
 
     public static object Plan => PlanFor(false);
@@ -150,6 +156,7 @@ internal sealed class IdentityValidationClients : IDisposable
             {
                 var response=await base.SendAsync(request,cancellationToken).ConfigureAwait(false);
                 var body=await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                budget.Answered((int)response.StatusCode);
                 budget.Record(new { phase="completed",role,attempt=reserved.Attempt,reservedUsd=reserved.Usd,ms=started.ElapsedMilliseconds,
                     status=(int)response.StatusCode,request=Redact(Encoding.UTF8.GetString(bytes)),response=Redact(body) });
                 return response;
@@ -171,7 +178,7 @@ internal sealed class IdentityValidationClients : IDisposable
         private readonly StreamWriter _calls;
         private readonly object _gate=new();
         private decimal _reserved;
-        private int _chat,_embedding;
+        private int _chat,_embedding,_refusedInARow;
         private readonly int _maximumChat,_maximumEmbedding;
 
         public CampaignBudget(string campaignPath,string callsPath,bool fullScenario)
@@ -203,14 +210,16 @@ internal sealed class IdentityValidationClients : IDisposable
         }
 
         public bool Exhausted { get; private set; }
+        public string? ProviderStop { get; private set; }
         public object Summary { get { lock(_gate) return new { reservedUsd=_reserved,maximumUsd=CampaignMaximumUsd,
-            chatHttpAttempts=_chat,embeddingHttpAttempts=_embedding,exhausted=Exhausted,
+            chatHttpAttempts=_chat,embeddingHttpAttempts=_embedding,exhausted=Exhausted,providerStop=ProviderStop,
             billedCost="Not an account invoice; conservative reservations at the recorded published list rates" }; } }
 
         public (int Attempt,decimal Usd) Reserve(string role,bool embedding,int requestBytes,int outputTokens)
         {
             lock(_gate)
             {
+                if(ProviderStop is not null) throw new InvalidOperationException(ProviderStop+"; no request was sent.");
                 var inputBound=requestBytes+4096;
                 var usd=(inputBound*(embedding?0.01m:0.15m)+outputTokens*0.50m)/1_000_000m;
                 if(_reserved+usd>CampaignMaximumUsd || (embedding?_embedding>=_maximumEmbedding:_chat>=_maximumChat))
@@ -224,6 +233,23 @@ internal sealed class IdentityValidationClients : IDisposable
                 _reserved+=usd;
                 if(embedding) _embedding++; else _chat++;
                 return(_chat+_embedding,usd);
+            }
+        }
+
+        /// <summary>A refusal (429 or 403) counts towards the stop; a success resets the count; other answers leave it.</summary>
+        public void Answered(int status)
+        {
+            lock(_gate)
+            {
+                if(status is 429 or 403)
+                {
+                    if(++_refusedInARow>=ProviderRefusalStop && ProviderStop is null)
+                    {
+                        ProviderStop=$"the provider refused {_refusedInARow} calls in a row (last HTTP {status})";
+                        Exhausted=true;
+                    }
+                }
+                else if(status is >=200 and <300) _refusedInARow=0;
             }
         }
 

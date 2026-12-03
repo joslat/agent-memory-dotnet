@@ -385,7 +385,8 @@ try
         // is read from the ledger, not from an exception: past it, nothing more is written or asked.
         if (ledger.Exhausted || bounded?.Exhausted == true)
         {
-            failures.Add($"the run reached its cap of {maxCalls} model calls at statement {i + 1} of {turns.Count}, and stopped");
+            failures.Add(bounded?.ProviderStop is { } stop ? $"{stop} at statement {i + 1} of {turns.Count}, and stopped"
+                : $"the run reached its cap of {maxCalls} model calls at statement {i + 1} of {turns.Count}, and stopped");
             break;
         }
     }
@@ -409,7 +410,8 @@ try
             Console.Write($"\r  other owner {i + 1}/{otherTurns.Count}  {otherTurns[i].At:yyyy-MM-dd}  model calls so far: {ledger.Calls}   ");
             if (ledger.Exhausted || bounded?.Exhausted == true)
             {
-                failures.Add($"the run reached its cap of {maxCalls} model calls at the other owner's statement {i + 1} of {otherTurns.Count}, and stopped");
+                failures.Add(bounded?.ProviderStop is { } stop ? $"{stop} at the other owner's statement {i + 1} of {otherTurns.Count}, and stopped"
+                    : $"the run reached its cap of {maxCalls} model calls at the other owner's statement {i + 1} of {otherTurns.Count}, and stopped");
                 break;
             }
         }
@@ -530,8 +532,9 @@ try
     {
         if (ledger.Exhausted || bounded?.Exhausted == true)
         {
-            if (!failures.Any(f => f.Contains("cap of", StringComparison.Ordinal)))
-                failures.Add($"the run reached its cap of {maxCalls} model calls before question {question.Id}, and stopped");
+            if (!failures.Any(f => f.EndsWith(", and stopped", StringComparison.Ordinal)))
+                failures.Add(bounded?.ProviderStop is { } stop ? $"{stop} before question {question.Id}, and stopped"
+                    : $"the run reached its cap of {maxCalls} model calls before question {question.Id}, and stopped");
             break;
         }
 
