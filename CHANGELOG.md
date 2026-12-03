@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The LongMemEval and TypedMemEval harness runs on AgentEval 1.0.0-rc.3** (AGENTEVAL-UPGRADE), the newest published
+  release, up from 0.38.0-beta. Only `tools/AgentMemory.LongMemEval` references AgentEval; Microsoft.Extensions.AI
+  11.0.0 now resolves inside that tool, while the libraries still target 10.10.1 (moving their floor is a separate
+  step). It builds without a source change, and all six unit test projects pass (12,223 tests). Results from 0.38.0-beta
+  and earlier stay comparable only where the corpus SHA-256 matches; no paid run has been made on rc.3 yet.
+
 - **Gated candidates: the links today's guards refuse, decided by a reader shown the entity's own facts, opt-in**
   (LINK-SLICE). With `LlmExtractionOptions.MemoryWriterGatedCandidates`, the store-aware writer proposes, as
   `ExtractedEntityReference.Gated`, the fact ends that name exactly one shown stored person, organisation or place but
