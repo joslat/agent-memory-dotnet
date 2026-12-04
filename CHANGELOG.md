@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step). It builds without a source change, and all six unit test projects pass (12,223 tests). Results from 0.38.0-beta
   and earlier stay comparable only where the corpus SHA-256 matches. A first paid check on rc.3 (one TypedMemEval
   Prospective question, seed 1) ran end to end and was answered right; the report stamps 1.0.0-rc.3.
+- **The scenario tool paces its calls machine-wide** (`ProviderPace`): at most 120 calls a minute, 4 in flight, 4,000 an
+  hour and 40,000 a UTC day (the day cap refuses; the others wait), and the first HTTP 429 or 403 pauses every tool on
+  the machine for 60 seconds, doubling in a row up to 10 minutes, or for the provider's Retry-After when longer. Counts
+  and the pause live in one folder (`AGENTMEMORY_PACE_DIR`, by default LocalAppData `AgentMemory/provider-pace`), so
+  separate processes, including Python tools that follow the same file format, share them; the limits can be set with
+  `AGENTMEMORY_PACE_PER_MINUTE`, `_PER_HOUR`, `_PER_DAY` and `_IN_FLIGHT`. Six new unit tests.
 - **The scenario tool's bounded clients stop after 5 provider refusals in a row** (HTTP 429 or 403). They send no
   retries, so a provider that blocks the machine used to be met with a refused call after every turn, thousands in one
   run. Now nothing more is sent or reserved once five come in a row; a success resets the count, and a server error or

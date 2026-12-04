@@ -68,7 +68,7 @@ internal sealed class IdentityValidationClients : IDisposable
             "https://www.bitdeer.ai/en/services/ai-inference/mdl-da4tifpllsks739jr5gg" }
     };
 
-    public IdentityValidationClients(InferenceProviderSettings settings,string campaignPath,string callsPath,Func<string,HttpMessageHandler>? transportFactory=null,bool writerMode=false,bool fullScenario=false)
+    public IdentityValidationClients(InferenceProviderSettings settings,string campaignPath,string callsPath,Func<string,HttpMessageHandler>? transportFactory=null,bool writerMode=false,bool fullScenario=false,ProviderPace? pace=null)
     {
         if(settings.Provider!=InferenceProvider.Bitdeer || settings.Endpoint.TrimEnd('/')!=Endpoint ||
             settings.Model!=ChatModel || settings.EffectiveExtractionModel!=ChatModel || settings.EmbeddingModel!=EmbeddingModel ||
@@ -80,7 +80,7 @@ internal sealed class IdentityValidationClients : IDisposable
         OpenAIClient Client(string role)
         {
             var credential=role=="embedding"?settings.EmbeddingApiKey??settings.ApiKey:settings.ApiKey;
-            var http=new HttpClient(new BudgetHandler(_budget,role,credential)
+            var http=new HttpClient(new BudgetHandler(_budget,role,credential,pace)
             { InnerHandler=transportFactory?.Invoke(role) ?? new SocketsHttpHandler { AllowAutoRedirect=false } }) { Timeout=TimeSpan.FromSeconds(45) };
             _http.Add(http);
             return new(new ApiKeyCredential(credential),new OpenAIClientOptions
@@ -100,7 +100,7 @@ internal sealed class IdentityValidationClients : IDisposable
         _budget.Dispose();
     }
 
-    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey) : DelegatingHandler
+    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey,ProviderPace? pace) : DelegatingHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
         {
@@ -145,6 +145,9 @@ internal sealed class IdentityValidationClients : IDisposable
                             !part.TryGetProperty("text",out var value) || value.ValueKind!=JsonValueKind.String)))
                         throw new InvalidOperationException("Only planned text input can use this cost bound.");
             }
+            // The machine-wide pace first (it may wait, or refuse past its day cap), then the campaign's reservation, so a
+            // call the pace refuses is neither sent nor reserved.
+            using var admitted=pace is null?null:await pace.AdmitAsync(cancellationToken).ConfigureAwait(false);
             var reserved=budget.Reserve(role,embedding,bytes.Length,output);
             var started=System.Diagnostics.Stopwatch.StartNew();
             string Redact(string value)=>value.Replace(apiKey,"[REDACTED]",StringComparison.Ordinal);
@@ -157,6 +160,7 @@ internal sealed class IdentityValidationClients : IDisposable
                 var response=await base.SendAsync(request,cancellationToken).ConfigureAwait(false);
                 var body=await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 budget.Answered((int)response.StatusCode);
+                pace?.Answered((int)response.StatusCode,response.Headers.RetryAfter?.Delta);
                 budget.Record(new { phase="completed",role,attempt=reserved.Attempt,reservedUsd=reserved.Usd,ms=started.ElapsedMilliseconds,
                     status=(int)response.StatusCode,request=Redact(Encoding.UTF8.GetString(bytes)),response=Redact(body) });
                 return response;

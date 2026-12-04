@@ -286,8 +286,14 @@ if (graphArms.Any(arm => arm.Judge) && string.IsNullOrWhiteSpace(Environment.Get
 
 using var bounded = identityValidation ? new IdentityValidationClients(settings,
     Argument("--campaign-budget") ?? Path.Combine(root,"artifacts/evaluation/identity-validation/campaign.jsonl"),
-    Path.Combine(output,"inference-http.jsonl"),writerMode:identityWriter,fullScenario:identityFullScenario || gold is not null || kindsGold is not null) : null;
-if (bounded is not null) { chat=bounded.Writer; embeddings=bounded.Embeddings; }
+    Path.Combine(output,"inference-http.jsonl"),writerMode:identityWriter,fullScenario:identityFullScenario || gold is not null || kindsGold is not null,
+    pace:new ProviderPace("scenarios",ProviderPace.Limits.FromEnvironment())) : null;
+if (bounded is not null)
+{
+    chat=bounded.Writer; embeddings=bounded.Embeddings;
+    var pace=ProviderPace.Limits.FromEnvironment();
+    Console.WriteLine($"  pace      at most {pace.PerMinute} calls a minute, {pace.InFlight} in flight, {pace.PerHour} an hour, {pace.PerDay} a UTC day, machine-wide ({ProviderPace.DefaultFolder()})");
+}
 Console.WriteLine($"  models    {settings.Summary}");
 using var ledger = new CallLedger(Path.Combine(output, "calls.jsonl"), maxCalls);
 using var spans = new SpanRecorder(Path.Combine(output, "spans.jsonl"));
