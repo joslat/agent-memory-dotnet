@@ -79,7 +79,9 @@ The naive rows come from `naive.py` and `score.py` in this folder. The Agent Mem
 own Neo4j harness (`tests/AgentMemory.Tests.Integration/Services/IdentityKindsBenchmarkTests.cs`), which judges each
 case with the same rule; its recorded file is `tests/AgentMemory.Tests.Unit/TestData/Identity/identity-kinds-tier1-baseline.json`
 (version 4, 28 Nov 2026). The previous resolver's row equals the naive name-and-type system case for case: it merged
-on name and type.
+on name and type. The two evidence-based rows are also in `results/` in the format above (`agent-memory-rules.json`,
+`agent-memory-writer.json`: the identity each mention is stored under, written by that harness when
+`IKB_TIER1_OPEN=<folder>` is set), and `score.py` gives the same numbers from them.
 
 What the table shows: matching on names gets many cases right and merges every pair of namesakes. Evidence-based
 identity merges nothing, and pays for it in splits: a repeat it cannot confirm stays a separate identity with an open

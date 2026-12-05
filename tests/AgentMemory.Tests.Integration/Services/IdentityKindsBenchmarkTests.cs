@@ -70,6 +70,24 @@ public sealed class IdentityKindsBenchmarkTests(IdentityKindsNeo4jFixture fixtur
             })));
         }
 
+        // IKB-open (5 Dec 2026): IKB_TIER1_OPEN=<folder> writes this arm's results in the open test's format
+        // (benchmarks/whos-who-tier1/README.md), so anyone can score the recorded rows with its score.py.
+        if (Environment.GetEnvironmentVariable("IKB_TIER1_OPEN") is { Length: > 0 } open && rows.All(r => r.Identities is not null))
+        {
+            Directory.CreateDirectory(open);
+            var system = arm switch
+            {
+                "rules" => "Agent Memory for .NET, evidence-based identity, rules only",
+                "writer" => "Agent Memory for .NET, evidence-based identity with a perfect writer",
+                _ => "Agent Memory for .NET, " + arm,
+            };
+            await File.WriteAllTextAsync(Path.Combine(open, $"agent-memory-{arm}.json"), JsonSerializer.Serialize(new
+            {
+                system,
+                cases = rows.ToDictionary(r => r.Case, r => new { identities = r.Identities, openProposals = r.OpenProposals }),
+            }, new JsonSerializerOptions { WriteIndented = false }));
+        }
+
         rows.Select(r => r.Case).Should().BeEquivalentTo(expected.Keys);
         if (arm != "previous")
             rows.Sum(r => r.WrongMerges).Should().Be(0, "evidence-based identity must never merge two real things");

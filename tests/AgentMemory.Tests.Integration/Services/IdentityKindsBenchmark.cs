@@ -32,9 +32,9 @@ internal static class IdentityKindsBenchmark
     public sealed record Row(
         string Case, string Kind, string Situation, string Arm, int RealThings, int SeparateThings, string Verdict,
         int WrongMerges, bool? LastMentionJoinedToTheRightThing, int OpenProposals, int TimesNamedInProfileBlock,
-        int EntitiesRecalledForTheName, string[] Decisions, string? Failure);
+        int EntitiesRecalledForTheName, string[] Decisions, string? Failure, string[][]? Identities = null);
 
-    private sealed record Decision(string Status, string Name, string? ConfirmedId, string Diagnostics);
+    private sealed record Decision(string Status, string Name, string? ConfirmedId, string Diagnostics, string? ObservationId = null);
 
     /// <param name="emptyStoreFirst">
     /// False keeps what is already in the store: other owners' records, which this arm's owners must never see or feel
@@ -113,7 +113,8 @@ internal static class IdentityKindsBenchmark
                     root.GetProperty("Observation").GetProperty("Name").GetString() ?? "",
                     root.TryGetProperty("ConfirmedEntityId", out var ce) && ce.ValueKind == JsonValueKind.String ? ce.GetString() : null,
                     root.TryGetProperty("Diagnostics", out var dg) && dg.ValueKind == JsonValueKind.Array
-                        ? string.Join("+", dg.EnumerateArray().Select(x => x.ToString()).Where(x => x != "identity_revalidated_without_confirmation")) : ""));
+                        ? string.Join("+", dg.EnumerateArray().Select(x => x.ToString()).Where(x => x != "identity_revalidated_without_confirmation")) : "",
+                    root.GetProperty("Observation").TryGetProperty("EntityId", out var oid) && oid.ValueKind == JsonValueKind.String ? oid.GetString() : null));
             }
 
             // How many separate things the store holds under the case's name(s).
@@ -160,11 +161,28 @@ internal static class IdentityKindsBenchmark
             var keyLines = (block ?? "").Split('\n').SkipWhile(l => !l.StartsWith("Key entities", StringComparison.Ordinal)).Skip(1)
                 .Where(l => names.Any(n => l.StartsWith(n + " (", StringComparison.Ordinal))).ToList();
 
+            // IKB-open (5 Dec 2026): the identity each mention is stored under, in the open test's results format
+            // (benchmarks/whos-who-tier1): a confirmed mention under the stored thing it joined, any other under its own
+            // reserved id; filler mentions are not scored. Evidence-based arms only (the previous resolver keeps no decisions).
+            string[][]? identities = null;
+            if (arm != "previous")
+            {
+                var own = decisions.Where(d => names.Contains(d.Name)).ToList();
+                var next = 0;
+                identities = c.Turns.Select(t => t.Mentions.Select(x =>
+                {
+                    if (x.Thing >= FillerThing) return "filler";
+                    if (next >= own.Count) return $"no-decision-{next++}";
+                    var d = own[next++];
+                    return d.Status == "Confirmed" && d.ConfirmedId is { } joined ? joined : d.ObservationId ?? $"decision-{next - 1}";
+                }).ToArray()).ToArray();
+            }
+
             var verdict = failure is not null ? "failed" : separate == c.RealThings && wrongMerges == 0 ? "right" : separate > c.RealThings ? "split" : "merged";
             rows.Add(new(c.Id, c.Kind, c.Situation, arm, c.RealThings, separate, verdict, wrongMerges, lastJoinedRight,
                 decisions.Count(d => d.Status == "Pending"), keyLines.Count, recalled,
                 decisions.Where(d => names.Contains(d.Name)).Select(d => d.Status + (d.Diagnostics.Length > 0 ? $" [{d.Diagnostics}]" : "")).ToArray(),
-                failure));
+                failure, identities));
         }
         return rows;
     }
