@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Fact ends naming a stored entity the writer was not shown, decided by the gated reader, opt-in** (LINK-FACT-ENDS).
+  The store-aware writer is shown a bounded set of stored entities, so a fact naming a stored person it was not shown
+  reached the store as text with no identity decision on that name. With
+  `IdentityResolutionOptions.DecideStoredFactEnds`, the extraction stage looks up each fact end the message says whole,
+  a proper name that is not the user and no mention of the turn: when exactly one live person, organisation or place of
+  the owner holds that exact name (`IEntityRepository.FindLiveByNameAsync`), the end becomes a gated implied mention of
+  it (`ExtractedEntityReference.FactEnd`), decided by the same reader as LINK-SLICE's candidates: only its "same"
+  confirms, anything else drops the mention, never a new identity. A name whose words are all inside another candidate's
+  longer name is refused before the reader (`gated_fact_end_contained`); a confirmed one carries `identity_fact_end`. At
+  most four a turn. Off by default; the scenario tool's `--identity-fact-ends` turns it on. 16 new unit tests; its live
+  measurement is registered and pending.
 - **The LongMemEval and TypedMemEval harness runs on AgentEval 1.0.0-rc.3** (AGENTEVAL-UPGRADE), the newest published
   release, up from 0.38.0-beta. Only `tools/AgentMemory.LongMemEval` references AgentEval; Microsoft.Extensions.AI
   11.0.0 now resolves inside that tool, while the libraries still target 10.10.1 (moving their floor is a separate

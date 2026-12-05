@@ -481,7 +481,9 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IEmbeddingOrchestrator>(), sp.GetRequiredService<IIdGenerator>(),
                 sp.GetService<IIdentityContextProvider>(),
                 configuration.MaxAdjudicationsPerIngestion > 0 ? sp.GetService<IIdentityAdjudicator>() : null,
-                configuration.MaxAdjudicationsPerIngestion > 0 ? sp.GetService<IIdentitySourceProvider>() : null);
+                configuration.MaxAdjudicationsPerIngestion > 0 ? sp.GetService<IIdentitySourceProvider>() : null,
+                // LINK-FACT-ENDS: the owner-scoped name read, only when the option is on.
+                configuration.DecideStoredFactEnds ? sp.GetService<Abstractions.Repositories.IEntityRepository>() : null);
         });
         services.TryAddScoped<IExtractionStage, ExtractionStage>();
 

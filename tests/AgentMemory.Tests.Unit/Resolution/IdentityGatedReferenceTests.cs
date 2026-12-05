@@ -132,6 +132,29 @@ public sealed class IdentityGatedReferenceTests
         plan.Decision.Diagnostics.Should().Contain("gated_same_requires_review");
     }
 
+    /// <summary>
+    /// LINK-FACT-ENDS (round 7): the replay's guard, kept live. A fact end whose words are all inside another candidate's
+    /// longer name ("Iggy" beside a stored "Iggy Pop") is the namesake shape that failed v4; it is refused before the reader.
+    /// </summary>
+    [Fact]
+    public async Task A_fact_end_inside_another_candidate_s_longer_name_is_refused_before_the_reader()
+    {
+        var plan = await Plan(Gated() with { FactEnd = true }, provider: Provider(Stored(), Stored(name: "Iggy Pop", id: "person-b")));
+
+        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
+        plan.Decision.Diagnostics.Should().Contain("gated_fact_end_contained");
+        _asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_confirmed_fact_end_is_named_on_its_decision()
+    {
+        var plan = await Plan(Gated() with { FactEnd = true });
+
+        plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        plan.Decision.Diagnostics.Should().Contain(["gated_same", "identity_fact_end"]);
+    }
+
     [Fact]
     public async Task A_shared_entity_is_never_joined_on_the_reader_s_same()
     {

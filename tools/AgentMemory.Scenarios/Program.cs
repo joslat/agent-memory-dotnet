@@ -63,6 +63,10 @@ if (identityValidation && Arms.FullNameMentions)
 if (args.Contains("--identity-gated-candidates")) Arms.GatedCandidates = true;
 if (identityValidation && Arms.GatedCandidates)
     Console.WriteLine("LINK-SLICE: refused links and stored names the reply is silent about are gated candidates a reader decides (--identity-gated-candidates).");
+// LINK-FACT-ENDS (round 7): fact ends naming one live stored entity the writer was not shown are gated candidates too.
+if (args.Contains("--identity-fact-ends")) Arms.DecideStoredFactEnds = true;
+if (identityValidation && Arms.DecideStoredFactEnds)
+    Console.WriteLine("LINK-FACT-ENDS: fact ends naming one live stored entity the writer was not shown are looked up for the gated reader (--identity-fact-ends).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.

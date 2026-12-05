@@ -52,6 +52,15 @@ internal static class Arms
     public static bool GatedCandidates { get; set; } =
         new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterGatedCandidates;
 
+    /// <summary>
+    /// LINK-FACT-ENDS (round 7): whether the identity-writer arms look up fact ends that name one live stored entity the
+    /// writer was not shown, for the gated reader to decide
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.DecideStoredFactEnds"/>). The library's
+    /// default (off); <c>--identity-fact-ends</c> turns it on.
+    /// </summary>
+    public static bool DecideStoredFactEnds { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().DecideStoredFactEnds;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -151,6 +160,7 @@ internal static class Arms
                 o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
                 o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
                 o.JoinExactNameThings = JoinExactNameThings;
+                o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -177,6 +187,7 @@ internal static class Arms
                 o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
                 o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
                 o.JoinExactNameThings = JoinExactNameThings;
+                o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.ApplyConversationalPolicies();
             }),
     ];

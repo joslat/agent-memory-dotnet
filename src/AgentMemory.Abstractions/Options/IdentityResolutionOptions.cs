@@ -75,6 +75,17 @@ public sealed class IdentityResolutionOptions
     public bool JoinExactNameThings { get; set; }
 
     /// <summary>
+    /// LINK-FACT-ENDS; opt-in. A store-aware writer is shown a bounded set of stored entities, so a fact naming a stored
+    /// person it was not shown reaches the store as text, with no identity decision on that name (on the strategy's
+    /// measurements, a third of the named, held, unlinked mentions). When set, the extraction stage looks up each fact end
+    /// that the message says whole, that is a proper name, not the user and no mention of the turn: when exactly one live
+    /// person, organisation or place of the owner holds that exact name, the end becomes an implied, gated mention of it,
+    /// which the gated reader decides (only its "same" confirms; anything else drops the mention, never a new identity).
+    /// At most four a turn, one owner-scoped name read each. Needs the identity adjudicator (the reader). Off by default.
+    /// </summary>
+    public bool DecideStoredFactEnds { get; set; }
+
+    /// <summary>
     /// The measured conversational policy set (Identity Lifecycle Benchmark, 2026-11): EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other

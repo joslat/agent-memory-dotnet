@@ -46,4 +46,13 @@ public sealed record ExtractedEntityReference
     /// otherwise it is dropped as any refused implied reference is (decision code <c>gated_link</c>).
     /// </summary>
     public bool Gated { get; init; }
+
+    /// <summary>
+    /// LINK-FACT-ENDS: true, with <see cref="Implied"/> and <see cref="Gated"/>, for a fact end the message says whole that
+    /// names exactly one live stored person, organisation or place of the owner the writer was not shown
+    /// (<c>IdentityResolutionOptions.DecideStoredFactEnds</c>). It is decided as any gated candidate is, after one more
+    /// check: a name whose words are all inside another candidate's longer name is refused before the reader is asked.
+    /// The flag names its origin on the decision (<c>identity_fact_end</c>).
+    /// </summary>
+    public bool FactEnd { get; init; }
 }

@@ -26,10 +26,13 @@ internal sealed partial class IdentityIngestion
     public IdentityIngestion(IdentityConfiguration configuration, TimeProvider clock,
         IIdentityCandidateProvider? candidates = null, IIdentityDecisionRepository? repository = null,
         IEmbeddingOrchestrator? embeddings = null, IIdGenerator? ids = null, IIdentityContextProvider? hostContext = null,
-        IIdentityAdjudicator? adjudicator = null, IIdentitySourceProvider? sources = null)
+        IIdentityAdjudicator? adjudicator = null, IIdentitySourceProvider? sources = null,
+        // LINK-FACT-ENDS: read only when DecideStoredFactEnds is on (IdentityIngestion.FactEnds).
+        Abstractions.Repositories.IEntityRepository? entities = null)
     {
         _configuration = configuration; _clock = clock;
         if (!Enabled) return;
+        _entities = configuration.DecideStoredFactEnds ? entities : null;
         if (candidates is null || repository is not { IsEnabled: true, SupportsAtomicIngestion: true } || embeddings is null || ids is null)
             throw new InvalidOperationException("Evidence-based identity requires its enabled schema, bounded candidates and atomic ingestion storage.");
         _repository = repository;
@@ -125,6 +128,9 @@ internal sealed partial class IdentityIngestion
         // ER-FULL-NAME: an implied reference from a shown person's full name said in the turn, counted under its own code.
         if (implied && mention.Reference is { FullName: true })
             plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_full_name"] };
+        // LINK-FACT-ENDS: a fact end the store looked up (not the writer's reference), counted under its own code.
+        if (implied && mention.Reference is { FactEnd: true })
+            plan = plan with { Diagnostics = [.. plan.Diagnostics, "identity_fact_end"] };
         if (_contextual is not null && !implied)
             plan = await _contextual.ApplyAsync(mention, plan, budget ?? CreateAdjudicationBudget(), cancellationToken,
                 owner, scope?.IncludeShared ?? false).ConfigureAwait(false);

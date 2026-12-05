@@ -16,6 +16,8 @@ internal sealed record IdentityConfiguration
     public TimeSpan AdjudicationTimeout { get; private init; }
     /// <summary>ER-REFUSE-TO-ASK: <see cref="IdentityResolutionOptions.OfferRefusedWriterReferences"/>.</summary>
     public bool OfferRefusedWriterReferences { get; private init; }
+    /// <summary>LINK-FACT-ENDS: <see cref="IdentityResolutionOptions.DecideStoredFactEnds"/>.</summary>
+    public bool DecideStoredFactEnds { get; private init; }
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
         new ReadOnlyDictionary<string, EntityIdentityPolicy>(new Dictionary<string, EntityIdentityPolicy>());
     private static readonly EntityIdentityPolicy DefaultPolicy = new();
@@ -99,6 +101,7 @@ internal sealed record IdentityConfiguration
             MaxAdjudicationsPerIngestion = options.MaxAdjudicationsPerIngestion,
             AdjudicatorMaxOutputTokens = options.AdjudicatorMaxOutputTokens, AdjudicationTimeout = options.AdjudicationTimeout,
             OfferRefusedWriterReferences = options.OfferRefusedWriterReferences,
+            DecideStoredFactEnds = options.DecideStoredFactEnds,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };
     }

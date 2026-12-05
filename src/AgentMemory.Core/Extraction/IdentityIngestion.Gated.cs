@@ -56,6 +56,8 @@ internal sealed partial class IdentityIngestion
         if (!result.CanAdjudicate) return Note("gated_not_eligible");
         var target = plan.Candidates.FirstOrDefault(candidate => candidate.Entity.EntityId == reference.EntityId);
         if (target is null) return Note("gated_not_candidate");
+        // LINK-FACT-ENDS: a looked-up fact end inside another candidate's longer name is refused before the reader.
+        if (reference.FactEnd && InsideAnotherName(reference.Quote, target, plan.Candidates)) return Note("gated_fact_end_contained");
         // RVW-REST-IDENTITY: a model's "same" never binds an owner's mention to shared knowledge.
         if (owner is not null && target.Entity.OwnerId is null) return Note("gated_shared_requires_review");
         var roots = plan.Context.SourceMessageIds.ToHashSet(StringComparer.Ordinal);

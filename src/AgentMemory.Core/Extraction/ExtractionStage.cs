@@ -335,11 +335,21 @@ internal sealed class ExtractionStage : IExtractionStage
         resolutionActivity?.SetTag("memory.extract.candidate_entities", rawEntities.Count);
         resolutionActivity?.SetTag("memory.extract.source_messages", sourceMessageIds.Count);
 
+        // LINK-FACT-ENDS (IdentityResolutionOptions.DecideStoredFactEnds, opt-in): a fact end naming one live stored entity
+        // the writer was not shown becomes a gated implied mention the reader decides; none when the option is off. The
+        // result's RawEntities stay what the extraction returned.
+        var toResolve = rawEntities;
+        if (_identity?.Enabled == true && messages.Count == 1 && messages[0].Content is { Length: > 0 } turnText)
+        {
+            var factEnds = await _identity.StoredFactEndsAsync(validFacts, rawEntities, turnText, scope, cancellationToken).ConfigureAwait(false);
+            if (factEnds.Count > 0) toResolve = [.. rawEntities, .. factEnds];
+        }
+
         var identityPlans = new List<IdentityDecisionWrite>();
         var identityBudget = _identity?.Enabled == true ? _identity.CreateAdjudicationBudget() : null;
         var identityOccurrences = new Dictionary<string, int>(StringComparer.Ordinal);
         var resolvedEntityMap = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
-        foreach (var extracted in rawEntities)
+        foreach (var extracted in toResolve)
         {
             // Confidence-threshold filtering is routine, expected pipeline behavior, not a failure or a
             // meaningful skip -- deliberately NOT recorded as an outcome (#101 acceptance: "important
