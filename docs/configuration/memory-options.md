@@ -72,6 +72,34 @@ Behaviour with no switch:
 |---|---|---|
 | `Neo4jOptions.FilteredVectorIndexes` | `false` | Neo4j 2026.x and later: bootstrap creates owner-filtered vector indexes for facts and entities (the embedding, filtered on `owner_key`), and owner-scoped recall searches them, so an owner is never crowded out of a global top-K by other owners' rows. Refused at bootstrap on an older server. |
 
+## Who's who: the identity switches (opt-in)
+
+Evidence-based identity decides, per mention, which stored person, place or thing a name refers to, and keeps that
+decision with its reason so it can be revised. The switches below change how far it links; all are off by default
+because each makes model calls and its effect depends on the model. Measured on sealed who's-who conversations against
+five open-source memory systems (one chat model and one embedder for all):
+
+| Option | Default | What it does |
+|---|---|---|
+| `MemoryOptions.Extraction.EntityResolution.Identity` (`IdentityResolutionOptions`) | on since 2.2 | Evidence-based identity. `ApplyConversationalPolicies()` applies the measured policy set. |
+| `IdentityResolutionOptions.OfferRefusedWriterReferences` | `false` | A reference the store-aware writer gave, turned away by a guard only because of its name, is offered to the identity adjudicator instead of dropped. |
+| `IdentityResolutionOptions.JoinExactNameThings` | `false` | A place or thing whose only candidate has its exact proper name and type joins it. |
+| `LlmExtractionOptions.MemoryWriterFullNameMentions` | `false` | A stored person's full name said in the turn counts as a mention of that person even when the writer gave no reference. |
+| `LlmExtractionOptions.MemoryWriterGatedCandidates` | `false` | Links the guards refuse, and stored names the writer's reply is silent about, become candidates a reader decides by comparing the turn with each candidate's own bound facts; only its "same" links. More mentions linked, a few more wrong merges. |
+| `RecallOptions.NamesakeLineJudge` | `false` | Before recall returns, the recalled lines that say a name the question is about go, with the sentence each came from, to the registered identity adjudicator, which lists the lines about a different person or thing with the same name; only those are left out. One model call per question that names someone; any failure keeps the context as it was. |
+
+**Two profiles.** *Strict*: the first four rows (the store-aware writer, `CaptureIdentityAliases`, and the three
+switches); the fewest wrong merges. *Coverage*: Strict plus `MemoryWriterGatedCandidates`; more mentions right. On
+the sealed who's-who v8 conversation (557 labelled mentions, two runs each), Strict made 2.5 wrong merges a run and
+Coverage 5.0, against 27.5 to 64.0 for the five other systems; mentions under their one right identity were 26.4%
+(Strict), 33.2% (Coverage) and 34.0% for the best other system. With `NamesakeLineJudge`, questions whose recalled
+context held every needed fact and no namesake's fact went from 57 to 79 of 112 on the sealed v6 conversation, with
+no needed fact lost.
+
+Not recommended, measured and kept off: `IdentityResolutionOptions.DecideStoredFactEnds` (on the sealed v6
+conversation it confirmed about one fact end in two runs) and `RecallOptions.NamesakeFilter` (it failed its held-out
+test; `NamesakeLineJudge` replaces it).
+
 ## Example
 
 ```csharp
