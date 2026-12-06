@@ -2729,6 +2729,58 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         with.Should().Contain(kept).And.NotContain(leak1).And.NotContain(leak2);
     }
 
+    /// <summary>
+    /// RECALL-LINE-JUDGE's stand-in reader: it lists a line as another one only when the sentence it was said in is about
+    /// the sister's cat, so it can only be right if the stored source sentences reach it. Identity's own questions get no
+    /// answer (left undecided, as a failed call is).
+    /// </summary>
+    private sealed class CatLineReader : IIdentityAdjudicator
+    {
+        public List<string> Shown { get; } = [];
+
+        public Task<string?> GetDecisionAsync(IdentityAdjudicationRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request.SystemInstructions != AgentMemory.Core.Resolution.NamesakeLineJudge.Instructions)
+                return Task.FromResult<string?>(null);
+            using var data = JsonDocument.Parse(request.DataJson);
+            var different = new List<int>();
+            foreach (var line in data.RootElement.GetProperty("lines").EnumerateArray())
+            {
+                var said = line.TryGetProperty("said", out var s) ? s.GetString() ?? "" : "";
+                Shown.Add($"{line.GetProperty("line").GetString()} | {said}");
+                if (said.Contains("sister's cat", StringComparison.Ordinal)) different.Add(line.GetProperty("n").GetInt32());
+            }
+            return Task.FromResult<string?>(JsonSerializer.Serialize(new { different }));
+        }
+    }
+
+    [Fact]
+    public async Task RECALL_LINE_JUDGE_the_lines_the_reader_lists_as_a_namesakes_leave_recall_and_it_sees_their_sentences()
+    {
+        var reader = new CatLineReader();
+        using var host = Host(conversationalPolicies: true, adjudicator: reader); using var scope = host.CreateScope();
+        var services = await NamesakesStored(scope);
+        const string question = "What happened to my dog Luna's knee?";
+
+        async Task<IReadOnlyList<string>> Recalled(bool judge) =>
+            (await services.GetRequiredService<IMemoryContextAssembler>().AssembleContextAsync(new RecallRequest
+            {
+                SessionId = "recall", UserId = "pablito", Query = question, Question = question,
+                Options = RecallOptions.Default with { MaxFacts = 20, NamesakeLineJudge = judge },
+            })).RelevantFacts.Items.Select(f => f.Object).ToList();
+
+        var without = await Recalled(judge: false);
+        without.Should().Contain(["knee surgery in May", "a grey Persian", "the sofa"], "off, recall takes both Lunas' facts");
+        reader.Shown.Should().BeEmpty("off, nothing is asked");
+
+        var with = await Recalled(judge: true);
+        with.Should().Contain(["knee surgery in May", "a border collie"]).And.NotContain("a grey Persian").And.NotContain("the sofa");
+        reader.Shown.Should().Contain(line => line.EndsWith("My sister's cat is also called Luna, a grey Persian.", StringComparison.Ordinal),
+            "the reader is shown the sentence each line was said in, read from the stored messages");
+        with.Should().Contain(without.Where(o => o is not ("a grey Persian" or "the sofa")),
+            "only the lines the reader listed leave; every other recalled fact stays");
+    }
+
     [Fact]
     public async Task P231A_F1_after_a_merge_a_shared_nickname_still_names_two_people()
     {

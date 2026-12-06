@@ -6,6 +6,7 @@ using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Exceptions;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Services;
+using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Services.Budgeting;
 
@@ -32,6 +33,10 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     private readonly IReadOnlyDictionary<TruncationStrategy, ITruncationStrategy> _truncationStrategies;
     private readonly ILogger<MemoryContextAssembler> _logger;
     private readonly IMemoryIsolationPolicy _isolationPolicy;
+    // RECALL-LINE-JUDGE: the identity reader and the message read it shows sentences from; both optional, both read only
+    // when RecallOptions.NamesakeLineJudge is on.
+    private readonly IIdentityAdjudicator? _lineJudge;
+    private readonly IMessageRepository? _messages;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MemoryContextAssembler"/> class with the built-in
@@ -79,7 +84,10 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // not registered a deriver keeps the exact previous construction, and the planner never runs.
         ISubQueryDeriver? subQueryDeriver = null,
         // ILC-25: event details follow identity unless a caller chose; absent, only an explicit true reads them.
-        Resolution.IdentityActivation? identity = null)
+        Resolution.IdentityActivation? identity = null,
+        // RECALL-LINE-JUDGE: optional and last; a host with no adjudicator registered never judges a line.
+        IIdentityAdjudicator? lineJudge = null,
+        IMessageRepository? messages = null)
     {
         _shortTerm = shortTerm;
         _longTerm = longTerm;
@@ -99,6 +107,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _subQueryDeriver = subQueryDeriver;
         _identity = identity;
         _workingMemory = workingMemory;
+        _lineJudge = lineJudge;
+        _messages = messages;
         _truncationStrategies = BuildStrategyMap(truncationStrategies);
         _logger = logger;
         _isolationPolicy = isolationPolicy;
@@ -1289,6 +1299,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _logger.LogDebug(
             "Assembled context for session {SessionId}: {Chars} chars (~{Tokens} tokens), truncated={Truncated}",
             request.SessionId, estimatedChars, estimatedChars / 4, truncated);
+
+        // RECALL-LINE-JUDGE: last, on the context as it will reach the prompt (after the budget, the working memory and the
+        // relationships), the lines about a namesake of the one the question asks about leave. Off by default: nothing read.
+        if (includeMemory && recallOpts.NamesakeLineJudge)
+            context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, cancellationToken,
+                Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         return context;
     }

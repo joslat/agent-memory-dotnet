@@ -120,6 +120,9 @@ public sealed class AsOfRecallDivergenceTests
         // so inside a reconstruction of March it could drop an item by a role learned later. Recorded here until those reads
         // take the two clocks.
         "NamesakeFilter",
+        // RECALL-LINE-JUDGE, live path only. The reader is shown the source sentences as stored now, and a reconstruction
+        // of March is a forensic read that should not depend on a model's answer. Recorded here until a case needs it.
+        "NamesakeLineJudge",
     ];
 
     [Fact]

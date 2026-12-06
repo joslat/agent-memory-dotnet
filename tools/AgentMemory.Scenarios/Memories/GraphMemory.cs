@@ -203,7 +203,10 @@ internal sealed class GraphMemory : IMemory
     /// set (every fact section, the messages, entities, relationships and preferences), so one question is scored off
     /// and on over the same store. It writes nothing.
     /// </summary>
-    public async Task<string> RecallItemsAsync(string question, bool namesakeFilter, CancellationToken cancellationToken = default)
+    /// <remarks>RECALL-LINE-JUDGE: <paramref name="lineJudge"/> sets RecallOptions.NamesakeLineJudge (null keeps the arm's), and
+    /// <paramref name="profile"/> adds the working-memory block's lines, which the judge may also leave out.</remarks>
+    public async Task<string> RecallItemsAsync(string question, bool namesakeFilter, CancellationToken cancellationToken = default,
+        bool? lineJudge = null, bool profile = false)
     {
         await using var scope = _services.CreateAsyncScope();
         var memory = scope.ServiceProvider.GetRequiredService<IMemoryService>();
@@ -213,9 +216,12 @@ internal sealed class GraphMemory : IMemory
             UserId = Owner,
             Query = question,
             Question = question,
-            Options = _options.Recall with { NamesakeFilter = namesakeFilter },
+            Options = _options.Recall with { NamesakeFilter = namesakeFilter, NamesakeLineJudge = lineJudge ?? _options.Recall.NamesakeLineJudge },
         }, cancellationToken).ConfigureAwait(false);
         var context = result.Context;
+        var working = profile && !string.IsNullOrWhiteSpace(context.WorkingMemoryBlock)
+            ? context.WorkingMemoryBlock!.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0 && !line.EndsWith(':'))
+            : [];
         var facts = context.RelevantFacts.Items.Concat(context.WindowFacts.Items).Concat(context.UpcomingFacts.Items)
             .Concat(context.OverlappingFacts.Items).Concat(context.DueFacts.Items).Concat(context.ExpiringFacts.Items)
             .DistinctBy(fact => fact.FactId).Select(Describe);
@@ -223,7 +229,7 @@ internal sealed class GraphMemory : IMemory
         var entities = context.RelevantEntities.Items.Select(e => $"{e.Name} ({e.Type}){(e.Description is { } d ? ": " + d : "")}");
         var relationships = context.RelevantRelationships.Items.Select(r => $"{r.SourceName} → {r.TargetName}");
         var preferences = context.RelevantPreferences.Items.Select(p => p.PreferenceText);
-        return string.Join("\n", facts.Concat(messages).Concat(entities).Concat(relationships).Concat(preferences));
+        return string.Join("\n", working.Concat(facts).Concat(messages).Concat(entities).Concat(relationships).Concat(preferences));
     }
 
     /// <summary>Probe native event support on the actual written store, with no vector/model retrieval.</summary>

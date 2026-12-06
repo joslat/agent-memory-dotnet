@@ -360,7 +360,11 @@ public static class ServiceCollectionExtensions
             // 30.10. Optional for the same reason as every seam above it: a host that has not
             // registered a deriver resolves null and the planner never runs.
             subQueryDeriver: sp.GetService<Services.ISubQueryDeriver>(),
-            identity: sp.GetService<IdentityActivation>()));
+            identity: sp.GetService<IdentityActivation>(),
+            // RECALL-LINE-JUDGE: both optional; asked only when RecallOptions.NamesakeLineJudge is on. A host that registers
+            // no identity adjudicator never judges a line, whatever the option says.
+            lineJudge: sp.GetService<IIdentityAdjudicator>(),
+            messages: sp.GetService<Abstractions.Repositories.IMessageRepository>()));
         // 40.56. The core memory router, asked only when MemoryOptions.Routing.Enabled; built from the options so a host's
         // added rules (or a module's) are part of it.
         services.TryAddSingleton<IMemoryRouter>(sp =>

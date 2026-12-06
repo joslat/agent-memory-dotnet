@@ -30,6 +30,8 @@ using Testcontainers.Neo4j;
 //   ... --identity-kinds-score --report <report.json> --scenario <scenario.json> [--gold <gold.json>]   (no model: re-score)
 //   ... --identity-kinds-sessions <n>: the first n sessions only and the key's mentions in them (a trial; not comparable)
 //   ... --paired-namesake-filter: each question also recalled twice on the same store, NamesakeFilter off and on, scored alike
+//   ... --recall-line-judge: the identity arms' recall leaves out the lines the reader lists as a namesake's (RECALL-LINE-JUDGE)
+//   ... --paired-line-judge: each question also recalled twice on the same store, the line judge off and on, scored alike
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
 //
@@ -71,6 +73,13 @@ var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.
 var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
+// RECALL-LINE-JUDGE (round 7): the identity arms' recall leaves out the lines the identity reader lists as about a namesake of
+// the one the question asks about; --paired-line-judge also recalls every question twice on the same store, judge off and
+// on, rendered alike (profile lines included) and scored for needs and namesake mentions.
+if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
+if (Arms.LineJudge)
+    Console.WriteLine("RECALL-LINE-JUDGE: recall asks the identity reader to leave out a namesake's lines (--recall-line-judge).");
+var pairedLineJudge = args.Contains("--paired-line-judge");
 if(identityFullScenario && (!identityValidation || !identityWriter))
 {
     Console.Error.WriteLine("--identity-full-scenario requires --identity-validation --identity-writer.");
@@ -589,6 +598,30 @@ try
                 }
             }
 
+        var pairedJudge = new Dictionary<string, object>();
+        if (pairedLineJudge)
+            foreach (var graph in memories.OfType<GraphMemory>().Where(graph => graph.Arm.Identity is not null))
+            {
+                spans.Scope = log.Scope = $"ask {question.Id} {graph.Name} paired-judge";
+                try
+                {
+                    var off = await graph.RecallItemsAsync(question.Text, namesakeFilter: false, lineJudge: false, profile: true);
+                    var on = await graph.RecallItemsAsync(question.Text, namesakeFilter: false, lineJudge: true, profile: true);
+                    pairedJudge[graph.Name] = new
+                    {
+                        off = new { needs = Checks.Needs(question, off), forbidden = Checks.Forbidden(question, off), tokens = Checks.Tokens(off) },
+                        on = new { needs = Checks.Needs(question, on), forbidden = Checks.Forbidden(question, on), tokens = Checks.Tokens(on) },
+                    };
+                    var lost = Checks.Needs(question, off).Count(n => n.Found) - Checks.Needs(question, on).Count(n => n.Found);
+                    var kept = Checks.Forbidden(question, off).Count(f => f.Found) - Checks.Forbidden(question, on).Count(f => f.Found);
+                    Console.WriteLine($"    paired-judge {graph.Name}: the line judge drops {kept} namesake mention(s) and loses {lost} needed fact(s)");
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failures.Add($"paired-judge {question.Id} {graph.Name}: {exception.Message}");
+                }
+            }
+
         // The line memories get exactly the room the budget arm's prompt took, so nobody wins by a bigger prompt.
         var budget = budgetFrom is not null && prompts.TryGetValue(budgetFrom, out var budgetPrompt) && budgetPrompt.Length > 0
             ? Checks.Tokens(budgetPrompt)
@@ -637,6 +670,7 @@ try
                 explained = explained.GetValueOrDefault(memory.Name),
                 answer,
                 pairedNamesakeFilter = paired.GetValueOrDefault(memory.Name),
+                pairedLineJudge = pairedJudge.GetValueOrDefault(memory.Name),
             });
         }
 

@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recall leaves out a namesake's lines, decided by the identity reader, opt-in** (RECALL-LINE-JUDGE).
+  With `RecallOptions.NamesakeLineJudge`, the assembled context is shown to the registered `IIdentityAdjudicator`
+  before it is returned: every recalled entity, fact, relationship and profile line that says a name the question asks
+  about (its own capitalised words, and the words of recalled names it says whole; at most 40 lines), each with the
+  sentence it was said in, read from its source messages in one read. The reader lists the lines about a different
+  person or thing that only shares the name ("Pastor Daniel" when the question asks about Daniel Mensah, the canoe
+  named after Auntie Esther), and only those leave; a line it cannot tell is kept. One call a question that names
+  someone; no call when the question names no one, no adjudicator is registered, or the latency budget is spent; any
+  failure, an unreadable reply included, leaves the context as it was. Live recall only (the as-of path does not judge
+  lines). Off by default. Measured before it was built, as a replay on 24 stored runs it had never seen: questions
+  passed 205 to 349 of 532, none newly failed, one needed fact lost. The scenario tool gains `--recall-line-judge` and
+  `--paired-line-judge` (each question recalled twice on the same store, judge off and on, scored alike).
 - **Fact ends naming a stored entity the writer was not shown, decided by the gated reader, opt-in** (LINK-FACT-ENDS).
   The store-aware writer is shown a bounded set of stored entities, so a fact naming a stored person it was not shown
   reached the store as text with no identity decision on that name. With
@@ -17,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer name is refused before the reader (`gated_fact_end_contained`); a confirmed one carries `identity_fact_end`. At
   most four a turn. Off by default; the scenario tool's `--identity-fact-ends` turns it on. 16 new unit tests; its live
   measurement is registered and pending.
+  Measured on v6 (6 December): 0.5 confirmed a run, under the 5 a run its test set; recorded as too small to matter and
+  left opt-in.
 - **The LongMemEval and TypedMemEval harness runs on AgentEval 1.0.0-rc.3** (AGENTEVAL-UPGRADE), the newest published
   release, up from 0.38.0-beta. Only `tools/AgentMemory.LongMemEval` references AgentEval; Microsoft.Extensions.AI
   11.0.0 now resolves inside that tool, while the libraries still target 10.10.1 (moving their floor is a separate

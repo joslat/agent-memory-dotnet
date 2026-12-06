@@ -61,6 +61,13 @@ internal static class Arms
     public static bool DecideStoredFactEnds { get; set; } =
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().DecideStoredFactEnds;
 
+    /// <summary>
+    /// RECALL-LINE-JUDGE (round 7): whether the identity-writer arms' recall asks the identity reader to leave out the lines
+    /// about a namesake of the one the question asks about (<see cref="AgentMemory.Abstractions.Options.RecallOptions.NamesakeLineJudge"/>).
+    /// The library's default (off); <c>--recall-line-judge</c> turns it on.
+    /// </summary>
+    public static bool LineJudge { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudge;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -77,7 +84,7 @@ internal static class Arms
         // extracted from. Four turns, as the option documents; the frozen gold reaches 12 of 13 same-session follow-ups at 3.
         options.Extraction.ExtractionContextTurns = 4;
         // REV4-1: recall for people is opt-in; the identity arms measure it.
-        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true } };
+        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge } };
     }
 
     public static readonly IReadOnlyList<GraphArm> Graph =

@@ -339,6 +339,21 @@ public sealed record RecallOptions
     public bool NamesakeFilter { get; init; }
 
     /// <summary>
+    /// Asks the identity reader which recalled lines are about a different person or thing that only shares a name with
+    /// the one the question asks about, and leaves those out (RECALL-LINE-JUDGE, round 7 of the identity work). "What has
+    /// Daniel Mensah asked for at the clinic?" no longer brings Pastor Daniel's church hall; "What does Auntie Esther do?"
+    /// no longer brings the canoe named after her. The name words in play are the question's own capitalised words and the
+    /// words of recalled names it says whole; every recalled entity, fact, relationship and profile line that says one of
+    /// them (at most 40) is shown to the reader with the sentence it was said in, and only the lines it lists as about
+    /// another one are dropped. One call a question that names someone, through the registered
+    /// <c>IIdentityAdjudicator</c>; none when the question names no one, when no adjudicator is registered, or when the
+    /// latency budget is spent. Any failure leaves the context as it was. Measured on 24 stored runs it had not seen
+    /// before it was frozen: questions passed 205 to 349 of 532, none newly failed. Off (default): nothing is read or asked.
+    /// Point-in-time recall does not judge lines.
+    /// </summary>
+    public bool NamesakeLineJudge { get; init; }
+
+    /// <summary>
     /// Gives the places IBP-1 frees back to the next entities (IBP-1b). The prompt shows each entity line once: entities
     /// that render alike (one thing stored as several, same name, type and description) fold into one line, and without
     /// this the folded places stay empty. On: the entity search asks for up to twice <see cref="MaxEntities"/> (at most 16

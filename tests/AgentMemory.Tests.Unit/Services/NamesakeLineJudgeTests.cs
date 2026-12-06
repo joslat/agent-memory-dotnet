@@ -1,0 +1,270 @@
+using System.Text.Json;
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Abstractions.Services;
+using AgentMemory.Core.Resolution;
+using AgentMemory.Core.Services;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+
+namespace AgentMemory.Tests.Unit.Services;
+
+/// <summary>
+/// RECALL-LINE-JUDGE (<see cref="RecallOptions.NamesakeLineJudge"/>, round 7 of the identity work): the identity reader is
+/// shown the recalled lines that say a name the question asks about, with the sentence each was said in, and the lines it
+/// lists as about a different one that only shares the name leave the context. Off by default, and then nothing is asked.
+/// The design is the replay that passed its registered test on 24 stored runs (questions passed 205 to 349 of 532).
+/// </summary>
+public sealed class NamesakeLineJudgeTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 6, 9, 0, 0, TimeSpan.Zero);
+    private const string Question = "What has Daniel Mensah asked for at the clinic?";
+
+    private readonly IShortTermMemoryService _shortTerm = Substitute.For<IShortTermMemoryService>();
+    private readonly ILongTermMemoryService _longTerm = Substitute.For<ILongTermMemoryService>();
+    private readonly IReasoningMemoryService _reasoning = Substitute.For<IReasoningMemoryService>();
+    private readonly IEmbeddingOrchestrator _embeddings = Substitute.For<IEmbeddingOrchestrator>();
+    private readonly TimeProvider _clock = Substitute.For<TimeProvider>();
+    private readonly IIdentityAdjudicator _reader = Substitute.For<IIdentityAdjudicator>();
+    private readonly IMessageRepository _messages = Substitute.For<IMessageRepository>();
+    private IReadOnlyList<Fact> _relevant = [];
+
+    private static readonly IMemoryIsolationPolicy Policy =
+        new DefaultMemoryIsolationPolicy(Options.Create(new MemoryIsolationOptions()), NullLogger<DefaultMemoryIsolationPolicy>.Instance);
+
+    private static Fact F(string id, string subject, string predicate, string obj, params string[] sources) => new()
+    {
+        FactId = id, Subject = subject, Predicate = predicate, Object = obj, Confidence = 0.9,
+        CreatedAtUtc = Now.AddDays(-3), SourceMessageIds = sources,
+    };
+
+    private static Message M(string id, string content) => new()
+    {
+        MessageId = id, ConversationId = "c", SessionId = "s", Role = "user", Content = content, TimestampUtc = Now.AddDays(-3),
+    };
+
+    private static readonly Fact Clinic = F("clinic", "Daniel Mensah", "asked for", "a bigger waiting room in the Madina clinic", "m1");
+    private static readonly Fact Church = F("church", "Daniel", "asked user to look at", "the cracks in the church hall", "m2");
+    private static readonly Fact Kiosk = F("kiosk", "the kiosk at the junction", "has started selling", "Fan Milk", "m3");
+
+    public NamesakeLineJudgeTests()
+    {
+        _clock.GetUtcNow().Returns(Now);
+        _embeddings.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(new float[8]));
+        _embeddings.EmbedQueryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(new float[8]));
+        _shortTerm.GetRecentMessagesAsync(Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Message>>([]));
+        _shortTerm.SearchMessagesAsync(Arg.Any<string?>(), Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Message>>([]));
+        _longTerm.SearchEntitiesAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Entity>>([]));
+        _longTerm.SearchPreferencesAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Preference>>([]));
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(_relevant));
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<ValidTimeMode>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(_relevant));
+        _reasoning.SearchSimilarTracesAsync(Arg.Any<float[]>(), Arg.Any<bool?>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ReasoningTrace>>([]));
+        _messages.GetByIdsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Message>>([
+                M("m1", "Daniel Mensah asked for a bigger waiting room in the Madina clinic."),
+                M("m2", "We had choir practice. Pastor Daniel asked me to look at the cracks in the church hall."),
+                M("m3", "The kiosk at the junction has started selling Fan Milk."),
+            ]));
+    }
+
+    private Task<MemoryContext> AskAsync(string question, RecallOptions options, bool withReader = true) =>
+        new MemoryContextAssembler(_shortTerm, _longTerm, _reasoning, null, _embeddings, _clock,
+                Options.Create(new MemoryOptions()), NullLogger<MemoryContextAssembler>.Instance, Policy,
+                rankingContext: null, truncationStrategies: null, rerankers: null, projectionFeatures: null,
+                lineJudge: withReader ? _reader : null, messages: _messages)
+            .AssembleContextAsync(new RecallRequest
+            {
+                SessionId = "s1", Query = question, Question = question, QueryEmbedding = new float[8], Options = options,
+            }, CancellationToken.None);
+
+    private static IEnumerable<string> Ids(MemoryContext context) => context.RelevantFacts.Items.Select(f => f.FactId);
+
+    private void ReaderSays(string reply) =>
+        _reader.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<string?>(reply));
+
+    [Fact]
+    public async Task Off_by_default_nothing_is_asked_and_recall_is_unchanged()
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        ReaderSays("""{"different": [2]}""");
+
+        var context = await AskAsync(Question, RecallOptions.Default);
+
+        Ids(context).Should().Equal("clinic", "church", "kiosk");
+        await _reader.DidNotReceiveWithAnyArgs().GetDecisionAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task On_the_lines_the_reader_lists_as_another_one_leave_and_the_rest_stay_in_order()
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        ReaderSays("""{"different": [2], "unsure": []}""");
+
+        var context = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true });
+
+        Ids(context).Should().Equal("clinic", "kiosk");
+    }
+
+    [Fact]
+    public async Task The_reader_is_shown_only_the_lines_that_say_a_name_in_play_each_with_the_sentence_it_was_said_in()
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        IdentityAdjudicationRequest? asked = null;
+        _reader.GetDecisionAsync(Arg.Do<IdentityAdjudicationRequest>(r => asked = r), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<string?>("""{"different": []}"""));
+
+        await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true });
+
+        asked.Should().NotBeNull();
+        asked!.VerdictReply.Should().BeTrue("the reply is plain JSON, as it was measured");
+        using var data = JsonDocument.Parse(asked.DataJson);
+        data.RootElement.GetProperty("question").GetString().Should().Be(Question);
+        var lines = data.RootElement.GetProperty("lines").EnumerateArray().ToList();
+        lines.Select(l => l.GetProperty("line").GetString()).Should().Equal(
+            "Daniel Mensah asked for a bigger waiting room in the Madina clinic",
+            "Daniel asked user to look at the cracks in the church hall");
+        lines[1].GetProperty("said").GetString().Should().Be("Pastor Daniel asked me to look at the cracks in the church hall.");
+    }
+
+    [Theory]
+    [InlineData("what is new this week?")]
+    [InlineData("How are things at the junction?")]
+    public async Task A_question_that_names_no_one_recalled_asks_nothing(string question)
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        ReaderSays("""{"different": [1, 2, 3]}""");
+
+        var context = await AskAsync(question, RecallOptions.Default with { NamesakeLineJudge = true });
+
+        Ids(context).Should().Equal("clinic", "church", "kiosk");
+        await _reader.DidNotReceiveWithAnyArgs().GetDecisionAsync(default!, default);
+    }
+
+    [Theory]
+    [InlineData("not json at all")]
+    [InlineData("""{"different": "2"}""")]
+    [InlineData("""{"same": [2]}""")]
+    [InlineData("")]
+    public async Task A_reply_it_cannot_read_drops_nothing(string reply)
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        ReaderSays(reply);
+
+        var context = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true });
+
+        Ids(context).Should().Equal("clinic", "church", "kiosk");
+    }
+
+    [Fact]
+    public async Task A_reader_that_fails_leaves_the_context_as_it_was()
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        _reader.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("The identity adjudicator has reached its in-flight call limit."));
+
+        var context = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true });
+
+        Ids(context).Should().Equal("clinic", "church", "kiosk");
+    }
+
+    [Fact]
+    public async Task With_no_reader_registered_the_option_changes_nothing()
+    {
+        _relevant = [Clinic, Church, Kiosk];
+
+        var context = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true }, withReader: false);
+
+        Ids(context).Should().Equal("clinic", "church", "kiosk");
+        await _messages.DidNotReceiveWithAnyArgs().GetByIdsAsync(default!, default);
+    }
+
+    // ── The pure parts ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void The_name_words_are_the_questions_capitalised_words_and_those_of_recalled_names_it_says_whole()
+    {
+        NamesakeLineJudge.NameWords("What has Daniel Mensah asked for?", []).Should().BeEquivalentTo(["daniel", "mensah"]);
+        NamesakeLineJudge.NameWords("Did we win Sankofa?", []).Should().BeEquivalentTo(["sankofa"]);
+        NamesakeLineJudge.NameWords("What is wrong with the family house in Kumasi?", ["the family house in Kumasi", "Kofi"])
+            .Should().BeEquivalentTo(["kumasi"]);
+        NamesakeLineJudge.NameWords("How is our block supplier doing?", ["the supplier on the Madina road called Adom"])
+            .Should().BeEmpty("the question says no recalled name whole and no capitalised word");
+        NamesakeLineJudge.NameWords("What does Auntie Ésther do?", []).Should().BeEquivalentTo(["auntie", "esther"]);
+    }
+
+    [Theory]
+    [InlineData("""{"different": [1, "3", 9, 0, -1]}""", new[] { 1, 3 })]
+    [InlineData("""Here: {"different": [2], "unsure": [1]} done""", new[] { 2 })]
+    [InlineData("""{"different": []}""", new int[0])]
+    public void The_reply_is_read_as_line_numbers_in_range(string reply, int[] expected) =>
+        NamesakeLineJudge.Different(reply, 3).Should().BeEquivalentTo(expected);
+
+    [Fact]
+    public void Dropping_reaches_every_section_a_line_can_come_from_and_nothing_else()
+    {
+        var pastor = new Entity { EntityId = "pastor", Name = "Pastor Daniel", Type = "PERSON", Confidence = 1, CreatedAtUtc = Now };
+        var mensah = new Entity { EntityId = "mensah", Name = "Daniel Mensah", Type = "PERSON", Confidence = 1, CreatedAtUtc = Now };
+        var choir = new RecalledRelationship
+        {
+            Relationship = new() { RelationshipId = "r1", SourceEntityId = "pastor", TargetEntityId = "choir", RelationshipType = "LEADS", Confidence = 1, CreatedAtUtc = Now },
+            SourceName = "Pastor Daniel", TargetName = "the church choir",
+        };
+        var context = new MemoryContext
+        {
+            SessionId = "s", AssembledAtUtc = Now,
+            WorkingMemoryBlock = "Stable facts:\nPastor Daniel asked user to look at the cracks in the church hall\nKey entities:\nDaniel Mensah (PERSON)",
+            RelevantEntities = new() { Items = [pastor, mensah] },
+            RelevantFacts = new() { Items = [Clinic, Church, Kiosk] },
+            OverlappingFacts = new() { Items = [Church] },
+            RelevantRelationships = new() { Items = [choir] },
+        };
+        var words = NamesakeLineJudge.NameWords(Question, ["Daniel Mensah", "Pastor Daniel"]);
+        var lines = NamesakeLineJudge.Lines(context, words);
+        lines.Select(l => l.Text).Should().Equal(
+            "Pastor Daniel asked user to look at the cracks in the church hall", "Daniel Mensah (PERSON)",
+            "Pastor Daniel (PERSON)", "Daniel Mensah (PERSON)",
+            "Daniel asked user to look at the cracks in the church hall",
+            "Daniel Mensah asked for a bigger waiting room in the Madina clinic",
+            "Pastor Daniel — leads → the church choir");
+
+        var pastors = lines.Select((l, i) => (l, i)).Where(x => x.l.Text.Contains("Pastor", StringComparison.Ordinal)
+            || x.l.Text.StartsWith("Daniel asked", StringComparison.Ordinal)).Select(x => x.i + 1).ToHashSet();
+        var kept = NamesakeLineJudge.Drop(context, lines, pastors);
+
+        kept.WorkingMemoryBlock.Should().Be("Stable facts:\nKey entities:\nDaniel Mensah (PERSON)");
+        kept.RelevantEntities.Items.Select(e => e.EntityId).Should().Equal("mensah");
+        kept.RelevantFacts.Items.Select(f => f.FactId).Should().Equal("clinic", "kiosk");
+        kept.OverlappingFacts.Items.Should().BeEmpty();
+        kept.RelevantRelationships.Items.Should().BeEmpty();
+        NamesakeLineJudge.Drop(context, lines, new HashSet<int>()).Should().BeSameAs(context);
+    }
+
+    [Fact]
+    public void At_most_forty_lines_are_shown()
+    {
+        var many = Enumerable.Range(0, 60).Select(i => F($"f{i}", "Daniel", "did", $"thing {i}")).ToList();
+        var context = new MemoryContext { SessionId = "s", AssembledAtUtc = Now, RelevantFacts = new() { Items = many } };
+
+        NamesakeLineJudge.Lines(context, NamesakeLineJudge.NameWords("What did Daniel do?", [])).Should().HaveCount(NamesakeLineJudge.MaxLines);
+    }
+
+    [Fact]
+    public void The_sentences_shown_are_those_that_say_a_name_in_play_at_most_two()
+    {
+        var words = NamesakeLineJudge.NameWords("Where is Rocky?", []);
+        NamesakeLineJudge.Said(["It rained. Rocky bit a delivery boy. The watchman's dog Rocky barked! Rocky slept."], words)
+            .Should().Be("Rocky bit a delivery boy. / The watchman's dog Rocky barked!");
+        NamesakeLineJudge.Said(["Nothing about the dog here."], words).Should().BeEmpty();
+    }
+}
