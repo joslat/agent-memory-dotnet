@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Scenario tool: the second owner's questions** (LINK-V9-EXAM). With `--identity-kinds-other`, `--ask-other` also
+  asks the second owner's questions of the second owner's store, with the same recall (and the paired judge readings
+  under `--paired-line-judge`), reported as `askedOther`; off by default, so earlier runs are unchanged.
 - **Recall leaves out a namesake's lines, decided by the identity reader, opt-in** (RECALL-LINE-JUDGE).
   With `RecallOptions.NamesakeLineJudge`, the assembled context is shown to the registered `IIdentityAdjudicator`
   before it is returned: every recalled entity, fact, relationship and profile line that says a name the question asks
