@@ -34,6 +34,8 @@ using Testcontainers.Neo4j;
 //   ... --paired-line-judge: each question also recalled twice on the same store, the line judge off and on, scored alike
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
+//   ... --ask-other: with --identity-kinds-other, the second owner's questions are also asked of the second owner's store
+//       (the same recall, and the paired judge readings with --paired-line-judge); reported as askedOther
 //
 // Models come from the environment, as AgentMemory.Inference resolves them (docs/configuration/inference-providers.md).
 // The Recommended arm's judge is JEV and needs TYPESAFE_API_KEY.
@@ -80,6 +82,7 @@ if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
 if (Arms.LineJudge)
     Console.WriteLine("RECALL-LINE-JUDGE: recall asks the identity reader to leave out a namesake's lines (--recall-line-judge).");
 var pairedLineJudge = args.Contains("--paired-line-judge");
+var askOther = args.Contains("--ask-other");
 if(identityFullScenario && (!identityValidation || !identityWriter))
 {
     Console.Error.WriteLine("--identity-full-scenario requires --identity-validation --identity-writer.");
@@ -353,6 +356,7 @@ var took = new Dictionary<string, TimeSpan>();
 var stores = new Dictionary<string, object>();
 var eventDetailProbes = new Dictionary<string, object>();
 var asked = new List<object>();
+var askedOther = new List<object>();
 var scoreboard = new Dictionary<string, List<string>>();
 var goldScores = new Dictionary<string, IdentityGoldScore>();
 var kindsScores = new Dictionary<string, IdentityKindsScore>();
@@ -677,6 +681,76 @@ try
         asked.Add(new { question = question.Id, question.Kind, question.Text, question.RightAnswer, budget, attempts });
     }
 
+    // LINK-V9-EXAM: the second owner's questions, asked of the second owner's store, so answers are read on both owners.
+    // Off unless --ask-other. The same recall as the main questions (the prompt, and the paired judge readings with
+    // --paired-line-judge); no answers, no line memories; the console gets counts only.
+    if (askOther && otherScenario is not null)
+    {
+        clock.UtcNow = otherScenario.AskedAt;
+        Console.WriteLine();
+        Console.WriteLine($"ASKING  the other owner: {otherScenario.Questions.Count} questions");
+        foreach (var question in otherScenario.Questions)
+        {
+            if (ledger.Exhausted || bounded?.Exhausted == true)
+            {
+                if (!failures.Any(f => f.EndsWith(", and stopped", StringComparison.Ordinal)))
+                    failures.Add(bounded?.ProviderStop is { } stop ? $"{stop} before the other owner's question {question.Id}, and stopped"
+                        : $"the run reached its cap of {maxCalls} model calls before the other owner's question {question.Id}, and stopped");
+                break;
+            }
+
+            var attempts = new List<object>();
+            foreach (var graph in otherMemories)
+            {
+                spans.Scope = log.Scope = $"ask other {question.Id} {graph.Name}";
+                var prompt = "";
+                try { prompt = await graph.RecallAsync(question.Text, null); }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failures.Add($"ask other {question.Id} {graph.Name}: {exception.Message}");
+                }
+
+                object? judged = null;
+                if (pairedLineJudge && graph.Arm.Identity is not null)
+                {
+                    spans.Scope = log.Scope = $"ask other {question.Id} {graph.Name} paired-judge";
+                    try
+                    {
+                        var off = await graph.RecallItemsAsync(question.Text, namesakeFilter: false, lineJudge: false, profile: true);
+                        var on = await graph.RecallItemsAsync(question.Text, namesakeFilter: false, lineJudge: true, profile: true);
+                        judged = new
+                        {
+                            off = new { needs = Checks.Needs(question, off), forbidden = Checks.Forbidden(question, off), tokens = Checks.Tokens(off) },
+                            on = new { needs = Checks.Needs(question, on), forbidden = Checks.Forbidden(question, on), tokens = Checks.Tokens(on) },
+                        };
+                        var lost = Checks.Needs(question, off).Count(n => n.Found) - Checks.Needs(question, on).Count(n => n.Found);
+                        var kept = Checks.Forbidden(question, off).Count(f => f.Found) - Checks.Forbidden(question, on).Count(f => f.Found);
+                        Console.WriteLine($"    paired-judge (other owner) {graph.Name}: the line judge drops {kept} namesake mention(s) and loses {lost} needed fact(s)");
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        failures.Add($"paired-judge other {question.Id} {graph.Name}: {exception.Message}");
+                    }
+                }
+
+                var needs = Checks.Needs(question, prompt);
+                var forbidden = Checks.Forbidden(question, prompt);
+                attempts.Add(new
+                {
+                    memory = graph.Name,
+                    tokens = Checks.Tokens(prompt),
+                    needs,
+                    forbidden = forbidden.Count > 0 ? forbidden : null,
+                    prompt,
+                    pairedLineJudge = judged,
+                });
+            }
+
+            askedOther.Add(new { question = question.Id, question.Kind, question.Text, question.RightAnswer, attempts });
+        }
+        Console.WriteLine($"  other owner: {askedOther.Count} of {otherScenario.Questions.Count} questions asked");
+    }
+
     // ── The report ─────────────────────────────────────────────────────────
     Console.WriteLine();
     Console.WriteLine("RESULT  ✓ every needed fact reached the prompt, each in one item · ✗ one did not");
@@ -742,6 +816,7 @@ async Task WriteReportAsync()
         otherOwnerStores = otherScenario is null ? null : otherStores,
         eventDetailProbes,
         asked,
+        askedOther = askOther ? askedOther : null,
         scoreboard,
     };
     if (identityValidation) await File.WriteAllTextAsync(Path.Combine(output,"identity-validation.json"),
