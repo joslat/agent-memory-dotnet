@@ -16,8 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   someone; no call when the question names no one, no adjudicator is registered, or the latency budget is spent; any
   failure, an unreadable reply included, leaves the context as it was. Live recall only (the as-of path does not judge
   lines). Off by default. Measured before it was built, as a replay on 24 stored runs it had never seen: questions
-  passed 205 to 349 of 532, none newly failed, one needed fact lost. The scenario tool gains `--recall-line-judge` and
-  `--paired-line-judge` (each question recalled twice on the same store, judge off and on, scored alike).
+  passed 205 to 349 of 532, none newly failed, one needed fact lost. Then live, four runs of the harder who's-who test
+  with the judge, each question recalled on the same store with the judge off and on: passed 57 to 79 of 112, more in
+  every run, none newly failed, no needed fact lost, namesake facts shown 45 to 16. The scenario tool gains
+  `--recall-line-judge` and `--paired-line-judge` (each question recalled twice on the same store, judge off and on,
+  scored alike).
 - **Fact ends naming a stored entity the writer was not shown, decided by the gated reader, opt-in** (LINK-FACT-ENDS).
   The store-aware writer is shown a bounded set of stored entities, so a fact naming a stored person it was not shown
   reached the store as text with no identity decision on that name. With
