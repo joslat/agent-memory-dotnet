@@ -34,6 +34,8 @@ using Testcontainers.Neo4j;
 //   ... --recall-line-judge-turns: with --recall-line-judge, the judge also reads the recalled turns (R9-JUDGE-TURNS)
 //   ... --recall-relationships-by-id: recall finds the connections of facts identity has placed by id, not name (R9-REL-BY-ID)
 //   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
+//   ... --ask-variants: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
+//       switches, the answer judge on (R9-ASK-ONLY); reported as variants, each prompt scored like the run's own
 //   ... --paired-line-judge: each question also recalled twice on the same store, the line judge off and on, scored alike
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
@@ -114,6 +116,11 @@ if (Arms.LineJudge)
     Console.WriteLine("RECALL-LINE-JUDGE: recall asks the identity reader to leave out a namesake's lines (--recall-line-judge).");
 var pairedLineJudge = args.Contains("--paired-line-judge");
 var askOther = args.Contains("--ask-other");
+// R9-ASK-ONLY: after the asking, the identity arms' stores are asked again under every subset of the wave-59 recall
+// switches (RecallVariants), the answer judge on, through the prompt path; counts only on the console.
+var askVariants = args.Contains("--ask-variants");
+RecallOverride.Enabled = askVariants;
+var variants = new List<object>();
 if(identityFullScenario && (!identityValidation || !identityWriter))
 {
     Console.Error.WriteLine("--identity-full-scenario requires --identity-validation --identity-writer.");
@@ -802,6 +809,66 @@ try
         Console.WriteLine($"  other owner: {askedOther.Count} of {otherScenario.Questions.Count} questions asked");
     }
 
+    // R9-ASK-ONLY: the finished stores asked again under each variant of the recall switches. A pass is scored as the
+    // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
+    if (askVariants)
+    {
+        var plan = RecallVariants.All();
+        Console.WriteLine();
+        Console.WriteLine($"VARIANTS  {plan.Count} askings of every question: {string.Join(", ", plan.Select(v => v.Asking == 1 ? v.Name : v.Name + " again"))}");
+        var sets = new List<(string Owner, IReadOnlyList<Question> Questions, IReadOnlyList<GraphMemory> Arms)>
+        {
+            ("main", scenario.Questions, memories.OfType<GraphMemory>().Where(g => g.Arm.Identity is not null).ToList()),
+        };
+        if (askOther && otherScenario is not null)
+            sets.Add(("other", otherScenario.Questions, otherMemories.Where(g => g.Arm.Identity is not null).ToList()));
+        var totals = new Dictionary<string, (int Passed, int Needed, int Namesake, int Changed, int Asked)>(StringComparer.Ordinal);
+        foreach (var (owner, questions, arms) in sets)
+        {
+            clock.UtcNow = owner == "main" ? scenario.AskedAt : otherScenario!.AskedAt;
+            foreach (var question in questions)
+                foreach (var graph in arms)
+                {
+                    if (ledger.Exhausted || bounded?.Exhausted == true)
+                    {
+                        if (!failures.Any(f => f.StartsWith("variants stopped", StringComparison.Ordinal)))
+                            failures.Add($"variants stopped at the call cap before {owner} {question.Id}");
+                        break;
+                    }
+                    string? baseline = null;
+                    foreach (var variant in plan)
+                    {
+                        spans.Scope = log.Scope = $"variants {owner} {question.Id} {graph.Name} {variant.Name} {variant.Asking}";
+                        string prompt;
+                        RecallOverride.Current.Value = RecallVariants.Options(variant);
+                        try { prompt = await graph.RecallAsync(question.Text, null); }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            failures.Add($"variants {owner} {question.Id} {graph.Name} {variant.Name}: {exception.Message}");
+                            continue;
+                        }
+                        finally { RecallOverride.Current.Value = null; }
+                        if (variant.Asking == 1 && variant.On.Count == 0) baseline = prompt;
+                        var needs = Checks.Needs(question, prompt);
+                        var forbidden = Checks.Forbidden(question, prompt);
+                        var passed = needs.All(n => n.Found) && !forbidden.Any(f => f.Found);
+                        var key = $"{graph.Name} {variant.Name}{(variant.Asking == 2 ? " again" : "")}";
+                        var t = totals.GetValueOrDefault(key);
+                        totals[key] = (t.Passed + (passed ? 1 : 0), t.Needed + needs.Count(n => n.Found),
+                            t.Namesake + forbidden.Count(f => f.Found), t.Changed + (prompt != baseline ? 1 : 0), t.Asked + 1);
+                        variants.Add(new
+                        {
+                            owner, question = question.Id, memory = graph.Name, variant = variant.Name, asking = variant.Asking, on = variant.On,
+                            same = prompt == baseline, passed, tokens = Checks.Tokens(prompt), needs,
+                            forbidden = forbidden.Count > 0 ? forbidden : null, prompt,
+                        });
+                    }
+                }
+        }
+        foreach (var (key, t) in totals)
+            Console.WriteLine($"  {key,-48} asked {t.Asked}, passed {t.Passed}, needed facts found {t.Needed}, namesake facts shown {t.Namesake}, prompts unlike all-off {t.Changed}");
+    }
+
     // ── The report ─────────────────────────────────────────────────────────
     Console.WriteLine();
     Console.WriteLine("RESULT  ✓ every needed fact reached the prompt, each in one item · ✗ one did not");
@@ -868,6 +935,7 @@ async Task WriteReportAsync()
         eventDetailProbes,
         asked,
         askedOther = askOther ? askedOther : null,
+        variants = askVariants ? variants : null,
         scoreboard,
     };
     if (identityValidation) await File.WriteAllTextAsync(Path.Combine(output,"identity-validation.json"),

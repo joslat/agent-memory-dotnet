@@ -8,6 +8,7 @@ using AgentMemory.Gate;
 using AgentMemory.Neo4j.Infrastructure;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Neo4j.Driver;
 
@@ -131,6 +132,17 @@ internal sealed class GraphMemory : IMemory
                 });
                 gate(g);
             });
+        }
+
+        if (RecallOverride.Enabled)
+        {
+            // R9-ASK-ONLY (--ask-variants): the memory service is wrapped so one asking can run under other recall options;
+            // with no change set, every call passes through unchanged.
+            var registered = services.Last(d => d.ServiceType == typeof(IMemoryService));
+            services.Remove(registered);
+            services.Add(ServiceDescriptor.Describe(typeof(IMemoryService), sp => RecallOverride.Wrap((IMemoryService)(
+                registered.ImplementationInstance ?? registered.ImplementationFactory?.Invoke(sp)
+                ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)), options.Recall), registered.Lifetime));
         }
 
         var provider = services.BuildServiceProvider();

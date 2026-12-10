@@ -266,7 +266,7 @@ MATCH (e:Entity {owner_id: $ownerId})
                 WHERE e.identity_observation_key IS NOT NULL AND o.identity_observation_key = e.identity_observation_key
                   AND o.owner_scope = 'owned:' + e.owner_id AND t.id <> e.id AND NOT EXISTS { (o)-[:POSSIBLE_SAME_AS]->() } }
             RETURN e
-            ORDER BY coalesce(e.mention_count, 1) DESC, e.id
+            ORDER BY coalesce(e.mention_count, 1) DESC, toLower(e.name), e.type, e.created_at, e.id
             LIMIT $limit
 
 ## EntityQueries.GetById
@@ -419,7 +419,7 @@ WHERE seed.invalidated_at IS NULL AND (seed.valid_until IS NULL OR seed.valid_un
        (seed.owner_id=sb.owner_id AND seed.owner_id=sd.owner_id))
   AND toUpper(event.type)='EVENT' AND event.invalidated_at IS NULL AND event.merged_into IS NULL
   AND (NOT $hasOwner OR event.owner_id=$ownerId OR ($includeShared AND event.owner_id IS NULL))
-WITH event,min(seedRank) AS seedRank ORDER BY seedRank,event.id LIMIT 20
+WITH event,min(seedRank) AS seedRank ORDER BY seedRank,toLower(event.name),event.created_at,event.id LIMIT 20
 // P231A-PART4: the walk from the event to its bound facts alone in a subquery, the filters after it, so the event
 // is the only cheap start whatever the index samples say (as PersonDetailQueries.Read).
 CALL {
@@ -436,7 +436,7 @@ WHERE NOT f.id IN $excludeIds AND NOT f.id IN $seedIds AND f.invalidated_at IS N
   AND b.owner_scope=CASE WHEN f.owner_id IS NULL THEN 'shared' ELSE 'owned:'+f.owner_id END
   AND ((f.owner_id IS NULL AND b.owner_id IS NULL AND d.owner_id IS NULL) OR
        (f.owner_id=b.owner_id AND f.owner_id=d.owner_id))
-WITH f,min(seedRank) AS seedRank ORDER BY seedRank,f.created_at,f.id LIMIT $limit
+WITH f,min(seedRank) AS seedRank ORDER BY seedRank,f.created_at,toLower(f.subject),toLower(f.predicate),toLower(f.object),f.id LIMIT $limit
 RETURN f {.*,embedding:null} AS f
 
 ## ExtractorQueries.CreateExtractedByRelationship
@@ -1300,11 +1300,11 @@ WHERE NOT f.id IN $excludeIds AND f.invalidated_at IS NULL
   AND ((f.owner_id IS NULL AND b.owner_id IS NULL AND d.owner_id IS NULL) OR
        (f.owner_id=b.owner_id AND f.owner_id=d.owner_id))
   AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
-WITH personRank, f ORDER BY personRank, f.created_at DESC, f.id
+WITH personRank, f ORDER BY personRank, f.created_at DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id
 WITH personRank, collect(DISTINCT f)[..$limit] AS bound
 UNWIND range(0,size(bound)-1) AS turn
 WITH bound[turn] AS f, min(turn*3+personRank) AS rank
-ORDER BY rank, f.id LIMIT $limit
+ORDER BY rank, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id LIMIT $limit
   RETURN collect(f {.*,embedding:null}) AS facts
 }
 RETURN named, facts
@@ -1419,11 +1419,11 @@ WHERE NOT f.id IN $excludeIds AND f.invalidated_at IS NULL
   AND ((f.owner_id IS NULL AND b.owner_id IS NULL AND d.owner_id IS NULL) OR
        (f.owner_id=b.owner_id AND f.owner_id=d.owner_id))
   AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
-WITH personRank, f ORDER BY personRank, f.created_at DESC, f.id
+WITH personRank, f ORDER BY personRank, f.created_at DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id
 WITH personRank, collect(DISTINCT f)[..$limit] AS bound
 UNWIND range(0,size(bound)-1) AS turn
 WITH bound[turn] AS f, min(turn*3+personRank) AS rank
-ORDER BY rank, f.id LIMIT $limit
+ORDER BY rank, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id LIMIT $limit
 RETURN f {.*,embedding:null} AS f
 
 ## PreferenceQueries.CreateAboutRelationship
@@ -1994,7 +1994,7 @@ MATCH (p:Preference {owner_id: $ownerId})
             WHERE p.invalidated_at IS NULL
               AND coalesce(p.confidence, 0.0) >= $minConfidence
             RETURN p.category AS category, p.preference AS preference
-            ORDER BY p.category ASC, coalesce(p.confidence, 0.0) DESC, p.id ASC
+            ORDER BY p.category ASC, coalesce(p.confidence, 0.0) DESC, toLower(p.preference) ASC, p.id ASC
             LIMIT $limit
 
 ## WorkingMemoryQueries.SelectRecentTopics
@@ -2023,12 +2023,12 @@ MATCH (f:Fact {owner_id: $ownerId})
               AND (f.valid_until IS NULL OR f.valid_until >  datetime($now))
               AND coalesce(f.mention_count, 1) >= $minMentions
             WITH f
-            ORDER BY coalesce(f.mention_count, 1) DESC, coalesce(f.updated_at, f.created_at) DESC, f.id ASC
+            ORDER BY coalesce(f.mention_count, 1) DESC, coalesce(f.updated_at, f.created_at) DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id ASC
             WITH collect(f) AS ranked
             WITH ranked[0..$byMentions] AS top, ranked[$byMentions..] AS rest
             UNWIND (CASE WHEN size(rest) = 0 THEN [null] ELSE rest END) AS r
             WITH top, r
-            ORDER BY r.created_at DESC, r.id ASC
+            ORDER BY r.created_at DESC, toLower(r.subject), toLower(r.predicate), toLower(r.object), r.id ASC
             WITH top, [x IN collect(r) WHERE x IS NOT NULL][0..$recent] AS recent
             UNWIND top + recent AS f
             RETURN f.id AS id, f.created_at AS createdAt,
@@ -2036,7 +2036,7 @@ MATCH (f:Fact {owner_id: $ownerId})
                    f.valid_from AS validFrom, f.valid_from_precision AS validFromPrecision,
                    f.valid_until AS validUntil, f.valid_until_precision AS validUntilPrecision,
                    f.occurred_on AS occurredOn, f.occurred_on_precision AS occurredOnPrecision
-            ORDER BY f.created_at ASC, f.id ASC
+            ORDER BY f.created_at ASC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id ASC
 
 ## WorkingMemoryQueries.SelectTopEntities
 MATCH (e:Entity {owner_id: $ownerId})

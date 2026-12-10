@@ -64,6 +64,7 @@
     <Compile Include="../../tools/AgentMemory.Scenarios/IdentityValidationClients.cs" Link="Scenarios/IdentityValidationClients.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/ProviderPace.cs" Link="Scenarios/ProviderPace.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/RecordedReplies.cs" Link="Scenarios/RecordedReplies.cs" />
+    <Compile Include="../../tools/AgentMemory.Scenarios/RecallVariants.cs" Link="Scenarios/RecallVariants.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/Checks.cs" Link="Scenarios/Checks.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/Scenario.cs" Link="Scenarios/Scenario.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/BarilocheValidation.cs" Link="Scenarios/BarilocheValidation.cs" />
