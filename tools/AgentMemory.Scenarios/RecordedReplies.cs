@@ -8,7 +8,7 @@ namespace AgentMemory.Scenarios;
 /// <summary>
 /// R9-REPLAY (wave 59, M1 table n): the model replies a stored run recorded, served again for the same requests, so a run
 /// can be repeated without paying for what was already asked. The key is the exact request body the metered handler
-/// recorded (after its own caps), with one allowance: identifiers a run makes up (32-digit hex ids, GUIDs) differ between
+/// recorded (after its own caps), with one allowance: identifiers a run makes up (hex ids and hashes of 32 digits or more, GUIDs) differ between
 /// runs, so they are matched by their order of first appearance, and the recorded reply's identifiers are rewritten to the
 /// new run's before it is served. Requests that repeat within a run get their recorded replies in order; past the last
 /// one, the last is served again.
@@ -21,7 +21,7 @@ namespace AgentMemory.Scenarios;
 internal sealed class RecordedReplies
 {
     private static readonly Regex Identifier = new(
-        "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32}", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly ConcurrentDictionary<string, Queue<(string[] Ids, string Reply)>> _replies = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (string[] Ids, string Reply)> _last = new(StringComparer.Ordinal);

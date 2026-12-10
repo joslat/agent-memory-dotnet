@@ -107,6 +107,14 @@ public sealed class RecordedRepliesTests : IDisposable
         RecordedReplies.Rename($"same as {oldB}", recordedIds, ids).Should().Be($"same as {newB}");
     }
 
+    [Fact]
+    public void A_hash_longer_than_32_digits_is_one_identifier()
+    {
+        var oldHash = new string('a', 64);
+        var newHash = string.Concat(Enumerable.Repeat("0123456789abcdef", 4));
+        RecordedReplies.Shape($"source {oldHash}").Shape.Should().Be(RecordedReplies.Shape($"source {newHash}").Shape);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
