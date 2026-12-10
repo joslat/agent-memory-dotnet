@@ -95,6 +95,18 @@ public sealed class RecordedRepliesTests : IDisposable
         _sent.Should().Be(1, "only the request the recording does not hold is sent");
     }
 
+    [Fact]
+    public void Identifiers_a_run_makes_up_are_matched_by_position_and_renamed_in_the_reply()
+    {
+        const string oldA = "0123456789abcdef0123456789abcdef", oldB = "fedcba9876543210fedcba9876543210";
+        const string newA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", newB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        var (recordedShape, recordedIds) = RecordedReplies.Shape($"candidates: {oldA}, {oldB}; source {oldA}");
+        var (shape, ids) = RecordedReplies.Shape($"candidates: {newA}, {newB}; source {newA}");
+
+        shape.Should().Be(recordedShape);
+        RecordedReplies.Rename($"same as {oldB}", recordedIds, ids).Should().Be($"same as {newB}");
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }

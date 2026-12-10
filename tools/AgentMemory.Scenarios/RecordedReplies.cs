@@ -1,13 +1,17 @@
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace AgentMemory.Scenarios;
 
 /// <summary>
 /// R9-REPLAY (wave 59, M1 table n): the model replies a stored run recorded, served again for the same requests, so a run
 /// can be repeated without paying for what was already asked. The key is the exact request body the metered handler
-/// recorded (after its own caps), so a reply is reused only for a byte-identical request. Requests that repeat within a
-/// run get their recorded replies in order; past the last one, the last is served again.
+/// recorded (after its own caps), with one allowance: identifiers a run makes up (32-digit hex ids, GUIDs) differ between
+/// runs, so they are matched by their order of first appearance, and the recorded reply's identifiers are rewritten to the
+/// new run's before it is served. Requests that repeat within a run get their recorded replies in order; past the last
+/// one, the last is served again.
 /// </summary>
 /// <remarks>
 /// <see cref="ReplayMisses.Fail"/> refuses any request the recording does not hold, so nothing leaves the machine and
@@ -16,8 +20,11 @@ namespace AgentMemory.Scenarios;
 /// </remarks>
 internal sealed class RecordedReplies
 {
-    private readonly ConcurrentDictionary<string, Queue<string>> _replies = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, string> _last = new(StringComparer.Ordinal);
+    private static readonly Regex Identifier = new(
+        "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32}", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private readonly ConcurrentDictionary<string, Queue<(string[] Ids, string Reply)>> _replies = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (string[] Ids, string Reply)> _last = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _hits = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _misses = new(StringComparer.Ordinal);
     private readonly object _gate = new();
@@ -36,8 +43,9 @@ internal sealed class RecordedReplies
                 if (!root.TryGetProperty("status", out var status) || status.GetInt32() != 200) continue;
                 if (root.GetProperty("request").GetString() is not { } request ||
                     root.GetProperty("response").GetString() is not { } response) continue;
-                _replies.GetOrAdd(request, _ => new Queue<string>()).Enqueue(response);
-                _last[request] = response;
+                var (shape, ids) = Shape(request);
+                _replies.GetOrAdd(shape, _ => new Queue<(string[], string)>()).Enqueue((ids, response));
+                _last[shape] = (ids, response);
                 Recorded++;
             }
         }
@@ -53,9 +61,11 @@ internal sealed class RecordedReplies
     {
         lock (_gate)
         {
-            if (_replies.TryGetValue(request, out var queue))
+            var (shape, ids) = Shape(request);
+            if (_replies.TryGetValue(shape, out var queue))
             {
-                response = queue.Count > 0 ? queue.Dequeue() : _last[request];
+                var (recordedIds, reply) = queue.Count > 0 ? queue.Dequeue() : _last[shape];
+                response = Rename(reply, recordedIds, ids);
                 _hits.AddOrUpdate(role, 1, (_, n) => n + 1);
                 return true;
             }
@@ -63,6 +73,28 @@ internal sealed class RecordedReplies
             response = "";
             return false;
         }
+    }
+
+    /// <summary>The request with each distinct identifier replaced by its order of first appearance, and the identifiers.</summary>
+    internal static (string Shape, string[] Ids) Shape(string request)
+    {
+        var ids = new List<string>();
+        var shape = Identifier.Replace(request, match =>
+        {
+            var at = ids.IndexOf(match.Value);
+            if (at < 0) { ids.Add(match.Value); at = ids.Count - 1; }
+            return "<id" + at + ">";
+        });
+        return (shape, ids.ToArray());
+    }
+
+    /// <summary>The recorded reply with the recorded run's identifiers replaced by the new run's, matched by position.</summary>
+    internal static string Rename(string reply, string[] recorded, string[] now)
+    {
+        if (recorded.Length == 0) return reply;
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < recorded.Length && i < now.Length; i++) map[recorded[i]] = now[i];
+        return Identifier.Replace(reply, match => map.TryGetValue(match.Value, out var renamed) ? renamed : match.Value);
     }
 
     /// <summary>Hits and misses by role, for the run's report.</summary>
