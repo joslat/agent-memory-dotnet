@@ -68,7 +68,7 @@ internal sealed class IdentityValidationClients : IDisposable
             "https://www.bitdeer.ai/en/services/ai-inference/mdl-da4tifpllsks739jr5gg" }
     };
 
-    public IdentityValidationClients(InferenceProviderSettings settings,string campaignPath,string callsPath,Func<string,HttpMessageHandler>? transportFactory=null,bool writerMode=false,bool fullScenario=false,ProviderPace? pace=null)
+    public IdentityValidationClients(InferenceProviderSettings settings,string campaignPath,string callsPath,Func<string,HttpMessageHandler>? transportFactory=null,bool writerMode=false,bool fullScenario=false,ProviderPace? pace=null,RecordedReplies? replay=null)
     {
         if(settings.Provider!=InferenceProvider.Bitdeer || settings.Endpoint.TrimEnd('/')!=Endpoint ||
             settings.Model!=ChatModel || settings.EffectiveExtractionModel!=ChatModel || settings.EmbeddingModel!=EmbeddingModel ||
@@ -80,8 +80,11 @@ internal sealed class IdentityValidationClients : IDisposable
         OpenAIClient Client(string role)
         {
             var credential=role=="embedding"?settings.EmbeddingApiKey??settings.ApiKey:settings.ApiKey;
-            var http=new HttpClient(new BudgetHandler(_budget,role,credential,pace)
-            { InnerHandler=transportFactory?.Invoke(role) ?? new SocketsHttpHandler { AllowAutoRedirect=false } }) { Timeout=TimeSpan.FromSeconds(45) };
+            // R9-REPLAY: a dry replay has no route to the provider at all, so even a defect cannot send a request.
+            var transport=replay is { Misses:ReplayMisses.Fail } ? new NoRouteHandler()
+                : transportFactory?.Invoke(role) ?? new SocketsHttpHandler { AllowAutoRedirect=false };
+            var http=new HttpClient(new BudgetHandler(_budget,role,credential,pace,replay)
+            { InnerHandler=transport }) { Timeout=TimeSpan.FromSeconds(45) };
             _http.Add(http);
             return new(new ApiKeyCredential(credential),new OpenAIClientOptions
             { Endpoint=new Uri(Endpoint),NetworkTimeout=TimeSpan.FromSeconds(45),RetryPolicy=new ClientRetryPolicy(0),
@@ -100,7 +103,14 @@ internal sealed class IdentityValidationClients : IDisposable
         _budget.Dispose();
     }
 
-    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey,ProviderPace? pace) : DelegatingHandler
+    /// <summary>R9-REPLAY: the inner transport of a dry replay; nothing is ever sent.</summary>
+    private sealed class NoRouteHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A dry replay sends nothing to the provider.");
+    }
+
+    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey,ProviderPace? pace,RecordedReplies? replay) : DelegatingHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
         {
@@ -144,6 +154,23 @@ internal sealed class IdentityValidationClients : IDisposable
                             !part.TryGetProperty("type",out var type) || type.GetString()!="text" ||
                             !part.TryGetProperty("text",out var value) || value.ValueKind!=JsonValueKind.String)))
                         throw new InvalidOperationException("Only planned text input can use this cost bound.");
+            }
+            // R9-REPLAY: a request the recordings hold gets its recorded reply, before the pace and the reservation: it is
+            // neither paced nor reserved nor sent. A miss in a dry replay is refused here; in a live replay it goes on.
+            if(replay is not null)
+            {
+                var text=Encoding.UTF8.GetString(bytes);
+                if(replay.TryReply(role,text,out var recorded))
+                {
+                    budget.Record(new { phase="replayed",role,request=Redact(text),response=Redact(recorded) });
+                    return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                    { Content=new StringContent(recorded,Encoding.UTF8,"application/json"),RequestMessage=request };
+                }
+                if(replay.Misses==ReplayMisses.Fail)
+                {
+                    budget.Record(new { phase="replay-miss",role,request=Redact(text) });
+                    throw new InvalidOperationException("A dry replay has no recorded reply for this request; nothing was sent.");
+                }
             }
             // The machine-wide pace first (it may wait, or refuse past its day cap), then the campaign's reservation, so a
             // call the pace refuses is neither sent nor reserved.

@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Scenario tool: replay a stored run's recorded model replies** (R9-REPLAY). `--replay-from <run dir>[;<run dir>...]`
+  serves the replies those runs recorded (their `inference-http.jsonl`) for byte-identical requests, before the pace and
+  the cost reservation, so a run can be repeated without paying for what was already asked. `--replay-misses fail` (the
+  default) is a dry replay: the clients have no route to the provider and a request with no recorded reply is refused;
+  `live` sends only the misses, metered and paced. The build must match the recording's (the launchers build from a
+  `git archive` with `core.autocrlf=false`, or prompts differ by their line endings). Identity validation only.
 - **Scenario tool: the identity profiles by name** (R9-PROFILE-COVERAGE). `--identity-profile coverage|strict` sets the
   measured profile's switches in one flag (Coverage, the recommended profile, adds `--identity-gated-candidates` to
   Strict's three); other flags still add to it; an unknown name exits 2. Earlier launchers are unchanged.

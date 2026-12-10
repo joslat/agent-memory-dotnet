@@ -319,10 +319,30 @@ if (graphArms.Any(arm => arm.Judge) && string.IsNullOrWhiteSpace(Environment.Get
     return 2;
 }
 
+// R9-REPLAY (wave 59, M1 table n): --replay-from <run dir>[;<run dir>...] serves the model replies those runs recorded
+// (their inference-http.jsonl) for byte-identical requests. --replay-misses fail (the default: a dry replay, nothing is sent)
+// or live (only the misses go to the provider, metered and paced). Identity validation only.
+var replay = Argument("--replay-from") is { } replayFrom
+    ? new RecordedReplies(replayFrom.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(dir => Path.Combine(dir, "inference-http.jsonl")),
+        Argument("--replay-misses") switch
+        {
+            null or "fail" => ReplayMisses.Fail,
+            "live" => ReplayMisses.Live,
+            var other => throw new ArgumentException($"--replay-misses takes fail or live, not {other}."),
+        })
+    : null;
+if (replay is not null && !identityValidation)
+{
+    Console.Error.WriteLine("--replay-from requires --identity-validation (the metered clients).");
+    return 2;
+}
+if (replay is not null)
+    Console.WriteLine($"  replay    {replay.Recorded} recorded replies; misses {(replay.Misses == ReplayMisses.Fail ? "refused (dry: nothing is sent)" : "sent live, metered")}");
 using var bounded = identityValidation ? new IdentityValidationClients(settings,
     Argument("--campaign-budget") ?? Path.Combine(root,"artifacts/evaluation/identity-validation/campaign.jsonl"),
     Path.Combine(output,"inference-http.jsonl"),writerMode:identityWriter,fullScenario:identityFullScenario || gold is not null || kindsGold is not null,
-    pace:new ProviderPace("scenarios",ProviderPace.Limits.FromEnvironment())) : null;
+    pace:new ProviderPace("scenarios",ProviderPace.Limits.FromEnvironment()),replay:replay) : null;
 if (bounded is not null)
 {
     chat=bounded.Writer; embeddings=bounded.Embeddings;
@@ -864,7 +884,8 @@ async Task WriteReportAsync()
         otherOwner = otherScenario is null ? null : new { scenario = otherScenario.Name, scenarioSha256 = otherScenario.Sha256, key = otherGold!.Name, scores = otherKindsScores, isolation },
     }, IdentityGold.Json));
     if (bounded is not null) await File.WriteAllTextAsync(Path.Combine(output,"identity-budget.json"),
-        JsonSerializer.Serialize(new { plan=identityPlan,summary=bounded.Summary },new JsonSerializerOptions { WriteIndented=true }));
+        JsonSerializer.Serialize(new { plan=identityPlan,summary=bounded.Summary,replay=replay?.Summary },new JsonSerializerOptions { WriteIndented=true }));
+    if (replay is not null) Console.WriteLine($"replay: {JsonSerializer.Serialize(replay.Summary)}");
     await File.WriteAllTextAsync(Path.Combine(output, "report.json"),
         JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 }
