@@ -6,6 +6,7 @@ using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Services;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -79,14 +80,18 @@ public sealed class NamesakeLineJudgeTests
     }
 
     private Task<MemoryContext> AskAsync(string question, RecallOptions options, bool withReader = true) =>
-        new MemoryContextAssembler(_shortTerm, _longTerm, _reasoning, null, _embeddings, _clock,
-                Options.Create(new MemoryOptions()), NullLogger<MemoryContextAssembler>.Instance, Policy,
-                rankingContext: null, truncationStrategies: null, rerankers: null, projectionFeatures: null,
-                lineJudge: withReader ? _reader : null, messages: _messages)
-            .AssembleContextAsync(new RecallRequest
-            {
-                SessionId = "s1", Query = question, Question = question, QueryEmbedding = new float[8], Options = options,
-            }, CancellationToken.None);
+        Assembler(withReader, NullLogger<MemoryContextAssembler>.Instance).AssembleContextAsync(Request(question, options), CancellationToken.None);
+
+    private MemoryContextAssembler Assembler(bool withReader, ILogger<MemoryContextAssembler> logger) =>
+        new(_shortTerm, _longTerm, _reasoning, null, _embeddings, _clock,
+            Options.Create(new MemoryOptions()), logger, Policy,
+            rankingContext: null, truncationStrategies: null, rerankers: null, projectionFeatures: null,
+            lineJudge: withReader ? _reader : null, messages: _messages);
+
+    private static RecallRequest Request(string question, RecallOptions options) => new()
+    {
+        SessionId = "s1", Query = question, Question = question, QueryEmbedding = new float[8], Options = options,
+    };
 
     private static IEnumerable<string> Ids(MemoryContext context) => context.RelevantFacts.Items.Select(f => f.FactId);
 
@@ -103,6 +108,44 @@ public sealed class NamesakeLineJudgeTests
 
         Ids(context).Should().Equal("clinic", "church", "kiosk");
         await _reader.DidNotReceiveWithAnyArgs().GetDecisionAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task On_with_no_adjudicator_registered_recall_is_unchanged_and_one_warning_says_why()
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        var logger = new WarningCounter();
+        var assembler = Assembler(withReader: false, logger);
+        var on = RecallOptions.Default with { NamesakeLineJudge = true };
+
+        var first = await assembler.AssembleContextAsync(Request(Question, on), CancellationToken.None);
+        await assembler.AssembleContextAsync(Request(Question, on), CancellationToken.None);
+
+        Ids(first).Should().Equal("clinic", "church", "kiosk");
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("NamesakeLineJudge");
+    }
+
+    [Fact]
+    public async Task Off_with_no_adjudicator_registered_says_nothing()
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        var logger = new WarningCounter();
+
+        await Assembler(withReader: false, logger).AssembleContextAsync(Request(Question, RecallOptions.Default), CancellationToken.None);
+
+        logger.Warnings.Should().BeEmpty();
+    }
+
+    private sealed class WarningCounter : ILogger<MemoryContextAssembler>
+    {
+        public List<string> Warnings { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning) Warnings.Add(formatter(state, exception));
+        }
     }
 
     [Fact]

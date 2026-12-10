@@ -36,6 +36,9 @@ using Testcontainers.Neo4j;
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
 //   ... --ask-other: with --identity-kinds-other, the second owner's questions are also asked of the second owner's store
 //       (the same recall, and the paired judge readings with --paired-line-judge); reported as askedOther
+//   ... --identity-profile coverage|strict: the measured identity profiles by name (R9-PROFILE-COVERAGE). Coverage, the
+//       recommended one: --identity-offer-refused-references --identity-join-exact-names --writer-full-name-mentions
+//       --identity-gated-candidates. Strict: the same without --identity-gated-candidates. Other flags still add to it.
 //
 // Models come from the environment, as AgentMemory.Inference resolves them (docs/configuration/inference-providers.md).
 // The Recommended arm's judge is JEV and needs TYPESAFE_API_KEY.
@@ -47,6 +50,22 @@ CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 var root = RepositoryRoot();
 var identityValidation = args.Contains("--identity-validation");
 var identityWriter = args.Contains("--identity-writer");
+// R9-PROFILE-COVERAGE: the measured profiles by name; Coverage is the recommended one (owner, 10 Dec 2026).
+var profileAt = Array.IndexOf(args, "--identity-profile");
+if (profileAt >= 0)
+{
+    var profile = profileAt + 1 < args.Length ? args[profileAt + 1] : "";
+    if (profile is not ("coverage" or "strict"))
+    {
+        Console.Error.WriteLine("--identity-profile takes coverage or strict.");
+        return 2;
+    }
+    Arms.OfferRefusedWriterReferences = true;
+    Arms.JoinExactNameThings = true;
+    Arms.FullNameMentions = true;
+    Arms.GatedCandidates = profile == "coverage";
+    Console.WriteLine($"Identity profile: {profile} (--identity-profile).");
+}
 if (args.Contains("--identity-confirm-places-things")) Arms.ConfirmPlacesAndThings = true;
 if (args.Contains("--identity-review-places-things")) Arms.ConfirmPlacesAndThings = false;
 if (identityValidation) Console.WriteLine(Arms.ConfirmPlacesAndThings

@@ -27,6 +27,9 @@ public sealed class IdentityMatchKeyTests
     [InlineData("same by adjudicator", "contextual_candidate_sources_hydrated", "contextual_confirmed")]
     [InlineData("same by in-batch", "identity_confirmed_in_batch")]
     [InlineData("same by verified-key", "verified_key_equal")]
+    [InlineData("same by gated-reader", "gated_same")]
+    [InlineData("same by gated-reader", "writer_reference_implied", "gated_same")]
+    [InlineData("same by exact-name", "exact_name_sole_candidate")]
     [InlineData("same by rule")]
     public void A_confirmed_decision_names_the_rule_that_joined_it(string key, params string[] diagnostics) =>
         IdentityMatchKey.For(Decision(IdentityDecisionKind.Confirmed, diagnostics)).Should().Be(key);

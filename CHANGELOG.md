@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Scenario tool: the identity profiles by name** (R9-PROFILE-COVERAGE). `--identity-profile coverage|strict` sets the
+  measured profile's switches in one flag (Coverage, the recommended profile, adds `--identity-gated-candidates` to
+  Strict's three); other flags still add to it; an unknown name exits 2. Earlier launchers are unchanged.
+- **Identity explanations name the Coverage rules; the answer judge says when it cannot run** (R9-FIX-DOCS). A
+  decision joined by the Coverage profile's reader of gated candidates now reads `same by gated-reader`, and one joined
+  as the sole candidate with the exact proper name `same by exact-name` (both read `same by rule` before;
+  `IdentityMatchKey`). With `RecallOptions.NamesakeLineJudge` on and no `IIdentityAdjudicator` registered, recall logs
+  one warning per assembler instead of doing nothing in silence; the context is unchanged, as before. The options page's
+  identity section now says what the code does: the contextual adjudicator in both profiles, `JoinExactNameThings` for
+  things only, `CaptureIdentityAliases` and `MemoryWriterEventIdentities` in the table, Coverage as the recommended
+  profile, v9's measurements and the answer judge's measured harm and latency.
 - **Scenario tool: the second owner's questions** (LINK-V9-EXAM). With `--identity-kinds-other`, `--ask-other` also
   asks the second owner's questions of the second owner's store, with the same recall (and the paired judge readings
   under `--paired-line-judge`), reported as `askedOther`; off by default, so earlier runs are unchanged.

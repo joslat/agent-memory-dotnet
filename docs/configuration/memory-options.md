@@ -74,27 +74,41 @@ Behaviour with no switch:
 
 ## Who's who: the identity switches (opt-in)
 
-Evidence-based identity decides, per mention, which stored person, place or thing a name refers to, and keeps that
-decision with its reason so it can be revised. The switches below change how far it links; all are off by default
-because each makes model calls and its effect depends on the model. Measured on sealed who's-who conversations against
-five open-source memory systems (one chat model and one embedder for all):
+Evidence-based identity decides, per mention, which stored person, place or thing a name refers to (join one, create
+one, or leave the doubt open), and keeps that decision with its reason so it can be revised. The switches below change
+how far it links; all are off by default because each makes model calls and its effect depends on the model. Measured
+on sealed who's-who conversations against five open-source memory systems (one chat model and one embedder for all):
 
 | Option | Default | What it does |
 |---|---|---|
-| `MemoryOptions.Extraction.EntityResolution.Identity` (`IdentityResolutionOptions`) | on since 2.2 | Evidence-based identity. `ApplyConversationalPolicies()` applies the measured policy set. |
-| `IdentityResolutionOptions.OfferRefusedWriterReferences` | `false` | A reference the store-aware writer gave, turned away by a guard only because of its name, is offered to the identity adjudicator instead of dropped. |
-| `IdentityResolutionOptions.JoinExactNameThings` | `false` | A place or thing whose only candidate has its exact proper name and type joins it. |
+| `MemoryOptions.Extraction.EntityResolution.Identity` (`IdentityResolutionOptions`) | on since 2.2 | Evidence-based identity. `ApplyConversationalPolicies()` applies the measured policy set. It includes the **contextual adjudicator**: when a mention has candidates that no rule settles, one model call reads the turn and the candidates and answers same, different or unsure (`MaxAdjudicationsPerIngestion`, 2 in the measured runs). |
+| `LlmExtractionOptions.ApplyRecommended()` | — | Turns on the store-aware writer (`UseMemoryWriter`): one model call per turn that is shown the stored entities and may refer to one instead of creating a new one. Most joins come from its references and from the contextual adjudicator. |
+| `LlmExtractionOptions.CaptureIdentityAliases` | `false` | Names a writer gives for a stored entity are kept as its aliases. |
+| `LlmExtractionOptions.MemoryWriterEventIdentities` | `null` (off) | The writer gives events identities of their own, so later mentions of the same event can join it. |
+| `IdentityResolutionOptions.OfferRefusedWriterReferences` | `false` | A reference the store-aware writer gave, turned away by a guard only because of its name, is offered to the contextual adjudicator instead of dropped. |
+| `IdentityResolutionOptions.JoinExactNameThings` | `false` | A **thing** (type OBJECT) whose only candidate has its exact proper name and type joins it with no model call. Places and events are not joined this way: places failed the replay before code, and events made a wrong join on a paid check. |
 | `LlmExtractionOptions.MemoryWriterFullNameMentions` | `false` | A stored person's full name said in the turn counts as a mention of that person even when the writer gave no reference. |
-| `LlmExtractionOptions.MemoryWriterGatedCandidates` | `false` | Links the guards refuse, and stored names the writer's reply is silent about, become candidates a reader decides by comparing the turn with each candidate's own bound facts; only its "same" links. More mentions linked, a few more wrong merges. |
-| `RecallOptions.NamesakeLineJudge` | `false` | Before recall returns, the recalled lines that say a name the question is about go, with the sentence each came from, to the registered identity adjudicator, which lists the lines about a different person or thing with the same name; only those are left out. One model call per question that names someone; any failure keeps the context as it was. |
+| `LlmExtractionOptions.MemoryWriterGatedCandidates` | `false` | Links the guards refuse, and stored names the writer's reply is silent about, become candidates a reader decides by comparing the turn with each candidate's own bound facts; only its "same" links (match key `same by gated-reader`). A place the reader calls "same" is not linked and leaves no decision. More mentions linked, a few more wrong merges. |
+| `RecallOptions.NamesakeLineJudge` | `false` | Before recall returns, the recalled lines that say a name the question is about go, with up to two sentences each came from, to the registered identity adjudicator, which lists the lines about a different person or thing with the same name; only those are left out. It reads text only: it does not consult the stored identity decisions. One model call per question that names someone (in the v9 runs: median 604 ms, 95th percentile 1.4 s, 360 calls); any failure keeps the context as it was. On with no adjudicator registered, it logs one warning and does nothing. |
 
-**Two profiles.** *Strict*: the first four rows (the store-aware writer, `CaptureIdentityAliases`, and the three
-switches); the fewest wrong merges. *Coverage*: Strict plus `MemoryWriterGatedCandidates`; more mentions right. On
-the sealed who's-who v8 conversation (557 labelled mentions, two runs each), Strict made 2.5 wrong merges a run and
-Coverage 5.0, against 27.5 to 64.0 for the five other systems; mentions under their one right identity were 26.4%
-(Strict), 33.2% (Coverage) and 34.0% for the best other system. With `NamesakeLineJudge`, questions whose recalled
-context held every needed fact and no namesake's fact went from 57 to 79 of 112 on the sealed v6 conversation, with
-no needed fact lost.
+**Two profiles.** *Coverage* (recommended): the identity defaults above, the store-aware writer,
+`CaptureIdentityAliases`, `MemoryWriterEventIdentities`, `OfferRefusedWriterReferences`, `JoinExactNameThings`,
+`MemoryWriterFullNameMentions` and `MemoryWriterGatedCandidates`. *Strict*: the same without
+`MemoryWriterGatedCandidates`; one wrong merge fewer a run, far fewer mentions linked. On the sealed who's-who v9
+conversation (602 labelled mentions, two runs each), Coverage made 4.5 wrong merges a run and Strict 3.5, against 22.5
+to 35.5 for the five other systems (labels that rest on a name); mentions under their one right identity were 30.1%
+(Coverage), 20.4% (Strict) and 34.7% for the best other system, which links far more mentions (83% against our 50%
+and 35%).
+
+**The answer judge, measured.** With `NamesakeLineJudge`, questions whose recalled context held every needed fact and
+no namesake's fact went from 57 to 79 of 112 on the sealed v6 conversation (no needed fact lost), and from 62 to 94 of
+168 on v9 (paired on the same stores; 3 questions newly failed and 4 needed facts lost). It is a recall-time filter
+over text: it would do the same over any memory's recalled lines.
+
+**What identity does not do yet.** Recall finds facts, entities and turns by text similarity; stored identity
+decisions are read only to add a person's details (a name with exactly one holder), event details and relationship
+lines. A mention that no rule confirms is dropped without a trace, and doubtful pairs are kept but never revisited. The
+round of work that addresses these is planned, not shipped.
 
 Not recommended, measured and kept off: `IdentityResolutionOptions.DecideStoredFactEnds` (on the sealed v6
 conversation it confirmed about one fact end in two runs) and `RecallOptions.NamesakeFilter` (it failed its held-out

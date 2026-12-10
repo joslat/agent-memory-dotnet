@@ -9,6 +9,8 @@ namespace AgentMemory.Core.Services;
 
 internal sealed partial class MemoryContextAssembler
 {
+    private int _lineJudgeMissingWarned;
+
     /// <summary>
     /// RECALL-LINE-JUDGE (<see cref="RecallOptions.NamesakeLineJudge"/>): on the context as it will reach the prompt, the
     /// identity reader lists the recalled lines about a different person or thing that only shares a name with the one the
@@ -19,7 +21,18 @@ internal sealed partial class MemoryContextAssembler
     private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context,
         CancellationToken cancellationToken, TimeSpan? remaining)
     {
-        if (_lineJudge is null || string.IsNullOrWhiteSpace(question)) return context;
+        if (_lineJudge is null)
+        {
+            // R9-FIX-DOCS: switched on with no adjudicator registered, the judge used to do nothing in silence. Said once
+            // per assembler; the context is returned unchanged, as before.
+            if (Interlocked.Exchange(ref _lineJudgeMissingWarned, 1) == 0)
+                _logger.LogWarning(
+                    "RecallOptions.NamesakeLineJudge is on but no IIdentityAdjudicator is registered, so recalled lines are "
+                    + "not judged. Register an identity adjudicator (evidence-based identity with a chat client) or turn "
+                    + "the option off.");
+            return context;
+        }
+        if (string.IsNullOrWhiteSpace(question)) return context;
         if (remaining is { } left && left <= TimeSpan.Zero) return context;
         var words = NamesakeLineJudge.NameWords(question,
             context.RelevantEntities.Items.SelectMany(e => e.Aliases.Prepend(e.Name)));

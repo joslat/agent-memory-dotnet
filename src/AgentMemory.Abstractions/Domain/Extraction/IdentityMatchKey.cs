@@ -8,7 +8,10 @@ namespace AgentMemory.Abstractions.Domain;
 /// </summary>
 /// <remarks>
 /// The grammar, kept stable: <c>same by RULE</c>, where RULE is <c>review</c>, <c>verified-key</c>,
-/// <c>writer-reference</c>, <c>writer-reference-implied</c>, <c>adjudicator</c>, <c>in-batch</c> or <c>rule</c>;
+/// <c>gated-reader</c>, <c>exact-name</c>, <c>writer-reference</c>, <c>writer-reference-implied</c>, <c>adjudicator</c>,
+/// <c>in-batch</c> or <c>rule</c> (R9-FIX-DOCS: <c>gated-reader</c> is the Coverage profile's reader of gated candidates,
+/// diagnostic <c>gated_same</c>; <c>exact-name</c> the sole candidate with the exact proper name, diagnostic
+/// <c>exact_name_sole_candidate</c>; both read "rule" before);
 /// <c>possibly-same: HELD[, HELD]</c>, where each HELD is <c>ambiguous-name</c>, <c>uncertain</c>,
 /// <c>type-review-only</c>, <c>owner-conflict</c>, <c>shared-candidate</c>, <c>relation-conflict</c>,
 /// <c>no-second-opinion</c> or <c>review</c>; and <c>new: WHY</c>, where WHY is <c>rejected-on-review</c>,
@@ -49,6 +52,8 @@ public static class IdentityMatchKey
             case IdentityDecisionKind.Confirmed:
                 return "same by " + (review == IdentityReviewAction.Confirm ? "review"
                     : Has("verified_key_equal") ? "verified-key"
+                    : Has("gated_same") ? "gated-reader"
+                    : Has("exact_name_sole_candidate") ? "exact-name"
                     : Has("writer_reference_implied") ? "writer-reference-implied"
                     : Has("writer_reference_confirmed") ? "writer-reference"
                     : Has("contextual_confirmed") ? "adjudicator"
