@@ -770,6 +770,17 @@ public interface IFactRepository
         Task.FromResult<IReadOnlyList<RecalledItemEntity>>(Array.Empty<RecalledItemEntity>());
 
     /// <summary>
+    /// R9-QUESTION-RESOLVE: the live people among <paramref name="holderIds"/> (at most 12) in scope, each with whether it is
+    /// confirmed, what it is known as and whom an open decision pairs it with among them; in name order. None when the
+    /// backend cannot tell, and recall then resolves nobody.
+    /// </summary>
+    Task<IReadOnlyList<PersonHolder>> GetPersonHoldersAsync(
+        IReadOnlyList<string> holderIds,
+        MemoryScope? scope,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<PersonHolder>>(Array.Empty<PersonHolder>());
+
+    /// <summary>
     /// ILC-33: live facts bound to up to 3 confirmed person identities through current decision-owned fact bindings,
     /// newest first and taken in turn from each person; never a pending proposal or name similarity. At most 512 excluded
     /// IDs and 64 returned facts. Scope follows <see cref="GetEventDetailsAsync"/>.

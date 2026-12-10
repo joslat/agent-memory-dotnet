@@ -90,6 +90,48 @@ internal static class PersonDetailQueries
             AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() } }
         """;
 
+    /// <summary>
+    /// R9-QUESTION-RESOLVE: the holders of a contested name the question says, each with whether it is confirmed, its own
+    /// live facts (bound or ABOUT, newest first, at most 16) and up to four of its source messages, from which recall reads
+    /// what it is known as, and the other holders an open decision pairs it with. In name order; the id only between two
+    /// holders of one name written in one turn, and no pick depends on the order.
+    /// </summary>
+    public const string Holders = """
+        UNWIND $holderIds AS holderId
+        MATCH (p:Entity {id: holderId})
+        WHERE p.invalidated_at IS NULL AND p.merged_into IS NULL
+          AND (NOT $hasOwner OR p.owner_id=$ownerId OR ($includeShared AND p.owner_id IS NULL))
+        """ + "\nWITH p, " + Confirmed + " AS confirmed\n" + """
+        CALL {
+          WITH p
+          CALL {
+            WITH p
+            MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(p)
+            RETURN f
+            UNION
+            WITH p
+            MATCH (f:Fact)-[:ABOUT]->(p)
+            RETURN f
+          }
+          WITH f WHERE f.invalidated_at IS NULL AND (NOT $hasOwner OR f.owner_id=$ownerId OR ($includeShared AND f.owner_id IS NULL))
+          WITH f ORDER BY f.created_at DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id LIMIT 16
+          RETURN collect({subject: coalesce(f.subject, ''), predicate: coalesce(f.predicate, ''), object: coalesce(f.object, '')}) AS known
+        }
+        CALL {
+          WITH p
+          OPTIONAL MATCH (m:Message) WHERE $hasOwner AND p.owner_id = $ownerId AND m.id IN coalesce(p.source_message_ids, [])[..4]
+            AND m.invalidated_at IS NULL
+          WITH m ORDER BY m.timestamp, m.id
+          RETURN [t IN collect(left(coalesce(m.content, ''), 1024)) WHERE t <> ''] AS texts
+        }
+        RETURN p {.id, .name, .type, .owner_id, .canonical_name, .description, .subtype, confidence: coalesce(p.confidence, 1.0),
+                .created_at, aliases: coalesce(p.aliases, [])[..32], source_message_ids: coalesce(p.source_message_ids, [])[..32]} AS entity,
+               confirmed, known, texts,
+               [(p)<-[:RESOLVES_TO]-(:IdentityDecision)-[:POSSIBLE_SAME_AS]->(o:Entity) WHERE o.id IN $holderIds AND o.id <> p.id | o.id]
+               + [(p)<-[:POSSIBLE_SAME_AS]-(:IdentityDecision)-[:RESOLVES_TO]->(o:Entity) WHERE o.id IN $holderIds AND o.id <> p.id | o.id] AS paired
+        ORDER BY toLower(p.name), p.created_at, p.id
+        """;
+
     /// <summary>Person <c>p</c>'s spellings: its name, its aliases and the names its bound facts used (<c>bound</c>).</summary>
     private const string Spellings = "[spelling IN [p.name] + coalesce(p.aliases, []) + bound WHERE spelling IS NOT NULL]";
 

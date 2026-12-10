@@ -118,6 +118,42 @@ internal sealed partial class Neo4jFactRepository
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<PersonHolder>> GetPersonHoldersAsync(IReadOnlyList<string> holderIds, MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(holderIds);
+        if (holderIds.Count > 12) throw new ArgumentOutOfRangeException(nameof(holderIds), "Holder reads are bounded to 12 people.");
+        foreach (var id in holderIds)
+            if (string.IsNullOrWhiteSpace(id) || id.Length > 4096) throw new ArgumentException("Invalid identifier.");
+        if (holderIds.Count == 0) return Array.Empty<PersonHolder>();
+        var parameters = new Dictionary<string, object?>
+        {
+            ["holderIds"] = holderIds.Distinct(StringComparer.Ordinal).ToArray(),
+            ["hasOwner"] = scope?.OwnerId is not null, ["ownerId"] = scope?.OwnerId, ["includeShared"] = scope?.IncludeShared ?? false,
+        };
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(PersonDetailQueries.Holders, parameters).ConfigureAwait(false);
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return (IReadOnlyList<PersonHolder>)rows.Select(row =>
+            {
+                var entity = Neo4jEntityRepository.MapToEntity(row["entity"].As<IReadOnlyDictionary<string, object>>(), null);
+                var known = row["known"].As<List<Dictionary<string, object>>>()
+                    .Select(fact => ((string?)fact["subject"].As<string>(), (string?)fact["predicate"].As<string>(), (string?)fact["object"].As<string>()));
+                var texts = row["texts"].As<List<string>>();
+                return new PersonHolder
+                {
+                    Entity = entity, Confirmed = row["confirmed"].As<bool>(),
+                    KnownAs = AgentMemory.Core.Resolution.IdentityRelationCue.FromFactsAndSources(entity, known, texts),
+                    PairedWith = [.. row["paired"].As<List<object>>().Select(value => value?.ToString()).OfType<string>()
+                        .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+                };
+            }).ToArray();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<Fact>> GetPersonDetailsAsync(IReadOnlyList<string> personEntityIds,
         IReadOnlyCollection<string> excludeFactIds, int limit, MemoryScope? scope,
         CancellationToken cancellationToken = default)

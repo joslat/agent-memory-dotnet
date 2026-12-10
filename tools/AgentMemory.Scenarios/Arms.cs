@@ -77,6 +77,9 @@ internal static class Arms
     /// <summary>R9-JUDGE-IDENTITY: the judge sees identity's records on its lines (<c>--recall-line-judge-identity</c>; the library's default, off).</summary>
     public static bool LineJudgeIdentity { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgeIdentity;
 
+    /// <summary>R9-QUESTION-RESOLVE: contested names resolved by the question's own words (<c>--recall-resolve-contested</c>; the library's default, off).</summary>
+    public static bool ResolveContested { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().ResolveContestedNames;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -93,7 +96,7 @@ internal static class Arms
         // extracted from. Four turns, as the option documents; the frozen gold reaches 12 of 13 same-session follow-ups at 3.
         options.Extraction.ExtractionContextTurns = 4;
         // REV4-1: recall for people is opt-in; the identity arms measure it.
-        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, RelationshipsByBoundIdentity = RelationshipsById, NamesakeLineJudgeIdentity = LineJudgeIdentity } };
+        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, RelationshipsByBoundIdentity = RelationshipsById, NamesakeLineJudgeIdentity = LineJudgeIdentity, ResolveContestedNames = ResolveContested } };
     }
 
     public static readonly IReadOnlyList<GraphArm> Graph =

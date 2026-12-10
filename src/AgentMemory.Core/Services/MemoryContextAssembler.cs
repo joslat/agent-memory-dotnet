@@ -1004,8 +1004,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         IReadOnlyDictionary<string, string> personSubjects = new Dictionary<string, string>(StringComparer.Ordinal);
+        QuestionResolution? resolved = null;
         if (includeMemory && PersonDetailsOn(recallOpts))
-            (facts, personSubjects) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
+            (facts, personSubjects, resolved) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         // SPEECH-RELATION-RECALL: one hop from a recalled connection to the owner, by a relation the question names, to
@@ -1336,7 +1337,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // relationships), the lines about a namesake of the one the question asks about leave. Off by default: nothing read.
         if (includeMemory && recallOpts.NamesakeLineJudge)
             context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
-                recallOpts.NamesakeLineJudgeIdentity, scope, cancellationToken,
+                recallOpts.NamesakeLineJudgeIdentity, resolved, scope, cancellationToken,
                 Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         return context;

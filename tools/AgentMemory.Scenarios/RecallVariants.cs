@@ -67,12 +67,14 @@ internal static class RecallVariants
         new("judge-turns", o => o with { NamesakeLineJudgeTurns = true }),
         new("judge-identity", o => o with { NamesakeLineJudgeIdentity = true }),
         new("relationships-by-id", o => o with { RelationshipsByBoundIdentity = true }),
+        new("resolve-contested", o => o with { ResolveContestedNames = true }),
     ];
 
     /// <summary>The judge on and every switch off: what each variant is read against.</summary>
     internal static RecallOptions AllOff(RecallOptions arm) => arm with
     {
         NamesakeLineJudge = true, NamesakeLineJudgeTurns = false, NamesakeLineJudgeIdentity = false, RelationshipsByBoundIdentity = false,
+        ResolveContestedNames = false,
     };
 
     /// <summary>The options of one variant on an arm.</summary>

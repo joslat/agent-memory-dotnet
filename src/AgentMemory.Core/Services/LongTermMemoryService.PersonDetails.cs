@@ -46,6 +46,14 @@ internal sealed partial class LongTermMemoryService
         return _factRepo.GetRecalledItemEntitiesAsync(factIds, messageIds, resolved, cancellationToken);
     }
 
+    public Task<IReadOnlyList<PersonHolder>> GetPersonHoldersAsync(IReadOnlyList<string> holderIds, MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        var resolved = _isolationPolicy.ResolveReadScope(
+            scope, ownerId: null, nameof(GetPersonHoldersAsync), MemoryOperationAccess.Tenant);
+        return _factRepo.GetPersonHoldersAsync(holderIds, resolved, cancellationToken);
+    }
+
     public Task<IReadOnlyList<Fact>> GetPersonDetailsAsync(IReadOnlyList<string> personEntityIds,
         IReadOnlyCollection<string> excludeFactIds, int limit, MemoryScope? scope,
         CancellationToken cancellationToken = default)

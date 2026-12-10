@@ -444,6 +444,37 @@ public sealed class NamesakeLineJudgeTests
         Ids(context).Should().Equal("clinic", "kiosk");
     }
 
+    // R9-QUESTION-RESOLVE: whom recall resolved the question to, told to the reader.
+    [Fact]
+    public void The_instructions_gain_one_sentence_only_when_the_question_was_resolved()
+    {
+        NamesakeLineJudge.InstructionsFor(false, false).Should().Be(NamesakeLineJudge.Instructions);
+        NamesakeLineJudge.InstructionsFor(true, false).Should().Be(NamesakeLineJudge.IdentityInstructions);
+        NamesakeLineJudge.InstructionsFor(false, true).Should().Contain(NamesakeLineJudge.ResolvedSentence).And.Contain("Answer with JSON only:");
+        NamesakeLineJudge.InstructionsFor(true, true).Should().Contain(NamesakeLineJudge.ResolvedSentence).And.Contain("\"undecided\"");
+    }
+
+    [Fact]
+    public void A_resolved_question_tells_the_reader_whom_it_asks_about_and_marks_the_lines()
+    {
+        var pastor = new Entity { EntityId = "pastor", Name = "Pastor Daniel", Type = "PERSON", Confidence = 1, CreatedAtUtc = Now };
+        var context = new MemoryContext
+        {
+            SessionId = "s", AssembledAtUtc = Now, RelevantEntities = new() { Items = [pastor] }, RelevantFacts = new() { Items = [Clinic, Church, Kiosk] },
+        };
+        var words = NamesakeLineJudge.NameWords(Question, ["Pastor Daniel"]);
+        var lines = NamesakeLineJudge.Lines(context, words);
+
+        var marks = NamesakeLineJudge.Marks(lines, [Link("clinic", "mensah", "Daniel Mensah"), Link("church", "pastor", "Pastor Daniel")],
+            ["mensah"], new HashSet<string>(StringComparer.Ordinal) { "pastor" });
+
+        marks.Should().BeEquivalentTo(new Dictionary<int, string> { [1] = "a different person", [2] = "the one asked", [3] = "a different person" });
+        using var data = JsonDocument.Parse(NamesakeLineJudge.Data(Question, lines, new Dictionary<string, string>(), words, null,
+            [new NamesakeLineJudge.Asked("daniel", "Daniel Mensah (PERSON)")], marks));
+        data.RootElement.GetProperty("asked")[0].GetProperty("is").GetString().Should().Be("Daniel Mensah (PERSON)");
+        data.RootElement.GetProperty("lines")[1].GetProperty("store").GetString().Should().Be("the one asked");
+    }
+
     [Fact]
     public void At_most_forty_lines_are_shown()
     {

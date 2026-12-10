@@ -384,6 +384,18 @@ public sealed record RecallOptions
     public bool NamesakeLineJudgeIdentity { get; init; }
 
     /// <summary>
+    /// R9-QUESTION-RESOLVE: with person details on, a name the question says that two or more people hold ("Ana"), or that a
+    /// role title alone borders ("Auntie Ana"), is resolved to one of them when the question's own words single that one out:
+    /// a title that is one holder's other name ("Aunt Ana"), or a relation ("my sister Ana") that fits what exactly one
+    /// confirmed holder, or one group an open decision has not told apart, is known as. The chosen person's facts are added
+    /// to the recalled ones, and, with <see cref="NamesakeLineJudge"/>, the judge is told who the question means and which
+    /// other holders it rules out. When the evidence does not single out one confirmed person the name stays unresolved: no
+    /// guess, and recall is as without the option. In the v9 runs 25 of 75 failed answers asked about such a name. One more
+    /// read when a contested name is said; none otherwise. Off (default): nothing is read and nothing changes.
+    /// </summary>
+    public bool ResolveContestedNames { get; init; }
+
+    /// <summary>
     /// Gives the places IBP-1 frees back to the next entities (IBP-1b). The prompt shows each entity line once: entities
     /// that render alike (one thing stored as several, same name, type and description) fold into one line, and without
     /// this the folded places stay empty. On: the entity search asks for up to twice <see cref="MaxEntities"/> (at most 16

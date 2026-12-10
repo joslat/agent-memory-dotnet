@@ -19,7 +19,7 @@ internal sealed partial class MemoryContextAssembler
     /// play, or the latency budget is spent. Any failure, a reply it cannot read included, leaves the context unchanged.
     /// </summary>
     private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context, bool turns, bool identity,
-        MemoryScope? scope, CancellationToken cancellationToken, TimeSpan? remaining)
+        QuestionResolution? resolved, MemoryScope? scope, CancellationToken cancellationToken, TimeSpan? remaining)
     {
         if (_lineJudge is null)
         {
@@ -55,11 +55,19 @@ internal sealed partial class MemoryContextAssembler
                 sources = read.GroupBy(m => m.MessageId, StringComparer.Ordinal)
                     .ToDictionary(g => g.Key, g => g.First().Content, StringComparer.Ordinal);
             }
-            var labels = identity ? await LineIdentityAsync(lines, scope, token).ConfigureAwait(false) : null;
+            // R9-QUESTION-RESOLVE: whom recall resolved the question's contested names to, when it resolved any.
+            var resolution = resolved is { Chosen.Count: > 0 } ? resolved : null;
+            var links = identity || resolution is not null ? await LineLinksAsync(lines, scope, token).ConfigureAwait(false) : null;
+            var labels = identity && links is not null && NamesakeLineJudge.Labels(lines, links) is { Count: > 0 } found ? found : null;
+            if (labels is not null) Activity.Current?.SetTag("memory.recall.line_judge.identity_lines", labels.Count);
+            var marks = resolution is not null
+                ? NamesakeLineJudge.Marks(lines, links ?? [], [.. resolution.Chosen.Keys], resolution.Different) : null;
+            var asked = resolution?.Names.Where(r => r.Chosen is not null)
+                .Select(r => new NamesakeLineJudge.Asked(r.Name, Describe(resolution.Chosen[r.Chosen!]))).ToList();
             var reply = await TimedAsync("memory.recall.line_judge", () => _lineJudge.GetDecisionAsync(new IdentityAdjudicationRequest
             {
-                SystemInstructions = labels is { Count: > 0 } ? NamesakeLineJudge.IdentityInstructions : NamesakeLineJudge.Instructions,
-                DataJson = NamesakeLineJudge.Data(question, lines, sources, words, labels),
+                SystemInstructions = NamesakeLineJudge.InstructionsFor(labels is not null, asked is { Count: > 0 }),
+                DataJson = NamesakeLineJudge.Data(question, lines, sources, words, labels, asked, marks),
                 MaxOutputTokens = NamesakeLineJudge.OutputTokens,
                 VerdictReply = true,
             }, token)).ConfigureAwait(false);
@@ -79,11 +87,16 @@ internal sealed partial class MemoryContextAssembler
         }
     }
 
+    /// <summary>R9-QUESTION-RESOLVE: "Ana Ruiz (PERSON), known as: sister".</summary>
+    private static string Describe(PersonHolder holder) => holder.KnownAs.Count == 0
+        ? $"{holder.Entity.Name} ({holder.Entity.Type})"
+        : $"{holder.Entity.Name} ({holder.Entity.Type}), known as: {string.Join("; ", holder.KnownAs.Take(2))}";
+
     /// <summary>
-    /// R9-JUDGE-IDENTITY: what identity recorded about the judged fact and turn lines; null when none is placed, and when the
-    /// read fails (the judge then asks as without the option).
+    /// R9-JUDGE-IDENTITY, R9-QUESTION-RESOLVE: whom identity places the judged fact and turn lines with; null when there
+    /// are none, and when the read fails (the judge then reads the lines' text only).
     /// </summary>
-    private async Task<IReadOnlyDictionary<int, NamesakeLineJudge.LineIdentity>?> LineIdentityAsync(
+    private async Task<IReadOnlyList<RecalledItemEntity>?> LineLinksAsync(
         IReadOnlyList<NamesakeLineJudge.Line> lines, MemoryScope? scope, CancellationToken token)
     {
         var facts = lines.Where(l => l.Kind == NamesakeLineJudge.LineKind.Fact).Select(l => l.Key).ToList();
@@ -91,11 +104,8 @@ internal sealed partial class MemoryContextAssembler
         if (facts.Count + turns.Count == 0) return null;
         try
         {
-            var links = await TimedAsync("memory.recall.line_judge.identity",
+            return await TimedAsync("memory.recall.line_judge.identity",
                 () => _longTerm.GetRecalledItemEntitiesAsync(facts, turns, scope, token)).ConfigureAwait(false);
-            var labels = NamesakeLineJudge.Labels(lines, links);
-            Activity.Current?.SetTag("memory.recall.line_judge.identity_lines", labels.Count);
-            return labels.Count == 0 ? null : labels;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

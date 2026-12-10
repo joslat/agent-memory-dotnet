@@ -77,6 +77,46 @@ internal static class NamesakeLineJudge
         + (Instructions.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n") + "Answer with JSON only:",
         StringComparison.Ordinal);
 
+    /// <summary>R9-QUESTION-RESOLVE: what the instructions add when recall resolved whom the question asks about.</summary>
+    internal const string ResolvedSentence =
+        "The data may also say whom the question asks about (\"asked\"), as the memory system resolved it, and mark a line"
+        + " \"store\": \"the one asked\" or \"a different person\". Count a line marked \"a different person\" as different"
+        + " unless its own words show it is the one asked; never count a line marked \"the one asked\" as different.";
+
+    /// <summary>The instructions for one call: with what identity records mean when a line carries one, and with
+    /// <see cref="ResolvedSentence"/> when recall resolved whom the question asks about.</summary>
+    internal static string InstructionsFor(bool identity, bool resolved)
+    {
+        var text = identity ? IdentityInstructions : Instructions;
+        if (!resolved) return text;
+        var nl = Instructions.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        return text.Replace("Answer with JSON only:", ResolvedSentence + nl + "Answer with JSON only:", StringComparison.Ordinal);
+    }
+
+    /// <summary>R9-QUESTION-RESOLVE: one name the question says and whom recall resolved it to.</summary>
+    internal sealed record Asked(string Name, string Is);
+
+    /// <summary>
+    /// R9-QUESTION-RESOLVE: each line's mark (1-based): "the one asked" for the chosen person's entity line and a line bound
+    /// or linked to them; "a different person" for a line about only holders the question's relation rules out.
+    /// </summary>
+    internal static IReadOnlyDictionary<int, string> Marks(IReadOnlyList<Line> lines, IReadOnlyList<RecalledItemEntity> links,
+        IReadOnlyCollection<string> chosen, IReadOnlySet<string> different)
+    {
+        var byItem = links.GroupBy(l => l.ItemId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(l => l.Entity.EntityId).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        var marks = new Dictionary<int, string>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var about = lines[i].Kind == LineKind.Entity ? new HashSet<string>(StringComparer.Ordinal) { lines[i].Key }
+                : lines[i].Kind is LineKind.Fact or LineKind.Turn && byItem.TryGetValue(lines[i].Key, out var linked) ? linked : null;
+            if (about is null || about.Count == 0) continue;
+            if (about.Any(id => chosen.Contains(id))) marks[i + 1] = "the one asked";
+            else if (about.All(different.Contains)) marks[i + 1] = "a different person";
+        }
+        return marks;
+    }
+
     /// <summary>R9-JUDGE-IDENTITY: what identity recorded about one line: who it is about, and who is undecided with them.</summary>
     internal sealed record LineIdentity(IReadOnlyList<string> About, IReadOnlyList<string> Undecided);
 
@@ -233,23 +273,28 @@ internal static class NamesakeLineJudge
 
     /// <summary>The reader's data: the question and the numbered lines, each with the sentence it was said in.</summary>
     internal static string Data(string question, IReadOnlyList<Line> lines, IReadOnlyDictionary<string, string> messages,
-        IReadOnlySet<string> words, IReadOnlyDictionary<int, LineIdentity>? identity = null)
+        IReadOnlySet<string> words, IReadOnlyDictionary<int, LineIdentity>? identity = null, IReadOnlyList<Asked>? asked = null,
+        IReadOnlyDictionary<int, string>? marks = null)
     {
-        if (identity is { Count: > 0 })
+        if (identity is { Count: > 0 } || asked is { Count: > 0 } || marks is { Count: > 0 })
         {
             var labelled = lines.Select((line, i) =>
             {
                 var item = new Dictionary<string, object> { ["n"] = i + 1, ["line"] = line.Kind == LineKind.Turn ? line.Text : Cap(line.Text) };
                 var said = Said(line.SourceMessageIds.Where(messages.ContainsKey).Select(id => messages[id]), words);
                 if (said.Length > 0 && Norm(said) != Norm(line.Text)) item["said"] = said;
-                if (identity.TryGetValue(i + 1, out var record))
+                if (identity is not null && identity.TryGetValue(i + 1, out var record))
                 {
                     item["about"] = record.About;
                     if (record.Undecided.Count > 0) item["undecided"] = record.Undecided;
                 }
+                if (marks is not null && marks.TryGetValue(i + 1, out var mark)) item["store"] = mark;
                 return item;
-            });
-            return JsonSerializer.Serialize(new { question = question.Trim(), lines = labelled });
+            }).ToList();
+            var data = new Dictionary<string, object> { ["question"] = question.Trim() };
+            if (asked is { Count: > 0 }) data["asked"] = asked.Select(a => new Dictionary<string, string> { ["name"] = a.Name, ["is"] = a.Is }).ToList();
+            data["lines"] = labelled;
+            return JsonSerializer.Serialize(data);
         }
         var items = lines.Select((line, i) =>
         {

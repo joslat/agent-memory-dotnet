@@ -8,6 +8,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace AgentMemory.Tests.Unit.Services;
 
@@ -243,6 +244,49 @@ public sealed class LookAheadAssemblerTests
         await AskAsync("What do I know about Alex Kim?", RecallOptions.Default with { PersonDetails = true });
         await _longTerm.Received(1).GetPersonNamesPageAsync(1000, Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
         await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
+    }
+
+    // R9-QUESTION-RESOLVE: a name two people hold, resolved by the question's relation, only with the option.
+    private void Holders(params PersonHolder[] holders) =>
+        _longTerm.GetPersonHoldersAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<PersonHolder>>(holders));
+
+    private static PersonHolder Holder(string id, params string[] knownAs) => new()
+    {
+        Entity = new Entity { EntityId = id, Name = "Ana " + id, Type = "PERSON", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch },
+        Confirmed = true, KnownAs = knownAs,
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_name_two_people_hold_is_resolved_by_the_questions_relation_only_with_the_option(bool on)
+    {
+        People(Person("ruiz", "Ana"), Person("gomez", "Ana"));
+        Holders(Holder("ruiz", "is the user's sister"), Holder("gomez", "is the user's colleague"));
+        _personDetails = [Monitoring];
+
+        var context = await AskAsync("Where does my sister Ana live?", RecallOptions.Default with { PersonDetails = true, ResolveContestedNames = on });
+
+        await _longTerm.Received(on ? 1 : 0).GetPersonHoldersAsync(
+            Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "gomez", "ruiz" })), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        await _longTerm.Received(on ? 1 : 0).GetNamedPersonDetailsAsync(Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "ruiz" })),
+            Arg.Any<IReadOnlyCollection<string>>(), 8, Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        context.RelevantFacts.Items.Select(f => f.FactId).Contains("monitoring").Should().Be(on);
+    }
+
+    [Fact]
+    public async Task A_failed_holder_read_leaves_recall_as_without_the_option()
+    {
+        People(Person("ruiz", "Ana"), Person("gomez", "Ana"));
+        _longTerm.GetPersonHoldersAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("store down"));
+        _personDetails = [Monitoring];
+
+        var context = await AskAsync("Where does my sister Ana live?", RecallOptions.Default with { PersonDetails = true, ResolveContestedNames = true });
+
+        await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
+        context.RelevantFacts.Items.Select(f => f.FactId).Should().NotContain("monitoring");
     }
 
     [Fact]

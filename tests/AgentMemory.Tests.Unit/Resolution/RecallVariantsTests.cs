@@ -30,15 +30,15 @@ public sealed class RecallVariantsTests
     [Fact]
     public void A_variant_turns_the_judge_on_its_switches_on_and_the_others_off_whatever_the_arm_had()
     {
-        var arm = new RecallOptions { MaxRelationships = 5, NamesakeLineJudgeIdentity = true, RelationshipsByBoundIdentity = true };
+        var arm = new RecallOptions { MaxRelationships = 5, NamesakeLineJudgeIdentity = true, RelationshipsByBoundIdentity = true, ResolveContestedNames = true };
 
         var allOff = RecallVariants.Options(new("all-off", 1, []))(arm);
         var turns = RecallVariants.Options(new("judge-turns", 1, ["judge-turns"]))(arm);
         var all = RecallVariants.Options(RecallVariants.All().Last())(arm);
 
-        allOff.Should().Be(arm with { NamesakeLineJudge = true, NamesakeLineJudgeIdentity = false, RelationshipsByBoundIdentity = false });
+        allOff.Should().Be(arm with { NamesakeLineJudge = true, NamesakeLineJudgeIdentity = false, RelationshipsByBoundIdentity = false, ResolveContestedNames = false });
         turns.Should().Be(allOff with { NamesakeLineJudgeTurns = true });
-        all.Should().Be(allOff with { NamesakeLineJudgeTurns = true, NamesakeLineJudgeIdentity = true, RelationshipsByBoundIdentity = true });
+        all.Should().Be(allOff with { NamesakeLineJudgeTurns = true, NamesakeLineJudgeIdentity = true, RelationshipsByBoundIdentity = true, ResolveContestedNames = true });
     }
 
     [Fact]

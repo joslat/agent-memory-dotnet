@@ -36,6 +36,7 @@ using Testcontainers.Neo4j;
 //   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
 //   ... --ask-variants: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
 //       switches, the answer judge on (R9-ASK-ONLY); reported as variants, each prompt scored like the run's own
+//   ... --recall-resolve-contested: recall resolves a name two people hold by the question's relation or title (R9-QUESTION-RESOLVE)
 //   ... --paired-line-judge: each question also recalled twice on the same store, the line judge off and on, scored alike
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
@@ -106,6 +107,9 @@ if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
 if (args.Contains("--recall-line-judge-turns")) Arms.LineJudgeTurns = true;
 if (args.Contains("--recall-relationships-by-id")) Arms.RelationshipsById = true;
 if (args.Contains("--recall-line-judge-identity")) Arms.LineJudgeIdentity = true;
+if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;
+if (Arms.ResolveContested)
+    Console.WriteLine("R9-QUESTION-RESOLVE: recall resolves contested names by the question's own words (--recall-resolve-contested).");
 if (Arms.LineJudgeIdentity)
     Console.WriteLine("R9-JUDGE-IDENTITY: the line judge sees identity's records on its lines (--recall-line-judge-identity; nothing without --recall-line-judge).");
 if (Arms.RelationshipsById)

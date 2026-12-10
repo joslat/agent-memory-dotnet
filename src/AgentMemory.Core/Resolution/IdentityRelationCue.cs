@@ -203,6 +203,13 @@ internal static class IdentityRelationCue
         ["mother"] = "parent", ["father"] = "parent",
     };
 
+    /// <summary>R9-QUESTION-RESOLVE: the relation one listed word names ("auntie" gives "aunt"), or null.</summary>
+    internal static string? Relation(string word) => Words.TryGetValue(word, out var relation) ? relation : null;
+
+    /// <summary>R9-QUESTION-RESOLVE: whether what a holder is known as fits what the question says (one compatible pair).</summary>
+    internal static bool Fits(IReadOnlySet<string> asked, IReadOnlySet<string> known) =>
+        asked.Any(said => known.Any(was => Compatible(said, was)));
+
     private static bool Compatible(string a, string b) =>
         a == b || Broader.GetValueOrDefault(a) == b || Broader.GetValueOrDefault(b) == a;
 }

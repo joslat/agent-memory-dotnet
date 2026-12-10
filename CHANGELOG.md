@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recall resolves a contested name by the question's own words** (R9-QUESTION-RESOLVE, opt-in:
+  `RecallOptions.ResolveContestedNames`). Person details named someone only by a name one person holds, so "my sister
+  Ana" with two Anas, an undecided pair or "Auntie Ana" resolved nobody and recall fell back to similar text, the
+  namesake case; in the v9 runs 25 of 75 failed answers asked about such a name. On, the holders are read (one bounded read,
+  `ILongTermMemoryService.GetPersonHoldersAsync`, new record `PersonHolder`) and the name is resolved when a title is one
+  holder's other name or the question's relation fits what exactly one confirmed holder, or one undecided pair, is known
+  as; the chosen person's facts are added after today's under their own allowance, and with the answer judge on the judge
+  is told who is meant ("asked") and each line is marked "the one asked" or "a different person". No elimination and no
+  guess: anything else leaves the name unresolved, and a failed read leaves recall as without the option. Codes
+  `question_resolved_by_alias`, `_by_relation`, `question_unresolved_*` on the recall span. The design's recent-turns leg
+  is not built. Scenario flag `--recall-resolve-contested`.
+- **Scenario tool: ask a finished store again under every recall variant** (R9-ASK-ONLY, `--ask-variants`). Each identity
+  arm's store is asked every question again under all off (the answer judge on), every subset of the wave-59 recall
+  switches once, and all off, each alone and all a second time, through the prompt path; each prompt is scored as the
+  run's own are (no answer calls) and written to the report as `variants`.
+
 - **The answer judge sees identity's records** (R9-JUDGE-IDENTITY, opt-in: `RecallOptions.NamesakeLineJudgeIdentity`,
   with `NamesakeLineJudge`). The judge read text only, though in the v9 runs 40% of the namesake facts it left in sat on
   lines identity had already placed. On, each judged fact (and turn) identity has placed carries "about" (who, and what
