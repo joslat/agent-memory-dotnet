@@ -179,7 +179,7 @@ internal static class EntityQueries
                 WHERE e.identity_observation_key IS NOT NULL AND o.identity_observation_key = e.identity_observation_key
                   AND o.owner_scope = 'owned:' + e.owner_id AND t.id <> e.id AND NOT EXISTS { (o)-[:POSSIBLE_SAME_AS]->() } }
             RETURN e
-            ORDER BY coalesce(e.mention_count, 1) DESC, e.id
+            ORDER BY coalesce(e.mention_count, 1) DESC, toLower(e.name), e.type, e.created_at, e.id
             LIMIT $limit";
 
     /// <summary>

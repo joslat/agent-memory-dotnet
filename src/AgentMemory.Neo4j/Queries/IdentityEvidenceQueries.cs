@@ -57,7 +57,7 @@ internal static class IdentityEvidenceQueries
             WITH e, size([term IN $namePatterns WHERE e.name =~ term]) AS inName,
                  size([term IN $namePatterns WHERE coalesce(e.description, '') =~ term]) AS inDescription
             WHERE (inName > 0 OR inDescription > 0) AND {{Typed}}
-            WITH e, 2 * inName + inDescription AS score ORDER BY score DESC, size(e.name), e.id LIMIT $limit
+            WITH e, 2 * inName + inDescription AS score ORDER BY score DESC, size(e.name), toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
             RETURN collect({id: e.id, score: toFloat(score)}) AS scanned
         }
         RETURN size(hits) AS pool, pooled, scanned
@@ -71,7 +71,7 @@ internal static class IdentityEvidenceQueries
             UNWIND CASE WHEN size(pooled) < $limit AND size(hits) >= $poolLimit THEN [true] ELSE [] END AS crowded
             MATCH (e:Entity) WHERE {{OwnScope(owned, shared)}}
               AND e.embedding IS NOT NULL AND size(e.embedding) = size($embedding) AND {{Typed}}
-            WITH e, vector.similarity.cosine(e.embedding, $embedding) AS score ORDER BY score DESC, e.id LIMIT $limit
+            WITH e, vector.similarity.cosine(e.embedding, $embedding) AS score ORDER BY score DESC, toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
             RETURN collect({id: e.id, score: score}) AS scanned
         }
         RETURN size(hits) AS pool, pooled, scanned
@@ -84,7 +84,7 @@ internal static class IdentityEvidenceQueries
             UNWIND hits AS hit
             WITH hit.node AS e, hit.score AS score
             WHERE {{Visible}} AND {{Typed}}
-            WITH e, score ORDER BY score DESC, e.id LIMIT $limit
+            WITH e, score ORDER BY score DESC, toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
             RETURN collect({id: e.id, score: score}) AS pooled
         }
         """;
@@ -109,7 +109,7 @@ internal static class IdentityEvidenceQueries
         WITH DISTINCT coalesce(target, o) AS e
         WHERE
         """ + Visible + " AND " + Typed + """
-        RETURN e.id AS id, 1.0 AS score ORDER BY id LIMIT $limit
+        RETURN e.id AS id, 1.0 AS score ORDER BY toLower(e.name), e.type, e.created_at, id LIMIT $limit
         """;
 
     // ER-REFUSE-TO-ASK: the entities a writer's turned-away reference named, by id (entity_id's index). The named entity must itself
@@ -128,7 +128,7 @@ internal static class IdentityEvidenceQueries
         WITH DISTINCT coalesce(target, o) AS e
         WHERE
         """ + Visible + " AND " + Typed + """
-        RETURN e.id AS id, 1.0 AS score ORDER BY id LIMIT $limit
+        RETURN e.id AS id, 1.0 AS score ORDER BY toLower(e.name), e.type, e.created_at, id LIMIT $limit
         """;
 
     /// <summary><see cref="Visible"/> for the entity a query offered, before it is resolved.</summary>
@@ -137,12 +137,12 @@ internal static class IdentityEvidenceQueries
     internal const string Hydrate = """
         MATCH (e:Entity) WHERE e.id IN $ids AND
         """ + Visible + " AND " + Typed + """
-        WITH e ORDER BY e.id LIMIT $limit
+        WITH e ORDER BY toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
         CALL {
             WITH e
             OPTIONAL MATCH (e)-[:HAS_IDENTITY_EVIDENCE]->(a:IdentityEvidenceAssertion)
             WHERE a.owner_scope IN $evidenceScopes
-            WITH a ORDER BY a.id LIMIT $evidenceLimit
+            WITH a ORDER BY a.assertion_kind, a.namespace, a.surface, a.created_at, a.id LIMIT $evidenceLimit
             RETURN collect(a {.*}) AS evidence
         }
         // IDENTITY-NAMESAKE-WRITER-MERGE: the candidate's own live facts, bound to it or linked to it, newest first and
@@ -161,7 +161,7 @@ internal static class IdentityEvidenceQueries
                     (($ownerId IS NULL AND f.owner_id IS NULL) OR ($ownerId IS NOT NULL AND (f.owner_id = $ownerId OR ($includeShared AND f.owner_id IS NULL))))
                 RETURN f
             }
-            WITH f ORDER BY f.created_at DESC, f.id LIMIT 16
+            WITH f ORDER BY f.created_at DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id LIMIT 16
             RETURN collect({subject: left(coalesce(f.subject, ''), 256), predicate: left(coalesce(f.predicate, ''), 256),
                 object: left(coalesce(f.object, ''), 256)}) AS known
         }
@@ -176,7 +176,7 @@ internal static class IdentityEvidenceQueries
             WHERE m.invalidated_at IS NULL AND m.content IS NOT NULL AND (
                 ($ownerId IS NULL AND c.user_id IS NULL) OR
                 ($ownerId IS NOT NULL AND (c.user_id = $ownerId OR ($includeShared AND c.user_id IS NULL))))
-            WITH m ORDER BY m.id
+            WITH m ORDER BY m.timestamp, m.id
             RETURN collect(left(m.content, 1024)) AS texts
         }
         // ER-ADJUDICATOR-BOUND-SOURCES: a confirmed mention adds no source to its target, so the turns its bound facts were
@@ -186,7 +186,7 @@ internal static class IdentityEvidenceQueries
             WITH e
             OPTIONAL MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(e)
             WHERE f.invalidated_at IS NULL AND b.owner_scope IN $evidenceScopes
-            WITH b ORDER BY b.created_at DESC, b.id
+            WITH b ORDER BY b.created_at DESC, b.identity_observed_surface, b.id
             WITH collect(coalesce(b.identity_source_ids, [])) AS lists
             WITH reduce(ids = [], list IN lists | ids + [id IN list WHERE id IS NOT NULL AND NOT id IN ids]) AS ids
             RETURN ids[..4] AS boundSources
@@ -209,7 +209,7 @@ internal static class IdentityEvidenceQueries
         WHERE m.invalidated_at IS NULL AND m.content IS NOT NULL AND (
             ($ownerId IS NULL AND c.user_id IS NULL) OR
             ($ownerId IS NOT NULL AND (c.user_id = $ownerId OR ($includeShared AND c.user_id IS NULL))))
-        WITH m ORDER BY m.id LIMIT $limit
+        WITH m ORDER BY m.timestamp, m.id LIMIT $limit
         RETURN m.id AS id, m.content AS content
         """;
 

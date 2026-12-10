@@ -62,8 +62,9 @@ internal sealed class DateGroundingProjectionFeature(IMessageRepository? message
         if (dates.Count < 2) return;
 
         var ordered = state.Facts
+            // R9-DETERMINISTIC-ORDER: OrderBy is stable, so facts of one date (the undated ones too) keep their retrieval
+            // rank; a tie broken by the fact's id, which a run makes up, put them in another order in each run.
             .OrderBy(fact => dates.TryGetValue(fact.FactId, out var date) ? date : DateTimeOffset.MaxValue)
-            .ThenBy(fact => fact.FactId, StringComparer.Ordinal)
             .Select(fact => fact.FactId)
             .ToList();
 

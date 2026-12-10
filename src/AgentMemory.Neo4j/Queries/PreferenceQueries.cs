@@ -76,7 +76,7 @@ internal static class PreferenceQueries
             // RVW-REST-STORAGE (the review's storage-5): a preference's text is `preference`; `preference_text`, which no
             // preference has, made this always empty.
             + " AND any(n IN $names WHERE toLower(p.preference) CONTAINS n)"
-            + " RETURN p ORDER BY p.created_at, p.id LIMIT $limit";
+            + " RETURN p ORDER BY p.created_at, toLower(p.preference), p.category, p.id LIMIT $limit";
     }
 
     public static string GetByCategory(bool hasOwnerFilter, bool includeShared)

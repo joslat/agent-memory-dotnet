@@ -164,11 +164,11 @@ internal static class PersonDetailQueries
           AND ((f.owner_id IS NULL AND b.owner_id IS NULL AND d.owner_id IS NULL) OR
                (f.owner_id=b.owner_id AND f.owner_id=d.owner_id))
           AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
-        WITH personRank, f ORDER BY personRank, f.created_at DESC, f.id
+        WITH personRank, f ORDER BY personRank, f.created_at DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id
         WITH personRank, collect(DISTINCT f)[..$limit] AS bound
         UNWIND range(0,size(bound)-1) AS turn
         WITH bound[turn] AS f, min(turn*3+personRank) AS rank
-        ORDER BY rank, f.id LIMIT $limit
+        ORDER BY rank, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id LIMIT $limit
         """;
 
     /// <summary>

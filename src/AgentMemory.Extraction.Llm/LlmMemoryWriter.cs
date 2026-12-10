@@ -435,7 +435,8 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
             if (preference.InvalidatedAtUtc is null) similar.Add((score, MemoryWriterOps.Stored.Of(preference)));
         foreach (var (entity, score) in await entities.SearchByVectorAsync(vector, limit, 0.0, scope, cancellationToken).ConfigureAwait(false))
             similar.Add((score, OfEntity(entity)));
-        var byMeaning = similar.OrderByDescending(s => s.Score).Select(s => s.Item).DistinctBy(item => item.Id).Take(limit).ToList();
+        // R9-DETERMINISTIC-ORDER: equal scores are ordered by kind and text, never by a made-up id.
+        var byMeaning = similar.OrderByDescending(s => s.Score).ThenBy(s => s.Item.Letter).ThenBy(s => s.Item.Text, StringComparer.Ordinal).Select(s => s.Item).DistinctBy(item => item.Id).Take(limit).ToList();
 
         // 4. The live connections of the people found by meaning, not by their exact name ("Simone and I got married" finds
         // "Simone Gagné"): without them a wedding could not end "Owen -[ENGAGED_TO]-> Simone Gagné" (the scenario suite, H6).

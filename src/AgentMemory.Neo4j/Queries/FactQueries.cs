@@ -139,7 +139,7 @@ internal static class FactQueries
             WHERE f.predicate_key IN $predicateKeys
               AND f.invalidated_at IS NULL{derived}{owner}
             RETURN f
-            ORDER BY {priority}f.confidence DESC, f.id ASC
+            ORDER BY {priority}f.confidence DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id ASC
             LIMIT $limit";
     }
 
@@ -307,7 +307,7 @@ internal static class FactQueries
                             : " AND f.owner_id = $ownerId";
         return "MATCH (f:Fact) WHERE f.invalidated_at IS NULL AND f.merged_into IS NULL" + owner
             + " AND any(n IN $names WHERE toLower(f.subject) CONTAINS n OR toLower(f.predicate) CONTAINS n OR toLower(f.object) CONTAINS n)"
-            + " RETURN f ORDER BY f.created_at, f.id LIMIT $limit";
+            + " RETURN f ORDER BY f.created_at, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id LIMIT $limit";
     }
 
     /// <summary>K-4 (38.2). <see cref="GetBySubject"/>'s shape on the object side.</summary>

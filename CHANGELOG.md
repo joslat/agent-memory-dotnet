@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **One order for memories that tie** (R9-DETERMINISTIC-ORDER). Memories written in one turn share one creation time,
+  and the reads that show stored memories to the memory writer, to identity's judge and to recall broke that tie by the
+  memory's id, which each run makes up. Two runs given the same model replies then showed the model the same memories in
+  another order (E1 and E2 swapped), and a recorded run could not be replayed past its first turns. Ties are now broken by
+  what a memory says: a fact's subject, predicate and object; a preference's text; an entity's name, type and creation
+  time; a connection's two names and kind; a message's time. The id decides only between two that say the same. The writer
+  orders memories equally close in meaning by kind and text, recall's connections of a person by what the facts say, and
+  the date grounding keeps the retrieval rank of facts of one date instead of reordering them by id. Paging and export
+  reads keep their id order, which they need as a unique key. Not behind a switch: which of two tied memories came first
+  was chance before, and is now the same in every run.
+
 - **Scenario tool: replay a stored run's recorded model replies** (R9-REPLAY). `--replay-from <run dir>[;<run dir>...]`
   serves the replies those runs recorded (their `inference-http.jsonl`) for byte-identical requests, before the pace and
   the cost reservation, so a run can be repeated without paying for what was already asked. `--replay-misses fail` (the

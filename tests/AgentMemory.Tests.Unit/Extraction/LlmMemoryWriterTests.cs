@@ -294,6 +294,31 @@ public sealed class LlmMemoryWriterTests
 
     private static string[] Stored(string context) => context.Split("STORED (live, most relevant):\n")[1].Split('\n');
 
+    /// <summary>
+    /// R9-DETERMINISTIC-ORDER: stored memories found equally close in meaning were shown in the order the store returned
+    /// them, which followed ids a run makes up; two runs given the same replies showed the writer E1 and E2 swapped, and a
+    /// recorded run could not be replayed. Equal scores are now shown by kind and text, whatever order the store gives.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Stored_memories_equally_close_in_meaning_are_shown_in_one_order_whatever_the_store_returns(bool reversed)
+    {
+        (Entity, double)[] found =
+        [
+            (new Entity { EntityId = "e-9", Name = "Ana Ruiz", Type = "PERSON", Confidence = 1, CreatedAtUtc = Now }, 0.8),
+            (new Entity { EntityId = "e-1", Name = "Ana Gómez", Type = "PERSON", Confidence = 1, CreatedAtUtc = Now }, 0.8),
+        ];
+        _entities.SearchByVectorAsync(default!, default, default, default, default)
+            .ReturnsForAnyArgs(reversed ? [found[1], found[0]] : found);
+
+        await Writer().WriteAsync(Turn("Ana is coming to dinner.", MemoryScope.For("lukas")));
+
+        var shown = Stored(_asked.Single().User);
+        shown[0].Should().Be("E1: Ana Gómez (PERSON)");
+        shown[1].Should().Be("E2: Ana Ruiz (PERSON)");
+    }
+
     private static Entity Cafe(string id, string source) => new()
     {
         EntityId = id, Name = "Café Lumen", Type = "LOCATION", SourceMessageIds = [source], Confidence = 1, CreatedAtUtc = Now,
