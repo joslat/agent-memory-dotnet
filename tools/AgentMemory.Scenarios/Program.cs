@@ -31,6 +31,7 @@ using Testcontainers.Neo4j;
 //   ... --identity-kinds-sessions <n>: the first n sessions only and the key's mentions in them (a trial; not comparable)
 //   ... --paired-namesake-filter: each question also recalled twice on the same store, NamesakeFilter off and on, scored alike
 //   ... --recall-line-judge: the identity arms' recall leaves out the lines the reader lists as a namesake's (RECALL-LINE-JUDGE)
+//   ... --recall-line-judge-turns: with --recall-line-judge, the judge also reads the recalled turns (R9-JUDGE-TURNS)
 //   ... --paired-line-judge: each question also recalled twice on the same store, the line judge off and on, scored alike
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
@@ -98,6 +99,9 @@ var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
 // the one the question asks about; --paired-line-judge also recalls every question twice on the same store, judge off and
 // on, rendered alike (profile lines included) and scored for needs and namesake mentions.
 if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
+if (args.Contains("--recall-line-judge-turns")) Arms.LineJudgeTurns = true;
+if (Arms.LineJudgeTurns)
+    Console.WriteLine("R9-JUDGE-TURNS: the line judge also reads the recalled turns (--recall-line-judge-turns; nothing without --recall-line-judge).");
 if (Arms.LineJudge)
     Console.WriteLine("RECALL-LINE-JUDGE: recall asks the identity reader to leave out a namesake's lines (--recall-line-judge).");
 var pairedLineJudge = args.Contains("--paired-line-judge");

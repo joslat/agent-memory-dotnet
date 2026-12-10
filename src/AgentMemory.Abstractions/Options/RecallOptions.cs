@@ -354,6 +354,15 @@ public sealed record RecallOptions
     public bool NamesakeLineJudge { get; init; }
 
     /// <summary>
+    /// R9-JUDGE-TURNS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled conversation turns
+    /// (<c>RelevantMessages</c>) that say a name in play, each as the sentences that say it (at most two, at most 12 turns
+    /// beside the 40 lines), and a turn it lists as about a different one leaves the context too. In the stored runs of the
+    /// v9 exam, 28% of the namesake facts the judge left in reached the answer on recalled turns and other lines it was not
+    /// shown. Off (default): turns are not shown and the judge asks exactly what it asked before. Nothing with the judge off.
+    /// </summary>
+    public bool NamesakeLineJudgeTurns { get; init; }
+
+    /// <summary>
     /// Gives the places IBP-1 frees back to the next entities (IBP-1b). The prompt shows each entity line once: entities
     /// that render alike (one thing stored as several, same name, type and description) fold into one line, and without
     /// this the folded places stay empty. On: the entity search asks for up to twice <see cref="MaxEntities"/> (at most 16

@@ -68,6 +68,9 @@ internal static class Arms
     /// </summary>
     public static bool LineJudge { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudge;
 
+    /// <summary>R9-JUDGE-TURNS: the judge also reads the recalled turns (<c>--recall-line-judge-turns</c>; the library's default, off).</summary>
+    public static bool LineJudgeTurns { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgeTurns;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -84,7 +87,7 @@ internal static class Arms
         // extracted from. Four turns, as the option documents; the frozen gold reaches 12 of 13 same-session follow-ups at 3.
         options.Extraction.ExtractionContextTurns = 4;
         // REV4-1: recall for people is opt-in; the identity arms measure it.
-        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge } };
+        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns } };
     }
 
     public static readonly IReadOnlyList<GraphArm> Graph =

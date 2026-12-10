@@ -23,12 +23,15 @@ internal static class NamesakeLineJudge
     /// <summary>At most this many lines are shown to the reader, in prompt order.</summary>
     internal const int MaxLines = 40;
 
+    /// <summary>R9-JUDGE-TURNS: at most this many recalled turns are shown, after the lines and beside them.</summary>
+    internal const int MaxTurnLines = 12;
+
     /// <summary>The reply's output cap: the reader reasons first, and a small cap returns an empty answer.</summary>
     internal const int OutputTokens = 3000;
 
     private const int MaxSaid = 300;
 
-    internal enum LineKind { Profile, Entity, Fact, Relationship }
+    internal enum LineKind { Profile, Entity, Fact, Relationship, Turn }
 
     /// <summary>One recalled line: what kind it is, its key in the context (an id, or the profile line's index), its
     /// text as the prompt shows it, and the messages it was said in.</summary>
@@ -131,9 +134,11 @@ internal static class NamesakeLineJudge
 
     /// <summary>
     /// The recalled lines that say a name word in play, in the order the prompt shows them, at most <see cref="MaxLines"/>:
-    /// the profile block's lines, the entities, every fact section (each fact once), the relationships.
+    /// the profile block's lines, the entities, every fact section (each fact once), the relationships. With
+    /// <paramref name="turns"/> (R9-JUDGE-TURNS), then the recalled turns that say one, each as the sentences that say it,
+    /// at most <see cref="MaxTurnLines"/>.
     /// </summary>
-    internal static IReadOnlyList<Line> Lines(MemoryContext context, IReadOnlySet<string> words)
+    internal static IReadOnlyList<Line> Lines(MemoryContext context, IReadOnlySet<string> words, bool turns = false)
     {
         var lines = new List<Line>();
         if (words.Count == 0) return lines;
@@ -158,6 +163,18 @@ internal static class NamesakeLineJudge
                 Add(new(LineKind.Fact, f.FactId, FactText(f), f.SourceMessageIds));
         foreach (var r in context.RelevantRelationships.Items)
             Add(new(LineKind.Relationship, r.Relationship.RelationshipId, SharedKnowledge.Describe(r), []));
+        if (turns)
+        {
+            var shown = 0;
+            foreach (var m in context.RelevantMessages.Items)
+            {
+                if (shown == MaxTurnLines) break;
+                var said = Said([m.Content], words);
+                if (said.Length == 0) continue;
+                lines.Add(new(LineKind.Turn, m.MessageId, said, []));
+                shown++;
+            }
+        }
         return lines;
     }
 
@@ -185,7 +202,7 @@ internal static class NamesakeLineJudge
             var said = Said(line.SourceMessageIds.Where(messages.ContainsKey).Select(id => messages[id]), words);
             return said.Length > 0 && Norm(said) != Norm(line.Text)
                 ? (object)new { n = i + 1, line = Cap(line.Text), said }
-                : new { n = i + 1, line = Cap(line.Text) };
+                : new { n = i + 1, line = line.Kind == LineKind.Turn ? line.Text : Cap(line.Text) };
         });
         return JsonSerializer.Serialize(new { question = question.Trim(), lines = items });
     }
@@ -234,6 +251,7 @@ internal static class NamesakeLineJudge
         var entities = Keys(LineKind.Entity);
         var facts = Keys(LineKind.Fact);
         var relationships = Keys(LineKind.Relationship);
+        var turns = Keys(LineKind.Turn);
 
         MemoryContextSection<Fact> Facts(MemoryContextSection<Fact> section) =>
             facts.Count == 0 || !section.Items.Any(f => facts.Contains(f.FactId))
@@ -261,6 +279,8 @@ internal static class NamesakeLineJudge
                 {
                     Items = context.RelevantRelationships.Items.Where(r => !relationships.Contains(r.Relationship.RelationshipId)).ToList(),
                 },
+            RelevantMessages = turns.Count == 0 ? context.RelevantMessages
+                : context.RelevantMessages with { Items = context.RelevantMessages.Items.Where(m => !turns.Contains(m.MessageId)).ToList() },
         };
     }
 }

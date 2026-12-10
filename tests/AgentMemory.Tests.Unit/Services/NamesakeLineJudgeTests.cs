@@ -293,6 +293,81 @@ public sealed class NamesakeLineJudgeTests
         NamesakeLineJudge.Drop(context, lines, new HashSet<int>()).Should().BeSameAs(context);
     }
 
+    // R9-JUDGE-TURNS: the recalled turns, shown only with the option, as the sentences that say a name in play.
+    private static MemoryContext WithTurns() => new()
+    {
+        SessionId = "s", AssembledAtUtc = Now,
+        RelevantFacts = new() { Items = [Clinic] },
+        RelevantMessages = new()
+        {
+            Items =
+            [
+                M("t1", "We had choir practice. Pastor Daniel asked me to look at the cracks in the church hall."),
+                M("t2", "The kiosk at the junction has started selling Fan Milk."),
+                M("t3", "Daniel Mensah wants the waiting room painted blue."),
+            ],
+        },
+    };
+
+    [Fact]
+    public void Turns_are_shown_only_with_the_option_each_as_the_sentences_that_say_a_name_in_play()
+    {
+        var words = NamesakeLineJudge.NameWords(Question, []);
+
+        NamesakeLineJudge.Lines(WithTurns(), words).Should().ContainSingle().Which.Kind.Should().Be(NamesakeLineJudge.LineKind.Fact);
+        var lines = NamesakeLineJudge.Lines(WithTurns(), words, turns: true);
+        lines.Select(l => (l.Kind, l.Key, l.Text)).Should().Equal(
+            (NamesakeLineJudge.LineKind.Fact, "clinic", "Daniel Mensah asked for a bigger waiting room in the Madina clinic"),
+            (NamesakeLineJudge.LineKind.Turn, "t1", "Pastor Daniel asked me to look at the cracks in the church hall."),
+            (NamesakeLineJudge.LineKind.Turn, "t3", "Daniel Mensah wants the waiting room painted blue."));
+    }
+
+    [Fact]
+    public void A_turn_listed_as_about_another_one_leaves_the_recalled_turns_and_the_others_stay()
+    {
+        var context = WithTurns();
+        var lines = NamesakeLineJudge.Lines(context, NamesakeLineJudge.NameWords(Question, []), turns: true);
+
+        var kept = NamesakeLineJudge.Drop(context, lines, new HashSet<int> { 2 });
+
+        kept.RelevantMessages.Items.Select(m => m.MessageId).Should().Equal("t2", "t3");
+        kept.RelevantFacts.Items.Select(f => f.FactId).Should().Equal("clinic");
+    }
+
+    [Fact]
+    public void At_most_twelve_turns_are_shown_beside_the_lines()
+    {
+        var many = Enumerable.Range(0, 20).Select(i => M($"t{i}", $"Daniel did thing {i}.")).ToList();
+        var context = new MemoryContext { SessionId = "s", AssembledAtUtc = Now, RelevantMessages = new() { Items = many } };
+
+        NamesakeLineJudge.Lines(context, NamesakeLineJudge.NameWords("What did Daniel do?", []), turns: true)
+            .Should().HaveCount(NamesakeLineJudge.MaxTurnLines);
+    }
+
+    [Fact]
+    public async Task With_the_option_the_reader_is_shown_the_recalled_turns_and_one_it_lists_leaves()
+    {
+        _relevant = [Clinic];
+        _shortTerm.SearchMessagesAsync(Arg.Any<string?>(), Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Message>>([
+                M("t1", "We had choir practice. Pastor Daniel asked me to look at the cracks in the church hall."),
+                M("t3", "Daniel Mensah wants the waiting room painted blue."),
+            ]));
+        IdentityAdjudicationRequest? asked = null;
+        _reader.GetDecisionAsync(Arg.Do<IdentityAdjudicationRequest>(r => asked = r), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<string?>("""{"different": [2]}"""));
+
+        var off = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true });
+        var offLines = JsonDocument.Parse(asked!.DataJson).RootElement.GetProperty("lines").GetArrayLength();
+        var on = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true, NamesakeLineJudgeTurns = true });
+
+        offLines.Should().Be(1, "without the option the reader is asked about the fact only, as before");
+        off.RelevantMessages.Items.Select(m => m.MessageId).Should().Equal("t1", "t3");
+        JsonDocument.Parse(asked!.DataJson).RootElement.GetProperty("lines").GetArrayLength().Should().Be(3);
+        on.RelevantMessages.Items.Select(m => m.MessageId).Should().Equal("t3");
+        Ids(on).Should().Equal("clinic");
+    }
+
     [Fact]
     public void At_most_forty_lines_are_shown()
     {

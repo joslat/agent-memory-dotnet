@@ -123,6 +123,8 @@ public sealed class AsOfRecallDivergenceTests
         // RECALL-LINE-JUDGE, live path only. The reader is shown the source sentences as stored now, and a reconstruction
         // of March is a forensic read that should not depend on a model's answer. Recorded here until a case needs it.
         "NamesakeLineJudge",
+        // R9-JUDGE-TURNS: the judge's turns, live path only with the judge itself.
+        "NamesakeLineJudgeTurns",
     ];
 
     [Fact]

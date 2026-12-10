@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The answer judge can read recalled turns** (R9-JUDGE-TURNS, opt-in: `RecallOptions.NamesakeLineJudgeTurns`, with
+  `NamesakeLineJudge`). The judge was shown the recalled entities, facts, connections and profile lines but not the
+  recalled conversation turns, and in the v9 runs 28% of the namesake facts it left in reached the answer on turns and
+  other lines it never saw. On, each recalled turn that says a name in play is shown as the sentences that say it (at most
+  12 turns, beside the 40 lines), and a turn listed as about a different one leaves the context. Off (default), the judge
+  asks exactly what it asked before. The scenario tool's `--recall-line-judge-turns` turns it on. The plan's other half,
+  running the judge before the context budget, is not built: no budget is set by default or in the measured runs, so it
+  could change nothing they show.
+
 - **One order for memories that tie** (R9-DETERMINISTIC-ORDER). Memories written in one turn share one creation time,
   and the reads that show stored memories to the memory writer, to identity's judge and to recall broke that tie by the
   memory's id, which each run makes up. Two runs given the same model replies then showed the model the same memories in
