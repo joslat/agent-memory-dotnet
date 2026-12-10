@@ -108,6 +108,30 @@ public sealed class RecordedRepliesTests : IDisposable
     }
 
     [Fact]
+    public void Candidates_listed_in_another_order_match_and_their_identifiers_are_renamed_by_candidate()
+    {
+        const string oldAna = "11111111111111111111111111111111", oldBea = "22222222222222222222222222222222";
+        const string newAna = "33333333333333333333333333333333", newBea = "44444444444444444444444444444444";
+        static string Request(string first, string firstName, string second, string secondName) =>
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                model = "m",
+                messages = new object[]
+                {
+                    new { role = "user", content = System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        candidates = new[] { new { id = first, name = firstName }, new { id = second, name = secondName } },
+                    }) },
+                },
+            });
+        var (recordedShape, recordedIds) = RecordedReplies.Shape(Request(oldAna, "Ana", oldBea, "Bea"));
+        var (shape, ids) = RecordedReplies.Shape(Request(newBea, "Bea", newAna, "Ana"));
+
+        shape.Should().Be(recordedShape);
+        RecordedReplies.Rename($"same as {oldBea}", recordedIds, ids).Should().Be($"same as {newBea}");
+    }
+
+    [Fact]
     public void A_hash_longer_than_32_digits_is_one_identifier()
     {
         var oldHash = new string('a', 64);

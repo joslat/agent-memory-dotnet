@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace AgentMemory.Scenarios;
@@ -20,8 +21,12 @@ namespace AgentMemory.Scenarios;
 /// </remarks>
 internal sealed class RecordedReplies
 {
+    // An identifier never starts inside a JSON escape (\u0022 before an id would otherwise join it), and starts either after
+    // a whole escape or after a character that is not a hex digit.
     private static readonly Regex Identifier = new(
-        "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        @"(?<!\\u[0-9a-fA-F]{0,3})(?:(?<=\\u[0-9a-fA-F]{4})|(?<![0-9a-fA-F]))" +
+        "(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,})",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly ConcurrentDictionary<string, Queue<(string[] Ids, string Reply)>> _replies = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (string[] Ids, string Reply)> _last = new(StringComparer.Ordinal);
@@ -75,9 +80,15 @@ internal sealed class RecordedReplies
         }
     }
 
-    /// <summary>The request with each distinct identifier replaced by its order of first appearance, and the identifiers.</summary>
+    /// <summary>
+    /// The request with each distinct identifier replaced by its order of first appearance, and the identifiers. A chat
+    /// message whose content is a JSON object with a "candidates" list has that list put in a fixed order first (by each
+    /// candidate with its identifiers masked): the library orders candidates partly by identifiers a run makes up, so two
+    /// runs can list the same candidates in different orders.
+    /// </summary>
     internal static (string Shape, string[] Ids) Shape(string request)
     {
+        request = Canonical(request);
         var ids = new List<string>();
         var shape = Identifier.Replace(request, match =>
         {
@@ -86,6 +97,33 @@ internal sealed class RecordedReplies
             return "<id" + at + ">";
         });
         return (shape, ids.ToArray());
+    }
+
+    private static string Canonical(string request)
+    {
+        if (!request.Contains("candidates", StringComparison.Ordinal)) return request;
+        try
+        {
+            if (JsonNode.Parse(request) is not JsonObject root || root["messages"] is not JsonArray messages) return request;
+            var changed = false;
+            foreach (var message in messages.OfType<JsonObject>())
+            {
+                if (message["content"] is not JsonValue value || !value.TryGetValue<string>(out var content) ||
+                    !content.TrimStart().StartsWith('{') || JsonNode.Parse(content) is not JsonObject data ||
+                    data["candidates"] is not JsonArray candidates || candidates.Count < 2) continue;
+                var ordered = candidates.Select(node => node!.ToJsonString())
+                    .OrderBy(json => Identifier.Replace(json, "<id>"), StringComparer.Ordinal).ToList();
+                candidates.Clear();
+                foreach (var json in ordered) candidates.Add(JsonNode.Parse(json));
+                message["content"] = data.ToJsonString();
+                changed = true;
+            }
+            return changed ? root.ToJsonString() : request;
+        }
+        catch (JsonException)
+        {
+            return request;
+        }
     }
 
     /// <summary>The recorded reply with the recorded run's identifiers replaced by the new run's, matched by position.</summary>
