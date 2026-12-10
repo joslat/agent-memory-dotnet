@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The answer judge sees identity's records** (R9-JUDGE-IDENTITY, opt-in: `RecallOptions.NamesakeLineJudgeIdentity`,
+  with `NamesakeLineJudge`). The judge read text only, though in the v9 runs 40% of the namesake facts it left in sat on
+  lines identity had already placed. On, each judged fact (and turn) identity has placed carries "about" (who, and what
+  that one is known as) and "undecided" (whom identity has not yet told apart from them), and the judge's instructions
+  say what those mean and that they can be wrong. `RecalledItemEntity.UndecidedWith` is read from open decisions, either
+  way round, until the decision is closed. A failed read leaves the judge asking as without the option. The scenario
+  tool's `--recall-line-judge-identity`.
+
 - **Recall finds a placed fact's connections by identity** (R9-REL-BY-ID, opt-in:
   `RecallOptions.RelationshipsByBoundIdentity`). The connections recall adds for what the recalled facts name were found
   by name, so "Ana Ruiz works at Atlas" brought the connections of every Ana. On, a recalled fact identity has placed

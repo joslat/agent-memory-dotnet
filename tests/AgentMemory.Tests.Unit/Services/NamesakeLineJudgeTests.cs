@@ -368,6 +368,82 @@ public sealed class NamesakeLineJudgeTests
         Ids(on).Should().Equal("clinic");
     }
 
+    // R9-JUDGE-IDENTITY: identity's records on the judged lines.
+    private static RecalledItemEntity Link(string item, string id, string name, string[]? knownAs = null, string[]? undecided = null) => new()
+    {
+        ItemId = item, Entity = new Entity { EntityId = id, Name = name, Type = "PERSON", Confidence = 1, CreatedAtUtc = Now },
+        KnownAs = knownAs ?? [], UndecidedWith = undecided ?? [],
+    };
+
+    [Fact]
+    public void A_placed_line_carries_who_it_is_about_and_who_is_undecided_with_them_and_an_unplaced_one_nothing()
+    {
+        var context = new MemoryContext { SessionId = "s", AssembledAtUtc = Now, RelevantFacts = new() { Items = [Clinic, Church] } };
+        var words = NamesakeLineJudge.NameWords(Question, []);
+        var lines = NamesakeLineJudge.Lines(context, words);
+        var labels = NamesakeLineJudge.Labels(lines, [Link("church", "pastor", "Pastor Daniel", ["pastor"], ["Daniel Mensah (PERSON)"])]);
+
+        labels.Keys.Should().Equal(2);
+        labels[2].About.Should().Equal("Pastor Daniel (PERSON), known as: pastor");
+        labels[2].Undecided.Should().Equal("Daniel Mensah (PERSON)");
+
+        using var data = JsonDocument.Parse(NamesakeLineJudge.Data(Question, lines, new Dictionary<string, string>(), words, labels));
+        var shown = data.RootElement.GetProperty("lines").EnumerateArray().ToList();
+        shown[0].TryGetProperty("about", out _).Should().BeFalse();
+        shown[1].GetProperty("about")[0].GetString().Should().Be("Pastor Daniel (PERSON), known as: pastor");
+        shown[1].GetProperty("undecided")[0].GetString().Should().Be("Daniel Mensah (PERSON)");
+        NamesakeLineJudge.Data(Question, lines, new Dictionary<string, string>(), words, new Dictionary<int, NamesakeLineJudge.LineIdentity>())
+            .Should().Be(NamesakeLineJudge.Data(Question, lines, new Dictionary<string, string>(), words), "no record, no change");
+    }
+
+    [Fact]
+    public void The_identity_instructions_are_the_instructions_with_one_paragraph_before_the_answer_format()
+    {
+        NamesakeLineJudge.IdentityInstructions.Should().NotBe(NamesakeLineJudge.Instructions);
+        NamesakeLineJudge.IdentityInstructions.Should().Contain("\"undecided\"").And.EndWith(
+            NamesakeLineJudge.Instructions[NamesakeLineJudge.Instructions.IndexOf("Answer with JSON only:", StringComparison.Ordinal)..]);
+        NamesakeLineJudge.IdentityInstructions.Should().StartWith(
+            NamesakeLineJudge.Instructions[..NamesakeLineJudge.Instructions.IndexOf("Answer with JSON only:", StringComparison.Ordinal)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task With_the_option_the_reader_is_told_what_identity_recorded_and_without_it_nothing_is_read(bool on)
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        _longTerm.GetRecalledItemEntitiesAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<RecalledItemEntity>>([Link("church", "pastor", "Pastor Daniel", ["pastor"])]));
+        IdentityAdjudicationRequest? asked = null;
+        _reader.GetDecisionAsync(Arg.Do<IdentityAdjudicationRequest>(r => asked = r), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<string?>("""{"different": [2]}"""));
+
+        var context = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true, NamesakeLineJudgeIdentity = on });
+
+        Ids(context).Should().Equal("clinic", "kiosk");
+        asked!.SystemInstructions.Should().Be(on ? NamesakeLineJudge.IdentityInstructions : NamesakeLineJudge.Instructions);
+        asked.DataJson.Contains("\"about\"", StringComparison.Ordinal).Should().Be(on);
+        await _longTerm.Received(on ? 1 : 0).GetRecalledItemEntitiesAsync(
+            Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "clinic", "church" })), Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task With_the_option_a_failed_identity_read_leaves_the_reader_asked_as_without_it()
+    {
+        _relevant = [Clinic, Church, Kiosk];
+        _longTerm.GetRecalledItemEntitiesAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("store down"));
+        IdentityAdjudicationRequest? asked = null;
+        _reader.GetDecisionAsync(Arg.Do<IdentityAdjudicationRequest>(r => asked = r), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<string?>("""{"different": [2]}"""));
+
+        var context = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true, NamesakeLineJudgeIdentity = true });
+
+        asked!.SystemInstructions.Should().Be(NamesakeLineJudge.Instructions);
+        Ids(context).Should().Equal("clinic", "kiosk");
+    }
+
     [Fact]
     public void At_most_forty_lines_are_shown()
     {

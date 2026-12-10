@@ -127,6 +127,8 @@ public sealed class AsOfRecallDivergenceTests
         "NamesakeLineJudgeTurns",
         // R9-REL-BY-ID: a refinement of the relationship read, which is live-only (MaxRelationships).
         "RelationshipsByBoundIdentity",
+        // R9-JUDGE-IDENTITY: the judge's identity records, live path only with the judge itself.
+        "NamesakeLineJudgeIdentity",
     ];
 
     [Fact]

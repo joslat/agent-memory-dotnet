@@ -1335,7 +1335,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // RECALL-LINE-JUDGE: last, on the context as it will reach the prompt (after the budget, the working memory and the
         // relationships), the lines about a namesake of the one the question asks about leave. Off by default: nothing read.
         if (includeMemory && recallOpts.NamesakeLineJudge)
-            context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns, cancellationToken,
+            context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
+                recallOpts.NamesakeLineJudgeIdentity, scope, cancellationToken,
                 Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         return context;

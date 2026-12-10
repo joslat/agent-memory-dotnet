@@ -374,6 +374,16 @@ public sealed record RecallOptions
     public bool RelationshipsByBoundIdentity { get; init; }
 
     /// <summary>
+    /// R9-JUDGE-IDENTITY: with <see cref="NamesakeLineJudge"/> on, each recalled fact (and, with
+    /// <see cref="NamesakeLineJudgeTurns"/>, each recalled turn) the reader is shown carries what identity recorded about it:
+    /// who the line is about, with what that one is known as ("about"), and the others identity has not yet told apart
+    /// from that one ("undecided"). The reader is told these records are usually right but can be wrong. The judge read text
+    /// only; in the v9 runs 40% of the namesake facts it left in sat on lines identity had already placed. One more read
+    /// a judged question. Lines with no record are shown as before; off (default), the judge asks exactly what it asked.
+    /// </summary>
+    public bool NamesakeLineJudgeIdentity { get; init; }
+
+    /// <summary>
     /// Gives the places IBP-1 frees back to the next entities (IBP-1b). The prompt shows each entity line once: entities
     /// that render alike (one thing stored as several, same name, type and description) fold into one line, and without
     /// this the folded places stay empty. On: the entity search asks for up to twice <see cref="MaxEntities"/> (at most 16

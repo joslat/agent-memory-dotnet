@@ -33,6 +33,7 @@ using Testcontainers.Neo4j;
 //   ... --recall-line-judge: the identity arms' recall leaves out the lines the reader lists as a namesake's (RECALL-LINE-JUDGE)
 //   ... --recall-line-judge-turns: with --recall-line-judge, the judge also reads the recalled turns (R9-JUDGE-TURNS)
 //   ... --recall-relationships-by-id: recall finds the connections of facts identity has placed by id, not name (R9-REL-BY-ID)
+//   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
 //   ... --paired-line-judge: each question also recalled twice on the same store, the line judge off and on, scored alike
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
@@ -102,6 +103,9 @@ var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
 if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
 if (args.Contains("--recall-line-judge-turns")) Arms.LineJudgeTurns = true;
 if (args.Contains("--recall-relationships-by-id")) Arms.RelationshipsById = true;
+if (args.Contains("--recall-line-judge-identity")) Arms.LineJudgeIdentity = true;
+if (Arms.LineJudgeIdentity)
+    Console.WriteLine("R9-JUDGE-IDENTITY: the line judge sees identity's records on its lines (--recall-line-judge-identity; nothing without --recall-line-judge).");
 if (Arms.RelationshipsById)
     Console.WriteLine("R9-REL-BY-ID: recall finds the connections of placed facts by identity (--recall-relationships-by-id).");
 if (Arms.LineJudgeTurns)

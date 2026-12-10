@@ -18,8 +18,8 @@ internal sealed partial class MemoryContextAssembler
     /// and one call; none when no adjudicator is registered, the question names no one, no recalled line says a name in
     /// play, or the latency budget is spent. Any failure, a reply it cannot read included, leaves the context unchanged.
     /// </summary>
-    private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context, bool turns,
-        CancellationToken cancellationToken, TimeSpan? remaining)
+    private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context, bool turns, bool identity,
+        MemoryScope? scope, CancellationToken cancellationToken, TimeSpan? remaining)
     {
         if (_lineJudge is null)
         {
@@ -55,10 +55,11 @@ internal sealed partial class MemoryContextAssembler
                 sources = read.GroupBy(m => m.MessageId, StringComparer.Ordinal)
                     .ToDictionary(g => g.Key, g => g.First().Content, StringComparer.Ordinal);
             }
+            var labels = identity ? await LineIdentityAsync(lines, scope, token).ConfigureAwait(false) : null;
             var reply = await TimedAsync("memory.recall.line_judge", () => _lineJudge.GetDecisionAsync(new IdentityAdjudicationRequest
             {
-                SystemInstructions = NamesakeLineJudge.Instructions,
-                DataJson = NamesakeLineJudge.Data(question, lines, sources, words),
+                SystemInstructions = labels is { Count: > 0 } ? NamesakeLineJudge.IdentityInstructions : NamesakeLineJudge.Instructions,
+                DataJson = NamesakeLineJudge.Data(question, lines, sources, words, labels),
                 MaxOutputTokens = NamesakeLineJudge.OutputTokens,
                 VerdictReply = true,
             }, token)).ConfigureAwait(false);
@@ -75,6 +76,31 @@ internal sealed partial class MemoryContextAssembler
         {
             _logger.LogWarning(error, "The namesake line judge failed; the recalled context is kept as it was.");
             return context;
+        }
+    }
+
+    /// <summary>
+    /// R9-JUDGE-IDENTITY: what identity recorded about the judged fact and turn lines; null when none is placed, and when the
+    /// read fails (the judge then asks as without the option).
+    /// </summary>
+    private async Task<IReadOnlyDictionary<int, NamesakeLineJudge.LineIdentity>?> LineIdentityAsync(
+        IReadOnlyList<NamesakeLineJudge.Line> lines, MemoryScope? scope, CancellationToken token)
+    {
+        var facts = lines.Where(l => l.Kind == NamesakeLineJudge.LineKind.Fact).Select(l => l.Key).ToList();
+        var turns = lines.Where(l => l.Kind == NamesakeLineJudge.LineKind.Turn).Select(l => l.Key).ToList();
+        if (facts.Count + turns.Count == 0) return null;
+        try
+        {
+            var links = await TimedAsync("memory.recall.line_judge.identity",
+                () => _longTerm.GetRecalledItemEntitiesAsync(facts, turns, scope, token)).ConfigureAwait(false);
+            var labels = NamesakeLineJudge.Labels(lines, links);
+            Activity.Current?.SetTag("memory.recall.line_judge.identity_lines", labels.Count);
+            return labels.Count == 0 ? null : labels;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _logger.LogWarning(error, "Reading the judged lines' identity failed; the judge reads their text only.");
+            return null;
         }
     }
 }
