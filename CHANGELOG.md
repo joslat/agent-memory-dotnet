@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recall finds a placed fact's connections by identity** (R9-REL-BY-ID, opt-in:
+  `RecallOptions.RelationshipsByBoundIdentity`). The connections recall adds for what the recalled facts name were found
+  by name, so "Ana Ruiz works at Atlas" brought the connections of every Ana. On, a recalled fact identity has placed
+  brings its entity's connections by id and its names are not looked up; a fact placed nowhere is looked up by name as
+  before, and a failed read finds every name as without the option. The scenario tool's `--recall-relationships-by-id`.
+
 - **The answer judge can read recalled turns** (R9-JUDGE-TURNS, opt-in: `RecallOptions.NamesakeLineJudgeTurns`, with
   `NamesakeLineJudge`). The judge was shown the recalled entities, facts, connections and profile lines but not the
   recalled conversation turns, and in the v9 runs 28% of the namesake facts it left in reached the answer on turns and
@@ -23,7 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time; a connection's two names and kind; a message's time. The id decides only between two that say the same. The writer
   orders memories equally close in meaning by kind and text, recall's connections of a person by what the facts say, and
   the date grounding keeps the retrieval rank of facts of one date instead of reordering them by id. Paging and export
-  reads keep their id order, which they need as a unique key. Not behind a switch: which of two tied memories came first
+  reads keep their id order, which they need as a unique key. The identity candidates' fused ranking breaks equal ranks by
+  the order the searches found them; event details and the working-memory block order their ties by content too. Not behind a switch: which of two tied memories came first
   was chance before, and is now the same in every run.
 
 - **Scenario tool: replay a stored run's recorded model replies** (R9-REPLAY). `--replay-from <run dir>[;<run dir>...]`

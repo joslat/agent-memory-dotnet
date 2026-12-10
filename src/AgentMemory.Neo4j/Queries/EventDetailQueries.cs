@@ -18,7 +18,7 @@ internal static class EventDetailQueries
                (seed.owner_id=sb.owner_id AND seed.owner_id=sd.owner_id))
           AND toUpper(event.type)='EVENT' AND event.invalidated_at IS NULL AND event.merged_into IS NULL
           AND (NOT $hasOwner OR event.owner_id=$ownerId OR ($includeShared AND event.owner_id IS NULL))
-        WITH event,min(seedRank) AS seedRank ORDER BY seedRank,event.id LIMIT 20
+        WITH event,min(seedRank) AS seedRank ORDER BY seedRank,toLower(event.name),event.created_at,event.id LIMIT 20
         // P231A-PART4: the walk from the event to its bound facts alone in a subquery, the filters after it, so the event
         // is the only cheap start whatever the index samples say (as PersonDetailQueries.Read).
         CALL {
@@ -35,7 +35,7 @@ internal static class EventDetailQueries
           AND b.owner_scope=CASE WHEN f.owner_id IS NULL THEN 'shared' ELSE 'owned:'+f.owner_id END
           AND ((f.owner_id IS NULL AND b.owner_id IS NULL AND d.owner_id IS NULL) OR
                (f.owner_id=b.owner_id AND f.owner_id=d.owner_id))
-        WITH f,min(seedRank) AS seedRank ORDER BY seedRank,f.created_at,f.id LIMIT $limit
+        WITH f,min(seedRank) AS seedRank ORDER BY seedRank,f.created_at,toLower(f.subject),toLower(f.predicate),toLower(f.object),f.id LIMIT $limit
         RETURN f {.*,embedding:null} AS f
         """;
 }

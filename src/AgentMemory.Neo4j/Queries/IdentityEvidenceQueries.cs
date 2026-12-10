@@ -32,10 +32,10 @@ internal static class IdentityEvidenceQueries
             WHERE a.assertion_kind = 'alias' AND a.owner_scope IN $evidenceScopes
             RETURN e
         }
-        WITH e
+        WITH DISTINCT e
         WHERE
         """ + Visible + " AND " + Typed + """
-        RETURN DISTINCT e.id AS id ORDER BY id LIMIT $sentinelLimit
+        RETURN e.id AS id ORDER BY toLower(e.name), e.type, e.created_at, id LIMIT $sentinelLimit
         """;
 
     /// <summary>
@@ -142,7 +142,7 @@ internal static class IdentityEvidenceQueries
             WITH e
             OPTIONAL MATCH (e)-[:HAS_IDENTITY_EVIDENCE]->(a:IdentityEvidenceAssertion)
             WHERE a.owner_scope IN $evidenceScopes
-            WITH a ORDER BY a.assertion_kind, a.namespace, a.surface, a.created_at, a.id LIMIT $evidenceLimit
+            WITH a ORDER BY a.created_at, a.assertion_kind, a.namespace, a.surface, a.id LIMIT $evidenceLimit
             RETURN collect(a {.*}) AS evidence
         }
         // IDENTITY-NAMESAKE-WRITER-MERGE: the candidate's own live facts, bound to it or linked to it, newest first and

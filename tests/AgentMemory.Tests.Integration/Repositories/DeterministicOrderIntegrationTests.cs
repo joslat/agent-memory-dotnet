@@ -87,10 +87,13 @@ public sealed class DeterministicOrderIntegrationTests : IAsyncLifetime
             {
                 EntityId = "e-" + name, Name = name, Type = "PERSON", Confidence = 1, CreatedAtUtc = At, OwnerId = "owner-order",
             });
+        // Written in both orders (and under ids in both orders), so the store's own row order cannot pass for the rule:
+        // the read before this change had no last key at all and returned rows as the store walked them.
+        (string Type, string Target)[] written = [("works_at", "e-Atlas"), ("lives_in", "e-Bilbao"), ("friend_of", "e-Carmen")];
+        if (idsReversed) written = [.. written.Reverse()];
         var ids = idsReversed ? new[] { "r-c", "r-b", "r-a" } : ["r-a", "r-b", "r-c"];
-        await Rel(ids[0], "e-Ana", "works_at", "e-Atlas");
-        await Rel(ids[1], "e-Ana", "lives_in", "e-Bilbao");
-        await Rel(ids[2], "e-Ana", "friend_of", "e-Carmen");
+        for (var i = 0; i < written.Length; i++)
+            await Rel(ids[i], "e-Ana", written[i].Type, written[i].Target);
 
         var around = await Relationships.GetLiveAroundAsync(["e-Ana"], [], 10, At.AddDays(1), _owner);
         var two = await Relationships.GetLiveAroundAsync(["e-Ana"], [], 2, At.AddDays(1), _owner);

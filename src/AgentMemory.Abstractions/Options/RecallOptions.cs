@@ -363,6 +363,17 @@ public sealed record RecallOptions
     public bool NamesakeLineJudgeTurns { get; init; }
 
     /// <summary>
+    /// R9-REL-BY-ID: with <see cref="MaxRelationships"/> above zero, the connections recall adds for the people and things
+    /// the recalled facts name are found by identity, not by name, wherever identity has placed the fact: a recalled fact
+    /// bound to an entity (an identity binding, or ABOUT) brings that entity's connections, and its names are not looked
+    /// up. A fact bound to nothing is looked up by its names as before, so a fact identity has not placed loses nothing.
+    /// "Ana Ruiz works at Atlas", bound to Ana Ruiz, no longer brings the
+    /// connections of every Ana. One read of the recalled facts' bound entities. Off (default): connections are found by
+    /// the recalled entities and every name the recalled facts say, as before.
+    /// </summary>
+    public bool RelationshipsByBoundIdentity { get; init; }
+
+    /// <summary>
     /// Gives the places IBP-1 frees back to the next entities (IBP-1b). The prompt shows each entity line once: entities
     /// that render alike (one thing stored as several, same name, type and description) fold into one line, and without
     /// this the folded places stay empty. On: the entity search asks for up to twice <see cref="MaxEntities"/> (at most 16

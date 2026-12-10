@@ -219,6 +219,7 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
         return await _tx.ReadAsync(async runner =>
         {
             var rank = new Dictionary<string, double>(StringComparer.Ordinal);
+            var seen = new Dictionary<string, int>(StringComparer.Ordinal);
             var cosine = new Dictionary<string, double>(StringComparer.Ordinal);
             var rooted = new HashSet<string>(StringComparer.Ordinal);
             var offered = new HashSet<string>(StringComparer.Ordinal);
@@ -233,6 +234,7 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
                 {
                     var id = row["id"].As<string>();
                     offered.Add(id);
+                    seen.TryAdd(id, seen.Count);
                     rank[id] = rank.GetValueOrDefault(id) + 1.0;
                 }
             }
@@ -245,6 +247,7 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
                 {
                     var id = rows[i]["id"].As<string>();
                     rooted.Add(id);
+                    seen.TryAdd(id, seen.Count);
                     rank[id] = rank.GetValueOrDefault(id) + 1.0 / (60 + i + 1);
                 }
             }
@@ -259,11 +262,14 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
                 for (var i = 0; i < rows.Count; i++)
                 {
                     var (id, score) = rows[i];
+                    seen.TryAdd(id, seen.Count);
                     rank[id] = rank.GetValueOrDefault(id) + 1.0 / (60 + i + 1);
                     if (route.Item3) cosine[id] = Math.Clamp(2 * score - 1, -1, 1);
                 }
             }
-            var ids = rank.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal)
+            // R9-DETERMINISTIC-ORDER: equal ranks (a lexical hit and a vector hit at one position) fall to the order the
+            // reads first found them (offered, context-rooted, then each route), not to the entity's id, which a run makes up.
+            var ids = rank.OrderByDescending(pair => pair.Value).ThenBy(pair => seen[pair.Key])
                 .Take(query.Limit).Select(pair => pair.Key).ToArray();
             var candidates = await Hydrate(runner, query, ids, cosine, cancellationToken).ConfigureAwait(false);
             return new IdentityCandidateSet { Candidates = [.. candidates.Select(candidate => rooted.Contains(candidate.Entity.EntityId)

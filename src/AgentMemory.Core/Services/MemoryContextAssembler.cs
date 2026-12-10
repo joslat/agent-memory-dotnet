@@ -266,11 +266,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     /// recall: a store that cannot read them, or a read that fails, leaves the section empty, never the recall.
     /// </summary>
     private async Task<IReadOnlyList<RecalledRelationship>> RelationshipsAmongAsync(
-        IReadOnlyList<Entity> entities, IReadOnlyList<string> factNames, int limit, MemoryScope? scope, CancellationToken cancellationToken)
+        IReadOnlyList<Entity> entities, IReadOnlyList<string> boundIds, IReadOnlyList<string> factNames, int limit,
+        MemoryScope? scope, CancellationToken cancellationToken)
     {
         try
         {
-            var ids = entities.Select(entity => entity.EntityId).Distinct(StringComparer.Ordinal).ToList();
+            var ids = entities.Select(entity => entity.EntityId).Concat(boundIds).Distinct(StringComparer.Ordinal).ToList();
             return await TimedAsync("memory.recall.relationships", () => factNames.Count == 0
                     ? _longTerm.GetRelationshipsAmongAsync(ids, limit, _clock.GetUtcNow(), scope, cancellationToken)
                     : _longTerm.GetRelationshipsAroundAsync(ids, factNames, limit, _clock.GetUtcNow(), scope, cancellationToken))
@@ -282,6 +283,33 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         {
             _logger.LogWarning(ex, "Relationship recall failed; the context carries none.");
             return Array.Empty<RecalledRelationship>();
+        }
+    }
+
+    /// <summary>
+    /// R9-REL-BY-ID (<see cref="RecallOptions.RelationshipsByBoundIdentity"/>): the entities the recalled facts are bound
+    /// to (an identity binding, or ABOUT), in fact order, and the names of the facts bound to none. A read that fails, or
+    /// a store that cannot tell, leaves every fact's names, as without the option.
+    /// </summary>
+    private async Task<(IReadOnlyList<string> Ids, IReadOnlyList<string> Names)> BoundRelationshipEndsAsync(
+        IReadOnlyList<Fact> facts, MemoryScope? scope, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var links = await TimedAsync("memory.recall.relationships.bound", () => _longTerm.GetRecalledItemEntitiesAsync(
+                facts.Select(f => f.FactId).ToList(), [], scope, cancellationToken)).ConfigureAwait(false);
+            var byFact = links.GroupBy(l => l.ItemId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Select(l => l.Entity.EntityId).ToList(), StringComparer.Ordinal);
+            var ids = facts.SelectMany(f => byFact.TryGetValue(f.FactId, out var bound) ? bound : [])
+                .Distinct(StringComparer.Ordinal).ToList();
+            Activity.Current?.SetTag("memory.recall.relationships.bound_facts", facts.Count(f => byFact.ContainsKey(f.FactId)));
+            return (ids, NamesIn([.. facts.Where(f => !byFact.ContainsKey(f.FactId))]));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Reading the recalled facts' bound entities failed; their connections are found by name.");
+            return ([], NamesIn(facts));
         }
     }
 
@@ -1176,8 +1204,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // J-7: and the people and things the recalled facts name ("Daniel | works as | chef" brings "Priya Nair married
         // to Daniel" to "what does my manager's husband do?"), even when those entities were not recalled themselves.
         IReadOnlyList<string> factNames = recallOpts.MaxRelationships > 0 ? NamesIn(facts) : [];
-        var relationships = recallOpts.MaxRelationships > 0 && (entities.Count > 0 || factNames.Count > 0)
-            ? await RelationshipsAmongAsync(entities, factNames, recallOpts.MaxRelationships, scope, cancellationToken).ConfigureAwait(false)
+        // R9-REL-BY-ID: a fact identity has placed brings its entity's connections by id instead of its names.
+        IReadOnlyList<string> boundIds = [];
+        if (recallOpts.MaxRelationships > 0 && recallOpts.RelationshipsByBoundIdentity && facts.Count > 0)
+            (boundIds, factNames) = await BoundRelationshipEndsAsync(facts, scope, cancellationToken).ConfigureAwait(false);
+        var relationships = recallOpts.MaxRelationships > 0 && (entities.Count > 0 || boundIds.Count > 0 || factNames.Count > 0)
+            ? await RelationshipsAmongAsync(entities, boundIds, factNames, recallOpts.MaxRelationships, scope, cancellationToken).ConfigureAwait(false)
             : Array.Empty<RecalledRelationship>();
 
         var context = new MemoryContext

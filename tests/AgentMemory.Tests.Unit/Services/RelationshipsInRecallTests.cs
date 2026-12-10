@@ -136,6 +136,85 @@ public sealed class RelationshipsInRecallTests
         context.RelevantEntities.Items.Should().ContainSingle();
     }
 
+    // ── R9-REL-BY-ID: a placed fact brings its entity's connections by id, not its names ──────────
+
+    private static Fact F(string id, string subject, string predicate, string obj) => new()
+    {
+        FactId = id, Subject = subject, Predicate = predicate, Object = obj, Confidence = 0.9, CreatedAtUtc = T0,
+    };
+
+    private static (MemoryContextAssembler Sut, ILongTermMemoryService LongTerm) AssemblerWithFacts(params Fact[] facts)
+    {
+        var (sut, longTerm) = Assembler();
+        longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Fact>>(facts));
+        longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<ValidTimeMode>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Fact>>(facts));
+        longTerm.GetRelationshipsAroundAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<int>(),
+                Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<RecalledRelationship>>([R("Rosa", "best_friend", "Carmen")]));
+        return (sut, longTerm);
+    }
+
+    private static readonly Fact Placed = F("placed", "Ana Ruiz", "works at", "Atlas");
+    private static readonly Fact Unplaced = F("unplaced", "Ana", "likes", "jazz");
+
+    private static RecallRequest AskById(bool byId) => new()
+    {
+        SessionId = "s1", Query = "where does Ana work", QueryEmbedding = new float[4],
+        Options = new RecallOptions { MaxRelationships = 5, RelationshipsByBoundIdentity = byId },
+    };
+
+    [Fact]
+    public async Task By_default_the_connections_of_what_recalled_facts_name_are_found_by_name()
+    {
+        var (sut, longTerm) = AssemblerWithFacts(Placed, Unplaced);
+
+        await sut.AssembleContextAsync(AskById(false));
+
+        await longTerm.DidNotReceive().GetRecalledItemEntitiesAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        await longTerm.Received(1).GetRelationshipsAroundAsync(
+            Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "carmen" })),
+            Arg.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "Ana Ruiz", "Atlas", "Ana", "jazz" })), 5,
+            Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task With_the_option_a_placed_fact_brings_its_entity_by_id_and_an_unplaced_one_its_names()
+    {
+        var (sut, longTerm) = AssemblerWithFacts(Placed, Unplaced);
+        longTerm.GetRecalledItemEntitiesAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<MemoryScope?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<RecalledItemEntity>>([
+                new RecalledItemEntity { ItemId = "placed", Entity = new Entity { EntityId = "ana-ruiz", Name = "Ana Ruiz", Type = "PERSON", Confidence = 1, CreatedAtUtc = T0 } },
+            ]));
+
+        var context = await sut.AssembleContextAsync(AskById(true));
+
+        await longTerm.Received(1).GetRelationshipsAroundAsync(
+            Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "carmen", "ana-ruiz" })),
+            Arg.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "Ana", "jazz" })), 5,
+            Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        context.RelevantRelationships.Items.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task With_the_option_a_failed_read_finds_every_name_as_without_it()
+    {
+        var (sut, longTerm) = AssemblerWithFacts(Placed, Unplaced);
+        longTerm.GetRecalledItemEntitiesAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<MemoryScope?>(),
+                Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("store down"));
+
+        await sut.AssembleContextAsync(AskById(true));
+
+        await longTerm.Received(1).GetRelationshipsAroundAsync(
+            Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "carmen" })),
+            Arg.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "Ana Ruiz", "Atlas", "Ana", "jazz" })), 5,
+            Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+    }
+
     // ── The write: one edge per relation, and a new value ends the old ─────────────────────────────
 
     private readonly IRelationshipRepository _relationships = Substitute.For<IRelationshipRepository>();
