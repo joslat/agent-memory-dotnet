@@ -131,6 +131,14 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
             result = result with { Facts = [.. result.Facts.Select(fact => AgentMemory.Core.Memory.FactDateReader.Apply(fact, saidAt))] };
         }
         if (rejected.Count > 0) result = result with { Outcomes = rejected };
+        // R9-RECORD (opt-in, event-identity mode, owned writes): the free scan of the last message, for identity's
+        // unresolved-mention records. No model call and nothing else changes; off, ListedMentions stays null.
+        if (_options.MemoryWriterUnresolvedMentions && _operationFormat is not null && SharedScopes.WriteOwner(request.Scope) is not null)
+        {
+            var listed = MemoryWriterOps.ScanMentions(message, stored, owner);
+            result = result with { ListedMentions = listed };
+            activity?.SetTag("memory.write.listed_mentions", listed.Count);
+        }
         activity?.SetTag("memory.write.operations", ops.Count);
         if (_logger.IsEnabled(LogLevel.Debug))
             _logger.LogDebug("Memory writer: shown [{Stored}]; answered [{Ops}].",
@@ -1319,6 +1327,73 @@ internal static class MemoryWriterOps
             });
         }
         return added;
+    }
+
+    /// <summary>The most names the free scan lists a turn, as many as the writer's own name lookup reads (<see cref="MemoryWriterPrompt.Names"/>).</summary>
+    internal const int ScannedNamesPerTurn = 12;
+
+    private static readonly Regex NameRun = new(@"\b\p{Lu}[\p{L}\-]+(?:'s)?(?:\s+\p{Lu}[\p{L}\-]+(?:'s)?)*",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex RunWord = new(@"\S+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+
+    /// <summary>
+    /// R9-RECORD, the free scan (<see cref="LlmExtractionOptions.MemoryWriterUnresolvedMentions"/>): the maximal capitalised
+    /// runs of the last message, as <see cref="MemoryWriterPrompt.Names"/> finds them (a closing possessive's "'s" left out),
+    /// and the names and aliases of the shown stored entities the message says whole, with their type. The owner's name words
+    /// are left out of both: a run is cut where one stands. Each is listed with where the message says it, in that order, at
+    /// most <see cref="ScannedNamesPerTurn"/>. Nothing is decided from them: identity keeps a record of one only when it fits
+    /// stored entities and no decision of the turn covers it.
+    /// </summary>
+    internal static IReadOnlyList<ListedMention> ScanMentions(string message, IReadOnlyList<Stored> stored, string? owner)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return [];
+        var ownerWords = (owner ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(word => word.ToLowerInvariant())
+            .ToHashSet(StringComparer.Ordinal);
+        bool OwnerWord(string word) => ownerWords.Contains(word.ToLowerInvariant()) || MemoryUserNames.IsSelf(word);
+        var found = new List<ListedMention>();
+        void Add(int start, int end, string? type)
+        {
+            if (end - start <= 2) return;
+            var at = found.FindIndex(item => item.QuoteStart == start && item.QuoteEnd == end);
+            if (at >= 0)
+            {
+                if (type is not null && found[at].Type is null) found[at] = found[at] with { Type = type };
+                return;
+            }
+            found.Add(new ListedMention { Said = message[start..end], QuoteStart = start, QuoteEnd = end, Type = type });
+        }
+        foreach (Match run in NameRun.Matches(message))
+        {
+            var length = run.Value.EndsWith("'s", StringComparison.Ordinal) ? run.Length - 2 : run.Length;
+            int? from = null;
+            var to = 0;
+            foreach (Match word in RunWord.Matches(run.Value[..length]))
+            {
+                var start = run.Index + word.Index;
+                if (OwnerWord(word.Value.EndsWith("'s", StringComparison.Ordinal) ? word.Value[..^2] : word.Value))
+                {
+                    if (from is { } stretch) Add(stretch, to, null);
+                    from = null;
+                    continue;
+                }
+                from ??= start;
+                to = start + word.Length;
+            }
+            if (from is { } last) Add(last, to, null);
+        }
+        foreach (var item in stored.Where(s => s.Letter == 'E' && s.Entity is not null))
+        {
+            var entity = item.Entity!;
+            foreach (var name in entity.Aliases.Prepend(entity.Name).Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (MemoryUserNames.IsSelf(name) || words.All(OwnerWord)) continue;
+                var said = Regex.Match(message, $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(name)}(?![\p{{L}}\p{{M}}])",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+                if (said.Success) Add(said.Index, said.Index + said.Length, EntityType(entity.Type));
+            }
+        }
+        return [.. found.OrderBy(item => item.QuoteStart).ThenByDescending(item => item.QuoteEnd).Take(ScannedNamesPerTurn)];
     }
 
     /// <summary>

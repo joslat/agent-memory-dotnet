@@ -45,6 +45,23 @@ public interface IIdentityDecisionRepository
         string? ownerId = null, bool includeShared = false, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This identity backend cannot retain relationship observations and endpoint support.");
 
+    /// <summary>
+    /// R9-RECORD: whether this backend keeps unresolved-mention records
+    /// (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>). A backend that does not keeps none, and ingestion reads
+    /// nothing for them.
+    /// </summary>
+    bool SupportsUnresolvedMentions => false;
+
+    /// <summary>
+    /// R9-RECORD: writes a turn's unresolved-mention records, each by its id (a retry writes the same records), with a link
+    /// from each of its <see cref="UnresolvedMention.FactIds"/> of the owner. Inside the turn's scoped ingestion. Every
+    /// record must be <paramref name="ownerId"/>'s; a record of the same id that belongs to another owner is left as it is.
+    /// Returns how many were written. Records never change an entity, a decision or a binding.
+    /// </summary>
+    Task<int> SaveUnresolvedMentionsAsync(IReadOnlyList<UnresolvedMention> mentions, string ownerId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend does not keep unresolved-mention records.");
+
     /// <summary>Inspect an original relationship claim in its exact owner scope; null means shared-only.</summary>
     Task<IdentityRelationshipObservation?> GetRelationshipObservationAsync(string observationId,
         string? ownerId = null, CancellationToken cancellationToken = default) =>

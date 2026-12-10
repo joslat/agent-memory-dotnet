@@ -190,6 +190,8 @@ internal static class IdentityKindsScorer
         // that rest on a name (not "the one thing of this type in the statement").
         var yardstick = Yardstick(gold, labelled);
         var nameYardstick = Yardstick(gold, labelled.Where(l => l.How != TypeOnly).ToList());
+        // R9-RECORD: the unresolved-mention records, in a list of their own (never observations: the yardstick does not move).
+        var records = view == IdentityGoldScorer.DecisionsView ? UnresolvedRecords(store, Numbers, inStatement, things, names, labelled, linked) : null;
 
         return new IdentityKindsScore(
             view,
@@ -219,7 +221,56 @@ internal static class IdentityKindsScorer
             JoinsByMatchKey = joins,
             Yardstick = yardstick,
             NameYardstick = nameYardstick,
+            Records = records,
         };
+    }
+
+    /// <summary>
+    /// R9-RECORD (strategy designs/entity/12-round9/04-record-design.md section 6): the store's unresolved-mention records,
+    /// each placed in the statement of the message it was said in. A record is labelled as an observation is, from its said
+    /// words and type, with a thing t; home(t) is the identity labelled with t in the most statements (ties: the earliest
+    /// first statement, then ordinal order). A labelled record is usable when home(t) held t before its statement and is
+    /// among its candidates (at rank 1 when first). Covered: its (statement, t) is already linked, which should not happen.
+    /// Null when the store has no records list (reports before R9-RECORD).
+    /// </summary>
+    private static IdentityKindsRecords? UnresolvedRecords(JsonElement store, Func<IEnumerable<string?>, int[]> numbers,
+        IReadOnlyDictionary<int, List<string>> inStatement, IReadOnlyDictionary<string, IdentityKindsGold.Thing> things,
+        IReadOnlyDictionary<string, HashSet<string>> names, IReadOnlyList<LabelledMention> labelled, IReadOnlySet<(int Statement, string Thing)> linked)
+    {
+        if (!store.TryGetProperty("identity", out var identity) || identity.ValueKind != JsonValueKind.Object ||
+            !identity.TryGetProperty("unresolved", out var unresolved) || unresolved.ValueKind != JsonValueKind.Array)
+            return null;
+        static string? Text(JsonElement record, string name) =>
+            record.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        var homes = labelled.GroupBy(l => l.Thing!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g
+            .GroupBy(l => l.Identity, StringComparer.Ordinal)
+            .Select(i => (Identity: i.Key, Statements: i.Select(l => l.Statement).Distinct().Count(), First: i.Min(l => l.Statement)))
+            .OrderByDescending(i => i.Statements).ThenBy(i => i.First).ThenBy(i => i.Identity, StringComparer.Ordinal).First().Identity,
+            StringComparer.Ordinal);
+        int count = 0, labelledRecords = 0, usable = 0, rankOne = 0, covered = 0;
+        var byOrigin = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var record in unresolved.EnumerateArray())
+        {
+            count++;
+            var origin = Text(record, "origin") ?? "unknown";
+            byOrigin[origin] = byOrigin.GetValueOrDefault(origin) + 1;
+            // The first statement the message's text is (a text said twice is placed where it was first said).
+            if (numbers([Text(record, "text")]) is not [var statement, ..]) continue;
+            var (thing, _) = Label(new Observation("", Text(record, "said") ?? "", Text(record, "type") ?? "", statement),
+                inStatement.GetValueOrDefault(statement) ?? [], things, names);
+            if (thing is null) continue;
+            labelledRecords++;
+            if (linked.Contains((statement, thing))) covered++;
+            if (!homes.TryGetValue(thing, out var home) ||
+                !labelled.Any(l => l.Identity == home && l.Thing == thing && l.Statement < statement)) continue;
+            var candidates = record.TryGetProperty("candidates", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!).ToList() : [];
+            var rank = candidates.IndexOf(home);
+            if (rank < 0) continue;
+            usable++;
+            if (rank == 0) rankOne++;
+        }
+        return new IdentityKindsRecords(count, labelledRecords, usable, rankOne, covered, byOrigin);
     }
 
     /// <summary>The label that rests on a type alone: the statement holds one key thing of the mention's type.</summary>
@@ -595,7 +646,17 @@ internal sealed record IdentityKindsScore(
     public IdentityKindsYardstick? Yardstick { get; init; }
     /// <summary>ER-YARD-TRACE: the yardstick on the labels that rest on a name.</summary>
     public IdentityKindsYardstick? NameYardstick { get; init; }
+    /// <summary>R9-RECORD: the unresolved-mention records (decisions view, stores that list them; null otherwise).</summary>
+    public IdentityKindsRecords? Records { get; init; }
 }
+
+/// <summary>
+/// R9-RECORD: a store's unresolved-mention records: how many, labelled with a real thing, usable (the thing's home identity
+/// held it before and is among the record's candidates; at rank 1 when first), covered (already linked, should be 0), and
+/// how many came from each origin (refused, scan, listed). <c>usable_records</c> in the design is <see cref="Usable"/>.
+/// </summary>
+internal sealed record IdentityKindsRecords(int Records, int Labelled, int Usable, int UsableAtRankOne, int Covered,
+    IReadOnlyDictionary<string, int> ByOrigin);
 
 /// <summary>ER-EXPLAIN: joins to an identity already holding a real thing: to that thing (right) or to another (wrong).</summary>
 internal sealed record IdentityKindsJoins(int Right, int Wrong);

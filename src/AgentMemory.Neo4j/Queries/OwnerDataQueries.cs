@@ -128,6 +128,11 @@ public static class OwnerDataQueries
             ["IdentityRelationshipObservation"] = (
                 "MATCH (n:IdentityRelationshipObservation) WHERE n.owner_id = $ownerId RETURN n.id AS key, properties(n) AS props ORDER BY n.id",
                 "UNWIND $rows AS row CREATE (n:IdentityRelationshipObservation) SET n = row RETURN count(n) AS written"),
+            // R9-RECORD: unresolved-mention records; import gives each a new id and keeps only candidates and pointers it
+            // brings or that are shared here.
+            ["UnresolvedMention"] = (
+                "MATCH (n:UnresolvedMention) WHERE n.owner_id = $ownerId RETURN n.id AS key, properties(n) AS props ORDER BY n.id",
+                "UNWIND $rows AS row CREATE (n:UnresolvedMention) SET n = row RETURN count(n) AS written"),
         };
 
     /// <summary>ILC-30: the identity properties of the owner's entities, live and retired (import keeps those it creates).</summary>
@@ -211,6 +216,7 @@ public static class OwnerDataQueries
         ["IdentityFactBinding"] = "UNWIND $rows AS row MATCH (n:IdentityFactBinding {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
         ["IdentityEvidenceAssertion"] = "UNWIND $rows AS row MATCH (n:IdentityEvidenceAssertion {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
         ["IdentityRelationshipObservation"] = "UNWIND $rows AS row MATCH (n:IdentityRelationshipObservation {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
+        ["UnresolvedMention"] = "UNWIND $rows AS row MATCH (n:UnresolvedMention {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
     };
 
     /// <summary>
@@ -282,6 +288,9 @@ public static class OwnerDataQueries
         ("IdentityRelationshipObservation", "TARGET_IDENTITY", "IdentityDecision",
             "MATCH (a:IdentityRelationshipObservation)-[r:TARGET_IDENTITY]->(b:IdentityDecision) WHERE a.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
             "UNWIND $rows AS row MATCH (a:IdentityRelationshipObservation {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:IdentityDecision {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:TARGET_IDENTITY]->(b) RETURN count(r) AS written"),
+        ("Fact", "HAS_UNRESOLVED_MENTION", "UnresolvedMention",
+            "MATCH (a:Fact)-[r:HAS_UNRESOLVED_MENTION]->(b:UnresolvedMention) WHERE b.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:Fact {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:UnresolvedMention {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:HAS_UNRESOLVED_MENTION]->(b) RETURN count(r) AS written"),
     ];
 
     /// <summary>An imported supersession.</summary>

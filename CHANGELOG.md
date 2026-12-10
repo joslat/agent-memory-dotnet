@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Identity keeps a record of the mentions it did not place** (R9-RECORD option 1, opt-in:
+  `LlmExtractionOptions.MemoryWriterUnresolvedMentions`; event-identity mode, identity on, owned writes). A mention
+  identity refused, or a name the writer was silent about, left no trace, so nothing later could join it to the person
+  it meant. On, two inputs become `:UnresolvedMention` records: each implied reference identity refuses (with the entity
+  it pointed at and the refusing check's code) and a free scan of the turn's last message (its capitalised runs and the
+  shown stored names it says whole, the owner's name left out). A mention is recorded only when it is said whole, fits
+  live stored entities of the owner (new `IEntityRepository.FindFittingAsync`: the pointer, the exact name, an alias, a
+  shared name word, a person's name a short form starts; at most five kept, best first, ties by content) and no decision
+  of the turn covers it; one record per message and words, at most eight a turn, each linked from the turn's facts that
+  name it (`HAS_UNRESOLVED_MENTION`). New records `ListedMention` (`UnifiedExtractionResult.ListedMentions`, null when
+  off) and `UnresolvedMention` (`IIdentityDecisionRepository.SaveUnresolvedMentionsAsync`). **It makes no model call**
+  and changes no request, decision, entity, binding, alias or recall; off, nothing is read or written. The records go with
+  the owner's export and import (candidates not imported or shared here are left off), owner erase and message delete.
+  The identity-evidence extension goes to version 6: migration `0006_unresolved_mentions` adds the `unresolved_mention_id`
+  constraint and the `unresolved_mention_owner` index. The scenario tool's `--memory-writer-unresolved-mentions`; the
+  identity kinds score then prints `records N; labelled L; usable U (rank 1 R1); covered C; by origin`, where
+  `usable_records` (U) counts the records whose real thing's home identity (the identity labelled with it in the most
+  statements) already held it before the record's statement and is among its candidates: the joins a later step could
+  make. The records are kept apart from the scored mentions, so the yardstick does not move.
+
 - **Recall resolves a contested name by the question's own words** (R9-QUESTION-RESOLVE, opt-in:
   `RecallOptions.ResolveContestedNames`). Person details named someone only by a name one person holds, so "my sister
   Ana" with two Anas, an undecided pair or "Auntie Ana" resolved nobody and recall fell back to similar text, the

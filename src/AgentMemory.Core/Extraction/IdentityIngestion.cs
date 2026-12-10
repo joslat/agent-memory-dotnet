@@ -27,12 +27,14 @@ internal sealed partial class IdentityIngestion
         IIdentityCandidateProvider? candidates = null, IIdentityDecisionRepository? repository = null,
         IEmbeddingOrchestrator? embeddings = null, IIdGenerator? ids = null, IIdentityContextProvider? hostContext = null,
         IIdentityAdjudicator? adjudicator = null, IIdentitySourceProvider? sources = null,
-        // LINK-FACT-ENDS: read only when DecideStoredFactEnds is on (IdentityIngestion.FactEnds).
+        // LINK-FACT-ENDS: read only when DecideStoredFactEnds is on (IdentityIngestion.FactEnds). R9-RECORD: read only for
+        // unresolved-mention records, when a writer lists the turn's names (IdentityIngestion.Unresolved).
         Abstractions.Repositories.IEntityRepository? entities = null)
     {
         _configuration = configuration; _clock = clock;
         if (!Enabled) return;
         _entities = configuration.DecideStoredFactEnds ? entities : null;
+        _fitting = entities;
         if (candidates is null || repository is not { IsEnabled: true, SupportsAtomicIngestion: true } || embeddings is null || ids is null)
             throw new InvalidOperationException("Evidence-based identity requires its enabled schema, bounded candidates and atomic ingestion storage.");
         _repository = repository;

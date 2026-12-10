@@ -37,6 +37,8 @@ using Testcontainers.Neo4j;
 //   ... --ask-variants: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
 //       switches, the answer judge on (R9-ASK-ONLY); reported as variants, each prompt scored like the run's own
 //   ... --recall-resolve-contested: recall resolves a name two people hold by the question's relation or title (R9-QUESTION-RESOLVE)
+//   ... --memory-writer-unresolved-mentions: the identity-writer arms keep unresolved-mention records (R9-RECORD option 1, no
+//       model call); the identity kinds line then says how many are usable (records; labelled; usable; covered; by origin)
 //   ... --paired-line-judge: each question also recalled twice on the same store, the line judge off and on, scored alike
 //   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
 //       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
@@ -92,6 +94,10 @@ if (identityValidation && Arms.FullNameMentions)
 if (args.Contains("--identity-gated-candidates")) Arms.GatedCandidates = true;
 if (identityValidation && Arms.GatedCandidates)
     Console.WriteLine("LINK-SLICE: refused links and stored names the reply is silent about are gated candidates a reader decides (--identity-gated-candidates).");
+// R9-RECORD option 1: the writer lists the turn's names and identity keeps records of the mentions no kept path confirms.
+if (args.Contains("--memory-writer-unresolved-mentions")) Arms.UnresolvedMentions = true;
+if (identityValidation && Arms.UnresolvedMentions)
+    Console.WriteLine("R9-RECORD: mentions no kept identity path confirms are kept as unresolved-mention records, no model call (--memory-writer-unresolved-mentions).");
 // LINK-FACT-ENDS (round 7): fact ends naming one live stored entity the writer was not shown are gated candidates too.
 if (args.Contains("--identity-fact-ends")) Arms.DecideStoredFactEnds = true;
 if (identityValidation && Arms.DecideStoredFactEnds)
@@ -547,6 +553,11 @@ try
                                   $"covers {kinds.Coverage.Linked}/{kinds.Coverage.KeyMentions} of the key's mentions ({kinds.Coverage.OnlyFromBoundFacts} only through bound facts)");
                 if (kinds.Yardstick is { } yard && kinds.NameYardstick is { } named)
                     Console.WriteLine("  " + YardLine(yard, named));
+                // R9-RECORD: the unresolved-mention records, kept apart from the mentions above (the yardstick does not move).
+                if (kinds.Records is { } records)
+                    Console.WriteLine($"  unresolved mentions: records {records.Records}; labelled {records.Labelled}; usable {records.Usable} " +
+                                      $"(rank 1 {records.UsableAtRankOne}); covered {records.Covered}; by origin " +
+                                      (records.ByOrigin.Count == 0 ? "none" : string.Join(", ", records.ByOrigin.Select(o => $"{o.Key} {o.Value}"))));
                 // ER-EXPLAIN: which rule made the joins, and which of them were wrong.
                 if (kinds.JoinsByMatchKey.Count > 0)
                     Console.WriteLine("  joins by match key: " + string.Join("; ",

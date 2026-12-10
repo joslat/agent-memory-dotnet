@@ -183,6 +183,26 @@ internal static class EntityQueries
             LIMIT $limit";
 
     /// <summary>
+    /// R9-RECORD: the owner's live entities a said name fits, best first. Tier 0 the pointer itself (a refused reference's
+    /// entity), 1 the exact name, 2 an alias or a name identity saw it under, 3 a shared name word, 4 a person whose name
+    /// word starts with the said words (three characters or more). Ties fall to content; the id decides only between entities
+    /// of identical content (R9-DETERMINISTIC-ORDER). Owned only: an unresolved-mention record never names another owner's.
+    /// </summary>
+    public const string FindFitting = @"
+            MATCH (e:Entity {owner_id: $ownerId})
+            WHERE e.merged_into IS NULL AND e.invalidated_at IS NULL
+              AND ($types IS NULL OR e.id = $pointer OR toUpper(e.type) IN $types)
+            WITH e, split(toLower(e.name), ' ') AS words,
+                 [a IN coalesce(e.aliases, []) + coalesce(e.identity_surfaces, []) | toLower(a)] AS others
+            WITH e, CASE WHEN e.id = $pointer THEN 0 WHEN toLower(e.name) = $said THEN 1 WHEN $said IN others THEN 2
+                         WHEN any(w IN $nameWords WHERE w IN words) THEN 3
+                         WHEN toUpper(e.type) = 'PERSON' AND size($said) >= 3 AND any(w IN words WHERE w STARTS WITH $said) THEN 4 END AS tier
+            WHERE tier IS NOT NULL
+            RETURN e, tier
+            ORDER BY tier, coalesce(e.mention_count, 1) DESC, toLower(e.name), e.type, e.created_at, e.id
+            LIMIT $limit";
+
+    /// <summary>
     /// <see cref="FindLiveByName"/> for a scope that includes shared memory: the owner's entity, else a shared one
     /// (owner_key '*', a seek). 38.6 review: a write without an owner reads shared-only, and the owner-only read found
     /// nothing, so a closed fact's edge never ended in a single-tenant store.

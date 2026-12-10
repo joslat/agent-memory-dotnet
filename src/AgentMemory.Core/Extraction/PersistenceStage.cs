@@ -422,6 +422,9 @@ internal sealed class PersistenceStage : IPersistenceStage
             : persistedFacts.BySourceKey;
         if (_identity?.Enabled == true)
             await _identity.BindFactsAsync(extraction.IdentityPlans, persistedFacts, ownerId, cancellationToken).ConfigureAwait(false);
+        // R9-RECORD (opt-in): the turn's unresolved-mention records, in the same transaction, linked from its facts.
+        if (_identity?.Enabled == true && extraction.UnresolvedMentions.Count > 0)
+            await _identity.SaveUnresolvedAsync(extraction.UnresolvedMentions, persistedFacts, ownerId, cancellationToken).ConfigureAwait(false);
         var persistedPreferences = await _preferencePersistence.PersistAsync(
             prepared.Preferences, ownerId, trustLevel, sourceMessageIds, outcomes, failFast,
             extraction.WrittenByWriter, cancellationToken).ConfigureAwait(false);

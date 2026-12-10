@@ -459,6 +459,31 @@ internal sealed partial class Neo4jEntityRepository : IEntityRepository, IUpsert
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<Entity>> FindFittingAsync(string said, IReadOnlyCollection<string> nameWords,
+        IReadOnlyCollection<string>? types, string? pointerId, MemoryScope scope, int limit = 5, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(said);
+        ArgumentNullException.ThrowIfNull(nameWords);
+        ArgumentNullException.ThrowIfNull(scope);
+        if (!scope.HasOwnerFilter || limit < 1) return [];
+        var parameters = new Dictionary<string, object?>
+        {
+            ["ownerId"] = scope.OwnerId,
+            ["said"] = said.Trim().ToLowerInvariant(),
+            ["nameWords"] = nameWords.Select(word => word.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray(),
+            ["types"] = types?.Select(type => type.ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToArray(),
+            ["pointer"] = pointerId,
+            ["limit"] = Math.Min(limit, 16),
+        };
+        return await _tx.ReadAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(EntityQueries.FindFitting, parameters).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            // The vectors are not needed: the records keep ids, and the caller reads names and aliases only.
+            return (IReadOnlyList<Entity>)records.Select(r => MapToEntity(r["e"].As<INode>(), null)).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<Entity?> FindLiveByNameAsync(string name, string? type, MemoryScope scope, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

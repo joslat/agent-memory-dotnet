@@ -325,7 +325,18 @@ internal sealed class GraphMemory : IMemory
             """,row=>new { factId=row["factId"].As<string>(),bindingId=row["bindingId"].As<string>(),
                 role=row["role"].As<string>(),surface=row["surface"].As<string>(),decisionId=row["decisionId"].As<string>(),
                 entityId=row["entityId"].As<string?>() });
-        return new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096 };
+        // R9-RECORD: the unresolved-mention records (LlmExtractionOptions.MemoryWriterUnresolvedMentions), each with the text of
+        // the message it was said in, so the scorer can place it; never mixed into the decisions.
+        var unresolved=await RowsAsync(driver,"""
+            MATCH (u:UnresolvedMention {owner_id:$owner})
+            OPTIONAL MATCH (m:Message {id: head(u.identity_source_ids)})
+            RETURN u.id AS id,u.said AS said,u.said_type AS type,u.origin AS origin,u.refusal_code AS refusal,
+                   coalesce(u.identity_candidate_ids,[]) AS candidates,u.identity_pointer_id AS pointer,m.content AS text
+            ORDER BY u.said_at,u.quote_start,u.said_canonical,u.id LIMIT 4096
+            """,row=>new { id=row["id"].As<string>(),said=row["said"].As<string>(),type=row["type"].As<string?>(),
+                origin=row["origin"].As<string>(),refusal=row["refusal"].As<string?>(),candidates=row["candidates"].As<List<string>>(),
+                pointer=row["pointer"].As<string?>(),text=row["text"].As<string?>() });
+        return new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096,unresolved };
     }
 
     /// <summary>

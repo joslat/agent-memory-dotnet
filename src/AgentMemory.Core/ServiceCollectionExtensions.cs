@@ -486,8 +486,9 @@ public static class ServiceCollectionExtensions
                 sp.GetService<IIdentityContextProvider>(),
                 configuration.MaxAdjudicationsPerIngestion > 0 ? sp.GetService<IIdentityAdjudicator>() : null,
                 configuration.MaxAdjudicationsPerIngestion > 0 ? sp.GetService<IIdentitySourceProvider>() : null,
-                // LINK-FACT-ENDS: the owner-scoped name read, only when the option is on.
-                configuration.DecideStoredFactEnds ? sp.GetService<Abstractions.Repositories.IEntityRepository>() : null);
+                // LINK-FACT-ENDS: the owner-scoped name read, only when the option is on. R9-RECORD: the fitting read of the
+                // unresolved-mention records, only when a writer lists a turn's names (LlmExtractionOptions, opt-in).
+                sp.GetService<Abstractions.Repositories.IEntityRepository>());
         });
         services.TryAddScoped<IExtractionStage, ExtractionStage>();
 

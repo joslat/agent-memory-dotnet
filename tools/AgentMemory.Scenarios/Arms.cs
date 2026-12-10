@@ -53,6 +53,14 @@ internal static class Arms
         new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterGatedCandidates;
 
     /// <summary>
+    /// R9-RECORD option 1: whether the identity-writer arms' writer lists the turn's names for identity's unresolved-mention
+    /// records (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterUnresolvedMentions"/>; no model call). The
+    /// library's default (off); <c>--memory-writer-unresolved-mentions</c> turns it on.
+    /// </summary>
+    public static bool UnresolvedMentions { get; set; } =
+        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterUnresolvedMentions;
+
+    /// <summary>
     /// LINK-FACT-ENDS (round 7): whether the identity-writer arms look up fact ends that name one live stored entity the
     /// writer was not shown, for the gated reader to decide
     /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.DecideStoredFactEnds"/>). The library's
@@ -169,7 +177,8 @@ internal static class Arms
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates; },
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates;
+                o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
@@ -196,7 +205,8 @@ internal static class Arms
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
-                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates; },
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates;
+                o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>

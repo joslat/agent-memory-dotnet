@@ -63,7 +63,7 @@ public sealed class MigrationPackagingGuardTests
         plan.Where(step => step.ExtensionId == "identity-evidence").Select(step => step.Version).Should().Equal(
             "ext/identity-evidence/0001_identity_evidence", "ext/identity-evidence/0002_identity_decisions",
             "ext/identity-evidence/0003_identity_owner_stamps", "ext/identity-evidence/0004_identity_relationship_observations",
-            "ext/identity-evidence/0005_person_surfaces");
+            "ext/identity-evidence/0005_person_surfaces", "ext/identity-evidence/0006_unresolved_mentions");
     }
 
     private static string RepoRoot()

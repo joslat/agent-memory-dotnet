@@ -345,6 +345,15 @@ internal sealed class ExtractionStage : IExtractionStage
             if (factEnds.Count > 0) toResolve = [.. rawEntities, .. factEnds];
         }
 
+        // R9-RECORD (LlmExtractionOptions.MemoryWriterUnresolvedMentions, opt-in): the names the writer listed, for identity's
+        // unresolved-mention records; null when the writer listed none, which leaves everything below as it was. The names
+        // stand in the turn's one user message, the writer's last message.
+        var listedMentions = (written?.Result ?? preExtracted)?.ListedMentions is { } listed && _identity?.Enabled == true &&
+            messages.Where(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase)).ToList() is [{ Content.Length: > 0 } said] &&
+            AgentMemory.Core.Services.SharedScopes.WriteOwner(scope) is not null && _identity.KeepsUnresolvedMentions
+            ? (Listed: listed, Said: said) : ((IReadOnlyList<ListedMention> Listed, Message Said)?)null;
+        var refusedReferences = listedMentions is null ? null : new List<IdentityIngestion.RefusedReference>();
+        var keptReferences = listedMentions is null ? null : new HashSet<string>(StringComparer.Ordinal);
         var identityPlans = new List<IdentityDecisionWrite>();
         var identityBudget = _identity?.Enabled == true ? _identity.CreateAdjudicationBudget() : null;
         var identityOccurrences = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -396,10 +405,13 @@ internal sealed class ExtractionStage : IExtractionStage
                         SpanCounts.Add(resolutionActivity, "identity.implied_reference_refused");
                         // LINK-SLICE: and why, by the last check's code (gated_different, gated_not_candidate,
                         // writer_reference_ambiguous, ...): a dropped reference leaves no decision to read it from.
-                        if (plan.Decision.Diagnostics.LastOrDefault(code => code.StartsWith("gated_", StringComparison.Ordinal) ||
-                                code.StartsWith("writer_reference_", StringComparison.Ordinal) && code != "writer_reference_implied" &&
-                                code != "writer_reference_full_name") is { } why)
+                        var why = plan.Decision.Diagnostics.LastOrDefault(code => code.StartsWith("gated_", StringComparison.Ordinal) ||
+                            code.StartsWith("writer_reference_", StringComparison.Ordinal) && code != "writer_reference_implied" &&
+                            code != "writer_reference_full_name");
+                        if (why is not null)
                             SpanCounts.Add(resolutionActivity, "identity.refused." + why);
+                        // R9-RECORD: kept, with its code, only for its unresolved-mention record; nothing else reads it.
+                        refusedReferences?.Add(new(extracted, why ?? plan.Decision.Diagnostics.LastOrDefault() ?? "implied_refused"));
                         continue;
                     }
                     var baseKey = plan.Decision.ObservationKey;
@@ -407,6 +419,7 @@ internal sealed class ExtractionStage : IExtractionStage
                     identityOccurrences[baseKey] = occurrence + 1;
                     if (occurrence > 0) plan = IdentityIngestion.WithOccurrence(plan, occurrence);
                     identityPlans.Add(plan);
+                    if (extracted.Reference is { } kept) keptReferences?.Add(kept.EntityId);
                     continue;
                 }
                 var deferPersistence = failFast || _options.UseCoalescedPersistenceTransactions;
@@ -449,6 +462,24 @@ internal sealed class ExtractionStage : IExtractionStage
                 .GroupBy(plan => MemoryTripleCanonicalizer.CanonicalValue(plan.Decision.Observation.Name), StringComparer.Ordinal))
                 if (group.Count() == 1)
                     resolvedEntityMap.Add(group.Single().Decision.Observation.Name, group.Single().Decision.Observation);
+
+        // R9-RECORD: the turn's unresolved-mention records, once every decision is planned; they change none of them. A failed
+        // read loses the records only, never the turn.
+        IReadOnlyList<UnresolvedMention> unresolvedMentions = [];
+        if (listedMentions is { } turn)
+        {
+            try
+            {
+                unresolvedMentions = await _identity!.UnresolvedAsync(refusedReferences!, turn.Listed, identityPlans, keptReferences!,
+                    turn.Said, scope, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Unresolved-mention records could not be read; the turn is written without them.");
+                SpanCounts.Add(resolutionActivity, "identity.unresolved_mention.failed");
+            }
+        }
 
         // 3. Confidence-filter facts.
         var filteredFacts = validFacts
@@ -552,6 +583,7 @@ internal sealed class ExtractionStage : IExtractionStage
             IdentityRelationships = _identity?.Enabled == true
                 ? IdentityIngestion.WithRelationshipEndpoints(identityRelationships, identityPlans) : [],
             IdentityIncludeSharedSources = _identity?.Enabled == true && scope?.IncludeShared == true,
+            UnresolvedMentions = unresolvedMentions,
             FilteredFacts = filteredFacts.AsReadOnly(),
             FilteredPreferences = filteredPrefs.AsReadOnly(),
             FilteredRelationships = filteredRels.AsReadOnly(),

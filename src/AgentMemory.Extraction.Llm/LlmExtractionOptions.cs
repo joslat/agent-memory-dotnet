@@ -211,6 +211,19 @@ public sealed class LlmExtractionOptions
     /// </summary>
     public bool MemoryWriterGatedCandidates { get; set; }
 
+    /// <summary>
+    /// R9-RECORD option 1 (event-identity mode, with evidence-based identity on and an owned write; default false): records the
+    /// mentions no kept identity path confirms, as <c>:UnresolvedMention</c> nodes beside the turn's facts. Two inputs: each
+    /// implied reference identity refuses (with the entity it pointed at and the refusing check's code), and a free scan of the
+    /// last message (its capitalised runs and the shown stored names it says whole, the owner's name left out). A mention is
+    /// recorded only when it fits live stored entities of the owner (their ids kept, best first, at most five) and no decision
+    /// of the turn covers it; at most eight a turn. No model call: requests, decisions, entities, bindings and aliases are
+    /// exactly as with the option off, and only the records and their links from the turn's facts are added. Off, nothing is
+    /// read or written and <c>UnifiedExtractionResult.ListedMentions</c> stays null. Design: strategy
+    /// designs/entity/12-round9/04-record-design.md.
+    /// </summary>
+    public bool MemoryWriterUnresolvedMentions { get; set; }
+
 
     /// <summary>
     /// The writer's closings confirmed by this chat model when no outside update judge answers (none registered or enabled,

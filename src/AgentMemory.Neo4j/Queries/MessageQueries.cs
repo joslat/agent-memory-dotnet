@@ -328,9 +328,16 @@ internal static class MessageQueries
 
     // ── DeleteAsync ────────────────────────────────────────────────────
 
-    /// <summary>Delete a message and all its relationships (DETACH DELETE).</summary>
+    /// <summary>
+    /// Delete a message and all its relationships (DETACH DELETE), and the unresolved-mention records said in it (R9-RECORD:
+    /// a record keeps its message by id, which no relationship carries).
+    /// </summary>
     public const string DeleteCascade = @"
             MATCH (m:Message {id: $id})
+            CALL (m) {
+              MATCH (u:UnresolvedMention) WHERE m.id IN u.identity_source_ids
+              DETACH DELETE u
+            }
             DETACH DELETE m
             RETURN true AS deleted";
 

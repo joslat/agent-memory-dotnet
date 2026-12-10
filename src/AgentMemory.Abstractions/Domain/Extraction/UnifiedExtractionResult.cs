@@ -27,4 +27,12 @@ public sealed record UnifiedExtractionResult
     /// adds them to the ingestion outcomes.
     /// </summary>
     public IReadOnlyList<IngestionItemOutcome> Outcomes { get; init; } = Array.Empty<IngestionItemOutcome>();
+
+    /// <summary>
+    /// R9-RECORD: the names a store-aware writer listed in the turn's last message, for evidence-based identity's
+    /// unresolved-mention records (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>, opt-in). Null when the option is
+    /// off or does not apply (every other writer, extractor and path); an empty list when it is on and nothing was listed.
+    /// Nothing is decided from it.
+    /// </summary>
+    public IReadOnlyList<ListedMention>? ListedMentions { get; init; }
 }
