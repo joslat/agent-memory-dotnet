@@ -31,7 +31,7 @@ internal static class NamesakeLineJudge
 
     private const int MaxSaid = 300;
 
-    internal enum LineKind { Profile, Entity, Fact, Relationship, Turn }
+    internal enum LineKind { Profile, Entity, Fact, Relationship, Turn, Preference }
 
     /// <summary>One recalled line: what kind it is, its key in the context (an id, or the profile line's index), its
     /// text as the prompt shows it, and the messages it was said in.</summary>
@@ -203,6 +203,9 @@ internal static class NamesakeLineJudge
 
     internal static string EntityText(Entity e) => $"{e.Name} ({e.Type})";
 
+    /// <summary>AREAS-P2-JUDGE-PREFS: a preference as the reader is shown it, "[category] text".</summary>
+    internal static string PreferenceText(Preference p) => $"[{p.Category}] {p.PreferenceText}";
+
     /// <summary>The profile block's lines that are items (the section headers are not).</summary>
     internal static bool IsProfileItem(string line)
     {
@@ -212,11 +215,13 @@ internal static class NamesakeLineJudge
 
     /// <summary>
     /// The recalled lines that say a name word in play, in the order the prompt shows them, at most <see cref="MaxLines"/>:
-    /// the profile block's lines, the entities, every fact section (each fact once), the relationships. With
-    /// <paramref name="turns"/> (R9-JUDGE-TURNS), then the recalled turns that say one, each as the sentences that say it,
-    /// at most <see cref="MaxTurnLines"/>.
+    /// the profile block's lines, the entities, every fact section (each fact once), with <paramref name="preferences"/>
+    /// (AREAS-P2-JUDGE-PREFS) the recalled preferences, then the relationships. With <paramref name="turns"/>
+    /// (R9-JUDGE-TURNS), then the recalled turns that say one, each as the sentences that say it, at most
+    /// <see cref="MaxTurnLines"/>.
     /// </summary>
-    internal static IReadOnlyList<Line> Lines(MemoryContext context, IReadOnlySet<string> words, bool turns = false)
+    internal static IReadOnlyList<Line> Lines(MemoryContext context, IReadOnlySet<string> words, bool turns = false,
+        bool preferences = false)
     {
         var lines = new List<Line>();
         if (words.Count == 0) return lines;
@@ -239,6 +244,9 @@ internal static class NamesakeLineJudge
                      .Concat(context.UpcomingFacts.Items).Concat(context.DueFacts.Items).Concat(context.ExpiringFacts.Items))
             if (seen.Add(f.FactId))
                 Add(new(LineKind.Fact, f.FactId, FactText(f), f.SourceMessageIds));
+        if (preferences)
+            foreach (var p in context.RelevantPreferences.Items)
+                Add(new(LineKind.Preference, p.PreferenceId, PreferenceText(p), p.SourceMessageIds));
         foreach (var r in context.RelevantRelationships.Items)
             Add(new(LineKind.Relationship, r.Relationship.RelationshipId, SharedKnowledge.Describe(r), []));
         if (turns)
@@ -351,6 +359,7 @@ internal static class NamesakeLineJudge
         var facts = Keys(LineKind.Fact);
         var relationships = Keys(LineKind.Relationship);
         var turns = Keys(LineKind.Turn);
+        var preferences = Keys(LineKind.Preference);
 
         MemoryContextSection<Fact> Facts(MemoryContextSection<Fact> section) =>
             facts.Count == 0 || !section.Items.Any(f => facts.Contains(f.FactId))
@@ -373,6 +382,8 @@ internal static class NamesakeLineJudge
             UpcomingFacts = Facts(context.UpcomingFacts),
             DueFacts = Facts(context.DueFacts),
             ExpiringFacts = Facts(context.ExpiringFacts),
+            RelevantPreferences = preferences.Count == 0 ? context.RelevantPreferences
+                : context.RelevantPreferences with { Items = context.RelevantPreferences.Items.Where(p => !preferences.Contains(p.PreferenceId)).ToList() },
             RelevantRelationships = relationships.Count == 0 ? context.RelevantRelationships
                 : context.RelevantRelationships with
                 {

@@ -18,7 +18,7 @@ internal sealed partial class MemoryContextAssembler
     /// and one call; none when no adjudicator is registered, the question names no one, no recalled line says a name in
     /// play, or the latency budget is spent. Any failure, a reply it cannot read included, leaves the context unchanged.
     /// </summary>
-    private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context, bool turns, bool identity,
+    private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context, bool turns, bool preferences, bool identity,
         QuestionResolution? resolved, MemoryScope? scope, CancellationToken cancellationToken, TimeSpan? remaining)
     {
         if (_lineJudge is null)
@@ -37,7 +37,7 @@ internal sealed partial class MemoryContextAssembler
         var words = NamesakeLineJudge.NameWords(question,
             context.RelevantEntities.Items.SelectMany(e => e.Aliases.Prepend(e.Name)));
         if (words.Count == 0) return context;
-        var lines = NamesakeLineJudge.Lines(context, words, turns);
+        var lines = NamesakeLineJudge.Lines(context, words, turns, preferences);
         Activity.Current?.SetTag("memory.recall.line_judge.lines", lines.Count);
         if (lines.Count == 0) return context;
 

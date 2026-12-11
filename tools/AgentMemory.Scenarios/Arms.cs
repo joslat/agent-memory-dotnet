@@ -79,6 +79,9 @@ internal static class Arms
     /// <summary>R9-JUDGE-TURNS: the judge also reads the recalled turns (<c>--recall-line-judge-turns</c>; the library's default, off).</summary>
     public static bool LineJudgeTurns { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgeTurns;
 
+    /// <summary>AREAS-P2-JUDGE-PREFS: the judge also reads the recalled preferences (<c>--recall-line-judge-preferences</c>; the library's default, off).</summary>
+    public static bool LineJudgePreferences { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgePreferences;
+
     /// <summary>
     /// R9-EXACT-VECTOR-SCORES: the store's vector searches score the index's candidates with the exact cosine
     /// (<see cref="AgentMemory.Neo4j.Infrastructure.Neo4jOptions.ExactVectorScores"/>), so a recorded run replays exactly.
@@ -110,7 +113,7 @@ internal static class Arms
         // extracted from. Four turns, as the option documents; the frozen gold reaches 12 of 13 same-session follow-ups at 3.
         options.Extraction.ExtractionContextTurns = 4;
         // REV4-1: recall for people is opt-in; the identity arms measure it.
-        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, RelationshipsByBoundIdentity = RelationshipsById, NamesakeLineJudgeIdentity = LineJudgeIdentity, ResolveContestedNames = ResolveContested } };
+        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, NamesakeLineJudgePreferences = LineJudgePreferences, RelationshipsByBoundIdentity = RelationshipsById, NamesakeLineJudgeIdentity = LineJudgeIdentity, ResolveContestedNames = ResolveContested } };
     }
 
     public static readonly IReadOnlyList<GraphArm> Graph =

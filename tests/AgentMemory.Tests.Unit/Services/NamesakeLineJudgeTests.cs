@@ -492,4 +492,96 @@ public sealed class NamesakeLineJudgeTests
             .Should().Be("Rocky bit a delivery boy. / The watchman's dog Rocky barked!");
         NamesakeLineJudge.Said(["Nothing about the dog here."], words).Should().BeEmpty();
     }
+
+    // AREAS-P2-JUDGE-PREFS: the recalled preferences, shown only with the option, after the facts and before the relationships.
+    private static Preference Pref(string id, string text, params string[] sources) => new()
+    {
+        PreferenceId = id, Category = "general", PreferenceText = text, Confidence = 0.9, CreatedAtUtc = Now.AddDays(-3),
+        SourceMessageIds = sources,
+    };
+
+    private static readonly Preference Quiet = Pref("quiet", "Daniel prefers the \"quiet\" room at Caf\u00e9 \u00d1and\u00fa+1 <b>", "m4");
+    private static readonly Preference Tea = Pref("tea", "likes green tea", "m5");
+
+    private static readonly RecalledRelationship Choir = new()
+    {
+        Relationship = new() { RelationshipId = "r1", SourceEntityId = "pastor", TargetEntityId = "choir", RelationshipType = "LEADS", Confidence = 1, CreatedAtUtc = Now },
+        SourceName = "Pastor Daniel", TargetName = "the church choir",
+    };
+
+    private static MemoryContext WithPreferences() => new()
+    {
+        SessionId = "s", AssembledAtUtc = Now,
+        RelevantFacts = new() { Items = [Clinic] },
+        RelevantPreferences = new() { Items = [Quiet, Tea] },
+        RelevantRelationships = new() { Items = [Choir] },
+    };
+
+    [Fact]
+    public void Preferences_are_shown_only_with_the_option_after_the_facts_and_before_the_relationships()
+    {
+        var words = NamesakeLineJudge.NameWords(Question, []);
+
+        NamesakeLineJudge.Lines(WithPreferences(), words).Select(l => l.Kind).Should().Equal(
+            NamesakeLineJudge.LineKind.Fact, NamesakeLineJudge.LineKind.Relationship);
+        NamesakeLineJudge.Lines(WithPreferences(), words, preferences: true).Select(l => (l.Kind, l.Key, l.Text)).Should().Equal(
+            (NamesakeLineJudge.LineKind.Fact, "clinic", "Daniel Mensah asked for a bigger waiting room in the Madina clinic"),
+            (NamesakeLineJudge.LineKind.Preference, "quiet", "[general] Daniel prefers the \"quiet\" room at Caf\u00e9 \u00d1and\u00fa+1 <b>"),
+            (NamesakeLineJudge.LineKind.Relationship, "r1", "Pastor Daniel \u2014 leads \u2192 the church choir"));
+    }
+
+    [Fact]
+    public void A_preference_listed_as_about_another_one_leaves_the_recalled_preferences_and_the_others_stay()
+    {
+        var context = WithPreferences();
+        var lines = NamesakeLineJudge.Lines(context, NamesakeLineJudge.NameWords(Question, []), preferences: true);
+
+        var kept = NamesakeLineJudge.Drop(context, lines, new HashSet<int> { 2 });
+
+        kept.RelevantPreferences.Items.Select(p => p.PreferenceId).Should().Equal("tea");
+        kept.RelevantFacts.Items.Select(f => f.FactId).Should().Equal("clinic");
+        kept.RelevantRelationships.Items.Should().ContainSingle();
+        NamesakeLineJudge.Drop(context, lines, new HashSet<int> { 1 }).RelevantPreferences.Should().BeSameAs(context.RelevantPreferences);
+    }
+
+    [Fact]
+    public void The_request_with_preferences_is_byte_equal_to_the_format_the_paid_replay_sent()
+    {
+        // The judge-only replay that measured this option (strategy 18-areas/05-m11-step0.md, p23_replay.py) built its
+        // requests with a port of this class. The expected string is that script's output for the same three lines, so the
+        // replay's replies stand for the library's requests.
+        var words = NamesakeLineJudge.NameWords(Question, ["Daniel Mensah", "Pastor Daniel"]);
+        var lines = NamesakeLineJudge.Lines(WithPreferences(), words, preferences: true);
+        var messages = new Dictionary<string, string>
+        {
+            ["m1"] = "Daniel Mensah asked for a bigger waiting room in the Madina clinic.",
+            ["m4"] = "We met at noon. Pastor Daniel said he prefers the \"quiet\" room at Caf\u00e9 \u00d1and\u00fa+1 <b>, always. Nothing else.",
+        };
+
+        NamesakeLineJudge.Data(Question, lines, messages, words).Should().Be(
+            """
+            {"question":"What has Daniel Mensah asked for at the clinic?","lines":[{"n":1,"line":"Daniel Mensah asked for a bigger waiting room in the Madina clinic"},{"n":2,"line":"[general] Daniel prefers the \u0022quiet\u0022 room at Caf\u00E9 \u00D1and\u00FA\u002B1 \u003Cb\u003E","said":"Pastor Daniel said he prefers the \u0022quiet\u0022 room at Caf\u00E9 \u00D1and\u00FA\u002B1 \u003Cb\u003E, always."},{"n":3,"line":"Pastor Daniel \u2014 leads \u2192 the church choir"}]}
+            """);
+    }
+
+    [Fact]
+    public async Task With_the_option_the_reader_is_shown_the_recalled_preferences_and_one_it_lists_leaves()
+    {
+        _relevant = [Clinic];
+        _longTerm.SearchPreferencesAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Preference>>([Quiet, Tea]));
+        IdentityAdjudicationRequest? asked = null;
+        _reader.GetDecisionAsync(Arg.Do<IdentityAdjudicationRequest>(r => asked = r), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<string?>("""{"different": [2]}"""));
+
+        var off = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true });
+        var offLines = JsonDocument.Parse(asked!.DataJson).RootElement.GetProperty("lines").GetArrayLength();
+        var on = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = true });
+
+        offLines.Should().Be(1, "without the option the reader is asked about the fact only, as before");
+        off.RelevantPreferences.Items.Select(p => p.PreferenceId).Should().Equal("quiet", "tea");
+        JsonDocument.Parse(asked!.DataJson).RootElement.GetProperty("lines").GetArrayLength().Should().Be(2);
+        on.RelevantPreferences.Items.Select(p => p.PreferenceId).Should().Equal("tea");
+        Ids(on).Should().Equal("clinic");
+    }
 }

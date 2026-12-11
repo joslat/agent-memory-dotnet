@@ -74,7 +74,7 @@ internal static class RecallVariants
     internal static RecallOptions AllOff(RecallOptions arm) => arm with
     {
         NamesakeLineJudge = true, NamesakeLineJudgeTurns = false, NamesakeLineJudgeIdentity = false, RelationshipsByBoundIdentity = false,
-        ResolveContestedNames = false,
+        ResolveContestedNames = false, NamesakeLineJudgePreferences = false,
     };
 
     /// <summary>The options of one variant on an arm.</summary>

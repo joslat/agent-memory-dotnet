@@ -32,6 +32,7 @@ using Testcontainers.Neo4j;
 //   ... --paired-namesake-filter: each question also recalled twice on the same store, NamesakeFilter off and on, scored alike
 //   ... --recall-line-judge: the identity arms' recall leaves out the lines the reader lists as a namesake's (RECALL-LINE-JUDGE)
 //   ... --recall-line-judge-turns: with --recall-line-judge, the judge also reads the recalled turns (R9-JUDGE-TURNS)
+//   ... --recall-line-judge-preferences: with --recall-line-judge, the judge also reads the recalled preferences (AREAS-P2-JUDGE-PREFS)
 //   ... --recall-relationships-by-id: recall finds the connections of facts identity has placed by id, not name (R9-REL-BY-ID)
 //   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
 //   ... --ask-variants: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
@@ -111,6 +112,9 @@ var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
 // on, rendered alike (profile lines included) and scored for needs and namesake mentions.
 if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
 if (args.Contains("--recall-line-judge-turns")) Arms.LineJudgeTurns = true;
+if (args.Contains("--recall-line-judge-preferences")) Arms.LineJudgePreferences = true;
+if (Arms.LineJudgePreferences)
+    Console.WriteLine("AREAS-P2-JUDGE-PREFS: the line judge also reads the recalled preferences (--recall-line-judge-preferences; nothing without --recall-line-judge).");
 if (args.Contains("--recall-relationships-by-id")) Arms.RelationshipsById = true;
 // R9-EXACT-VECTOR-SCORES: exact cosine on the index's candidates (Neo4jOptions.ExactVectorScores), for exact replays.
 if (args.Contains("--exact-vector-scores")) Arms.ExactVectorScores = true;

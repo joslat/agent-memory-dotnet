@@ -363,6 +363,18 @@ public sealed record RecallOptions
     public bool NamesakeLineJudgeTurns { get; init; }
 
     /// <summary>
+    /// AREAS-P2-JUDGE-PREFS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled preferences
+    /// (<c>RelevantPreferences</c>) that say a name in play, each as "[category] text" with the sentence it was said in,
+    /// after the facts and before the relationships, within the same 40 lines and the same call; a preference it lists as
+    /// about a different one leaves the context too. The judge read every other kind of recalled line, and preference lines
+    /// carried 7 of the namesake facts shown in the stored judge-on runs. Measured on a paired replay of the judge's calls
+    /// over 168 stored questions (v6 and v9, both owners): questions passed 104 to 109, no needed fact lost, namesake facts
+    /// on preference lines 7 to 0. Off (default): preferences are not shown and the judge asks exactly what it asked before.
+    /// Nothing with the judge off.
+    /// </summary>
+    public bool NamesakeLineJudgePreferences { get; init; }
+
+    /// <summary>
     /// R9-REL-BY-ID: with <see cref="MaxRelationships"/> above zero, the connections recall adds for the people and things
     /// the recalled facts name are found by identity, not by name, wherever identity has placed the fact: a recalled fact
     /// bound to an entity (an identity binding, or ABOUT) brings that entity's connections, and its names are not looked
