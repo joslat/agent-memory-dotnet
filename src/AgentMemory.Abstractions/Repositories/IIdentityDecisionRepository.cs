@@ -62,6 +62,15 @@ public interface IIdentityDecisionRepository
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This identity backend does not keep unresolved-mention records.");
 
+    /// <summary>
+    /// AREAS-P1-FILE (<see cref="Options.IdentityResolutionOptions.FileFactsByNameWord"/>): files each fact under the
+    /// decision whose name it says, apart from the bindings, inside the turn's scoped ingestion. Only the owner's facts;
+    /// a filing already kept is kept once. Returns how many facts were written. Filings never change an entity, a decision
+    /// or a binding. A backend that keeps no filings writes none.
+    /// </summary>
+    Task<int> SaveNameFilingsAsync(IReadOnlyList<IdentityNameFiling> filings, string? ownerId,
+        CancellationToken cancellationToken = default) => Task.FromResult(0);
+
     /// <summary>Inspect an original relationship claim in its exact owner scope; null means shared-only.</summary>
     Task<IdentityRelationshipObservation?> GetRelationshipObservationAsync(string observationId,
         string? ownerId = null, CancellationToken cancellationToken = default) =>

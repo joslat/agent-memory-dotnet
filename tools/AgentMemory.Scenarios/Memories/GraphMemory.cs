@@ -340,7 +340,14 @@ internal sealed class GraphMemory : IMemory
             """,row=>new { id=row["id"].As<string>(),said=row["said"].As<string>(),type=row["type"].As<string?>(),
                 origin=row["origin"].As<string>(),refusal=row["refusal"].As<string?>(),candidates=row["candidates"].As<List<string>>(),
                 pointer=row["pointer"].As<string?>(),text=row["text"].As<string?>() });
-        return new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096,unresolved };
+        // AREAS-P1-FILE: the name filings (IdentityResolutionOptions.FileFactsByNameWord), apart from the bindings; empty when off.
+        var filings=await RowsAsync(driver,"""
+            MATCH (f:Fact {owner_id:$owner}) WHERE f.invalidated_at IS NULL AND f.identity_name_filings IS NOT NULL
+            UNWIND f.identity_name_filings AS decisionId
+            RETURN f.id AS factId,decisionId ORDER BY factId,decisionId LIMIT 8193
+            """,row=>new { factId=row["factId"].As<string>(),decisionId=row["decisionId"].As<string>() });
+        return new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096,unresolved,
+            filings=filings.Take(8192).ToArray(),filingsTruncated=filings.Count>8192 };
     }
 
     /// <summary>

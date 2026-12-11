@@ -86,6 +86,19 @@ public sealed class IdentityResolutionOptions
     public bool DecideStoredFactEnds { get; set; }
 
     /// <summary>
+    /// AREAS-P1-FILE; opt-in, for the store only. Today a fact is placed with an identity only where its subject or object
+    /// is the decided name (a binding). When set, each fact of a turn is also filed under the turn's identity decision whose
+    /// name it says: a word of three letters or more of the decision's name (without a possessive's owner or the place it is
+    /// in) that the fact's words hold and no other identity decided in that turn holds. Filings are kept apart from
+    /// bindings, on the fact (<c>identity_name_filings</c>, the deciding decision ids): no decision, binding, entity, alias
+    /// or relationship changes, and nothing recall, the writer or the reader reads today returns them. The owner export
+    /// carries them, and they leave with their fact. Measured on seven stored runs: facts placed with an identity 59.0% to
+    /// 75.1%, 3 of 1,453 filings the answer key contradicts, the needed facts reachable from the asked identity 34.3% to
+    /// 42.9% (paired). Off by default.
+    /// </summary>
+    public bool FileFactsByNameWord { get; set; }
+
+    /// <summary>
     /// The measured conversational policy set (Identity Lifecycle Benchmark, 2026-11): EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other

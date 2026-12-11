@@ -103,6 +103,10 @@ if (identityValidation && Arms.UnresolvedMentions)
     Console.WriteLine("R9-RECORD: mentions no kept identity path confirms are kept as unresolved-mention records, no model call (--memory-writer-unresolved-mentions).");
 // LINK-FACT-ENDS (round 7): fact ends naming one live stored entity the writer was not shown are gated candidates too.
 if (args.Contains("--identity-fact-ends")) Arms.DecideStoredFactEnds = true;
+// AREAS-P1-FILE: facts filed under their turn's decision by the name they say (store only; IdentityResolutionOptions.FileFactsByNameWord).
+if (args.Contains("--identity-file-by-name")) Arms.FileFactsByNameWord = true;
+if (Arms.FileFactsByNameWord)
+    Console.WriteLine("AREAS-P1-FILE: facts are filed under their turn's decision by the name they say (--identity-file-by-name; store only).");
 if (identityValidation && Arms.DecideStoredFactEnds)
     Console.WriteLine("LINK-FACT-ENDS: fact ends naming one live stored entity the writer was not shown are looked up for the gated reader (--identity-fact-ends).");
 var identityFullScenario = args.Contains("--identity-full-scenario");

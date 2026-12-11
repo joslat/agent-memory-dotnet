@@ -264,5 +264,13 @@ internal sealed partial class IdentityIngestion
             if (bindings.Count > 0)
                 await _repository!.SaveAsync(plan with { Bindings = bindings }, ownerId, cancellationToken).ConfigureAwait(false);
         }
+        // AREAS-P1-FILE: after the bindings, each fact filed under the turn's decision whose name it says; for the store only,
+        // read by nothing the writer, the reader or recall asks today. Off by default.
+        if (_configuration.FileFactsByNameWord && _repository is not null)
+        {
+            var filings = NameFilings.Of(plans, persisted.WrittenFacts);
+            if (filings.Count > 0)
+                await _repository.SaveNameFilingsAsync(filings, ownerId, cancellationToken).ConfigureAwait(false);
+        }
     }
 }

@@ -10,6 +10,9 @@ internal sealed class IdentityEvidenceSchemaExtension : ISchemaExtension
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
             ["Entity"] = new HashSet<string>(["identity_evidence_version", "identity_calendar_key", "identity_observation_key", "identity_surfaces"], StringComparer.Ordinal),
+            // AREAS-P1-FILE: a fact's name filings (IdentityResolutionOptions.FileFactsByNameWord), the ids of the decisions it is
+            // filed under, apart from its bindings. A property, no index: read by the owner export and the scorer only.
+            ["Fact"] = new HashSet<string>(["identity_name_filings"], StringComparer.Ordinal),
             ["IdentityEvidenceAssertion"] = new HashSet<string>(["id", "owner_id", "assertion_kind", "namespace", "authority", "source_id", "owner_scope",
                 "payload", "lookup_key", "surface", "subject_kind", "calendar_key", "created_at"], StringComparer.Ordinal),
             ["IdentityDecision"] = new HashSet<string>(["id", "owner_id", "owner_scope", "identity_observation_key", "identity_record_json", "identity_target_snapshot",
@@ -41,7 +44,8 @@ internal sealed class IdentityEvidenceSchemaExtension : ISchemaExtension
         addNetSupersetProperties: ["identity_evidence_version", "identity_calendar_key", "identity_surfaces", "assertion_kind", "namespace", "authority", "source_id", "owner_scope",
             "payload", "lookup_key", "surface", "subject_kind", "calendar_key", "identity_observation_key", "identity_record_json", "identity_target_snapshot",
             "identity_revision", "identity_lock_version", "identity_decision_id", "identity_fact_role", "identity_observed_surface", "identity_source_ids", "identity_source_decision_id", "identity_target_decision_id",
-            "said", "said_canonical", "said_type", "quote_start", "quote_end", "said_at", "identity_candidate_ids", "identity_pointer_id", "origin", "refusal_code"]);
+            "said", "said_canonical", "said_type", "quote_start", "quote_end", "said_at", "identity_candidate_ids", "identity_pointer_id", "origin", "refusal_code",
+            "identity_name_filings"]);
     public IReadOnlySet<string> DependsOn { get; } = new HashSet<string>(StringComparer.Ordinal);
     public TckProfileDescriptor TckProfile => TckProfileDescriptor.None;
 }

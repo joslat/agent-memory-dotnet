@@ -70,6 +70,13 @@ internal static class Arms
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().DecideStoredFactEnds;
 
     /// <summary>
+    /// AREAS-P1-FILE: each fact filed under its turn's decision whose name it says, for the store only
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.FileFactsByNameWord"/>; <c>--identity-file-by-name</c>).
+    /// </summary>
+    public static bool FileFactsByNameWord { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().FileFactsByNameWord;
+
+    /// <summary>
     /// RECALL-LINE-JUDGE (round 7): whether the identity-writer arms' recall asks the identity reader to leave out the lines
     /// about a namesake of the one the question asks about (<see cref="AgentMemory.Abstractions.Options.RecallOptions.NamesakeLineJudge"/>).
     /// The library's default (off); <c>--recall-line-judge</c> turns it on.
@@ -207,6 +214,7 @@ internal static class Arms
                 o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
                 o.JoinExactNameThings = JoinExactNameThings;
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
+                o.FileFactsByNameWord = FileFactsByNameWord;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -235,6 +243,7 @@ internal static class Arms
                 o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
                 o.JoinExactNameThings = JoinExactNameThings;
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
+                o.FileFactsByNameWord = FileFactsByNameWord;
                 o.ApplyConversationalPolicies();
             }),
     ];
