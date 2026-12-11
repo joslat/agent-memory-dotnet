@@ -504,3 +504,17 @@ left off), are removed by the owner erase (they carry `owner_id`) and by deletin
 names are reserved from module declarations. Parity delta: NET-only label `UnresolvedMention`, NET-only relationship
 `HAS_UNRESOLVED_MENTION`, superset properties `said`, `said_canonical`, `said_type`, `quote_start`, `quote_end`,
 `said_at`, `identity_candidate_ids`, `identity_pointer_id`, `origin`, `refusal_code`.
+
+### Name filings (AREAS-P1-FILE, opt-in, no migration)
+
+`IdentityResolutionOptions.FileFactsByNameWord` (default false) files each fact of a turn under the turn's identity
+decision whose name it says: a word of three letters or more of the decision's name, without a possessive's owner or the
+place it is in, that the fact holds and no other identity decided in the turn holds. The extension declares the property
+`identity_name_filings` on `Fact`: the ids of the decisions the fact is filed under, each once, written in the turn's
+identity transaction after its bindings and only on the owner's facts. Filings are kept apart from the bindings: no
+decision, binding, entity, alias or relationship changes, and nothing recall, the writer or the reader reads returns them.
+A filing names a decision, so the identity is whatever that decision resolves to after reviews. It needs no index, so no
+migration and no version change. It is removed with its fact and left pointing at nothing when its decision is erased
+(readers skip it). The owner export does not carry it yet: export and import rebuild facts from their records, so an
+imported copy starts without filings. Parity delta: superset property
+`identity_name_filings`.
