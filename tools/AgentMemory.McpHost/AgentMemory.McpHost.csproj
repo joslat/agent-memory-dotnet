@@ -30,6 +30,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Security (11 Dec 2026): Microsoft.Bcl.Cryptography 10.0.2, pulled in by Microsoft.IdentityModel 8.19.2 (JwtBearer), is
+         flagged by GHSA-jhxf-6qff-p2jg (NU1903). Pinned to the patched 10.0.16. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="1.2.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
