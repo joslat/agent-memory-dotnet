@@ -46,6 +46,7 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
     private readonly OwnerRowCounts? _ownerRowCounts;
     private readonly ISharedCorpusProbe? _sharedCorpus;
     private readonly bool _filteredOwnerIndex;
+    private readonly bool _exactVectorScores;
     private readonly bool _identityEventDetailsEnabled;
 
     /// <summary>37.1b: a shared (owner-less) fact is being written, so recall's shared search must not be skipped.</summary>
@@ -67,6 +68,7 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
         TimeProvider? clock = null)
     {
         _filteredOwnerIndex = neo4jOptions?.Value.FilteredVectorIndexes ?? false;
+        _exactVectorScores = neo4jOptions?.Value.ExactVectorScores ?? false;
         _identityEventDetailsEnabled = neo4jOptions?.Value.Extensions.Contains("identity-evidence") ?? false;
         _ownerFirstThreshold = memoryOptions?.Value.OwnerFirstVectorThreshold ?? 0;
         _ownerRowCounts = ownerRowCounts;
@@ -568,7 +570,8 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
                 excludeDerived: derivedMode == DerivedFactMode.Exclude,
                 onlyDerived: derivedMode == DerivedFactMode.Only,
                 ownerScan: scan,
-                filteredOwner: filteredKey is not null);
+                filteredOwner: filteredKey is not null,
+                exactScore: _exactVectorScores);
             if (filteredKey is not null) parameters["ownerKey"] = filteredKey;
             return await _tx.ReadSingleAsync(async runner =>
             {

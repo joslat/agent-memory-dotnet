@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Exact vector scores** (R9-EXACT-VECTOR-SCORES, opt-in: `Neo4jOptions.ExactVectorScores`). A vector index on Neo4j
+  5.23 and later quantizes its vectors by default, so the score it returns is approximate. Measured on neo4j:5.26 with
+  2,000 random vectors: up to 0.011 off the exact cosine, and on the 4-wide test index 0.0012. The score can also differ
+  between two builds of the same index, so two near-equal memories swapped places from one run to the next. In wave 59's
+  M3, that stopped a recorded v6 run from replaying at request 1,438. On, the live vector searches of facts, entities and
+  preferences, and identity's candidate search, score the index's candidates again with `vector.similarity.cosine` (as
+  the owner-first scan already does): one added `WITH` line, before any filter reads the score. The index still picks the
+  candidates. Off, every query is byte-for-byte unchanged (the Cypher snapshot pins it). The scenario tool takes
+  `--exact-vector-scores`. Tests: `ExactVectorScoresQueryTests` (the query text) and `ExactVectorScoresIntegrationTests`
+  (every returned score equals the exact cosine on a real index; with the switch off, all four fail).
+
 - **Identity keeps a record of the mentions it did not place** (R9-RECORD option 1, opt-in:
   `LlmExtractionOptions.MemoryWriterUnresolvedMentions`; event-identity mode, identity on, owned writes). A mention
   identity refused, or a name the writer was silent about, left no trace, so nothing later could join it to the person

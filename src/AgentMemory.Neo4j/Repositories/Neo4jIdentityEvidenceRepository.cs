@@ -252,7 +252,7 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
                 }
             }
             foreach (var route in new[] { (query.UseFuzzyCandidates, IdentityEvidenceQueries.LexicalIds(owned, shared), false),
-                (embedding is not null, IdentityEvidenceQueries.VectorIds(owned, shared), true) })
+                (embedding is not null, IdentityEvidenceQueries.VectorIds(owned, shared, _options.Value.ExactVectorScores), true) })
             {
                 if (!route.Item1) continue;
                 var cursor = await runner.RunAsync(route.Item2, parameters).ConfigureAwait(false);

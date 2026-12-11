@@ -72,6 +72,7 @@ internal sealed partial class Neo4jEntityRepository : IEntityRepository, IUpsert
     private readonly IMemoryRankingContext? _rankingContext;
     private readonly ISharedCorpusProbe? _sharedCorpus;
     private readonly bool _filteredOwnerIndex;
+    private readonly bool _exactVectorScores;
 
     /// <summary>37.1b: a shared (owner-less) entity is being written, so recall's shared search must not be skipped.</summary>
     private void NoteShared(IEnumerable<Entity> items)
@@ -94,6 +95,7 @@ internal sealed partial class Neo4jEntityRepository : IEntityRepository, IUpsert
         TimeProvider? clock = null)
     {
         _filteredOwnerIndex = neo4jOptions?.Value.FilteredVectorIndexes ?? false;
+        _exactVectorScores = neo4jOptions?.Value.ExactVectorScores ?? false;
         _workingMemory = workingMemory;
         _sharedCorpus = sharedCorpus;
         _workingMemoryOptions = memoryOptions?.Value.WorkingMemory ?? new WorkingMemoryOptions();
@@ -255,7 +257,8 @@ internal sealed partial class Neo4jEntityRepository : IEntityRepository, IUpsert
         async Task<List<(Entity, double)>> QueryAsync(int width, CancellationToken ct, string? filteredKey = null)
         {
             var cypher = EntityQueries.SearchByVector(
-                hasOwner, includeShared, width, recencyRerank, omitEmbedding, filteredOwner: filteredKey is not null);
+                hasOwner, includeShared, width, recencyRerank, omitEmbedding, filteredOwner: filteredKey is not null,
+                exactScore: _exactVectorScores);
             var parameters = new Dictionary<string, object?>
             {
                 ["embedding"] = queryEmbedding.ToList(),

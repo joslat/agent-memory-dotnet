@@ -79,6 +79,12 @@ internal static class Arms
     /// <summary>R9-JUDGE-TURNS: the judge also reads the recalled turns (<c>--recall-line-judge-turns</c>; the library's default, off).</summary>
     public static bool LineJudgeTurns { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgeTurns;
 
+    /// <summary>
+    /// R9-EXACT-VECTOR-SCORES: the store's vector searches score the index's candidates with the exact cosine
+    /// (<see cref="AgentMemory.Neo4j.Infrastructure.Neo4jOptions.ExactVectorScores"/>), so a recorded run replays exactly.
+    /// </summary>
+    public static bool ExactVectorScores { get; set; } = new AgentMemory.Neo4j.Infrastructure.Neo4jOptions().ExactVectorScores;
+
     /// <summary>R9-REL-BY-ID: connections of placed facts found by identity (<c>--recall-relationships-by-id</c>; the library's default, off).</summary>
     public static bool RelationshipsById { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().RelationshipsByBoundIdentity;
 

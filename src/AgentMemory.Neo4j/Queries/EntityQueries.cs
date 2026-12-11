@@ -99,12 +99,14 @@ internal static class EntityQueries
     /// </summary>
     public static string SearchByVector(
         bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false, bool omitEmbedding = false,
-        bool filteredOwner = false) =>
+        bool filteredOwner = false, bool exactScore = false) =>
         VectorRerank.Finish(
             (filteredOwner
                 // G-16: one owner key per search ($ownerKey), filtered inside the index.
                 ? new CypherBuilder().WithFilteredVectorSearch("Entity", "entity_embedding_owner_idx", "$embedding", "node", topK, "$ownerKey")
                 : new CypherBuilder().WithVectorSearch("entity_embedding_idx", "$embedding", "node", topK))
+                // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score (Neo4jOptions.ExactVectorScores).
+                .WithExactScore("node", "$embedding", exactScore)
                 .Where("score >= $minScore")
                 .And("node.invalidated_at IS NULL")
                 // RVW-FALLBACK-FORGOTTEN: a merge sets merged_into, not invalidated_at, so a merged-away entity was recalled.

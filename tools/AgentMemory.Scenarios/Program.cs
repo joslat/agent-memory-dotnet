@@ -112,6 +112,10 @@ var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
 if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
 if (args.Contains("--recall-line-judge-turns")) Arms.LineJudgeTurns = true;
 if (args.Contains("--recall-relationships-by-id")) Arms.RelationshipsById = true;
+// R9-EXACT-VECTOR-SCORES: exact cosine on the index's candidates (Neo4jOptions.ExactVectorScores), for exact replays.
+if (args.Contains("--exact-vector-scores")) Arms.ExactVectorScores = true;
+if (Arms.ExactVectorScores)
+    Console.WriteLine("R9-EXACT-VECTOR-SCORES: vector searches score the index's candidates with the exact cosine (--exact-vector-scores).");
 if (args.Contains("--recall-line-judge-identity")) Arms.LineJudgeIdentity = true;
 if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;
 if (Arms.ResolveContested)

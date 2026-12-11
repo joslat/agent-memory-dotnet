@@ -91,6 +91,7 @@ internal sealed class GraphMemory : IMemory
                 o.Password = neo4j.Password;
                 o.Database = "neo4j";
                 o.EmbeddingDimensions = neo4j.EmbeddingDimensions;
+                o.ExactVectorScores = Arms.ExactVectorScores;
                 if (arm.Identity is not null) o.Extensions.Add("identity-evidence");
             },
             arm.Extraction);

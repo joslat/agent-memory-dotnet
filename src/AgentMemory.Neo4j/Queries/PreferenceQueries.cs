@@ -94,10 +94,13 @@ internal static class PreferenceQueries
     /// order key; when unset the query is byte-for-byte today's semantic-only ranking.
     /// </summary>
     public static string SearchByVector(
-        bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false, bool omitEmbedding = false) =>
+        bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false, bool omitEmbedding = false,
+        bool exactScore = false) =>
         VectorRerank.Finish(
             new CypherBuilder()
                 .WithVectorSearch("preference_embedding_idx", "$embedding", "node", topK)
+                // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score (Neo4jOptions.ExactVectorScores).
+                .WithExactScore("node", "$embedding", exactScore)
                 .Where("score >= $minScore")
                 .And("node.invalidated_at IS NULL")
                 .And(includeShared ? "(node.owner_id = $ownerId OR node.owner_id IS NULL)" : "node.owner_id = $ownerId", when: hasOwnerFilter),

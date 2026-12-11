@@ -430,14 +430,17 @@ internal static class FactQueries
     public static string SearchByVector(
         bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false,
         bool currentValidTime = false, bool omitEmbedding = false,
-        bool excludeDerived = false, bool onlyDerived = false, bool ownerScan = false, bool filteredOwner = false) =>
+        bool excludeDerived = false, bool onlyDerived = false, bool ownerScan = false, bool filteredOwner = false,
+        bool exactScore = false) =>
         VectorRerank.Finish(
             (ownerScan
                 ? new CypherBuilder().WithOwnerScan("Fact", includeShared, "$embedding", "node")
-                : filteredOwner
+                : (filteredOwner
                     // G-16: one owner key per search ($ownerKey), filtered inside the index.
                     ? new CypherBuilder().WithFilteredVectorSearch("Fact", "fact_embedding_owner_idx", "$embedding", "node", topK, "$ownerKey")
                     : new CypherBuilder().WithVectorSearch("fact_embedding_idx", "$embedding", "node", topK))
+                    // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score; the scan is exact already.
+                    .WithExactScore("node", "$embedding", exactScore))
                 .Where("score >= $minScore")
                 .And("node.invalidated_at IS NULL")
                 // Valid time, copied VERBATIM from TemporalQueries so the two clocks cannot drift: the

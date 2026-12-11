@@ -64,9 +64,14 @@ internal static class IdentityEvidenceQueries
         """;
 
     /// <summary>The vector twin of <see cref="LexicalIds"/>: the scope's own entities scored by cosine, as the index scores them.</summary>
-    internal static string VectorIds(bool owned, bool shared) => $$"""
+    /// <remarks>
+    /// R9-EXACT-VECTOR-SCORES: with <paramref name="exactScore"/> the index's hits are scored by the exact cosine, as the
+    /// scan below scores them, instead of the index's quantized score (Neo4jOptions.ExactVectorScores); off, the query is
+    /// byte-for-byte what it was.
+    /// </remarks>
+    internal static string VectorIds(bool owned, bool shared, bool exactScore = false) => $$"""
         CALL db.index.vector.queryNodes('entity_embedding_idx', $poolLimit, $embedding) YIELD node, score
-        {{Pooled}}
+        {{(exactScore ? "WITH node, vector.similarity.cosine(node.embedding, $embedding) AS score\n" : "")}}{{Pooled}}
         CALL (hits, pooled) {
             UNWIND CASE WHEN size(pooled) < $limit AND size(hits) >= $poolLimit THEN [true] ELSE [] END AS crowded
             MATCH (e:Entity) WHERE {{OwnScope(owned, shared)}}
