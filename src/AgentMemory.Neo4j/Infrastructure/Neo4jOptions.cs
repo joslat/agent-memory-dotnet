@@ -116,7 +116,10 @@ public class Neo4jOptions
     /// On: the live vector searches of facts, entities and preferences and identity's candidate search score the index's
     /// candidates again with the exact cosine of their stored vectors (<c>vector.similarity.cosine</c>, as the owner-first
     /// scan already does), so equal stores rank equally and recorded runs replay exactly. The index still picks the
-    /// candidates; only their scores and order change. Off, every query is byte-for-byte what it was.
+    /// candidates; only their scores and order change. Also on: whether a small owner's facts are scanned or searched
+    /// through the index (<c>MemoryOptions.OwnerFirstVectorThreshold</c>) follows a fresh count at each search, not a count
+    /// cached for 30 seconds, so the choice depends on the store alone and never on timing. Off, every query is
+    /// byte-for-byte what it was.
     /// </summary>
     public bool ExactVectorScores { get; set; }
 

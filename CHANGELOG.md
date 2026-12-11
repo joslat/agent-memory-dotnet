@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   candidates. Off, every query is byte-for-byte unchanged (the Cypher snapshot pins it). The scenario tool takes
   `--exact-vector-scores`. Tests: `ExactVectorScoresQueryTests` (the query text) and `ExactVectorScoresIntegrationTests`
   (every returned score equals the exact cosine on a real index; with the switch off, all four fail).
+  Also on: whether a small owner's facts are scanned or searched through the index (`OwnerFirstVectorThreshold`)
+  follows a fresh count at each search, not the count cached for 30 seconds. A replay that ran faster than its recording
+  kept the cached count past the threshold, scanned 19 searches longer, and diverged at request 2,847 of 3,412.
 
 - **Identity keeps a record of the mentions it did not place** (R9-RECORD option 1, opt-in:
   `LlmExtractionOptions.MemoryWriterUnresolvedMentions`; event-identity mode, identity on, owned writes). A mention

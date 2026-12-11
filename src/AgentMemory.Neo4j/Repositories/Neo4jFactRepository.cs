@@ -451,7 +451,10 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
             }, cancellationToken).ConfigureAwait(false);
         // DRT-PAUSE: refreshed in the background only where the runner says no write unit is open; a background read
         // must not inherit a unit's transaction (unknown counts as open).
-        return _ownerRowCounts is null
+        // R9-EXACT-VECTOR-SCORES: with exact scores the plan follows a fresh count, never the 30-second cached one, so two
+        // equal stores take the same path whatever their timing (11 Dec: a replay that ran faster than its recording kept
+        // the cached count past the threshold and scanned 19 searches longer, and diverged at request 2,847).
+        return _ownerRowCounts is null || _exactVectorScores
             ? await CountAsync().ConfigureAwait(false)
             : await _ownerRowCounts.GetAsync(key, CountAsync,
                 refreshInBackground: _tx.InWriteUnit == false && !OwnerRowCounts.CountInLine).ConfigureAwait(false);
