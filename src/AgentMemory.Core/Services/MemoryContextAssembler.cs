@@ -37,6 +37,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     // when RecallOptions.NamesakeLineJudge is on.
     private readonly IIdentityAdjudicator? _lineJudge;
     private readonly IMessageRepository? _messages;
+    private readonly IPassageRelevanceScorer? _passageScorer;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MemoryContextAssembler"/> class with the built-in
@@ -87,7 +88,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         Resolution.IdentityActivation? identity = null,
         // RECALL-LINE-JUDGE: optional and last; a host with no adjudicator registered never judges a line.
         IIdentityAdjudicator? lineJudge = null,
-        IMessageRepository? messages = null)
+        IMessageRepository? messages = null,
+        // AREAS-P3-RERANK: optional and last; a host with no scorer registered never fetches a deeper fact pool.
+        IPassageRelevanceScorer? passageScorer = null)
     {
         _shortTerm = shortTerm;
         _longTerm = longTerm;
@@ -109,6 +112,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _workingMemory = workingMemory;
         _lineJudge = lineJudge;
         _messages = messages;
+        _passageScorer = passageScorer;
         _truncationStrategies = BuildStrategyMap(truncationStrategies);
         _logger = logger;
         _isolationPolicy = isolationPolicy;
@@ -754,10 +758,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // The scored fact search takes the widest overload unconditionally because it can: the
             // expansion arguments below are the same values the unscored calls pass, and false/0/empty
             // reproduces the narrow overload exactly.
+            // AREAS-P3-RERANK: a deeper pool for the passage scorer to choose from; with the option off, MaxFacts exactly.
+            var factLimit = FactSearchLimit(recallOpts.MaxFacts, recallOpts.FactRerankPool, recallOpts.ExpandFactsByPredicate);
             var factsScoredTask = searchFacts && scoredLongTerm is not null
                 ? TimedAsync("memory.recall.facts",
                     () => scoredLongTerm!.SearchFactsWithScoresAsync(
-                        queryEmbedding, recallOpts.MaxFacts, minScore, scope,
+                        queryEmbedding, factLimit, minScore, scope,
                         recallOpts.ExpandFactsByPredicate,
                         recallOpts.ExpandFactsByPredicate ? recallOpts.MaxExpandedFacts : 0,
                         resolvedQueryRelations,
@@ -776,7 +782,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                     // table looked identical to one failing for any other reason.
                     () => recallOpts.ExpandFactsByPredicate
                         ? _longTerm.SearchFactsAsync(
-                            queryEmbedding, recallOpts.MaxFacts, minScore, scope,
+                            queryEmbedding, factLimit, minScore, scope,
                             true, recallOpts.MaxExpandedFacts,
                             // J2.2. Empty unless explicitly enabled, and an unrecognised verb resolves
                             // to nothing, so both the option-off and the no-match paths reproduce the
@@ -795,9 +801,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                         // gate is on, so an ungated recall is byte-identical to what it always was.
                         : recallOpts.ValidTime == ValidTimeMode.Ignore
                             ? _longTerm.SearchFactsAsync(
-                                queryEmbedding, recallOpts.MaxFacts, minScore, scope, cancellationToken)
+                                queryEmbedding, factLimit, minScore, scope, cancellationToken)
                             : _longTerm.SearchFactsAsync(
-                                queryEmbedding, recallOpts.ValidTime, recallOpts.MaxFacts, minScore,
+                                queryEmbedding, recallOpts.ValidTime, factLimit, minScore,
                                 scope, cancellationToken))
                 : Empty<Fact>();
 
@@ -936,6 +942,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 facts = factResult.Facts;
                 factScores = factResult.Scored;
             }
+
+            // AREAS-P3-RERANK: the passage scorer reads the pool with the question; recall keeps MaxFacts, best first.
+            if (factLimit != recallOpts.MaxFacts)
+                (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
+                    recallOpts.MaxFacts, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
 
             facts = await ExpandByIdentityAsync(
                 facts, recallOpts, scope, cancellationToken,

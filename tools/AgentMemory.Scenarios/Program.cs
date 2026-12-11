@@ -33,6 +33,8 @@ using Testcontainers.Neo4j;
 //   ... --recall-line-judge: the identity arms' recall leaves out the lines the reader lists as a namesake's (RECALL-LINE-JUDGE)
 //   ... --recall-line-judge-turns: with --recall-line-judge, the judge also reads the recalled turns (R9-JUDGE-TURNS)
 //   ... --recall-line-judge-preferences: with --recall-line-judge, the judge also reads the recalled preferences (AREAS-P2-JUDGE-PREFS)
+//   ... --recall-fact-rerank-pool <n> --rerank-model <dir>: the identity arms' fact search fetches n and a local
+//       cross-encoder (model.onnx and tokenizer.json in dir) keeps MaxFacts of them (AREAS-P3-RERANK)
 //   ... --recall-relationships-by-id: recall finds the connections of facts identity has placed by id, not name (R9-REL-BY-ID)
 //   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
 //   ... --ask-variants: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
@@ -113,6 +115,21 @@ var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
 if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
 if (args.Contains("--recall-line-judge-turns")) Arms.LineJudgeTurns = true;
 if (args.Contains("--recall-line-judge-preferences")) Arms.LineJudgePreferences = true;
+var rerankPoolAt = Array.IndexOf(args, "--recall-fact-rerank-pool");
+var rerankModelAt = Array.IndexOf(args, "--rerank-model");
+if (rerankPoolAt >= 0 || rerankModelAt >= 0)
+{
+    if (rerankPoolAt < 0 || rerankModelAt < 0 || rerankPoolAt + 1 >= args.Length || rerankModelAt + 1 >= args.Length
+        || !int.TryParse(args[rerankPoolAt + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var pool)
+        || !File.Exists(Path.Combine(args[rerankModelAt + 1], "model.onnx")))
+    {
+        Console.Error.WriteLine("--recall-fact-rerank-pool <n> needs --rerank-model <dir> with model.onnx and tokenizer.json.");
+        return 2;
+    }
+    Arms.FactRerankPool = pool;
+    Arms.RerankModel = args[rerankModelAt + 1];
+    Console.WriteLine($"AREAS-P3-RERANK: the fact search fetches {pool} and the local cross-encoder keeps MaxFacts (--recall-fact-rerank-pool).");
+}
 if (Arms.LineJudgePreferences)
     Console.WriteLine("AREAS-P2-JUDGE-PREFS: the line judge also reads the recalled preferences (--recall-line-judge-preferences; nothing without --recall-line-judge).");
 if (args.Contains("--recall-relationships-by-id")) Arms.RelationshipsById = true;

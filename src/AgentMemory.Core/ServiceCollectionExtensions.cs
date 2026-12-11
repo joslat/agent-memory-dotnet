@@ -364,7 +364,9 @@ public static class ServiceCollectionExtensions
             // RECALL-LINE-JUDGE: both optional; asked only when RecallOptions.NamesakeLineJudge is on. A host that registers
             // no identity adjudicator never judges a line, whatever the option says.
             lineJudge: sp.GetService<IIdentityAdjudicator>(),
-            messages: sp.GetService<Abstractions.Repositories.IMessageRepository>()));
+            messages: sp.GetService<Abstractions.Repositories.IMessageRepository>(),
+            // AREAS-P3-RERANK: optional; asked only when RecallOptions.FactRerankPool is above MaxFacts.
+            passageScorer: sp.GetService<IPassageRelevanceScorer>()));
         // 40.56. The core memory router, asked only when MemoryOptions.Routing.Enabled; built from the options so a host's
         // added rules (or a module's) are part of it.
         services.TryAddSingleton<IMemoryRouter>(sp =>

@@ -6,6 +6,7 @@ using AgentMemory.AgentFramework;
 using AgentMemory.Extraction.Llm;
 using AgentMemory.Gate;
 using AgentMemory.Neo4j.Infrastructure;
+using AgentMemory.Reranking.Onnx;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -99,6 +100,8 @@ internal sealed class GraphMemory : IMemory
         {
             services.Configure(identity);
             if (identityChat is not null) services.AddIdentityAdjudication(_ => identityChat, maxInFlight: 1);
+            // AREAS-P3-RERANK: the local cross-encoder, only when a model directory was given (--rerank-model).
+            if (Arms.RerankModel is { } model) services.AddOnnxPassageRelevanceScorer(o => o.ModelDirectory = model);
         }
         else
         {

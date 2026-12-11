@@ -127,6 +127,9 @@ public sealed class AsOfRecallDivergenceTests
         "NamesakeLineJudgeTurns",
         // AREAS-P2-JUDGE-PREFS: the judge's preference lines, live path only with the judge itself.
         "NamesakeLineJudgePreferences",
+        // AREAS-P3-RERANK: the deeper fact pool and its passage scorer, live path only. A reconstruction of March is a
+        // forensic read that should not depend on a model's ranking. Recorded here until a case needs it.
+        "FactRerankPool",
         // R9-REL-BY-ID: a refinement of the relationship read, which is live-only (MaxRelationships).
         "RelationshipsByBoundIdentity",
         // R9-JUDGE-IDENTITY: the judge's identity records, live path only with the judge itself.

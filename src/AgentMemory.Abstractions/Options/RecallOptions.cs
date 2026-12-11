@@ -55,6 +55,21 @@ public sealed record RecallOptions
     public int MaxFacts { get; init; } = 10;
 
     /// <summary>
+    /// AREAS-P3-RERANK: with an <see cref="Services.IPassageRelevanceScorer"/> registered, the fact search fetches this
+    /// many candidates (at the same similarity floor), the scorer reads each with the question, and recall keeps
+    /// <see cref="MaxFacts"/> of them, best first. A cross-encoder reads question and fact together, so it ranks the fact
+    /// that answers above one that only shares words. Measured on a replay of 168 stored questions (v6 and v9, both
+    /// owners) with <see cref="NamesakeLineJudge"/> and <see cref="NamesakeLineJudgePreferences"/> on: questions passed
+    /// 109 to 119, no needed fact lost to the judge, namesake facts shown 35 to 34. 50 is the measured pool. One scoring
+    /// call a question (the optional <c>AgentMemory.Reranking.Onnx</c> package: a median 241 ms for 50 facts on a
+    /// laptop CPU). A scorer that fails, a spent latency budget, a question with no text, or
+    /// <see cref="ExpandFactsByPredicate"/> on: recall keeps the vector search's top <see cref="MaxFacts"/>, as without
+    /// the option. 0 (default), a value not above <see cref="MaxFacts"/>, or no scorer registered: the search asks for
+    /// <see cref="MaxFacts"/> exactly as before. Live recall only.
+    /// </summary>
+    public int FactRerankPool { get; init; }
+
+    /// <summary>
     /// How derived facts (the session accountant's counts and sums) are treated at recall.
     /// <c>null</c> â€” the default â€” is today's behaviour: they compete for the ordinary fact budget.
     /// </summary>

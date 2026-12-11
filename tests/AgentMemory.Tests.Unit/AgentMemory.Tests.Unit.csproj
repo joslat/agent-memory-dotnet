@@ -39,6 +39,7 @@
     <ProjectReference Include="..\..\src\AgentMemory.AgentFramework\AgentMemory.AgentFramework.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.AgentFramework.Nams\AgentMemory.AgentFramework.Nams.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.Observability\AgentMemory.Observability.csproj" />
+    <ProjectReference Include="..\..\src\AgentMemory.Reranking.Onnx\AgentMemory.Reranking.Onnx.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.Extraction.AzureLanguage\AgentMemory.Extraction.AzureLanguage.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.Enrichment\AgentMemory.Enrichment.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.McpServer\AgentMemory.McpServer.csproj" />

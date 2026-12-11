@@ -79,6 +79,15 @@ internal static class Arms
     /// <summary>R9-JUDGE-TURNS: the judge also reads the recalled turns (<c>--recall-line-judge-turns</c>; the library's default, off).</summary>
     public static bool LineJudgeTurns { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgeTurns;
 
+    /// <summary>
+    /// AREAS-P3-RERANK: the fact pool the local cross-encoder chooses from (<c>--recall-fact-rerank-pool n</c>, with
+    /// <c>--rerank-model dir</c>); the library's default, 0, is off.
+    /// </summary>
+    public static int FactRerankPool { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().FactRerankPool;
+
+    /// <summary>AREAS-P3-RERANK: the exported model directory (model.onnx and tokenizer.json) for <see cref="FactRerankPool"/>.</summary>
+    public static string? RerankModel { get; set; }
+
     /// <summary>AREAS-P2-JUDGE-PREFS: the judge also reads the recalled preferences (<c>--recall-line-judge-preferences</c>; the library's default, off).</summary>
     public static bool LineJudgePreferences { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgePreferences;
 
@@ -113,7 +122,7 @@ internal static class Arms
         // extracted from. Four turns, as the option documents; the frozen gold reaches 12 of 13 same-session follow-ups at 3.
         options.Extraction.ExtractionContextTurns = 4;
         // REV4-1: recall for people is opt-in; the identity arms measure it.
-        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, NamesakeLineJudgePreferences = LineJudgePreferences, RelationshipsByBoundIdentity = RelationshipsById, NamesakeLineJudgeIdentity = LineJudgeIdentity, ResolveContestedNames = ResolveContested } };
+        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, NamesakeLineJudgePreferences = LineJudgePreferences, FactRerankPool = FactRerankPool, RelationshipsByBoundIdentity = RelationshipsById, NamesakeLineJudgeIdentity = LineJudgeIdentity, ResolveContestedNames = ResolveContested } };
     }
 
     public static readonly IReadOnlyList<GraphArm> Graph =
