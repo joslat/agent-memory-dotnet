@@ -86,7 +86,7 @@ public sealed class NameFilingIntegrationTests(Neo4jIntegrationFixture fixture) 
             CALL () { MATCH (e:Entity {owner_id: $owner}) RETURN count(e) AS entities }
             RETURN decisions, bindings, entities
             """)).Single();
-        return (row["decisions"].As<long>(), row["bindings"].As<long>(), row["entities"].As<long>());
+        return (ValueExtensions.As<long>(row["decisions"]), ValueExtensions.As<long>(row["bindings"]), ValueExtensions.As<long>(row["entities"]));
     }
 
     private async Task<Dictionary<string, List<string>>> Filings() =>
@@ -95,7 +95,7 @@ public sealed class NameFilingIntegrationTests(Neo4jIntegrationFixture fixture) 
             OPTIONAL MATCH (d:IdentityDecision {owner_id: $owner}) WHERE d.id IN coalesce(f.identity_name_filings, [])
             WITH f, d ORDER BY d.identity_observation_key
             RETURN f.object AS fact, [x IN collect(d.identity_observation_key) WHERE x IS NOT NULL] AS names
-            """)).ToDictionary(r => r["fact"].As<string>(), r => r["names"].As<List<string>>());
+            """)).ToDictionary(r => ValueExtensions.As<string>(r["fact"]), r => ValueExtensions.As<List<string>>(r["names"]));
 
     [Fact]
     public async Task With_the_option_each_fact_is_filed_under_the_decisions_whose_names_it_says_and_nothing_else_changes()
@@ -131,7 +131,7 @@ public sealed class NameFilingIntegrationTests(Neo4jIntegrationFixture fixture) 
 
         written.Should().Be(1);
         var rows = await Rows("MATCH (f:Fact) RETURN f.id AS id, f.identity_name_filings AS filed ORDER BY id");
-        rows.Select(r => (r["id"].As<string>(), r["filed"].As<List<string>?>())).Should().BeEquivalentTo(
+        rows.Select(r => (ValueExtensions.As<string>(r["id"]), ValueExtensions.As<List<string>?>(r["filed"]))).Should().BeEquivalentTo(
             [("mine", new List<string> { "d1" }), ("theirs", (List<string>?)null)]);
     }
 }
