@@ -125,6 +125,8 @@ public sealed class AsOfRecallDivergenceTests
         "NamesakeLineJudge",
         // R9-JUDGE-TURNS: the judge's turns, live path only with the judge itself.
         "NamesakeLineJudgeTurns",
+        // AREAS-P2-JUDGE-PREFS: the judge's preference lines, live path only with the judge itself.
+        "NamesakeLineJudgePreferences",
         // R9-REL-BY-ID: a refinement of the relationship read, which is live-only (MaxRelationships).
         "RelationshipsByBoundIdentity",
         // R9-JUDGE-IDENTITY: the judge's identity records, live path only with the judge itself.
