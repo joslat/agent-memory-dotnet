@@ -15,13 +15,12 @@ internal sealed partial class MemoryContextAssembler
 
     /// <summary>
     /// AREAS-P3-RERANK (<see cref="RecallOptions.FactRerankPool"/>): how many facts the fact search asks for. The pool size
-    /// only when a passage scorer is registered, the pool is above <see cref="RecallOptions.MaxFacts"/> and predicate
-    /// expansion is off; otherwise <see cref="RecallOptions.MaxFacts"/>, so the search is the one it always was. Unset, the
-    /// pool is <see cref="RecallOptions.DefaultFactRerankPool"/> only with <paramref name="judge"/> on (the owner's ruling,
-    /// 12 Dec: without the judge the reranked facts measured level or worse); a pool set explicitly is honoured either way.
-    /// A pool set above <see cref="RecallOptions.MaxFacts"/> with no scorer registered logs one warning a process.
+    /// only when it is set, a passage scorer is registered, the pool is above <see cref="RecallOptions.MaxFacts"/> and
+    /// predicate expansion is off; otherwise <see cref="RecallOptions.MaxFacts"/>, so the search is the one it always was.
+    /// Opt-in: the sealed run of 12 December 2026 (strategy 18-areas/08) missed the bar for a default. A pool set above
+    /// <see cref="RecallOptions.MaxFacts"/> with no scorer registered logs one warning a process.
     /// </summary>
-    private int FactSearchLimit(int maxFacts, int? pool, bool expandByPredicate, bool judge)
+    private int FactSearchLimit(int maxFacts, int? pool, bool expandByPredicate)
     {
         if (_passageScorer is null)
         {
@@ -31,7 +30,7 @@ internal sealed partial class MemoryContextAssembler
                     pool, maxFacts);
             return maxFacts;
         }
-        var size = pool ?? (judge ? RecallOptions.DefaultFactRerankPool : 0);
+        var size = pool ?? 0;
         return maxFacts > 0 && size > maxFacts && !expandByPredicate ? size : maxFacts;
     }
 

@@ -88,7 +88,7 @@ internal static class Arms
 
     /// <summary>
     /// AREAS-P3-RERANK: the fact pool the local cross-encoder chooses from (<c>--recall-fact-rerank-pool n</c>, with
-    /// <c>--rerank-model dir</c>); the library's default, unset, is 50 whenever the scorer is registered (<c>--rerank-model</c>).
+    /// <c>--rerank-model dir</c>); the library's default, unset, is off; <c>--rerank-model</c> alone sets the measured pool, 50.
     /// </summary>
     public static int? FactRerankPool { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().FactRerankPool;
 

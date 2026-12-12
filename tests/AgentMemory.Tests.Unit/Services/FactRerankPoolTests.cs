@@ -13,8 +13,7 @@ namespace AgentMemory.Tests.Unit.Services;
 /// <summary>
 /// AREAS-P3-RERANK (<see cref="RecallOptions.FactRerankPool"/>): with a passage scorer registered, the fact search asks for
 /// a deeper pool, the scorer reads each fact with the question, and recall keeps <see cref="RecallOptions.MaxFacts"/> of
-/// them, best first. Unset, the pool is <see cref="RecallOptions.DefaultFactRerankPool"/> whenever a scorer is registered
-/// and the judge is on; with the judge off, none registered, or 0, the search asks for MaxFacts exactly as before.
+/// them, best first. Opt-in: unset, 0, or no scorer registered, the search asks for MaxFacts exactly as before.
 /// </summary>
 public sealed class FactRerankPoolTests
 {
@@ -82,30 +81,30 @@ public sealed class FactRerankPoolTests
     private static RecallOptions Pooled => RecallOptions.Default with { MaxFacts = 3, FactRerankPool = 6 };
 
     [Fact]
-    public async Task Unset_with_a_scorer_registered_and_the_judge_on_the_search_asks_for_the_default_pool_and_keeps_MaxFacts_best_first()
+    public async Task Unset_the_search_asks_for_MaxFacts_and_the_scorer_is_never_called_even_with_the_judge_on()
     {
+        // Opt-in since the sealed run of 12 Dec (strategy 18-areas/08): the reranker missed the bar for a default.
         ScorerSays(0.1f, 0.9f, 0.2f, 0.8f, 0.3f, 0.7f);
 
         var context = await AskAsync(RecallOptions.Default with { MaxFacts = 3, NamesakeLineJudge = true });
 
         RecallOptions.Default.FactRerankPool.Should().BeNull();
-        _asked.Should().Equal(RecallOptions.DefaultFactRerankPool);
-        Ids(context).Should().Equal("f2", "f4", "f6");
+        _asked.Should().Equal(3);
+        Ids(context).Should().Equal("f1", "f2", "f3");
+        await _scorer.DidNotReceiveWithAnyArgs().ScoreAsync(default!, default!, default);
     }
 
     [Fact]
-    public async Task Unset_with_the_judge_off_the_search_asks_for_MaxFacts_and_a_set_pool_is_honoured()
+    public async Task A_set_pool_is_honoured_with_or_without_the_judge()
     {
-        // The owner's ruling, 12 Dec: without the judge the reranked facts measured level or worse, so the unset default
-        // follows the judge; a pool set explicitly is still honoured.
         ScorerSays(0.1f, 0.9f, 0.2f, 0.8f, 0.3f, 0.7f);
 
-        var unset = await AskAsync(RecallOptions.Default with { MaxFacts = 3 });
-        var set = await AskAsync(RecallOptions.Default with { MaxFacts = 3, FactRerankPool = 6 });
+        var off = await AskAsync(RecallOptions.Default with { MaxFacts = 3, FactRerankPool = 6 });
+        var on = await AskAsync(RecallOptions.Default with { MaxFacts = 3, FactRerankPool = 6, NamesakeLineJudge = true });
 
-        _asked.Should().Equal(3, 6);
-        Ids(unset).Should().Equal("f1", "f2", "f3");
-        Ids(set).Should().Equal("f2", "f4", "f6");
+        _asked.Should().Equal(6, 6);
+        Ids(off).Should().Equal("f2", "f4", "f6");
+        Ids(on).Should().Equal("f2", "f4", "f6");
     }
 
     [Fact]
@@ -125,7 +124,7 @@ public sealed class FactRerankPoolTests
         var request = new RecallRequest
         {
             SessionId = "s1", Query = Question, Question = Question, QueryEmbedding = new float[8],
-            Options = RecallOptions.Default with { MaxFacts = 3, NamesakeLineJudge = true },
+            Options = RecallOptions.Default with { MaxFacts = 3, FactRerankPool = RecallOptions.DefaultFactRerankPool },
         };
 
         var context = await assembler.AssembleContextAsOfAsync(request, Now.AddDays(-1), Now.AddDays(-1), CancellationToken.None);

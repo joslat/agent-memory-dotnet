@@ -34,7 +34,7 @@ using Testcontainers.Neo4j;
 //   ... --recall-line-judge-turns: with --recall-line-judge, the judge also reads the recalled turns (R9-JUDGE-TURNS)
 //   ... --recall-line-judge-preferences-off: the judge does not read the recalled preferences (AREAS-P2-JUDGE-PREFS; on by default since 12 Dec)
 //   ... --rerank-model <dir> [--recall-fact-rerank-pool <n>]: the identity arms register a local cross-encoder (model.onnx and
-//       tokenizer.json in dir); their fact search fetches the library's default pool (50), or n (0: off), and it keeps MaxFacts (AREAS-P3-RERANK)
+//       tokenizer.json in dir); their fact search fetches the measured pool (50), or n (0: off), and it keeps MaxFacts (AREAS-P3-RERANK)
 //   ... --recall-relationships-by-id: recall finds the connections of facts identity has placed by id, not name (R9-REL-BY-ID)
 //   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
 //   ... --ask-variants [areas]: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
@@ -141,9 +141,10 @@ if (rerankPoolAt >= 0 || rerankModelAt >= 0)
         Console.Error.WriteLine("--rerank-model <dir> needs model.onnx and tokenizer.json in dir; --recall-fact-rerank-pool <n> needs --rerank-model.");
         return 2;
     }
-    Arms.FactRerankPool = pool;
+    // The library's reranking is opt-in (since the 12 Dec sealed run): --rerank-model alone sets the measured pool.
+    Arms.FactRerankPool = pool ?? AgentMemory.Abstractions.Options.RecallOptions.DefaultFactRerankPool;
     Arms.RerankModel = args[rerankModelAt + 1];
-    Console.WriteLine($"AREAS-P3-RERANK: the identity arms' fact search fetches {pool ?? AgentMemory.Abstractions.Options.RecallOptions.DefaultFactRerankPool} and the local cross-encoder keeps MaxFacts (--rerank-model, --recall-fact-rerank-pool).");
+    Console.WriteLine($"AREAS-P3-RERANK: the identity arms' fact search fetches {Arms.FactRerankPool} and the local cross-encoder keeps MaxFacts (--rerank-model, --recall-fact-rerank-pool).");
 }
 if (Arms.LineJudgePreferences)
     Console.WriteLine("AREAS-P2-JUDGE-PREFS: the line judge also reads the recalled preferences (the default; --recall-line-judge-preferences-off; nothing without --recall-line-judge).");
