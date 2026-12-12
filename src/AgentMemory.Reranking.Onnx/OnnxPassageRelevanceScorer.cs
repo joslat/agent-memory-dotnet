@@ -12,31 +12,64 @@ namespace AgentMemory.Reranking.Onnx;
 /// Measured with <c>hindsight-ai/hs-rerank-1</c>: the same top 10 as the model in PyTorch in 168 of 168 stored recall
 /// pools, the same token ids in 7,057 of 7,057 pairs, a median 241 ms for 50 facts on a laptop CPU.
 /// </summary>
-/// <remarks>The model and tokenizer load on the first call. Safe to call concurrently.</remarks>
+/// <remarks>
+/// The model and tokenizer load on the first call; a load that fails is tried again on a call a minute later or more (until
+/// then each call fails with the same error, which recall turns into the search's own order). A tokenizer whose pair
+/// template is not <c>[start] A [end] B [end]</c> is refused at load. Safe to call concurrently.
+/// </remarks>
 public sealed class OnnxPassageRelevanceScorer : IPassageRelevanceScorer, IDisposable
 {
+    private sealed record Loaded(InferenceSession Session, Tokenizer Tokenizer, bool TypeIds, int PassageType);
+
     private readonly OnnxPassageScorerOptions _options;
-    private readonly Lazy<(InferenceSession Session, Tokenizer Tokenizer, bool TypeIds)> _model;
+    private readonly object _loadLock = new();
     private readonly object _tokenizerLock = new();
+    private Loaded? _loaded;
+    private (System.Runtime.ExceptionServices.ExceptionDispatchInfo Error, DateTime At)? _failed;
+
+    /// <summary>How long a failed load is remembered before a call tries again (a minute).</summary>
+    internal TimeSpan RetryLoadAfter { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>Creates the scorer; nothing is read until the first call.</summary>
     public OnnxPassageRelevanceScorer(IOptions<OnnxPassageScorerOptions> options)
     {
         _options = options.Value;
-        _model = new(Load, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
-    private (InferenceSession, Tokenizer, bool) Load()
+    private Loaded Model()
+    {
+        if (Volatile.Read(ref _loaded) is { } ready) return ready;
+        lock (_loadLock)
+        {
+            if (_loaded is { } loaded) return loaded;
+            if (_failed is { } failed && DateTime.UtcNow - failed.At < RetryLoadAfter) failed.Error.Throw();
+            try
+            {
+                var model = Load();
+                _failed = null;
+                Volatile.Write(ref _loaded, model);
+                return model;
+            }
+            catch (Exception error)
+            {
+                _failed = (System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error), DateTime.UtcNow);
+                throw;
+            }
+        }
+    }
+
+    private Loaded Load()
     {
         var dir = _options.ModelDirectory;
         if (string.IsNullOrWhiteSpace(dir) || !File.Exists(Path.Combine(dir, "model.onnx")) || !File.Exists(Path.Combine(dir, "tokenizer.json")))
             throw new InvalidOperationException(
                 $"OnnxPassageScorerOptions.ModelDirectory must hold model.onnx and tokenizer.json (was '{dir}').");
+        var passageType = PairTemplate.PassageTypeId(Path.Combine(dir, "tokenizer.json"));
         var sessionOptions = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL };
         if (_options.IntraOpThreads > 0) sessionOptions.IntraOpNumThreads = _options.IntraOpThreads;
         var session = new InferenceSession(Path.Combine(dir, "model.onnx"), sessionOptions);
         var tokenizer = new Tokenizer(vocabPath: Path.Combine(dir, "tokenizer.json"));
-        return (session, tokenizer, session.InputMetadata.ContainsKey("token_type_ids"));
+        return new Loaded(session, tokenizer, session.InputMetadata.ContainsKey("token_type_ids"), passageType);
     }
 
     /// <inheritdoc />
@@ -55,7 +88,7 @@ public sealed class OnnxPassageRelevanceScorer : IPassageRelevanceScorer, IDispo
     private IReadOnlyList<float> Score(string question, IReadOnlyList<string> passages, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var (session, tokenizer, typeIds) = _model.Value;
+        var (session, tokenizer, typeIds, passageType) = Model();
 
         long[] Encode(string text)
         {
@@ -74,7 +107,7 @@ public sealed class OnnxPassageRelevanceScorer : IPassageRelevanceScorer, IDispo
             {
                 ids[i, j] = pairs[i].Ids[j];
                 mask[i, j] = 1;
-                if (types is not null && j >= pairs[i].SecondStart) types[i, j] = 1;
+                if (types is not null && j >= pairs[i].SecondStart) types[i, j] = passageType;
             }
         var inputs = new List<NamedOnnxValue>
         {
@@ -105,6 +138,6 @@ public sealed class OnnxPassageRelevanceScorer : IPassageRelevanceScorer, IDispo
     /// <summary>Releases the model, when it was loaded.</summary>
     public void Dispose()
     {
-        if (_model.IsValueCreated) _model.Value.Session.Dispose();
+        Volatile.Read(ref _loaded)?.Session.Dispose();
     }
 }

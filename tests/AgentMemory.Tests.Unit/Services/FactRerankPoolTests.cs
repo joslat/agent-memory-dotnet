@@ -13,7 +13,8 @@ namespace AgentMemory.Tests.Unit.Services;
 /// <summary>
 /// AREAS-P3-RERANK (<see cref="RecallOptions.FactRerankPool"/>): with a passage scorer registered, the fact search asks for
 /// a deeper pool, the scorer reads each fact with the question, and recall keeps <see cref="RecallOptions.MaxFacts"/> of
-/// them, best first. Off by default, and then the search asks for MaxFacts exactly as before.
+/// them, best first. Unset, the pool is <see cref="RecallOptions.DefaultFactRerankPool"/> whenever a scorer is registered;
+/// with none registered, or 0, the search asks for MaxFacts exactly as before.
 /// </summary>
 public sealed class FactRerankPoolTests
 {
@@ -60,9 +61,11 @@ public sealed class FactRerankPoolTests
             .Returns(Task.FromResult<IReadOnlyList<ReasoningTrace>>([]));
     }
 
+    private readonly WarningLog _log = new();
+
     private Task<MemoryContext> AskAsync(RecallOptions options, bool withScorer = true, string question = Question) =>
         new MemoryContextAssembler(_shortTerm, _longTerm, _reasoning, null, _embeddings, _clock,
-                Options.Create(new MemoryOptions()), NullLogger<MemoryContextAssembler>.Instance, Policy,
+                Options.Create(new MemoryOptions()), _log, Policy,
                 rankingContext: null, truncationStrategies: null, rerankers: null, projectionFeatures: null,
                 passageScorer: withScorer ? _scorer : null)
             .AssembleContextAsync(new RecallRequest
@@ -79,15 +82,39 @@ public sealed class FactRerankPoolTests
     private static RecallOptions Pooled => RecallOptions.Default with { MaxFacts = 3, FactRerankPool = 6 };
 
     [Fact]
-    public async Task Off_by_default_the_search_asks_for_MaxFacts_and_the_scorer_is_never_called()
+    public async Task Unset_with_a_scorer_registered_the_search_asks_for_the_default_pool_and_keeps_MaxFacts_best_first()
     {
-        ScorerSays(0.1f, 0.9f, 0.2f);
+        ScorerSays(0.1f, 0.9f, 0.2f, 0.8f, 0.3f, 0.7f);
 
         var context = await AskAsync(RecallOptions.Default with { MaxFacts = 3 });
 
+        RecallOptions.Default.FactRerankPool.Should().BeNull();
+        _asked.Should().Equal(RecallOptions.DefaultFactRerankPool);
+        Ids(context).Should().Equal("f2", "f4", "f6");
+    }
+
+    [Fact]
+    public async Task Unset_with_no_scorer_registered_the_search_asks_for_MaxFacts_and_nothing_is_logged()
+    {
+        MemoryContextAssembler.ResetNoScorerWarning();
+
+        var context = await AskAsync(RecallOptions.Default with { MaxFacts = 3 }, withScorer: false);
+
         _asked.Should().Equal(3);
         Ids(context).Should().Equal("f1", "f2", "f3");
-        await _scorer.DidNotReceiveWithAnyArgs().ScoreAsync(default!, default!, default);
+        _log.Warnings.Should().NotContain(w => w.Contains("FactRerankPool", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_pool_set_with_no_scorer_registered_logs_one_warning_a_process()
+    {
+        MemoryContextAssembler.ResetNoScorerWarning();
+
+        await AskAsync(Pooled, withScorer: false);
+        await AskAsync(Pooled, withScorer: false);
+
+        _asked.Should().Equal(3, 3);
+        _log.Warnings.Count(w => w.Contains("FactRerankPool", StringComparison.Ordinal)).Should().Be(1);
     }
 
     [Fact]
@@ -206,5 +233,21 @@ public sealed class FactRerankPoolTests
             .ThrowsAsync(new InvalidOperationException("model missing"));
 
         Ids(await AskAsync(PooledWithShared)).Should().Equal("f1", "f2", "f3", "s1", "s2");
+    }
+
+    private sealed class WarningLog : Microsoft.Extensions.Logging.ILogger<MemoryContextAssembler>
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+                lock (Warnings) Warnings.Add(formatter(state, exception));
+        }
     }
 }

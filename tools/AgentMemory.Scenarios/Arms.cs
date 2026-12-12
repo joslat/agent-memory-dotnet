@@ -88,14 +88,14 @@ internal static class Arms
 
     /// <summary>
     /// AREAS-P3-RERANK: the fact pool the local cross-encoder chooses from (<c>--recall-fact-rerank-pool n</c>, with
-    /// <c>--rerank-model dir</c>); the library's default, 0, is off.
+    /// <c>--rerank-model dir</c>); the library's default, unset, is 50 whenever the scorer is registered (<c>--rerank-model</c>).
     /// </summary>
-    public static int FactRerankPool { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().FactRerankPool;
+    public static int? FactRerankPool { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().FactRerankPool;
 
     /// <summary>AREAS-P3-RERANK: the exported model directory (model.onnx and tokenizer.json) for <see cref="FactRerankPool"/>.</summary>
     public static string? RerankModel { get; set; }
 
-    /// <summary>AREAS-P2-JUDGE-PREFS: the judge also reads the recalled preferences (<c>--recall-line-judge-preferences</c>; the library's default, off).</summary>
+    /// <summary>AREAS-P2-JUDGE-PREFS: the judge also reads the recalled preferences (the library's default since 12 Dec, on; <c>--recall-line-judge-preferences-off</c> turns it off).</summary>
     public static bool LineJudgePreferences { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgePreferences;
 
     /// <summary>

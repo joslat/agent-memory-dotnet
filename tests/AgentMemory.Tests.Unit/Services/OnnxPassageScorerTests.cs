@@ -68,4 +68,50 @@ public sealed class OnnxPassageScorerTests
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*model.onnx and tokenizer.json*");
     }
+
+    private static string Tokenizer(string postProcessor)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "am-pair-template-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "tokenizer.json");
+        File.WriteAllText(path, "{\"version\":\"1.0\",\"model\":{\"vocab\":{\"a\":0}},\"post_processor\":" + postProcessor + "}");
+        return path;
+    }
+
+    private const string Measured = "{\"type\":\"TemplateProcessing\",\"single\":[],\"pair\":[{\"SpecialToken\":{\"id\":\"<bos>\",\"type_id\":0}},{\"Sequence\":{\"id\":\"A\",\"type_id\":0}},{\"SpecialToken\":{\"id\":\"<eos>\",\"type_id\":0}},{\"Sequence\":{\"id\":\"B\",\"type_id\":0}},{\"SpecialToken\":{\"id\":\"<eos>\",\"type_id\":0}}]}";
+    private const string Bert = "{\"type\":\"TemplateProcessing\",\"pair\":[{\"SpecialToken\":{\"id\":\"[CLS]\",\"type_id\":0}},{\"Sequence\":{\"id\":\"A\",\"type_id\":0}},{\"SpecialToken\":{\"id\":\"[SEP]\",\"type_id\":0}},{\"Sequence\":{\"id\":\"B\",\"type_id\":1}},{\"SpecialToken\":{\"id\":\"[SEP]\",\"type_id\":1}}]}";
+
+    [Theory]
+    [InlineData(Measured, 0)]
+    [InlineData(Bert, 1)]
+    [InlineData("{\"type\":\"BertProcessing\",\"sep\":[\"[SEP]\",102],\"cls\":[\"[CLS]\",101]}", 1)]
+    [InlineData("{\"type\":\"Sequence\",\"processors\":[{\"type\":\"ByteLevel\"}," + Measured + "]}", 0)]
+    public void A_start_A_end_B_end_template_is_read_with_its_passage_type(string postProcessor, int passageType) =>
+        PairTemplate.PassageTypeId(Tokenizer(postProcessor)).Should().Be(passageType);
+
+    [Theory]
+    [InlineData("{\"type\":\"RobertaProcessing\",\"sep\":[\"</s>\",2],\"cls\":[\"<s>\",0]}")]
+    [InlineData("null")]
+    [InlineData("{\"type\":\"TemplateProcessing\",\"pair\":[{\"SpecialToken\":{\"id\":\"<s>\",\"type_id\":0}},{\"Sequence\":{\"id\":\"A\",\"type_id\":0}},{\"SpecialToken\":{\"id\":\"</s>\",\"type_id\":0}},{\"SpecialToken\":{\"id\":\"</s>\",\"type_id\":0}},{\"Sequence\":{\"id\":\"B\",\"type_id\":0}},{\"SpecialToken\":{\"id\":\"</s>\",\"type_id\":0}}]}")]
+    public void Any_other_pair_template_is_refused_at_load(string postProcessor)
+    {
+        var act = () => PairTemplate.PassageTypeId(Tokenizer(postProcessor));
+
+        act.Should().Throw<NotSupportedException>();
+    }
+
+    [Fact]
+    public async Task A_failed_load_is_tried_again_after_the_retry_window()
+    {
+        var dir = Path.GetDirectoryName(Tokenizer("{\"type\":\"RobertaProcessing\"}"))!;
+        using var scorer = new OnnxPassageRelevanceScorer(Options.Create(new OnnxPassageScorerOptions { ModelDirectory = dir }));
+
+        var first = () => scorer.ScoreAsync("What did Ana say?", ["Ana said hello"]);
+        await first.Should().ThrowAsync<InvalidOperationException>();          // no model.onnx yet
+        File.WriteAllText(Path.Combine(dir, "model.onnx"), "not a model");
+        await first.Should().ThrowAsync<InvalidOperationException>();          // the same error, inside the window
+
+        scorer.RetryLoadAfter = TimeSpan.Zero;
+        await first.Should().ThrowAsync<NotSupportedException>();              // tried again: now the template is read
+    }
 }

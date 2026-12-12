@@ -348,7 +348,10 @@ internal static class NamesakeLineJudge
         return result;
     }
 
-    /// <summary>The context with the listed lines left out; every other item, and every section's order, unchanged.</summary>
+    /// <summary>
+    /// The context with the listed lines left out, from each section's items and from its ranked list (the explanation
+    /// names only what the prompt holds); every other item, and every section's order, unchanged.
+    /// </summary>
     internal static MemoryContext Drop(MemoryContext context, IReadOnlyList<Line> lines, IReadOnlySet<int> different)
     {
         if (different.Count == 0) return context;
@@ -361,10 +364,16 @@ internal static class NamesakeLineJudge
         var turns = Keys(LineKind.Turn);
         var preferences = Keys(LineKind.Preference);
 
-        MemoryContextSection<Fact> Facts(MemoryContextSection<Fact> section) =>
-            facts.Count == 0 || !section.Items.Any(f => facts.Contains(f.FactId))
+        static MemoryContextSection<T> Without<T>(MemoryContextSection<T> section, Func<T, string> id, HashSet<string> gone) =>
+            gone.Count == 0 || !section.Items.Any(item => gone.Contains(id(item)))
                 ? section
-                : section with { Items = section.Items.Where(f => !facts.Contains(f.FactId)).ToList() };
+                : section with
+                {
+                    Items = section.Items.Where(item => !gone.Contains(id(item))).ToList(),
+                    RankedItems = section.RankedItems.Where(r => !gone.Contains(r.ItemId)).ToList(),
+                };
+
+        MemoryContextSection<Fact> Facts(MemoryContextSection<Fact> section) => Without(section, f => f.FactId, facts);
 
         var block = context.WorkingMemoryBlock;
         if (profile.Count > 0 && block is not null)
@@ -374,23 +383,16 @@ internal static class NamesakeLineJudge
         return context with
         {
             WorkingMemoryBlock = block,
-            RelevantEntities = entities.Count == 0 ? context.RelevantEntities
-                : context.RelevantEntities with { Items = context.RelevantEntities.Items.Where(e => !entities.Contains(e.EntityId)).ToList() },
+            RelevantEntities = Without(context.RelevantEntities, e => e.EntityId, entities),
             RelevantFacts = Facts(context.RelevantFacts),
             OverlappingFacts = Facts(context.OverlappingFacts),
             WindowFacts = Facts(context.WindowFacts),
             UpcomingFacts = Facts(context.UpcomingFacts),
             DueFacts = Facts(context.DueFacts),
             ExpiringFacts = Facts(context.ExpiringFacts),
-            RelevantPreferences = preferences.Count == 0 ? context.RelevantPreferences
-                : context.RelevantPreferences with { Items = context.RelevantPreferences.Items.Where(p => !preferences.Contains(p.PreferenceId)).ToList() },
-            RelevantRelationships = relationships.Count == 0 ? context.RelevantRelationships
-                : context.RelevantRelationships with
-                {
-                    Items = context.RelevantRelationships.Items.Where(r => !relationships.Contains(r.Relationship.RelationshipId)).ToList(),
-                },
-            RelevantMessages = turns.Count == 0 ? context.RelevantMessages
-                : context.RelevantMessages with { Items = context.RelevantMessages.Items.Where(m => !turns.Contains(m.MessageId)).ToList() },
+            RelevantPreferences = Without(context.RelevantPreferences, p => p.PreferenceId, preferences),
+            RelevantRelationships = Without(context.RelevantRelationships, r => r.Relationship.RelationshipId, relationships),
+            RelevantMessages = Without(context.RelevantMessages, m => m.MessageId, turns),
         };
     }
 }

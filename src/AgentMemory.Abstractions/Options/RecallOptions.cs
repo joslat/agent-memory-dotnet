@@ -58,17 +58,25 @@ public sealed record RecallOptions
     /// AREAS-P3-RERANK: with an <see cref="Services.IPassageRelevanceScorer"/> registered, the fact search fetches this
     /// many candidates (at the same similarity floor), the scorer reads each with the question, and recall keeps
     /// <see cref="MaxFacts"/> of them, best first. A cross-encoder reads question and fact together, so it ranks the fact
-    /// that answers above one that only shares words. Use it with <see cref="NamesakeLineJudge"/>: without the judge the
-    /// reranked facts measured worse. Development data, not a claim: on a replay of 168 stored questions (v6, and v9 already
-    /// read) with <see cref="NamesakeLineJudge"/> and <see cref="NamesakeLineJudgePreferences"/> on, questions passed
-    /// 109 to 119, no needed fact lost to the judge, namesake facts shown 35 to 34. 50 is the measured pool. One scoring
-    /// call a question (the optional <c>AgentMemory.Reranking.Onnx</c> package: a median 241 ms for 50 facts on a
-    /// laptop CPU). A scorer that fails, a spent latency budget, a question with no text, or
-    /// <see cref="ExpandFactsByPredicate"/> on: recall keeps the vector search's top <see cref="MaxFacts"/>, as without
-    /// the option. 0 (default), a value not above <see cref="MaxFacts"/>, or no scorer registered: the search asks for
-    /// <see cref="MaxFacts"/> exactly as before. Live recall only.
+    /// that answers above one that only shares words. Best with <see cref="NamesakeLineJudge"/>: the deeper pool also
+    /// brings more facts about a namesake, which the judge removes. Development data, not a claim: on a replay of 168
+    /// stored questions (v6, and v9 already read) with <see cref="NamesakeLineJudge"/> and
+    /// <see cref="NamesakeLineJudgePreferences"/> on, questions passed 109 to 119, no needed fact lost to the judge,
+    /// namesake facts shown 35 to 34. One scoring call a question (the optional <c>AgentMemory.Reranking.Onnx</c>
+    /// package: a median 164 to 241 ms for 50 facts on a laptop CPU).
+    /// <para>
+    /// <c>null</c> (default): <see cref="DefaultFactRerankPool"/> whenever a scorer is registered, so adding the package
+    /// turns reranking on. <c>0</c>: off. A value not above <see cref="MaxFacts"/>, or no scorer registered: the search asks
+    /// for <see cref="MaxFacts"/> exactly as before (a value set above it with no scorer logs one warning). A scorer that
+    /// fails, a spent latency budget, a question with no text, or <see cref="ExpandFactsByPredicate"/> on: recall keeps the
+    /// vector search's top <see cref="MaxFacts"/>. The reranked order replaces the search's order for the facts; facts added
+    /// by later recall stages (person and event details, connections) and fan-out legs are not reranked. Live recall only.
+    /// </para>
     /// </summary>
-    public int FactRerankPool { get; init; }
+    public int? FactRerankPool { get; init; }
+
+    /// <summary>The pool <see cref="FactRerankPool"/> uses when it is left unset and a scorer is registered: 50, the measured pool.</summary>
+    public const int DefaultFactRerankPool = 50;
 
     /// <summary>
     /// How derived facts (the session accountant's counts and sums) are treated at recall.
@@ -385,10 +393,10 @@ public sealed record RecallOptions
     /// about a different one leaves the context too. The judge read every other kind of recalled line, and preference lines
     /// carried 7 of the namesake facts shown in the stored judge-on runs. Development data, not a claim: on a paired replay of
     /// the judge's calls over 168 stored questions (v6, and v9 already read), questions passed 104 to 109, no needed fact lost, namesake facts
-    /// on preference lines 7 to 0. Off (default): preferences are not shown and the judge asks exactly what it asked before.
-    /// Nothing with the judge off.
+    /// on preference lines 7 to 0. On (default) since 12 December 2026; off: preferences are not shown and the judge asks
+    /// exactly what it asked before. Nothing with the judge off.
     /// </summary>
-    public bool NamesakeLineJudgePreferences { get; init; }
+    public bool NamesakeLineJudgePreferences { get; init; } = true;
 
     /// <summary>
     /// R9-REL-BY-ID: with <see cref="MaxRelationships"/> above zero, the connections recall adds for the people and things

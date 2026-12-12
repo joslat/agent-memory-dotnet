@@ -268,7 +268,11 @@ public sealed class NamesakeLineJudgeTests
             SessionId = "s", AssembledAtUtc = Now,
             WorkingMemoryBlock = "Stable facts:\nPastor Daniel asked user to look at the cracks in the church hall\nKey entities:\nDaniel Mensah (PERSON)",
             RelevantEntities = new() { Items = [pastor, mensah] },
-            RelevantFacts = new() { Items = [Clinic, Church, Kiosk] },
+            RelevantFacts = new()
+            {
+                Items = [Clinic, Church, Kiosk],
+                RankedItems = [new("clinic", 0.9, 1, 1), new("church", 0.8, 2, 2), new("kiosk", 0.7, 3, 3)],
+            },
             OverlappingFacts = new() { Items = [Church] },
             RelevantRelationships = new() { Items = [choir] },
         };
@@ -288,6 +292,7 @@ public sealed class NamesakeLineJudgeTests
         kept.WorkingMemoryBlock.Should().Be("Stable facts:\nKey entities:\nDaniel Mensah (PERSON)");
         kept.RelevantEntities.Items.Select(e => e.EntityId).Should().Equal("mensah");
         kept.RelevantFacts.Items.Select(f => f.FactId).Should().Equal("clinic", "kiosk");
+        kept.RelevantFacts.RankedItems.Select(r => r.ItemId).Should().Equal("clinic", "kiosk");   // the explanation names only what the prompt holds
         kept.OverlappingFacts.Items.Should().BeEmpty();
         kept.RelevantRelationships.Items.Should().BeEmpty();
         NamesakeLineJudge.Drop(context, lines, new HashSet<int>()).Should().BeSameAs(context);
@@ -565,7 +570,7 @@ public sealed class NamesakeLineJudgeTests
     }
 
     [Fact]
-    public async Task With_the_option_the_reader_is_shown_the_recalled_preferences_and_one_it_lists_leaves()
+    public async Task By_default_the_reader_is_shown_the_recalled_preferences_and_one_it_lists_leaves()
     {
         _relevant = [Clinic];
         _longTerm.SearchPreferencesAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
@@ -574,11 +579,11 @@ public sealed class NamesakeLineJudgeTests
         _reader.GetDecisionAsync(Arg.Do<IdentityAdjudicationRequest>(r => asked = r), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<string?>("""{"different": [2]}"""));
 
-        var off = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true });
+        var off = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false });
         var offLines = JsonDocument.Parse(asked!.DataJson).RootElement.GetProperty("lines").GetArrayLength();
-        var on = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = true });
+        var on = await AskAsync(Question, RecallOptions.Default with { NamesakeLineJudge = true });
 
-        offLines.Should().Be(1, "without the option the reader is asked about the fact only, as before");
+        offLines.Should().Be(1, "with the option off the reader is asked about the fact only, as before 12 December");
         off.RelevantPreferences.Items.Select(p => p.PreferenceId).Should().Equal("quiet", "tea");
         JsonDocument.Parse(asked!.DataJson).RootElement.GetProperty("lines").GetArrayLength().Should().Be(2);
         on.RelevantPreferences.Items.Select(p => p.PreferenceId).Should().Equal("tea");

@@ -32,13 +32,14 @@ using Testcontainers.Neo4j;
 //   ... --paired-namesake-filter: each question also recalled twice on the same store, NamesakeFilter off and on, scored alike
 //   ... --recall-line-judge: the identity arms' recall leaves out the lines the reader lists as a namesake's (RECALL-LINE-JUDGE)
 //   ... --recall-line-judge-turns: with --recall-line-judge, the judge also reads the recalled turns (R9-JUDGE-TURNS)
-//   ... --recall-line-judge-preferences: with --recall-line-judge, the judge also reads the recalled preferences (AREAS-P2-JUDGE-PREFS)
-//   ... --recall-fact-rerank-pool <n> --rerank-model <dir>: the identity arms' fact search fetches n and a local
-//       cross-encoder (model.onnx and tokenizer.json in dir) keeps MaxFacts of them (AREAS-P3-RERANK)
+//   ... --recall-line-judge-preferences-off: the judge does not read the recalled preferences (AREAS-P2-JUDGE-PREFS; on by default since 12 Dec)
+//   ... --rerank-model <dir> [--recall-fact-rerank-pool <n>]: the identity arms register a local cross-encoder (model.onnx and
+//       tokenizer.json in dir); their fact search fetches the library's default pool (50), or n (0: off), and it keeps MaxFacts (AREAS-P3-RERANK)
 //   ... --recall-relationships-by-id: recall finds the connections of facts identity has placed by id, not name (R9-REL-BY-ID)
 //   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
-//   ... --ask-variants: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
-//       switches, the answer judge on (R9-ASK-ONLY); reported as variants, each prompt scored like the run's own
+//   ... --ask-variants [areas]: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
+//       switches, the answer judge on (R9-ASK-ONLY), or with "areas" under the sealed run's six arms (AREAS-SEALED-RUN);
+//       reported as variants, each prompt scored like the run's own
 //   ... --recall-resolve-contested: recall resolves a name two people hold by the question's relation or title (R9-QUESTION-RESOLVE)
 //   ... --memory-writer-unresolved-mentions: the identity-writer arms keep unresolved-mention records (R9-RECORD option 1, no
 //       model call); the identity kinds line then says how many are usable (records; labelled; usable; covered; by origin)
@@ -119,23 +120,33 @@ var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
 if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
 if (args.Contains("--recall-line-judge-turns")) Arms.LineJudgeTurns = true;
 if (args.Contains("--recall-line-judge-preferences")) Arms.LineJudgePreferences = true;
+if (args.Contains("--recall-line-judge-preferences-off")) Arms.LineJudgePreferences = false;
 var rerankPoolAt = Array.IndexOf(args, "--recall-fact-rerank-pool");
 var rerankModelAt = Array.IndexOf(args, "--rerank-model");
 if (rerankPoolAt >= 0 || rerankModelAt >= 0)
 {
-    if (rerankPoolAt < 0 || rerankModelAt < 0 || rerankPoolAt + 1 >= args.Length || rerankModelAt + 1 >= args.Length
-        || !int.TryParse(args[rerankPoolAt + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var pool)
-        || !File.Exists(Path.Combine(args[rerankModelAt + 1], "model.onnx")))
+    // --rerank-model registers the local cross-encoder for the identity arms; the pool is then the library's default
+    // (RecallOptions.DefaultFactRerankPool) unless --recall-fact-rerank-pool names one (0: off).
+    int? pool = null;
+    var modelOk = rerankModelAt >= 0 && rerankModelAt + 1 < args.Length && File.Exists(Path.Combine(args[rerankModelAt + 1], "model.onnx"));
+    var poolOk = rerankPoolAt < 0;
+    if (!poolOk && rerankPoolAt + 1 < args.Length
+        && int.TryParse(args[rerankPoolAt + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var named))
     {
-        Console.Error.WriteLine("--recall-fact-rerank-pool <n> needs --rerank-model <dir> with model.onnx and tokenizer.json.");
+        pool = named;
+        poolOk = true;
+    }
+    if (!modelOk || !poolOk)
+    {
+        Console.Error.WriteLine("--rerank-model <dir> needs model.onnx and tokenizer.json in dir; --recall-fact-rerank-pool <n> needs --rerank-model.");
         return 2;
     }
     Arms.FactRerankPool = pool;
     Arms.RerankModel = args[rerankModelAt + 1];
-    Console.WriteLine($"AREAS-P3-RERANK: the fact search fetches {pool} and the local cross-encoder keeps MaxFacts (--recall-fact-rerank-pool).");
+    Console.WriteLine($"AREAS-P3-RERANK: the identity arms' fact search fetches {pool ?? AgentMemory.Abstractions.Options.RecallOptions.DefaultFactRerankPool} and the local cross-encoder keeps MaxFacts (--rerank-model, --recall-fact-rerank-pool).");
 }
 if (Arms.LineJudgePreferences)
-    Console.WriteLine("AREAS-P2-JUDGE-PREFS: the line judge also reads the recalled preferences (--recall-line-judge-preferences; nothing without --recall-line-judge).");
+    Console.WriteLine("AREAS-P2-JUDGE-PREFS: the line judge also reads the recalled preferences (the default; --recall-line-judge-preferences-off; nothing without --recall-line-judge).");
 if (args.Contains("--recall-relationships-by-id")) Arms.RelationshipsById = true;
 // R9-EXACT-VECTOR-SCORES: exact cosine on the index's candidates (Neo4jOptions.ExactVectorScores), for exact replays.
 if (args.Contains("--exact-vector-scores")) Arms.ExactVectorScores = true;
@@ -158,6 +169,9 @@ var askOther = args.Contains("--ask-other");
 // R9-ASK-ONLY: after the asking, the identity arms' stores are asked again under every subset of the wave-59 recall
 // switches (RecallVariants), the answer judge on, through the prompt path; counts only on the console.
 var askVariants = args.Contains("--ask-variants");
+// AREAS-SEALED-RUN: "--ask-variants areas" asks the six arms of the sealed run's register instead of the wave-59 subsets.
+var askVariantsAt = Array.IndexOf(args, "--ask-variants");
+var areasVariants = askVariantsAt >= 0 && askVariantsAt + 1 < args.Length && args[askVariantsAt + 1] == "areas";
 RecallOverride.Enabled = askVariants;
 var variants = new List<object>();
 if(identityFullScenario && (!identityValidation || !identityWriter))
@@ -352,6 +366,7 @@ if (gold is not null) Console.WriteLine($"  gold      {gold.Version}: {gold.Grou
 if (args.Contains("--dry-run")) return 0;
 
 Directory.CreateDirectory(output);
+if (Arms.RerankModel is not null) RerankTrace.Path = Path.Combine(output, "rerank.jsonl");
 var resolution = InferenceProviderEnvironment.Resolve();
 if (resolution.Settings is not { } settings)
 {
@@ -857,7 +872,7 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants)
     {
-        var plan = RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas() : RecallVariants.All();
         Console.WriteLine();
         Console.WriteLine($"VARIANTS  {plan.Count} askings of every question: {string.Join(", ", plan.Select(v => v.Asking == 1 ? v.Name : v.Name + " again"))}");
         var sets = new List<(string Owner, IReadOnlyList<Question> Questions, IReadOnlyList<GraphMemory> Arms)>

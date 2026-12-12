@@ -36,9 +36,28 @@ public sealed class RecallVariantsTests
         var turns = RecallVariants.Options(new("judge-turns", 1, ["judge-turns"]))(arm);
         var all = RecallVariants.Options(RecallVariants.All().Last())(arm);
 
-        allOff.Should().Be(arm with { NamesakeLineJudge = true, NamesakeLineJudgeIdentity = false, RelationshipsByBoundIdentity = false, ResolveContestedNames = false });
+        allOff.Should().Be(arm with { NamesakeLineJudge = true, NamesakeLineJudgeIdentity = false, RelationshipsByBoundIdentity = false, ResolveContestedNames = false, NamesakeLineJudgePreferences = false });
         turns.Should().Be(allOff with { NamesakeLineJudgeTurns = true });
         all.Should().Be(allOff with { NamesakeLineJudgeTurns = true, NamesakeLineJudgeIdentity = true, RelationshipsByBoundIdentity = true, ResolveContestedNames = true });
+    }
+
+    [Fact]
+    public void The_areas_set_is_the_sealed_run_registers_six_arms_on_the_arms_own_pool()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, NamesakeLineJudgeTurns = true, ResolveContestedNames = true };
+        var plan = RecallVariants.Areas();
+        RecallOptions Of(string name, int asking = 1) => RecallVariants.Options(plan.Single(v => v.Name == name && v.Asking == asking))(arm);
+        var a = RecallVariants.AllOff(arm) with { FactRerankPool = 0 };
+
+        plan.Select(v => v.Asking == 2 ? v.Name + " again" : v.Name).Should().Equal("A", "A again", "P", "RP", "O", "OR");
+        plan.Where(v => v.Asking == 1 && v.On.Count == 0).Select(v => v.Name).Should().Equal("A");   // what the others are read against
+        Of("A").Should().Be(a);
+        Of("A", 2).Should().Be(a);
+        Of("P").Should().Be(a with { NamesakeLineJudgePreferences = true });
+        Of("RP").Should().Be(a with { NamesakeLineJudgePreferences = true, FactRerankPool = 50 });
+        Of("O").Should().Be(a with { NamesakeLineJudge = false });
+        Of("OR").Should().Be(a with { NamesakeLineJudge = false, FactRerankPool = 50 });
+        RecallVariants.Options(plan.Single(v => v.Name == "RP"))(arm with { FactRerankPool = null }).FactRerankPool.Should().BeNull();
     }
 
     [Fact]

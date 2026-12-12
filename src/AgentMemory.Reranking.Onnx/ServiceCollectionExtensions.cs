@@ -8,8 +8,9 @@ namespace AgentMemory.Reranking.Onnx;
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers <see cref="OnnxPassageRelevanceScorer"/> as the <see cref="IPassageRelevanceScorer"/>. Recall uses it only
-    /// when <c>RecallOptions.FactRerankPool</c> is above <c>MaxFacts</c>; set both, for example a pool of 50.
+    /// Registers <see cref="OnnxPassageRelevanceScorer"/> as the <see cref="IPassageRelevanceScorer"/>. Recall then reranks a
+    /// pool of 50 facts by default (<c>RecallOptions.FactRerankPool</c> unset); set it to 0 to turn reranking off, or to
+    /// another size above <c>MaxFacts</c>. Best with <c>RecallOptions.NamesakeLineJudge</c> on.
     /// </summary>
     public static IServiceCollection AddOnnxPassageRelevanceScorer(this IServiceCollection services,
         Action<OnnxPassageScorerOptions> configure)

@@ -101,7 +101,12 @@ internal sealed class GraphMemory : IMemory
             services.Configure(identity);
             if (identityChat is not null) services.AddIdentityAdjudication(_ => identityChat, maxInFlight: 1);
             // AREAS-P3-RERANK: the local cross-encoder, only when a model directory was given (--rerank-model).
-            if (Arms.RerankModel is { } model) services.AddOnnxPassageRelevanceScorer(o => o.ModelDirectory = model);
+            if (Arms.RerankModel is { } model)
+            {
+                services.AddOnnxPassageRelevanceScorer(o => o.ModelDirectory = model);
+                // AREAS-P3-E2E, why: each call traced as hashes and scores (RerankTrace), the model unchanged.
+                services.Replace(ServiceDescriptor.Singleton<IPassageRelevanceScorer>(sp => new RerankTrace(sp.GetRequiredService<OnnxPassageRelevanceScorer>())));
+            }
         }
         else
         {

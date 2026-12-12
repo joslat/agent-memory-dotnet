@@ -60,7 +60,9 @@ internal static class RecallVariants
 {
     internal sealed record Switch(string Name, Func<RecallOptions, RecallOptions> On);
 
-    internal sealed record Variant(string Name, int Asking, IReadOnlyList<string> On);
+    /// <summary>One asking: its name, whether it is the first or second asking, the switches it names, and (the areas set)
+    /// the options it sets on the arm's own; null: the wave-59 switches named in <paramref name="On"/>.</summary>
+    internal sealed record Variant(string Name, int Asking, IReadOnlyList<string> On, Func<RecallOptions, RecallOptions>? Apply = null);
 
     internal static readonly IReadOnlyList<Switch> Switches =
     [
@@ -78,8 +80,25 @@ internal static class RecallVariants
     };
 
     /// <summary>The options of one variant on an arm.</summary>
-    internal static Func<RecallOptions, RecallOptions> Options(Variant variant) => arm =>
-        Switches.Where(s => variant.On.Contains(s.Name)).Aggregate(AllOff(arm), (o, s) => s.On(o));
+    internal static Func<RecallOptions, RecallOptions> Options(Variant variant) => variant.Apply is { } apply
+        ? arm => apply(AllOff(arm))
+        : arm => Switches.Where(s => variant.On.Contains(s.Name)).Aggregate(AllOff(arm), (o, s) => s.On(o));
+
+    /// <summary>
+    /// AREAS-SEALED-RUN (18-areas/08-sealed-run-register.md section 3), <c>--ask-variants areas</c>: A, the judge on with
+    /// preference lines and the reranker off (read against); A again; P, preference lines on; RP, preference lines and the
+    /// reranker on (the arm's own pool: unset is the library's default with the scorer registered); O, the judge off and the
+    /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
+    /// </summary>
+    internal static IReadOnlyList<Variant> Areas() =>
+    [
+        new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
+        new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
+        new("P", 1, ["preferences"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = true, FactRerankPool = 0 }),
+        new("RP", 1, ["preferences", "reranker"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = true }),
+        new("O", 1, ["no-judge"], o => o with { NamesakeLineJudge = false, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
+        new("OR", 1, ["no-judge", "reranker"], o => o with { NamesakeLineJudge = false, NamesakeLineJudgePreferences = false }),
+    ];
 
     /// <summary>Every subset once ("all off" first, "all" last), then "all off", each alone and "all" again.</summary>
     internal static IReadOnlyList<Variant> All()

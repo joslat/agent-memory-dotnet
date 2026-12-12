@@ -8,13 +8,31 @@ namespace AgentMemory.Core.Services;
 
 internal sealed partial class MemoryContextAssembler
 {
+    private static int s_warnedNoScorer;
+
+    /// <summary>Tests: the no-scorer warning may be logged again.</summary>
+    internal static void ResetNoScorerWarning() => Interlocked.Exchange(ref s_warnedNoScorer, 0);
+
     /// <summary>
     /// AREAS-P3-RERANK (<see cref="RecallOptions.FactRerankPool"/>): how many facts the live fact search asks for. The pool
-    /// size only when a passage scorer is registered, the pool is above <see cref="RecallOptions.MaxFacts"/> and predicate
-    /// expansion is off; otherwise <see cref="RecallOptions.MaxFacts"/>, so the search is the one it always was.
+    /// size (unset: <see cref="RecallOptions.DefaultFactRerankPool"/>) only when a passage scorer is registered, the pool is
+    /// above <see cref="RecallOptions.MaxFacts"/> and predicate expansion is off; otherwise
+    /// <see cref="RecallOptions.MaxFacts"/>, so the search is the one it always was. A pool set above
+    /// <see cref="RecallOptions.MaxFacts"/> with no scorer registered logs one warning a process.
     /// </summary>
-    private int FactSearchLimit(int maxFacts, int pool, bool expandByPredicate) =>
-        _passageScorer is not null && maxFacts > 0 && pool > maxFacts && !expandByPredicate ? pool : maxFacts;
+    private int FactSearchLimit(int maxFacts, int? pool, bool expandByPredicate)
+    {
+        if (_passageScorer is null)
+        {
+            if (pool > maxFacts && maxFacts > 0 && Interlocked.Exchange(ref s_warnedNoScorer, 1) == 0)
+                _logger.LogWarning(
+                    "RecallOptions.FactRerankPool is {Pool}, but no IPassageRelevanceScorer is registered; recall asks for MaxFacts ({MaxFacts}). Register one (for example AddOnnxPassageRelevanceScorer) or leave the option unset.",
+                    pool, maxFacts);
+            return maxFacts;
+        }
+        var size = pool ?? RecallOptions.DefaultFactRerankPool;
+        return maxFacts > 0 && size > maxFacts && !expandByPredicate ? size : maxFacts;
+    }
 
     /// <summary>
     /// AREAS-P3-RERANK: the passage scorer reads each pooled fact with the question, as "subject predicate object" (the text
