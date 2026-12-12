@@ -99,7 +99,17 @@ internal sealed class GraphMemory : IMemory
         if (arm.Identity is { } identity)
         {
             services.Configure(identity);
-            if (identityChat is not null) services.AddIdentityAdjudication(_ => identityChat, maxInFlight: 1);
+            if (identityChat is not null)
+            {
+                services.AddIdentityAdjudication(_ => identityChat, maxInFlight: 1);
+                // AREAS-K-COUNTS K1: the judge's requests traced (JudgeTrace), the adjudicator itself unchanged.
+                if (JudgeTrace.Path is not null)
+                {
+                    var adjudicator = services.Last(d => d.ServiceType == typeof(IIdentityAdjudicator));
+                    services.Remove(adjudicator);
+                    services.AddSingleton<IIdentityAdjudicator>(sp => new JudgeTrace((IIdentityAdjudicator)adjudicator.ImplementationFactory!(sp)));
+                }
+            }
             // AREAS-P3-RERANK: the local cross-encoder, only when a model directory was given (--rerank-model).
             if (Arms.RerankModel is { } model)
             {

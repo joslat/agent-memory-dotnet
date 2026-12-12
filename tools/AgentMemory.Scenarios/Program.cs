@@ -372,6 +372,7 @@ if (args.Contains("--dry-run")) return 0;
 
 Directory.CreateDirectory(output);
 if (Arms.RerankModel is not null) RerankTrace.Path = Path.Combine(output, "rerank.jsonl");
+if (Arms.LineJudge) JudgeTrace.Path = Path.Combine(output, "judge.jsonl");
 var resolution = InferenceProviderEnvironment.Resolve();
 if (resolution.Settings is not { } settings)
 {
@@ -902,7 +903,7 @@ try
                     string? baseline = null;
                     foreach (var variant in plan)
                     {
-                        spans.Scope = log.Scope = $"variants {owner} {question.Id} {graph.Name} {variant.Name} {variant.Asking}";
+                        spans.Scope = log.Scope = JudgeTrace.Scope = $"variants {owner} {question.Id} {graph.Name} {variant.Name} {variant.Asking}";
                         string prompt;
                         RecallOverride.Current.Value = RecallVariants.Options(variant);
                         try { prompt = await graph.RecallAsync(question.Text, null); }
