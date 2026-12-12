@@ -386,7 +386,8 @@ jobs:
       - name: Crash capture (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y -qq gdb > /dev/null
+          # The runner image's package list can name a version the mirror no longer has (a 404 on 12 Dec 2026, PR #282).
+          sudo apt-get update -qq && sudo apt-get install -y -qq gdb > /dev/null
           mkdir -p "$GITHUB_WORKSPACE/out/cores"
           sudo sysctl -w kernel.core_pattern="$GITHUB_WORKSPACE/out/cores/core.%E.%p"
 
