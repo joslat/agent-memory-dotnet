@@ -2885,7 +2885,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var after = await PeopleReadHitsAsync(withShared);
 
         using var all = new FluentAssertions.Execution.AssertionScope();
-        foreach (var (read, (hits, costliest)) in after)
+        foreach (var (read, (hits, costliest, _)) in after)
             hits.Should().BeLessThan(before[read].Hits * 2 + 50,
                 $"the {read} read of an owner's 12 people took {before[read].Hits} database hits, and {hits} once other owners held " +
                 $"about 20,000 people (costliest steps: {costliest})");
@@ -2907,9 +2907,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             CREATE (f2)-[:HAS_IDENTITY_BINDING]->(b2), (b2)-[:DECIDED_BY]->(d2), (b2)-[:RESOLVES_TO]->(p2)
             """); });
         var large = await PeopleReadHitsAsync(withShared);
-        large["identities"].Hits.Should().BeLessThan(100 * 1000,
-            $"the identities read of a large owner reads 1,000 people, and took {large["identities"].Hits} database hits " +
-            $"(costliest steps: {large["identities"].Costliest})");
+        // FLAKY-PEOPLE-READ-PLAN: whether the read stops after its 1,000 people depends on index samples the store takes in
+        // the background (35,000 hits, or about 14 a person over every person: 280,000). Both start from each person; the
+        // regression guarded here scanned identity records per person (160 million). So: no such scan, and hits linear in
+        // the owner's people.
+        var largePeople = await Count("(p:Entity {owner_id: 'pablito'})");
+        using (new FluentAssertions.Execution.AssertionScope())
+        {
+            large["identities"].IdentityScans.Should().BeEmpty("each check starts from the person, never from a scan of identity records");
+            large["identities"].Hits.Should().BeLessThan(40 * largePeople,
+                $"the identities read of a large owner is linear in its {largePeople} people, and took {large["identities"].Hits} database hits " +
+                $"(costliest steps: {large["identities"].Costliest})");
+        }
     }
 
     /// <summary>
@@ -2954,9 +2963,12 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Count("(p:Entity {owner_id: 'pablito'})")).Should().BeGreaterThan(19_000, "precondition: one large owner");
 
         var hits = await PeopleReadHitsAsync(MemoryScope.For("pablito", true));
+        var people = await Count("(p:Entity {owner_id: 'pablito'})");
         using var all = new FluentAssertions.Execution.AssertionScope();
-        hits["identities"].Hits.Should().BeLessThan(100 * 1000,
-            $"the identities read takes 1,000 people, and took {hits["identities"].Hits} database hits " +
+        // FLAKY-PEOPLE-READ-PLAN: see the test above; no scan of identity records, and hits linear in the owner's people.
+        hits["identities"].IdentityScans.Should().BeEmpty("each check starts from the person, never from a scan of identity records");
+        hits["identities"].Hits.Should().BeLessThan(40 * people,
+            $"the identities read is linear in the owner's {people} people, and took {hits["identities"].Hits} database hits " +
             $"(costliest steps: {hits["identities"].Costliest})");
         hits["names"].Hits.Should().BeLessThan(100 * 1000,
             $"the names read takes 1,000 people, and took {hits["names"].Hits} database hits (costliest steps: {hits["names"].Costliest})");
@@ -3027,7 +3039,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     };
 
     // The database hits of the three people reads, as the repository sends them (PersonDetailQueries, its parameters).
-    private async Task<Dictionary<string, (long Hits, string Costliest)>> PeopleReadHitsAsync(MemoryScope scope)
+    private async Task<Dictionary<string, (long Hits, string Costliest, IReadOnlyList<string> IdentityScans)>> PeopleReadHitsAsync(MemoryScope scope)
     {
         var owner = new Dictionary<string, object?> { ["hasOwner"] = true, ["ownerId"] = scope.OwnerId, ["includeShared"] = scope.IncludeShared };
         var person = await fixture.TransactionRunner.ReadAsync(async runner =>
@@ -3048,7 +3060,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         };
     }
 
-    private async Task<(long Hits, string Costliest)> HitsAsync(string query, Dictionary<string, object?> parameters)
+    private async Task<(long Hits, string Costliest, IReadOnlyList<string> IdentityScans)> HitsAsync(string query, Dictionary<string, object?> parameters)
     {
         await using var session = fixture.Driver.AsyncSession();
         var cursor = await session.RunAsync("PROFILE " + query, parameters);
@@ -3060,6 +3072,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             $"{step.OperatorType} {(step.Arguments.TryGetValue("Details", out var details) ? details : "")} = {step.DbHits}";
         var costliest = string.Join("; ", steps.OrderByDescending(step => step.DbHits).Take(3).Select(Show))
             + " | started from: " + string.Join("; ", steps.Where(step => step.Children.Count == 0).Select(Show));
-        return (steps.Sum(step => step.DbHits ?? 0), costliest);
+        // FLAKY-PEOPLE-READ-PLAN: the regression these bounds guard is a scan of identity records per person (160 million
+        // hits); any scan or index scan of decisions or bindings is listed, whatever the planner's samples were.
+        var identityScans = steps
+            .Where(step => step.OperatorType.Contains("Scan", StringComparison.Ordinal)
+                && step.Arguments.TryGetValue("Details", out var details)
+                && (details?.ToString() is { } text && (text.Contains(":IdentityDecision", StringComparison.Ordinal)
+                    || text.Contains(":IdentityFactBinding", StringComparison.Ordinal))))
+            .Select(Show).ToArray();
+        return (steps.Sum(step => step.DbHits ?? 0), costliest, identityScans);
     }
 }
