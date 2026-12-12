@@ -40,11 +40,20 @@ public sealed class OnnxPassageRelevanceScorer : IPassageRelevanceScorer, IDispo
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The model runs off the caller's thread, and a cancelled token stops it inside ONNX Runtime
+    /// (<see cref="RunOptions.Terminate"/>), so recall's latency budget can end a slow call.
+    /// </remarks>
     public Task<IReadOnlyList<float>> ScoreAsync(string question, IReadOnlyList<string> passages, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(question);
         ArgumentNullException.ThrowIfNull(passages);
         if (passages.Count == 0) return Task.FromResult<IReadOnlyList<float>>([]);
+        return Task.Run(() => Score(question, passages, cancellationToken), cancellationToken);
+    }
+
+    private IReadOnlyList<float> Score(string question, IReadOnlyList<string> passages, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         var (session, tokenizer, typeIds) = _model.Value;
 
@@ -73,13 +82,24 @@ public sealed class OnnxPassageRelevanceScorer : IPassageRelevanceScorer, IDispo
             NamedOnnxValue.CreateFromTensor("attention_mask", mask),
         };
         if (types is not null) inputs.Add(NamedOnnxValue.CreateFromTensor("token_type_ids", types));
-        using var results = session.Run(inputs);
+        using var runOptions = new RunOptions();
+        using var stop = cancellationToken.Register(() => runOptions.Terminate = true);
+        IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results;
+        try
+        {
+            results = session.Run(inputs, session.OutputNames, runOptions);
+        }
+        catch (OnnxRuntimeException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+        using var _ = results;
         var logits = results[0].AsTensor<float>();
         var positive = logits.Dimensions.Length > 1 && logits.Dimensions[1] > 1 ? logits.Dimensions[1] - 1 : 0;
         var scores = new float[pairs.Length];
         for (var i = 0; i < pairs.Length; i++)
             scores[i] = logits.Dimensions.Length > 1 ? logits[i, positive] : logits[i];
-        return Task.FromResult<IReadOnlyList<float>>(scores);
+        return scores;
     }
 
     /// <summary>Releases the model, when it was loaded.</summary>

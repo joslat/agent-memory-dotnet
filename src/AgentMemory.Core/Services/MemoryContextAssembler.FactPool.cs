@@ -20,14 +20,21 @@ internal sealed partial class MemoryContextAssembler
     /// AREAS-P3-RERANK: the passage scorer reads each pooled fact with the question, as "subject predicate object" (the text
     /// the measured replay scored), and recall keeps <paramref name="keep"/> of them, best first; ties keep the search's
     /// order. The scored list follows in lockstep. A question with no text, a spent latency budget or a scorer that fails or
-    /// answers with the wrong count keeps the search's own top <paramref name="keep"/>.
+    /// answers with the wrong count keeps the search's own top <paramref name="keep"/>. 36.3: when shared memory has its own
+    /// budget, <paramref name="splitOwner"/> is the owner whose rows the pool holds: the search returned that owner's rows at
+    /// the pool size and the shared rows at their own budget after them, so only the owner's rows are scored and cut, and
+    /// the shared rows follow unchanged, as without the option. Null: one budget, all rows scored together.
     /// </summary>
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores)> RerankFactPoolAsync(
         string? question, IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, int keep,
-        TimeSpan? remaining, CancellationToken cancellationToken)
+        string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken)
     {
-        (IReadOnlyList<Fact>, IReadOnlyList<(Fact, double)>) Top(IReadOnlyList<Fact> chosen)
+        var shared = splitOwner is null ? [] : facts.Where(f => !string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
+        if (shared.Length > 0) facts = facts.Where(f => string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
+
+        (IReadOnlyList<Fact>, IReadOnlyList<(Fact, double)>) Top(IReadOnlyList<Fact> kept)
         {
+            var chosen = kept.Concat(shared).ToArray();
             var ids = chosen.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
             var order = chosen.Select((f, i) => (f.FactId, i)).ToDictionary(x => x.FactId, x => x.i, StringComparer.Ordinal);
             return (chosen, scores.Where(s => ids.Contains(s.Fact.FactId)).OrderBy(s => order[s.Fact.FactId]).ToArray());

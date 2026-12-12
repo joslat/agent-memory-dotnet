@@ -167,4 +167,44 @@ public sealed class FactRerankPoolTests
         _asked.Should().Equal(3);
         await _scorer.DidNotReceiveWithAnyArgs().ScoreAsync(default!, default!, default);
     }
+
+    // 36.3: with shared memory on its own budget, the search returns the owner's rows at the pool size and the shared rows
+    // after them; only the owner's rows are scored and cut to MaxFacts, and the shared rows follow as without the option.
+    private void SearchReturnsOwnAndShared()
+    {
+        Fact Own(int i) => F(i) with { OwnerId = "owner" };
+        Fact Shared(string id) => F(9) with { FactId = id, Subject = "Shared", OwnerId = null };
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Do<int>(n => _asked.Add(n)), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(
+                Enumerable.Range(1, call.ArgAt<int>(1)).Select(Own).Concat([Shared("s1"), Shared("s2")]).ToArray()));
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<ValidTimeMode>(), Arg.Do<int>(n => _asked.Add(n)), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(
+                Enumerable.Range(1, call.ArgAt<int>(2)).Select(Own).Concat([Shared("s1"), Shared("s2")]).ToArray()));
+    }
+
+    private static RecallOptions PooledWithShared => Pooled with { Scope = MemoryScope.For("owner", true) };
+
+    [Fact]
+    public async Task With_shared_memory_on_its_own_budget_only_the_owners_rows_are_scored_and_the_shared_rows_stay()
+    {
+        SearchReturnsOwnAndShared();
+        IReadOnlyList<string>? passages = null;
+        _scorer.ScoreAsync(Arg.Any<string>(), Arg.Do<IReadOnlyList<string>>(p => passages = p), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<float>>([0.1f, 0.9f, 0.2f, 0.8f, 0.3f, 0.7f]));
+
+        var context = await AskAsync(PooledWithShared);
+
+        passages.Should().HaveCount(6, "the shared rows are not scored against the owner's");
+        Ids(context).Should().Equal("f2", "f4", "f6", "s1", "s2");
+    }
+
+    [Fact]
+    public async Task With_shared_memory_a_failing_scorer_keeps_the_owners_top_and_the_shared_rows()
+    {
+        SearchReturnsOwnAndShared();
+        _scorer.ScoreAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("model missing"));
+
+        Ids(await AskAsync(PooledWithShared)).Should().Equal("f1", "f2", "f3", "s1", "s2");
+    }
 }

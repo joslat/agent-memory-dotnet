@@ -9,7 +9,8 @@ namespace AgentMemory.Abstractions.Services;
 /// <para>
 /// A vector search compares the question's embedding with each fact's, one side at a time. A cross-encoder reads the
 /// question and the fact as one input, so it can tell "what did Ana's sister bring?" from a fact that only shares the
-/// words. Measured on a replay of 168 stored questions with the namesake line judge on: questions passed 109 to 119.
+/// words. Development data, not a claim: on a replay of 168 stored questions with the namesake line judge on, questions
+/// passed 109 to 119; without the judge the reranked facts measured worse.
 /// </para>
 /// <para>
 /// The core ships no implementation and takes no model dependency; the optional <c>AgentMemory.Reranking.Onnx</c>

@@ -268,7 +268,17 @@ internal sealed partial class IdentityIngestion
         // read by nothing the writer, the reader or recall asks today. Off by default.
         if (_configuration.FileFactsByNameWord && _repository is not null)
         {
-            var filings = NameFilings.Of(plans, persisted.WrittenFacts);
+            IReadOnlyList<IdentityNameFiling> filings;
+            try
+            {
+                filings = NameFilings.Of(plans, persisted.WrittenFacts);
+            }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+            {
+                // A store-only extra never fails the turn's write (BoundedParse records the same failure class): this turn
+                // files nothing, and everything else it writes stands.
+                filings = [];
+            }
             if (filings.Count > 0)
                 await _repository.SaveNameFilingsAsync(filings, ownerId, cancellationToken).ConfigureAwait(false);
         }

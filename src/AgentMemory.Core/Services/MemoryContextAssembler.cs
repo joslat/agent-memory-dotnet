@@ -946,7 +946,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // AREAS-P3-RERANK: the passage scorer reads the pool with the question; recall keeps MaxFacts, best first.
             if (factLimit != recallOpts.MaxFacts)
                 (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
-                    recallOpts.MaxFacts, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+                    recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
+                    Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
 
             facts = await ExpandByIdentityAsync(
                 facts, recallOpts, scope, cancellationToken,

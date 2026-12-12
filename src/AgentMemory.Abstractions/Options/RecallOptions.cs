@@ -58,8 +58,9 @@ public sealed record RecallOptions
     /// AREAS-P3-RERANK: with an <see cref="Services.IPassageRelevanceScorer"/> registered, the fact search fetches this
     /// many candidates (at the same similarity floor), the scorer reads each with the question, and recall keeps
     /// <see cref="MaxFacts"/> of them, best first. A cross-encoder reads question and fact together, so it ranks the fact
-    /// that answers above one that only shares words. Measured on a replay of 168 stored questions (v6 and v9, both
-    /// owners) with <see cref="NamesakeLineJudge"/> and <see cref="NamesakeLineJudgePreferences"/> on: questions passed
+    /// that answers above one that only shares words. Use it with <see cref="NamesakeLineJudge"/>: without the judge the
+    /// reranked facts measured worse. Development data, not a claim: on a replay of 168 stored questions (v6, and v9 already
+    /// read) with <see cref="NamesakeLineJudge"/> and <see cref="NamesakeLineJudgePreferences"/> on, questions passed
     /// 109 to 119, no needed fact lost to the judge, namesake facts shown 35 to 34. 50 is the measured pool. One scoring
     /// call a question (the optional <c>AgentMemory.Reranking.Onnx</c> package: a median 241 ms for 50 facts on a
     /// laptop CPU). A scorer that fails, a spent latency budget, a question with no text, or
@@ -382,8 +383,8 @@ public sealed record RecallOptions
     /// (<c>RelevantPreferences</c>) that say a name in play, each as "[category] text" with the sentence it was said in,
     /// after the facts and before the relationships, within the same 40 lines and the same call; a preference it lists as
     /// about a different one leaves the context too. The judge read every other kind of recalled line, and preference lines
-    /// carried 7 of the namesake facts shown in the stored judge-on runs. Measured on a paired replay of the judge's calls
-    /// over 168 stored questions (v6 and v9, both owners): questions passed 104 to 109, no needed fact lost, namesake facts
+    /// carried 7 of the namesake facts shown in the stored judge-on runs. Development data, not a claim: on a paired replay of
+    /// the judge's calls over 168 stored questions (v6, and v9 already read), questions passed 104 to 109, no needed fact lost, namesake facts
     /// on preference lines 7 to 0. Off (default): preferences are not shown and the judge asks exactly what it asked before.
     /// Nothing with the judge off.
     /// </summary>
