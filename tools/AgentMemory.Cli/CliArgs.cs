@@ -173,9 +173,17 @@ public static class CliHelp
               owner <export|import|erase> --owner <id> [--file <path>] [--confirm]
                                      An owner's data as a whole: export to a JSON file, import a file under
                                      an owner (fresh ids), or erase everything of theirs (needs --confirm).
+              owner backfill-conversations [--apply]
+                                     Conversations written before owners were stamped get the one owner their
+                                     memories came from; none or several owners are listed. Dry run without
+                                     --apply; safe to run again.
               integrity [--owner <id>]
                                      Check the store's integrity rules (no edge across owners, closed facts
                                      have successors, ordered validity windows, sources). Read-only.
+              doctor [--owner <id>] [--samples <n>]
+                                     The database round trip, what each leg of memory runs at, traps in
+                                     this command's configuration, and store health, each with its fix.
+                                     Read-only. A host runs IMemoryDoctor to check its own options.
               routing-score --set <file> [--split <dev|heldout|all>] [--policy <today|everything|rules>] [--misses]
                                      Score a routing policy on a frozen routing set: which memory kinds
                                      it reads against the kinds that hold each answer. No store, no model.

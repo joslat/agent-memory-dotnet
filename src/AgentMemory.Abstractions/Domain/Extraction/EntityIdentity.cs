@@ -76,6 +76,12 @@ public sealed record IdentityCandidateSignals
     /// for review only when the type policy opts in (<c>ReviewContextRootedCandidates</c>); never identity proof.
     /// </summary>
     public bool ContextRooted { get; init; }
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: the backend returned the candidate because the query offered it by id
+    /// (<c>IdentityCandidateQuery.OfferedEntityIds</c>): the stored entity a writer's turned-away reference named. Selects it
+    /// for review only; never identity proof.
+    /// </summary>
+    public bool WriterOffered { get; init; }
 }
 
 /// <summary>A scoped candidate plus evidence supplied by an identity-capable backend or host.</summary>
@@ -104,6 +110,21 @@ public sealed record IdentityCandidate
     /// (IDENTITY-NAMESAKE-WRITER-MERGE). Empty when the backend reads none.
     /// </summary>
     public IReadOnlyList<string> KnownAs { get; init; } = Array.Empty<string>();
+    /// <summary>
+    /// ER-ADJUDICATOR-BOUND-SOURCES: the source messages of the candidate's live facts bound to it, newest binding first,
+    /// read by the backend. A confirmed mention adds no source to its target, so without these the identity adjudicator
+    /// saw only the turn the candidate was first stored from. Data only, never identity proof; the adjudicator loads a few
+    /// of them through the owner-scoped source capability. Empty when the backend reads none.
+    /// </summary>
+    public IReadOnlyList<string> BoundSourceIds { get; init; } = Array.Empty<string>();
+    /// <summary>
+    /// LINK-PROFILE: the candidate's own live facts, bound to it or about it, newest first, as "subject | predicate | object",
+    /// read by the backend with <see cref="KnownAs"/>. A profile of what the store holds about THIS entity, never facts whose
+    /// text merely holds its name (a shared name's facts would mix its namesakes). Data only, never identity proof.
+    /// </summary>
+    public IReadOnlyList<string> KnownFacts { get; init; } = Array.Empty<string>();
+    /// <summary>LINK-PROFILE: the text of the candidate's own source messages, oldest stored first; data only.</summary>
+    public IReadOnlyList<string> SourceTexts { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>A source fragment and its root origins, allowing correlated evidence to stay identifiable.</summary>

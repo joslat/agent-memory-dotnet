@@ -21,11 +21,20 @@ internal sealed class IdentityValidationClients : IDisposable
     /// ablations; USD 6.5 (2,200 / 7,800; the attempt guard must bind before the dollar cap) for the repeat of the busy head-to-head; USD 10.5
     /// (2,700 / 7,800) for the independent identity gold (ILC-23, owner "go for it"; about USD 4 planned); USD 12 (3,100 /
     /// 7,800) for the people-recall head-to-head (ILC-33, owner "all of it": two old and two new busy runs, about USD 2.4
-    /// measured from earlier busy runs at 0.50 old and 0.69 new). The ledger is never reset.
+    /// measured from earlier busy runs at 0.50 old and 0.69 new); USD 15 (3,800 / 7,800) on 25 Nov 2026 for the sealed
+    /// whos-who-v4 measurement of the first-name namesake fix (owner: "run both", and a standing approval of paid checks
+    /// up to USD 4 that make sense): a run books about USD 0.82 here and costs about USD 0.11 at list price; USD 32 (5,400 /
+    /// 10,000) the same day for six whos-who-v1 runs measuring IDENTITY-SHARED-NAME-FACTS against the eighth check's six
+    /// (about USD 2 at list price, under the same standing approval; a run books about seven times what it costs). The
+    /// ledger is never reset.
     /// </summary>
-    internal const int FullScenarioChatAttempts=3100; // stays below the dollar cap even at full-size requests
-    internal const int CampaignEmbeddingAttempts=7800;
-    internal const decimal CampaignMaximumUsd=12m;
+    internal const int FullScenarioChatAttempts=5400; // stays below the dollar cap even at full-size requests
+    internal const int CampaignEmbeddingAttempts=10000;
+    internal const decimal CampaignMaximumUsd=32m;
+    // 3 Dec 2026: with no retries the tool moved on after each refusal at about 30 calls a second, and a provider block
+    // (HTTP 429, then 403 from its firewall) refused 975 and 2130 calls in two runs before a guard script killed them.
+    // Past this many refusals in a row nothing more is sent: a run with refused calls is not measured anyway.
+    internal const int ProviderRefusalStop=5;
 
     internal const string Endpoint = "https://api-inference.bitdeer.ai/v1";
     internal const string ChatModel = "zai-org/GLM-5.3-Flash";
@@ -38,6 +47,8 @@ internal sealed class IdentityValidationClients : IDisposable
     public IEmbeddingGenerator<string,Embedding<float>> Embeddings { get; }
 
     public bool Exhausted => _budget.Exhausted;
+    /// <summary>Why the clients stopped sending when the provider refused calls; null otherwise (the budget's own cap included).</summary>
+    public string? ProviderStop => _budget.ProviderStop;
     public object Summary => _budget.Summary;
 
     public static object Plan => PlanFor(false);
@@ -57,7 +68,7 @@ internal sealed class IdentityValidationClients : IDisposable
             "https://www.bitdeer.ai/en/services/ai-inference/mdl-da4tifpllsks739jr5gg" }
     };
 
-    public IdentityValidationClients(InferenceProviderSettings settings,string campaignPath,string callsPath,Func<string,HttpMessageHandler>? transportFactory=null,bool writerMode=false,bool fullScenario=false)
+    public IdentityValidationClients(InferenceProviderSettings settings,string campaignPath,string callsPath,Func<string,HttpMessageHandler>? transportFactory=null,bool writerMode=false,bool fullScenario=false,ProviderPace? pace=null,RecordedReplies? replay=null)
     {
         if(settings.Provider!=InferenceProvider.Bitdeer || settings.Endpoint.TrimEnd('/')!=Endpoint ||
             settings.Model!=ChatModel || settings.EffectiveExtractionModel!=ChatModel || settings.EmbeddingModel!=EmbeddingModel ||
@@ -69,8 +80,11 @@ internal sealed class IdentityValidationClients : IDisposable
         OpenAIClient Client(string role)
         {
             var credential=role=="embedding"?settings.EmbeddingApiKey??settings.ApiKey:settings.ApiKey;
-            var http=new HttpClient(new BudgetHandler(_budget,role,credential)
-            { InnerHandler=transportFactory?.Invoke(role) ?? new SocketsHttpHandler { AllowAutoRedirect=false } }) { Timeout=TimeSpan.FromSeconds(45) };
+            // R9-REPLAY: a dry replay has no route to the provider at all, so even a defect cannot send a request.
+            var transport=replay is { Misses:ReplayMisses.Fail } ? new NoRouteHandler()
+                : transportFactory?.Invoke(role) ?? new SocketsHttpHandler { AllowAutoRedirect=false };
+            var http=new HttpClient(new BudgetHandler(_budget,role,credential,pace,replay)
+            { InnerHandler=transport }) { Timeout=TimeSpan.FromSeconds(45) };
             _http.Add(http);
             return new(new ApiKeyCredential(credential),new OpenAIClientOptions
             { Endpoint=new Uri(Endpoint),NetworkTimeout=TimeSpan.FromSeconds(45),RetryPolicy=new ClientRetryPolicy(0),
@@ -89,7 +103,14 @@ internal sealed class IdentityValidationClients : IDisposable
         _budget.Dispose();
     }
 
-    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey) : DelegatingHandler
+    /// <summary>R9-REPLAY: the inner transport of a dry replay; nothing is ever sent.</summary>
+    private sealed class NoRouteHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A dry replay sends nothing to the provider.");
+    }
+
+    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey,ProviderPace? pace,RecordedReplies? replay) : DelegatingHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
         {
@@ -134,6 +155,26 @@ internal sealed class IdentityValidationClients : IDisposable
                             !part.TryGetProperty("text",out var value) || value.ValueKind!=JsonValueKind.String)))
                         throw new InvalidOperationException("Only planned text input can use this cost bound.");
             }
+            // R9-REPLAY: a request the recordings hold gets its recorded reply, before the pace and the reservation: it is
+            // neither paced nor reserved nor sent. A miss in a dry replay is refused here; in a live replay it goes on.
+            if(replay is not null)
+            {
+                var text=Encoding.UTF8.GetString(bytes);
+                if(replay.TryReply(role,text,out var recorded))
+                {
+                    budget.Record(new { phase="replayed",role,request=Redact(text),response=Redact(recorded) });
+                    return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                    { Content=new StringContent(recorded,Encoding.UTF8,"application/json"),RequestMessage=request };
+                }
+                if(replay.Misses==ReplayMisses.Fail)
+                {
+                    budget.Record(new { phase="replay-miss",role,request=Redact(text) });
+                    throw new InvalidOperationException("A dry replay has no recorded reply for this request; nothing was sent.");
+                }
+            }
+            // The machine-wide pace first (it may wait, or refuse past its day cap), then the campaign's reservation, so a
+            // call the pace refuses is neither sent nor reserved.
+            using var admitted=pace is null?null:await pace.AdmitAsync(cancellationToken).ConfigureAwait(false);
             var reserved=budget.Reserve(role,embedding,bytes.Length,output);
             var started=System.Diagnostics.Stopwatch.StartNew();
             string Redact(string value)=>value.Replace(apiKey,"[REDACTED]",StringComparison.Ordinal);
@@ -145,6 +186,8 @@ internal sealed class IdentityValidationClients : IDisposable
             {
                 var response=await base.SendAsync(request,cancellationToken).ConfigureAwait(false);
                 var body=await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                budget.Answered((int)response.StatusCode);
+                pace?.Answered((int)response.StatusCode,response.Headers.RetryAfter?.Delta);
                 budget.Record(new { phase="completed",role,attempt=reserved.Attempt,reservedUsd=reserved.Usd,ms=started.ElapsedMilliseconds,
                     status=(int)response.StatusCode,request=Redact(Encoding.UTF8.GetString(bytes)),response=Redact(body) });
                 return response;
@@ -166,7 +209,7 @@ internal sealed class IdentityValidationClients : IDisposable
         private readonly StreamWriter _calls;
         private readonly object _gate=new();
         private decimal _reserved;
-        private int _chat,_embedding;
+        private int _chat,_embedding,_refusedInARow;
         private readonly int _maximumChat,_maximumEmbedding;
 
         public CampaignBudget(string campaignPath,string callsPath,bool fullScenario)
@@ -198,14 +241,16 @@ internal sealed class IdentityValidationClients : IDisposable
         }
 
         public bool Exhausted { get; private set; }
+        public string? ProviderStop { get; private set; }
         public object Summary { get { lock(_gate) return new { reservedUsd=_reserved,maximumUsd=CampaignMaximumUsd,
-            chatHttpAttempts=_chat,embeddingHttpAttempts=_embedding,exhausted=Exhausted,
+            chatHttpAttempts=_chat,embeddingHttpAttempts=_embedding,exhausted=Exhausted,providerStop=ProviderStop,
             billedCost="Not an account invoice; conservative reservations at the recorded published list rates" }; } }
 
         public (int Attempt,decimal Usd) Reserve(string role,bool embedding,int requestBytes,int outputTokens)
         {
             lock(_gate)
             {
+                if(ProviderStop is not null) throw new InvalidOperationException(ProviderStop+"; no request was sent.");
                 var inputBound=requestBytes+4096;
                 var usd=(inputBound*(embedding?0.01m:0.15m)+outputTokens*0.50m)/1_000_000m;
                 if(_reserved+usd>CampaignMaximumUsd || (embedding?_embedding>=_maximumEmbedding:_chat>=_maximumChat))
@@ -219,6 +264,23 @@ internal sealed class IdentityValidationClients : IDisposable
                 _reserved+=usd;
                 if(embedding) _embedding++; else _chat++;
                 return(_chat+_embedding,usd);
+            }
+        }
+
+        /// <summary>A refusal (429 or 403) counts towards the stop; a success resets the count; other answers leave it.</summary>
+        public void Answered(int status)
+        {
+            lock(_gate)
+            {
+                if(status is 429 or 403)
+                {
+                    if(++_refusedInARow>=ProviderRefusalStop && ProviderStop is null)
+                    {
+                        ProviderStop=$"the provider refused {_refusedInARow} calls in a row (last HTTP {status})";
+                        Exhausted=true;
+                    }
+                }
+                else if(status is >=200 and <300) _refusedInARow=0;
             }
         }
 

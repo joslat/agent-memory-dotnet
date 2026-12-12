@@ -10,8 +10,21 @@ internal static class IdentityPolicy
     /// <summary>Review reason of a candidate nominated only because it was observed in a context turn.</summary>
     internal const string ContextRootedReview = "context_rooted_review";
 
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: review reason of a candidate nominated only because a writer's reference, turned away by the writer
+    /// contract for its name, named it.
+    /// </summary>
+    internal const string WriterOfferedReview = "writer_offered_review";
+
     /// <summary>Review reason of a candidate whose longer name holds a bare name another candidate has exactly.</summary>
     internal const string NamesakeReview = "namesake_holds_name";
+
+    /// <summary>
+    /// ER-JOIN-EXACT: reason (and decision diagnostic) of a confirmation by
+    /// <see cref="EntityIdentityPolicy.JoinSoleExactNameCandidate"/>: the only candidate left for review has the mention's type
+    /// and exact proper name.
+    /// </summary>
+    internal const string ExactNameSoleCandidate = "exact_name_sole_candidate";
 
     /// <summary>Whether <paramref name="longer"/> holds <paramref name="name"/> as whole words, and is more than it.</summary>
     internal static bool HoldsName(string longer, string name) =>
@@ -21,9 +34,13 @@ internal static class IdentityPolicy
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
             TimeSpan.FromMilliseconds(50));
 
+    // candidatesFinal: whether the candidates are every candidate the decision will see. Only then may
+    // EntityIdentityPolicy.JoinSoleExactNameCandidate (ER-JOIN-EXACT) confirm: the planner's first pass, before its approximate
+    // lookup, says false, so a rival that lookup finds is still offered. The decision write's revalidation passes every
+    // candidate it has (the default).
     internal static IdentityPolicyResult Evaluate(ExtractedEntity mention,
         IReadOnlyList<IdentityCandidate> candidates, EntityIdentityResolutionContext context,
-        EntityIdentityPolicy policy, MemoryScope? scope)
+        EntityIdentityPolicy policy, MemoryScope? scope, bool candidatesFinal = true)
     {
         var rejected = new HashSet<string>(StringComparer.Ordinal);
         var review = new HashSet<string>(StringComparer.Ordinal);
@@ -117,6 +134,12 @@ internal static class IdentityPolicy
                 confirmed.Add(id);
                 reasons[id] = pairs.Count > 0 ? "verified_key_equal" : uniqueName ? "unique_name_in_namespace" : "verified_alias";
             }
+            else if (!entity.Aliases.Any(alias => SameName(alias, mention.Name)) && CannotLink(mention.Name, entity.Name) is { } cannot)
+            {
+                // ER-CANNOT-LINK: the names say they are different things, so nothing later may confirm them.
+                rejected.Add(id);
+                reasons[id] = cannot;
+            }
             else if (exactName || entity.Aliases.Any(alias => SameName(alias, mention.Name)) ||
                 candidate.VerifiedAliases.Any(alias => SameName(alias.Surface, mention.Name)) ||
                 candidate.Signals.FuzzySimilarity >= policy.FuzzyReviewThreshold ||
@@ -131,6 +154,13 @@ internal static class IdentityPolicy
                 // Nominated only by turn proximity: a quoted "different" verdict may withdraw it (no name to review).
                 review.Add(id);
                 reasons[id] = ContextRootedReview;
+            }
+            else if (candidate.Signals.WriterOffered)
+            {
+                // ER-REFUSE-TO-ASK: nominated only by a writer's reference its contract turned away for the name. Held for
+                // review so the adjudicator is asked; its quoted "different" withdraws it, and cannot-link above still refuses.
+                review.Add(id);
+                reasons[id] = WriterOfferedReview;
             }
         }
 
@@ -164,6 +194,23 @@ internal static class IdentityPolicy
             return new(IdentityDecisionKind.Confirmed, confirmed.Single(), [], rejectedIds, false, reasons);
         if (confirmed.Count > 1)
             return new(IdentityDecisionKind.Pending, null, confirmed.Order(StringComparer.Ordinal).ToArray(), rejectedIds, false, reasons);
+        // ER-JOIN-EXACT (replayed on every stored run of four conversations before code: things 140 right joins, 0 wrong; events
+        // 16 and 0; places 126 and 2. The option sets it for things only: places failed the replay, events made a wrong join on
+        // the paid v6 pair): the only candidate left for review has the mention's own type and exact name, a proper name. Every
+        // record of that id must agree.
+        if (candidatesFinal && !literal && policy.JoinSoleExactNameCandidate && review.Count == 1)
+        {
+            var id = review.Single();
+            var records = candidates.Where(candidate => candidate.Entity.EntityId == id).ToList();
+            if (records.Count > 0 && records.All(candidate =>
+                    string.Equals(candidate.Entity.Type, mention.Type, StringComparison.OrdinalIgnoreCase) &&
+                    SameName(mention.Name, candidate.Entity.Name) && CandidateKind(candidate) == IdentitySubjectKind.Reference) &&
+                HasProperNameWord(mention.Name))
+            {
+                reasons[id] = ExactNameSoleCandidate;
+                return new(IdentityDecisionKind.Confirmed, id, [], rejectedIds, false, reasons);
+            }
+        }
         return review.Count > 0
             ? new(IdentityDecisionKind.Pending, null, review.Order(StringComparer.Ordinal).ToArray(), rejectedIds, !literal, reasons)
             : new(IdentityDecisionKind.New, null, [], rejectedIds, false, reasons);
@@ -242,6 +289,68 @@ internal static class IdentityPolicy
 
     private static bool InRange(double? value, double min, double max) =>
         !value.HasValue || double.IsFinite(value.Value) && value >= min && value <= max;
+
+    private static readonly HashSet<string> Months = new(StringComparer.Ordinal)
+    {
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+        "jan", "feb", "apr", "jun", "jul", "aug", "sept", "oct", "nov", "dec",
+    };
+
+    private static readonly HashSet<string> RomanNumerals = new(StringComparer.Ordinal)
+    { "ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii", "xiii", "xiv", "xv", "xvi" };
+
+    private static readonly HashSet<string> Negations = new(StringComparer.Ordinal) { "non", "not", "no", "anti", "ex", "former" };
+
+    /// <summary>
+    /// ER-CANNOT-LINK (the entity study's R14): the reason two names are different things whatever a similarity score says,
+    /// or null. Each rule fires only when both names say it: both carry numbers (digits, or roman II to XVI) and neither's
+    /// are among the other's ("invoice batch 6" and "invoice batch 1"; "Q3 report" and "Q3 2026 report" pass); both name a
+    /// month and none in common; the words differ only by a negation ("non-smoking room"); or one is two letters or fewer,
+    /// not the same letters and not a whole word of the other ("Al" and "Ali"; "UK" and "U.K.", "Jo" and "Jo Smith" pass). A prefix is not a reason: "Priya" is often
+    /// "Priya Nair".
+    /// </summary>
+    internal static string? CannotLink(string mention, string stored)
+    {
+        if (SameName(mention, stored)) return null;
+        static List<string> Words(string name) =>
+            [.. System.Text.RegularExpressions.Regex.Matches(name.ToLowerInvariant(), @"[\p{L}\p{N}]+").Select(match => match.Value)];
+        static List<string> Numbers(List<string> words) =>
+            [.. words.SelectMany(word => System.Text.RegularExpressions.Regex.Matches(word, @"\d+").Select(match => match.Value.TrimStart('0').PadLeft(1, '0')))
+                .Concat(words.Where(RomanNumerals.Contains)).Order(StringComparer.Ordinal)];
+        static bool Within(List<string> part, List<string> whole)
+        {
+            var left = whole.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+            foreach (var x in part)
+            {
+                if (!left.TryGetValue(x, out var n) || n == 0) return false;
+                left[x] = n - 1;
+            }
+            return true;
+        }
+        var a = Words(mention);
+        var b = Words(stored);
+        var (na, nb) = (Numbers(a), Numbers(b));
+        if (na.Count > 0 && nb.Count > 0 && !Within(na, nb) && !Within(nb, na)) return "cannot_link_numbers";
+        var (ma, mb) = (a.Where(Months.Contains).ToHashSet(), b.Where(Months.Contains).ToHashSet());
+        if (ma.Count > 0 && mb.Count > 0 && !ma.Overlaps(mb)) return "cannot_link_dates";
+        var differ = a.Except(b).Concat(b.Except(a)).ToList();
+        if (differ.Count > 0 && differ.All(Negations.Contains)) return "cannot_link_negation";
+        var (la, lb) = (string.Concat(a.Where(w => w.All(char.IsLetter))), string.Concat(b.Where(w => w.All(char.IsLetter))));
+        if (Math.Min(la.Length, lb.Length) is > 0 and <= 2 && la != lb && !HoldsName(stored, mention) && !HoldsName(mention, stored))
+            return "cannot_link_very_short_name";
+        return null;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ProperWord = new(@"(?<![\p{L}\p{M}])\p{Lu}[\p{L}\p{M}]*",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly HashSet<string> SmallNameWords = new(["the", "a", "an", "of", "and"], StringComparer.Ordinal);
+
+    /// <summary>
+    /// ER-JOIN-EXACT: whether the name has a capitalised word that is not "The", "A", "An", "Of" or "And" (the proper-word
+    /// test of the store-aware writer's fact ends, without its trims).
+    /// </summary>
+    internal static bool HasProperNameWord(string name) =>
+        ProperWord.Matches(name).Any(match => !SmallNameWords.Contains(match.Value.ToLowerInvariant()));
 
     private static bool SameName(string left, string right) =>
         string.Equals(string.Join(" ", left.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),

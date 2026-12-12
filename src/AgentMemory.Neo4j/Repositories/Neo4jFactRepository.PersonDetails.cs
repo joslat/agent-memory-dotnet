@@ -33,6 +33,68 @@ internal sealed partial class Neo4jFactRepository
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<PersonNamesPage> GetPersonNamesPageAsync(int limit, MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (limit is < 0 or > 1000) throw new ArgumentOutOfRangeException(nameof(limit), "Person name pages are bounded to 1000.");
+        if (limit == 0) return new PersonNamesPage { People = [] };
+        if (!_identityEventDetailsEnabled)
+            throw new NotSupportedException("Enable and migrate identity-evidence before requesting person details.");
+        var parameters = new Dictionary<string, object?>
+        {
+            ["limit"] = limit, ["hasOwner"] = scope?.OwnerId is not null, ["ownerId"] = scope?.OwnerId, ["includeShared"] = scope?.IncludeShared ?? false,
+        };
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(PersonDetailQueries.NamesPage, parameters).ConfigureAwait(false);
+            var row = await cursor.SingleAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (row["reached"].As<bool>()) return new PersonNamesPage { People = [], BoundReached = true };
+            return new PersonNamesPage
+            {
+                People = [.. row["rows"].As<List<Dictionary<string, object>>>().Select(person => new PersonIdentity
+                {
+                    EntityId = person["id"].As<string>(), Surfaces = person["surfaces"].As<List<string>>(),
+                    Complete = person["complete"].As<bool>(), Confirmed = false,
+                })],
+            };
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<NamedPersonDetails> GetNamedPersonDetailsAsync(IReadOnlyList<string> candidateIds,
+        IReadOnlyCollection<string> excludeFactIds, int limit, MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(candidateIds); ArgumentNullException.ThrowIfNull(excludeFactIds);
+        if (candidateIds.Count > 16 || excludeFactIds.Count > 512 || limit is < 0 or > 64)
+            throw new ArgumentOutOfRangeException(nameof(limit), "Named person input exceeds its bounds.");
+        foreach (var id in candidateIds.Concat(excludeFactIds))
+            if (string.IsNullOrWhiteSpace(id) || id.Length > 4096) throw new ArgumentException("Invalid identifier.");
+        if (candidateIds.Count == 0 || limit == 0) return new NamedPersonDetails { NamedIds = [], Facts = [] };
+        if (!_identityEventDetailsEnabled)
+            throw new NotSupportedException("Enable and migrate identity-evidence before requesting person details.");
+        var parameters = new Dictionary<string, object?>
+        {
+            ["candidateIds"] = candidateIds.Distinct(StringComparer.Ordinal).ToArray(),
+            ["excludeIds"] = excludeFactIds.Distinct(StringComparer.Ordinal).ToArray(),
+            ["limit"] = limit, ["hasOwner"] = scope?.OwnerId is not null, ["ownerId"] = scope?.OwnerId, ["includeShared"] = scope?.IncludeShared ?? false,
+            ["now"] = _clock.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture)
+        };
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(PersonDetailQueries.Named, parameters).ConfigureAwait(false);
+            var row = await cursor.SingleAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new NamedPersonDetails
+            {
+                NamedIds = row["named"].As<List<string>>(),
+                Facts = [.. row["facts"].As<List<Dictionary<string, object>>>().Select(fact => MapToFact(fact, null))],
+            };
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<string>> GetPersonNamesAsync(int limit, MemoryScope? scope,
         CancellationToken cancellationToken = default)
     {
@@ -53,6 +115,42 @@ internal sealed partial class Neo4jFactRepository
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return (IReadOnlyList<string>)rows.Select(row => row["spelling"].As<string>()).ToArray();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<PersonHolder>> GetPersonHoldersAsync(IReadOnlyList<string> holderIds, MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(holderIds);
+        if (holderIds.Count > 12) throw new ArgumentOutOfRangeException(nameof(holderIds), "Holder reads are bounded to 12 people.");
+        foreach (var id in holderIds)
+            if (string.IsNullOrWhiteSpace(id) || id.Length > 4096) throw new ArgumentException("Invalid identifier.");
+        if (holderIds.Count == 0) return Array.Empty<PersonHolder>();
+        var parameters = new Dictionary<string, object?>
+        {
+            ["holderIds"] = holderIds.Distinct(StringComparer.Ordinal).ToArray(),
+            ["hasOwner"] = scope?.OwnerId is not null, ["ownerId"] = scope?.OwnerId, ["includeShared"] = scope?.IncludeShared ?? false,
+        };
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(PersonDetailQueries.Holders, parameters).ConfigureAwait(false);
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return (IReadOnlyList<PersonHolder>)rows.Select(row =>
+            {
+                var entity = Neo4jEntityRepository.MapToEntity(row["entity"].As<IReadOnlyDictionary<string, object>>(), null);
+                var known = row["known"].As<List<Dictionary<string, object>>>()
+                    .Select(fact => ((string?)fact["subject"].As<string>(), (string?)fact["predicate"].As<string>(), (string?)fact["object"].As<string>()));
+                var texts = row["texts"].As<List<string>>();
+                return new PersonHolder
+                {
+                    Entity = entity, Confirmed = row["confirmed"].As<bool>(),
+                    KnownAs = AgentMemory.Core.Resolution.IdentityRelationCue.FromFactsAndSources(entity, known, texts),
+                    PairedWith = [.. row["paired"].As<List<object>>().Select(value => value?.ToString()).OfType<string>()
+                        .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+                };
+            }).ToArray();
         }, cancellationToken).ConfigureAwait(false);
     }
 

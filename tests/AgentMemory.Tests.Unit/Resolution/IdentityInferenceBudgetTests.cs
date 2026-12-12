@@ -18,7 +18,7 @@ public sealed class IdentityInferenceBudgetTests : IDisposable
     { Provider=InferenceProvider.Bitdeer,Endpoint=IdentityValidationClients.Endpoint,ApiKey="fake-not-a-live-key",
         Model=IdentityValidationClients.ChatModel,EmbeddingModel=IdentityValidationClients.EmbeddingModel,EmbeddingDimensions=1024 };
     private string Campaign=>Path.Combine(_folder,"campaign.jsonl");
-    private IdentityValidationClients Client(bool fail=false,bool inspectBeforeDispatch=false,bool full=false)
+    private IdentityValidationClients Client(bool fail=false,bool inspectBeforeDispatch=false,bool full=false,Func<int,HttpStatusCode>? status=null)
     {
         Directory.CreateDirectory(_folder);
         var callsPath=Path.Combine(_folder,Guid.NewGuid()+".jsonl");
@@ -34,8 +34,10 @@ public sealed class IdentityInferenceBudgetTests : IDisposable
             var embedding=role=="embedding";
             var body=embedding?"{\"object\":\"list\",\"model\":\"BAAI/bge-m3\",\"data\":[{\"object\":\"embedding\",\"index\":0,\"embedding\":[0.1,0.2]}],\"usage\":{\"prompt_tokens\":2,\"total_tokens\":2}}":
                 "{\"id\":\"smoke-test\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"zai-org/GLM-5.3-Flash\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"{}\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}";
-            return new HttpResponseMessage(fail?HttpStatusCode.InternalServerError:HttpStatusCode.OK)
-                { Content=new StringContent(body,Encoding.UTF8,"application/json") };
+            var code=status?.Invoke(_hits) ?? (fail?HttpStatusCode.InternalServerError:HttpStatusCode.OK);
+            return (int)code is 429 or 403
+                ? new HttpResponseMessage(code) { Content=new StringContent("error code: 1015",Encoding.UTF8,"text/plain") }
+                : new HttpResponseMessage(code) { Content=new StringContent(body,Encoding.UTF8,"application/json") };
         }),writerMode:full,fullScenario:full);
     }
     private string[] ReadCampaign()=>ReadShared(Campaign);
@@ -165,6 +167,39 @@ public sealed class IdentityInferenceBudgetTests : IDisposable
         var rows=ReadCampaign();rows.Should().HaveCount(_hits);
         rows.Select(line=>JsonDocument.Parse(line).RootElement.GetProperty("usd").GetDecimal()).Sum()
             .Should().BeLessThanOrEqualTo(IdentityValidationClients.CampaignMaximumUsd);
+    }
+
+    [Theory]
+    [InlineData(429)] [InlineData(403)]
+    public async Task Refusals_in_a_row_stop_every_role_before_dispatch_and_before_reserving(int refusal)
+    {
+        // 3 Dec 2026: a provider block refused 975 and 2130 calls in two runs, the tool moving on after each one.
+        using var clients=Client(status:_=>(HttpStatusCode)refusal);
+        for(var i=0;i<IdentityValidationClients.ProviderRefusalStop;i++)
+        {
+            var refused=()=>Ask(i%2==0?clients.Writer:clients.Answer); await refused.Should().ThrowAsync<Exception>();
+        }
+        clients.Exhausted.Should().BeTrue();
+        clients.ProviderStop.Should().Contain($"refused {IdentityValidationClients.ProviderRefusalStop} calls in a row").And.Contain($"HTTP {refusal}");
+        var chat=()=>Ask(clients.Adjudicator); await chat.Should().ThrowAsync<Exception>();
+        var embed=async()=>await clients.Embeddings.GenerateAsync(["not sent"]); await embed.Should().ThrowAsync<Exception>();
+        _hits.Should().Be(IdentityValidationClients.ProviderRefusalStop,"nothing is sent after the stop");
+        ReadCampaign().Should().HaveCount(IdentityValidationClients.ProviderRefusalStop,"nothing is reserved after the stop");
+    }
+
+    [Fact]
+    public async Task A_success_between_refusals_resets_the_count_and_other_errors_do_not_count()
+    {
+        var stop=IdentityValidationClients.ProviderRefusalStop;
+        // Hits 1 to stop-1 refused, then one success, then stop-1 refusals and a 500: never stop refusals in a row.
+        using var clients=Client(status:hit=>hit==stop?HttpStatusCode.OK:hit==2*stop?HttpStatusCode.InternalServerError:HttpStatusCode.TooManyRequests);
+        for(var i=0;i<2*stop;i++)
+        {
+            try { await Ask(clients.Writer); } catch(Exception) when(!clients.Exhausted) { }
+        }
+        clients.Exhausted.Should().BeFalse(); clients.ProviderStop.Should().BeNull(); _hits.Should().Be(2*stop);
+        var last=()=>Ask(clients.Writer); await last.Should().ThrowAsync<Exception>();
+        clients.ProviderStop.Should().NotBeNull("the 500 neither counted nor reset: this is the stop-th refusal since the success");
     }
 
     private sealed class FakeHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> response) : HttpMessageHandler

@@ -18,6 +18,9 @@ internal static class IdentityWriterReference
     {
         if (mention.Reference is not { } reference) return plan;
         IdentityResolutionPlan Note(string diagnostic) => plan with { Diagnostics = [.. plan.Diagnostics, diagnostic] };
+        // ER-REFUSE-TO-ASK: a reference the writer contract turned away for its name is no writer reference. The planner only
+        // offered its stored entity as a candidate held for review; whatever decides it is the adjudicator's, never this.
+        if (reference.Offered) return Note("writer_reference_offered");
         var result = plan.Result;
         if (result.Decision == IdentityDecisionKind.Confirmed)
             return Note(string.Equals(result.ConfirmedEntityId, reference.EntityId, StringComparison.Ordinal)
@@ -54,6 +57,9 @@ internal static class IdentityWriterReference
         // IDENTITY-NICKNAME-SPLIT: a person the writer refers to under a short form ("Bea") comes under the stored name with
         // the short form as an alias; the turn names the alias, so its relation is read there too ("my niece Bea").
         var turnText = string.Join("\n", plan.Context.Sources.Where(fragment => roots.Contains(fragment.SourceId)).Select(fragment => fragment.Text));
+        // ER-GUARD-PRUNE (29 Nov): the shared-first-name branch (IDENTITY-FIRSTNAME-NAMESAKES) and the "also called" cue
+        // (IDENTITY-THING-NAMESAKES) were removed: the first was wrong in 118 of its scored refusals and its right ones ended in a
+        // wrong merge anyway; the second fired on one v4 statement only.
         if (IdentityRelationCue.Disagree(IdentityRelationCue.InTurn(turnText, [mention.Name, target.Name, .. mention.Aliases]),
                 IdentityRelationCue.Known(targetCandidate!)))
             return Note("writer_reference_relation_conflict");

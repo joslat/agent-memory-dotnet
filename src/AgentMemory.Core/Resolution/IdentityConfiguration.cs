@@ -14,6 +14,12 @@ internal sealed record IdentityConfiguration
     public int MaxAdjudicationsPerIngestion { get; private init; }
     public int AdjudicatorMaxOutputTokens { get; private init; }
     public TimeSpan AdjudicationTimeout { get; private init; }
+    /// <summary>ER-REFUSE-TO-ASK: <see cref="IdentityResolutionOptions.OfferRefusedWriterReferences"/>.</summary>
+    public bool OfferRefusedWriterReferences { get; private init; }
+    /// <summary>LINK-FACT-ENDS: <see cref="IdentityResolutionOptions.DecideStoredFactEnds"/>.</summary>
+    public bool DecideStoredFactEnds { get; private init; }
+    /// <summary>AREAS-P1-FILE: <see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
+    public bool FileFactsByNameWord { get; private init; }
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
         new ReadOnlyDictionary<string, EntityIdentityPolicy>(new Dictionary<string, EntityIdentityPolicy>());
     private static readonly EntityIdentityPolicy DefaultPolicy = new();
@@ -21,6 +27,10 @@ internal sealed record IdentityConfiguration
     public EntityIdentityPolicy PolicyFor(string type) => Policies.TryGetValue(type, out var policy) ? policy : DefaultPolicy;
 
     public bool HasIdentityProperties => Policies.Values.Any(policy => policy.IdentityProperties.Count > 0);
+    /// <summary>IBP-7: whether any type may be confirmed by checked context (a writer's reference or the adjudicator's "same").</summary>
+    public bool AllowsContextualConfirmation => Policies.Values.Any(policy => policy.AllowContextualConfirmation);
+    /// <summary>IBP-7: whether any type has a name that is unique within a verified namespace.</summary>
+    public bool HasUniqueNameNamespace => Policies.Values.Any(policy => policy.UniqueNameNamespace is not null);
     public bool RequiresCaseInsensitiveIdentityNames => Policies.Values.Any(policy => policy.IdentityNameComparison == StringComparison.OrdinalIgnoreCase);
     public bool RequiresContextRootedLookup => Policies.Values.Any(policy => policy.ReviewContextRootedCandidates);
 
@@ -81,14 +91,20 @@ internal sealed record IdentityConfiguration
             if (!policies.TryAdd(type, snapshot)) errors.Add($"Entity type {type} is configured more than once ignoring case.");
         }
         if (options.Enabled is null)
-            foreach (var (type, policy) in new IdentityResolutionOptions().ApplyConversationalPolicies().Policies)
-                policies.TryAdd(type, policy with { ReviewContextRootedCandidates = contextRootedLookup });
+            // IBP-2: places and things are opened only when the host opted in, and never for context-rooted review.
+            foreach (var (type, policy) in new IdentityResolutionOptions
+                         { ConfirmPlacesAndThings = options.ConfirmPlacesAndThings, JoinExactNameThings = options.JoinExactNameThings }
+                         .ApplyConversationalPolicies().Policies)
+                policies.TryAdd(type, policy with { ReviewContextRootedCandidates = contextRootedLookup && policy.ReviewContextRootedCandidates });
         if (errors.Count > 0) throw new OptionsValidationException(nameof(IdentityResolutionOptions), typeof(IdentityResolutionOptions), errors);
         return new IdentityConfiguration
         {
             Enabled = true, MaxCandidates = options.MaxCandidates, MaxMentionsPerIngestion = options.MaxMentionsPerIngestion, MaxContextUtf8Bytes = options.MaxContextUtf8Bytes,
             MaxAdjudicationsPerIngestion = options.MaxAdjudicationsPerIngestion,
             AdjudicatorMaxOutputTokens = options.AdjudicatorMaxOutputTokens, AdjudicationTimeout = options.AdjudicationTimeout,
+            OfferRefusedWriterReferences = options.OfferRefusedWriterReferences,
+            DecideStoredFactEnds = options.DecideStoredFactEnds,
+            FileFactsByNameWord = options.FileFactsByNameWord,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };
     }

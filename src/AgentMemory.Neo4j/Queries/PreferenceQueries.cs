@@ -73,8 +73,10 @@ internal static class PreferenceQueries
             : includeShared ? " AND (p.owner_id = $ownerId OR p.owner_id IS NULL)"
                             : " AND p.owner_id = $ownerId";
         return "MATCH (p:Preference) WHERE p.invalidated_at IS NULL AND p.merged_into IS NULL" + owner
-            + " AND any(n IN $names WHERE toLower(p.preference_text) CONTAINS n)"
-            + " RETURN p ORDER BY p.created_at, p.id LIMIT $limit";
+            // RVW-REST-STORAGE (the review's storage-5): a preference's text is `preference`; `preference_text`, which no
+            // preference has, made this always empty.
+            + " AND any(n IN $names WHERE toLower(p.preference) CONTAINS n)"
+            + " RETURN p ORDER BY p.created_at, toLower(p.preference), p.category, p.id LIMIT $limit";
     }
 
     public static string GetByCategory(bool hasOwnerFilter, bool includeShared)
@@ -92,10 +94,13 @@ internal static class PreferenceQueries
     /// order key; when unset the query is byte-for-byte today's semantic-only ranking.
     /// </summary>
     public static string SearchByVector(
-        bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false, bool omitEmbedding = false) =>
+        bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false, bool omitEmbedding = false,
+        bool exactScore = false) =>
         VectorRerank.Finish(
             new CypherBuilder()
                 .WithVectorSearch("preference_embedding_idx", "$embedding", "node", topK)
+                // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score (Neo4jOptions.ExactVectorScores).
+                .WithExactScore("node", "$embedding", exactScore)
                 .Where("score >= $minScore")
                 .And("node.invalidated_at IS NULL")
                 .And(includeShared ? "(node.owner_id = $ownerId OR node.owner_id IS NULL)" : "node.owner_id = $ownerId", when: hasOwnerFilter),
@@ -223,10 +228,16 @@ internal static class PreferenceQueries
         var owner = includeShared
             ? "(n.owner_id = $ownerId OR n.owner_id IS NULL)"
             : "n.owner_id = $ownerId";
+        // RVW-FALLBACK-FORGOTTEN: what the indexed search and the fact fallback apply. Without it a forgotten or merged
+        // preference came back whenever the indexed search found nothing, and one row embedded at another width (an
+        // embedding model changed) made the whole search fail.
         return $@"
             MATCH (n:Preference)
             WHERE {owner}
               AND n.embedding IS NOT NULL
+              AND size(n.embedding) = size($embedding)
+              AND n.invalidated_at IS NULL
+              AND n.merged_into IS NULL
             WITH n, vector.similarity.cosine(n.embedding, $embedding) AS score
             WHERE score >= $minScore
             RETURN n AS node, score

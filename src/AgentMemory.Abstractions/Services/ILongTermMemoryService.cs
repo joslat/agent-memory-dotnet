@@ -580,6 +580,45 @@ public interface ILongTermMemoryService
         throw new NotSupportedException("This backend does not support decision-bound person details.");
 
     /// <summary>
+    /// PEOPLE-READ-FEWER: recall's first read of people (see
+    /// <see cref="Repositories.IFactRepository.GetPersonNamesPageAsync"/>). The default reads
+    /// <see cref="GetPersonIdentitiesAsync"/>, so a service with only that read answers the same.
+    /// </summary>
+    async Task<PersonNamesPage> GetPersonNamesPageAsync(
+        int limit,
+        MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        var people = await GetPersonIdentitiesAsync(limit, scope, cancellationToken).ConfigureAwait(false);
+        return limit > 0 && people.Count >= limit
+            ? new PersonNamesPage { People = [], BoundReached = true }
+            : new PersonNamesPage { People = people };
+    }
+
+    /// <summary>
+    /// PEOPLE-READ-FEWER: who a question names and their facts, in one read (see
+    /// <see cref="Repositories.IFactRepository.GetNamedPersonDetailsAsync"/>). The default reads
+    /// <see cref="GetPersonIdentitiesAsync"/> and <see cref="GetPersonDetailsAsync"/>, so a service with only those
+    /// answers the same.
+    /// </summary>
+    async Task<NamedPersonDetails> GetNamedPersonDetailsAsync(
+        IReadOnlyList<string> candidateIds,
+        IReadOnlyCollection<string> excludeFactIds,
+        int limit,
+        MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidateIds);
+        if (candidateIds.Count == 0 || limit == 0) return new NamedPersonDetails { NamedIds = [], Facts = [] };
+        var confirmed = (await GetPersonIdentitiesAsync(1000, scope, cancellationToken).ConfigureAwait(false))
+            .Where(person => person.Confirmed).Select(person => person.EntityId).ToHashSet(StringComparer.Ordinal);
+        var named = candidateIds.Where(confirmed.Contains).Distinct(StringComparer.Ordinal).Take(3).ToArray();
+        if (named.Length == 0) return new NamedPersonDetails { NamedIds = [], Facts = [] };
+        var facts = await GetPersonDetailsAsync(named, excludeFactIds, limit, scope, cancellationToken).ConfigureAwait(false);
+        return new NamedPersonDetails { NamedIds = named, Facts = facts };
+    }
+
+    /// <summary>
     /// RECALL-NAMESAKE-LEAK: the entities recalled facts and messages are about, with what each is known as (see
     /// <see cref="Repositories.IFactRepository.GetRecalledItemEntitiesAsync"/>). None when the backend cannot tell.
     /// </summary>
@@ -589,6 +628,16 @@ public interface ILongTermMemoryService
         MemoryScope? scope,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<RecalledItemEntity>>(Array.Empty<RecalledItemEntity>());
+
+    /// <summary>
+    /// R9-QUESTION-RESOLVE: the holders of a contested name, with what each is known as (see
+    /// <see cref="Repositories.IFactRepository.GetPersonHoldersAsync"/>). None when the backend cannot tell.
+    /// </summary>
+    Task<IReadOnlyList<PersonHolder>> GetPersonHoldersAsync(
+        IReadOnlyList<string> holderIds,
+        MemoryScope? scope,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<PersonHolder>>(Array.Empty<PersonHolder>());
 
     /// <summary>
     /// ILC-33: live facts bound to up to 3 confirmed person identities through current decision-owned fact bindings,

@@ -139,7 +139,7 @@ internal static class FactQueries
             WHERE f.predicate_key IN $predicateKeys
               AND f.invalidated_at IS NULL{derived}{owner}
             RETURN f
-            ORDER BY {priority}f.confidence DESC, f.id ASC
+            ORDER BY {priority}f.confidence DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id ASC
             LIMIT $limit";
     }
 
@@ -192,6 +192,7 @@ internal static class FactQueries
                 f.updated_at         = datetime($updatedAtUtc),
                 f.metadata           = $metadata,
                 f.invalidated_at     = null,
+                f.invalidated_reason = null, // RVW-REST-STORAGE (storage-3): a revived fact is no longer 'decay'
                 f.mention_count      = coalesce(f.mention_count, 1) + 1
             RETURN f";
 
@@ -248,6 +249,7 @@ internal static class FactQueries
                 f.updated_at         = datetime(item.updated_at),
                 f.metadata           = item.metadata,
                 f.invalidated_at     = null,
+                f.invalidated_reason = null, // RVW-REST-STORAGE (storage-3): a revived fact is no longer 'decay'
                 f.mention_count      = coalesce(f.mention_count, 1) + 1
             RETURN f";
 
@@ -305,7 +307,7 @@ internal static class FactQueries
                             : " AND f.owner_id = $ownerId";
         return "MATCH (f:Fact) WHERE f.invalidated_at IS NULL AND f.merged_into IS NULL" + owner
             + " AND any(n IN $names WHERE toLower(f.subject) CONTAINS n OR toLower(f.predicate) CONTAINS n OR toLower(f.object) CONTAINS n)"
-            + " RETURN f ORDER BY f.created_at, f.id LIMIT $limit";
+            + " RETURN f ORDER BY f.created_at, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id LIMIT $limit";
     }
 
     /// <summary>K-4 (38.2). <see cref="GetBySubject"/>'s shape on the object side.</summary>
@@ -428,14 +430,17 @@ internal static class FactQueries
     public static string SearchByVector(
         bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false,
         bool currentValidTime = false, bool omitEmbedding = false,
-        bool excludeDerived = false, bool onlyDerived = false, bool ownerScan = false, bool filteredOwner = false) =>
+        bool excludeDerived = false, bool onlyDerived = false, bool ownerScan = false, bool filteredOwner = false,
+        bool exactScore = false) =>
         VectorRerank.Finish(
             (ownerScan
                 ? new CypherBuilder().WithOwnerScan("Fact", includeShared, "$embedding", "node")
-                : filteredOwner
+                : (filteredOwner
                     // G-16: one owner key per search ($ownerKey), filtered inside the index.
                     ? new CypherBuilder().WithFilteredVectorSearch("Fact", "fact_embedding_owner_idx", "$embedding", "node", topK, "$ownerKey")
                     : new CypherBuilder().WithVectorSearch("fact_embedding_idx", "$embedding", "node", topK))
+                    // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score; the scan is exact already.
+                    .WithExactScore("node", "$embedding", exactScore))
                 .Where("score >= $minScore")
                 .And("node.invalidated_at IS NULL")
                 // Valid time, copied VERBATIM from TemporalQueries so the two clocks cannot drift: the

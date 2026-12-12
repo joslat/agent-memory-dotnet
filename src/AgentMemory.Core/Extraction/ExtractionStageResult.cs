@@ -16,6 +16,12 @@ internal sealed record ExtractionStageResult
     /// <summary>Frozen original relationship claims with optional decision-owned endpoint support.</summary>
     public IReadOnlyList<IdentityRelationshipObservation> IdentityRelationships { get; init; } = Array.Empty<IdentityRelationshipObservation>();
 
+    /// <summary>
+    /// R9-RECORD: the turn's unresolved-mention records, written after its facts are bound; empty unless the writer listed the
+    /// turn's names (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>, opt-in).
+    /// </summary>
+    public IReadOnlyList<UnresolvedMention> UnresolvedMentions { get; init; } = Array.Empty<UnresolvedMention>();
+
     // ── Raw extracted items — returned to callers via ExtractionResult ──
 
     public IReadOnlyList<ExtractedEntity> RawEntities { get; init; } = Array.Empty<ExtractedEntity>();

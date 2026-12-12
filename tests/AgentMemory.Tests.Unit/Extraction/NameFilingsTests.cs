@@ -1,0 +1,149 @@
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Abstractions.Services;
+using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Resolution;
+using FluentAssertions;
+using NSubstitute;
+using Xunit;
+
+namespace AgentMemory.Tests.Unit.Extraction;
+
+/// <summary>
+/// AREAS-P1-FILE (<see cref="Abstractions.Options.IdentityResolutionOptions.FileFactsByNameWord"/>): a fact is filed under the
+/// decision of its own turn whose name it says, by a word no other identity of the turn holds; apart from the bindings, for
+/// the store only. Off by default, and then nothing is written.
+/// </summary>
+public sealed class NameFilingsTests
+{
+    private static IdentityDecisionWrite Plan(string id, string name, string entity, string message = "m1", string? confirmed = null) => new()
+    {
+        Decision = new()
+        {
+            DecisionId = id, ObservationKey = name,
+            Observation = new() { EntityId = entity, Name = name, Type = "PERSON", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch },
+            Context = new() { SourceMessageIds = [message] },
+            Policy = new(), Status = confirmed is null ? IdentityDecisionKind.Pending : IdentityDecisionKind.Confirmed, ConfirmedEntityId = confirmed,
+            CreatedAtUtc = DateTimeOffset.UnixEpoch, UpdatedAtUtc = DateTimeOffset.UnixEpoch,
+        },
+    };
+
+    private static Fact Fact(string id, string subject, string predicate, string obj, string message = "m1") => new()
+    {
+        FactId = id, Subject = subject, Predicate = predicate, Object = obj, Confidence = 1, SourceMessageIds = [message],
+        CreatedAtUtc = DateTimeOffset.UnixEpoch,
+    };
+
+    private static IEnumerable<(string Fact, string Decision)> Pairs(IReadOnlyList<IdentityNameFiling> filings) =>
+        filings.Select(f => (f.FactId, f.DecisionId));
+
+    [Fact]
+    public void A_fact_is_filed_under_the_turns_decision_whose_name_it_says()
+    {
+        var filings = NameFilings.Of(
+            [Plan("d1", "Ana Ruiz", "ana"), Plan("d2", "Tomás", "tomas")],
+            [Fact("f1", "user", "had paella with", "Ana"), Fact("f2", "Tomas", "brought", "the wine"), Fact("f3", "user", "likes", "paella")]);
+
+        Pairs(filings).Should().Equal(("f1", "d1"), ("f2", "d2"));
+    }
+
+    [Fact]
+    public void A_word_two_identities_of_the_turn_hold_files_nothing_and_a_word_only_one_holds_still_files()
+    {
+        var filings = NameFilings.Of(
+            [Plan("d1", "Ana Ruiz", "ruiz"), Plan("d2", "Ana Ortega", "ortega")],
+            [Fact("f1", "Ana", "brought", "cake"), Fact("f2", "Ruiz", "brought", "bread")]);
+
+        Pairs(filings).Should().Equal(("f2", "d1"));
+    }
+
+    [Fact]
+    public void Two_decisions_of_one_identity_hold_a_word_once_and_the_fact_is_filed_under_the_first_by_id()
+    {
+        var filings = NameFilings.Of(
+            [Plan("d9", "Ana", "new-ana", confirmed: "ana"), Plan("d3", "Ana Ruiz", "other", confirmed: "ana")],
+            [Fact("f1", "Ana", "brought", "cake")]);
+
+        Pairs(filings).Should().Equal(("f1", "d3"));
+    }
+
+    [Fact]
+    public void A_decision_of_another_message_files_nothing()
+    {
+        NameFilings.Of([Plan("d1", "Ana Ruiz", "ana", message: "m2")], [Fact("f1", "Ana", "brought", "cake")]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_possessives_owner_is_not_the_decisions_name_and_short_words_never_file()
+    {
+        var filings = NameFilings.Of(
+            [Plan("d1", "Clara's cat Luna", "luna"), Plan("d2", "Bo", "bo")],
+            [Fact("f1", "Clara", "feeds", "the fish"), Fact("f2", "Luna", "sleeps on", "the sofa"), Fact("f3", "Bo", "called", "user")]);
+
+        Pairs(filings).Should().Equal(("f2", "d1"));
+    }
+
+    [Fact]
+    public void Words_are_read_as_the_identity_scorer_reads_them()
+    {
+        NameFilings.Words("Inés's café in the Old Town").Should().BeEquivalentTo(["ines", "cafe", "old", "town"]);
+        NameFilings.MentionWords("Clara's cat Luna").Should().BeEquivalentTo(["cat", "luna"]);
+        NameFilings.MentionWords("the mosque in Córdoba").Should().BeEquivalentTo(["mosque"]);
+        NameFilings.MentionWords("Café Tortoni in Buenos Aires").Should().BeEquivalentTo(["cafe", "tortoni", "buenos", "aires"]);
+    }
+
+    // ---- The ingestion step: off writes nothing; on writes the turn's filings after the bindings ----
+
+    private sealed class FixedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
+    }
+
+    private static (IdentityIngestion Ingestion, IIdentityDecisionRepository Store) Ingestion(bool on)
+    {
+        var store = Substitute.For<IIdentityDecisionRepository>();
+        store.IsEnabled.Returns(true);
+        store.SupportsAtomicIngestion.Returns(true);
+        var ids = Substitute.For<IIdGenerator>();
+        ids.GenerateId().Returns(_ => Guid.NewGuid().ToString("N"));
+        var candidates = Substitute.For<IIdentityCandidateProvider>();
+        candidates.Capabilities.Returns(new IdentityCandidateCapabilities { BoundedReads = true, CalendarValueLookup = true, VerifiedKeyLookup = true });
+        var ingestion = new IdentityIngestion(
+            IdentityConfiguration.Capture(new() { Enabled = true, MaxAdjudicationsPerIngestion = 0, FileFactsByNameWord = on }),
+            new FixedClock(), candidates, store, Substitute.For<IEmbeddingOrchestrator>(), ids);
+        return (ingestion, store);
+    }
+
+    private static FactPersistenceResult Persisted(params Fact[] facts) => new()
+    {
+        BySourceKey = new Dictionary<string, Fact>(), CreatedIds = new HashSet<string>(), Count = facts.Length,
+        Replacements = FactReplacementResult.Empty, WrittenFacts = facts,
+    };
+
+    [Fact]
+    public async Task Off_by_default_nothing_is_filed()
+    {
+        var (ingestion, store) = Ingestion(on: false);
+
+        await ingestion.BindFactsAsync([Plan("d1", "Ana Ruiz", "ana")], Persisted(Fact("f1", "Ana", "brought", "cake")), "owner", default);
+
+        await store.DidNotReceiveWithAnyArgs().SaveNameFilingsAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task On_the_turns_filings_are_written_and_the_bindings_are_as_before()
+    {
+        var (ingestion, store) = Ingestion(on: true);
+        IReadOnlyList<IdentityNameFiling>? saved = null;
+        store.SaveNameFilingsAsync(Arg.Do<IReadOnlyList<IdentityNameFiling>>(list => saved = list), "owner", Arg.Any<CancellationToken>()).Returns(1);
+        var writes = new List<IdentityDecisionWrite>();
+        store.SaveAsync(Arg.Do<IdentityDecisionWrite>(writes.Add), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IdentityDecisionWrite>().Decision);
+
+        await ingestion.BindFactsAsync([Plan("d1", "Ana Ruiz", "ana")],
+            Persisted(Fact("f1", "Ana Ruiz", "brought", "cake"), Fact("f2", "user", "met", "Ana at the market")), "owner", default);
+
+        writes.Should().ContainSingle().Which.Bindings.Select(b => (b.FactId, b.Role)).Should().Equal(("f1", IdentityFactRole.Subject));
+        Pairs(saved!).Should().Equal(("f1", "d1"), ("f2", "d1"));
+    }
+}

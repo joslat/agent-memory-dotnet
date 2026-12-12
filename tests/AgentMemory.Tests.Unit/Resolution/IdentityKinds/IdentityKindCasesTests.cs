@@ -69,4 +69,39 @@ public sealed class IdentityKindCasesTests
         foreach (var arm in new[] { "previous", "rules", "writer" })
             rows.Where(r => r.Arm == arm).Select(r => r.Case).Should().Equal(Cases.Select(c => c.Id), arm);
     }
+
+    internal static string OpenCasesPath([CallerFilePath] string? source = null) =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source!)!, "../../../../benchmarks/whos-who-tier1/cases.json"));
+
+    /// <summary>
+    /// IKB-open: the published case file (benchmarks/whos-who-tier1/cases.json) is exactly this generator's output, so the
+    /// open test and the repository's own harness run the same 134 cases. IKB_OPEN_WRITE=1 writes the file again.
+    /// </summary>
+    [Fact]
+    public void The_published_case_file_is_the_generator_s_output()
+    {
+        var file = new
+        {
+            name = "whos-who-tier1", version = 1, license = "MIT",
+            about = "Who's who, tier 1: 14 kinds of things crossed with 10 situations, 134 short scripted conversations. Each " +
+                    "mention gives its name, its type and the real thing it is about (thing 100 and above is unrelated filler, " +
+                    "not scored). A system reads each case's turns in order and reports the identity each mention is stored under.",
+            kinds = IdentityKindCases.Kinds.Select(k => new { id = k.Id, name = k.Name, type = k.Type, otherType = k.AltType }),
+            situations = IdentityKindCases.Situations.Select(x => new { id = x.Id, what = x.What }),
+            cases = Cases.Select(c => new
+            {
+                id = c.Id, kind = c.Kind, situation = c.Situation, what = c.What, realThings = c.RealThings,
+                lastMustJoinThing = c.LastMustJoinThing,
+                turns = c.Turns.Select(t => new
+                {
+                    text = t.Text, session = t.Session, atSeconds = t.AtSeconds,
+                    mentions = t.Mentions.Select(m => new { name = m.Name, type = m.Type, thing = m.Thing }),
+                }),
+            }),
+        };
+        var json = JsonSerializer.Serialize(file, new JsonSerializerOptions
+        { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("\r\n", "\n") + "\n";
+        if (Environment.GetEnvironmentVariable("IKB_OPEN_WRITE") == "1") File.WriteAllText(OpenCasesPath(), json);
+        File.ReadAllText(OpenCasesPath()).Replace("\r\n", "\n").Should().Be(json, "the published cases must be the generator's; IKB_OPEN_WRITE=1 writes them again");
+    }
 }

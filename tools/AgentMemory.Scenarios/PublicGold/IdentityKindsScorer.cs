@@ -36,6 +36,21 @@ internal static class IdentityKindsScorer
 
     private sealed record Observation(string Identity, string Words, string Type, int Statement);
 
+    /// <summary>ER-KIT: why a real thing's extra identity was not joined to its first (h2h/split_causes.py, kept here).</summary>
+    internal static class SplitCause
+    {
+        /// <summary>The extra identity has another type than the first (both mapped to the key's five types).</summary>
+        public const string TypeChanged = "type-changed";
+        /// <summary>No name word in common with the first: a nickname, a role, a new name.</summary>
+        public const string OtherName = "other-name";
+        /// <summary>The same name words, its decision left Pending for review.</summary>
+        public const string PendingRepeat = "pending-repeat";
+        /// <summary>The same name words, decided New (no admissible candidate) or joined to an earlier duplicate.</summary>
+        public const string NewRepeat = "new-repeat";
+        /// <summary>The same name words, in a store without identity decisions (the old resolver's entities).</summary>
+        public const string SameName = "same-name";
+    }
+
     public static IdentityKindsScore Score(IdentityKindsGold gold, Scenario scenario, JsonElement store, string view)
     {
         var statements = scenario.Turns().Select(t => t.Text).ToList();
@@ -53,8 +68,15 @@ internal static class IdentityKindsScorer
         var observations = new List<Observation>();
         var pending = 0;
         var unplaced = 0;
+        // ER-KIT split causes: the status of each identity's first decision, in store order (0 Confirmed, 1 Pending, 2 New).
+        var firstStatus = new Dictionary<string, int>(StringComparer.Ordinal);
+        // IKB-SCORER-COVERAGE: the observations that only a bound fact gives (by index in observations).
+        var boundOnly = new HashSet<int>();
+        // ER-EXPLAIN: each decision's match key and the observations it gave (decisions view only).
+        var rows = new List<DecisionRow>();
         if (view == IdentityGoldScorer.DecisionsView)
         {
+            var decided = new Dictionary<string, (string Identity, string Name, string Type)>(StringComparer.Ordinal);
             foreach (var decision in store.GetProperty("identity").GetProperty("decisions").EnumerateArray())
             {
                 var observation = decision.GetProperty("Observation");
@@ -69,8 +91,33 @@ internal static class IdentityKindsScorer
                     ? confirmed.GetString()! : observation.GetProperty("EntityId").GetString() ?? "";
                 var name = observation.GetProperty("Name").GetString() ?? "";
                 var type = observation.GetProperty("Type").GetString() ?? "";
+                firstStatus.TryAdd(identity, status);
+                if (decision.TryGetProperty("DecisionId", out var decisionId) && decisionId.GetString() is { Length: > 0 } key)
+                    decided.TryAdd(key, (identity, name, type));
                 if (said.Length == 0) unplaced++;
+                rows.Add(new DecisionRow(CreatedAt(observation), rows.Count, status, identity, MatchKeyOf(decision, status),
+                    observations.Count, said.Length));
                 observations.AddRange(said.Select(n => new Observation(identity, name, type, n)));
+            }
+            // A fact bound to an identity places it in each of the fact's statements: a re-mention kept only as a fact is
+            // a mention too. A statement a decision (or another bound fact) already places the identity in is not counted
+            // twice, so a binding in its own decision's turn adds nothing.
+            var statementsOf = FactStatements(store, Numbers);
+            if (statementsOf is not null && store.GetProperty("identity").TryGetProperty("bindings", out var bindings) && bindings.ValueKind == JsonValueKind.Array)
+            {
+                var placed = observations.Select(o => (o.Identity, o.Statement)).ToHashSet();
+                foreach (var binding in bindings.EnumerateArray())
+                {
+                    if (!decided.TryGetValue(binding.GetProperty("decisionId").GetString() ?? "", out var holder)) continue;
+                    var words = binding.TryGetProperty("surface", out var surface) && surface.ValueKind == JsonValueKind.String &&
+                                surface.GetString() is { Length: > 0 } said ? said : holder.Name;
+                    foreach (var n in statementsOf.GetValueOrDefault(binding.GetProperty("factId").GetString() ?? "") ?? [])
+                        if (placed.Add((holder.Identity, n)))
+                        {
+                            observations.Add(new Observation(holder.Identity, words, holder.Type, n));
+                            boundOnly.Add(observations.Count - 1);
+                        }
+                }
             }
         }
         else if (view == IdentityGoldScorer.EntitiesView)
@@ -97,6 +144,11 @@ internal static class IdentityKindsScorer
             return new LabelledMention(o.Identity, o.Words, o.Type, o.Statement, thing, how);
         }).ToList();
         var labelled = labels.Where(l => l.Thing is not null).ToList();
+        var linked = labels.Where(l => l.Thing is not null).Select(l => (l.Statement, l.Thing!)).ToHashSet();
+        var linkedByRecord = labels.Where((l, i) => l.Thing is not null && !boundOnly.Contains(i)).Select(l => (l.Statement, l.Thing!)).ToHashSet();
+        var coverage = new IdentityKindsCoverage(gold.Mentions.Count,
+            gold.Mentions.Count(m => linked.Contains((m.Statement, m.Thing))),
+            gold.Mentions.Count(m => linked.Contains((m.Statement, m.Thing)) && !linkedByRecord.Contains((m.Statement, m.Thing))));
 
         var thingsByIdentity = labelled.GroupBy(l => l.Identity, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Select(l => l.Thing!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
@@ -120,6 +172,27 @@ internal static class IdentityKindsScorer
                 g.Count(m => labelled.Any(l => l.Statement == m.Statement && l.Thing == m.Thing)),
                 g.Count(m => Right(m.Thing) && labelled.Any(l => l.Statement == m.Statement && l.Thing == m.Thing))), StringComparer.Ordinal);
 
+        // ER-KIT: the field's clustering scores over the labelled mentions, the types the store gave each real thing, the
+        // identities that hold no thing of the key, and why each split's extra identities were not joined.
+        var clustering = Clustering(labelled);
+        var typing = gold.Things.Where(t => identitiesByThing[t.Id].Count > 0).GroupBy(t => t.Kind, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => new IdentityKindsTyping(g.Count(),
+                g.Count(t => labelled.Where(l => l.Thing == t.Id).All(l => Kind(l.Type) == t.Type))), StringComparer.Ordinal);
+        var holding = labelled.Select(l => l.Identity).ToHashSet(StringComparer.Ordinal);
+        var outside = labels.Where(l => !holding.Contains(l.Identity)).GroupBy(l => l.Identity, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Words, StringComparer.Ordinal);
+        var splitCauses = SplitCauses(gold, labelled, identitiesByThing, firstStatus, view);
+        var attribution = view == IdentityGoldScorer.DecisionsView ? FactAttribution(store, Numbers, inStatement, thingsByIdentity) : null;
+        var (matchKeys, joins) = MatchKeyTallies(rows, labels);
+        // ER-YARD-TRACE: the yardstick of the identity win analysis (strategy 09-identity-win), on every label and on the labels
+        // that rest on a name (not "the one thing of this type in the statement").
+        var yardstick = Yardstick(gold, labelled);
+        var nameYardstick = Yardstick(gold, labelled.Where(l => l.How != TypeOnly).ToList());
+        // R9-RECORD: the unresolved-mention records, in a list of their own (never observations: the yardstick does not move).
+        var records = view == IdentityGoldScorer.DecisionsView ? UnresolvedRecords(store, Numbers, inStatement, things, names, labelled, linked) : null;
+
         return new IdentityKindsScore(
             view,
             gold.Things.Count,
@@ -135,7 +208,272 @@ internal static class IdentityKindsScorer
             labelled.Count,
             labels.Count - labelled.Count,
             unplaced,
-            labels);
+            labels)
+        {
+            Clustering = clustering,
+            TypeByKind = typing,
+            IdentitiesOutsideTheKey = outside,
+            SplitCauses = splitCauses.Causes,
+            SplitCausesByKind = splitCauses.ByKind,
+            FactAttribution = attribution,
+            Coverage = coverage,
+            MatchKeys = matchKeys,
+            JoinsByMatchKey = joins,
+            Yardstick = yardstick,
+            NameYardstick = nameYardstick,
+            Records = records,
+        };
+    }
+
+    /// <summary>
+    /// R9-RECORD (strategy designs/entity/12-round9/04-record-design.md section 6): the store's unresolved-mention records,
+    /// each placed in the statement of the message it was said in. A record is labelled as an observation is, from its said
+    /// words and type, with a thing t; home(t) is the identity labelled with t in the most statements (ties: the earliest
+    /// first statement, then ordinal order). A labelled record is usable when home(t) held t before its statement and is
+    /// among its candidates (at rank 1 when first). Covered: its (statement, t) is already linked, which should not happen.
+    /// Null when the store has no records list (reports before R9-RECORD).
+    /// </summary>
+    private static IdentityKindsRecords? UnresolvedRecords(JsonElement store, Func<IEnumerable<string?>, int[]> numbers,
+        IReadOnlyDictionary<int, List<string>> inStatement, IReadOnlyDictionary<string, IdentityKindsGold.Thing> things,
+        IReadOnlyDictionary<string, HashSet<string>> names, IReadOnlyList<LabelledMention> labelled, IReadOnlySet<(int Statement, string Thing)> linked)
+    {
+        if (!store.TryGetProperty("identity", out var identity) || identity.ValueKind != JsonValueKind.Object ||
+            !identity.TryGetProperty("unresolved", out var unresolved) || unresolved.ValueKind != JsonValueKind.Array)
+            return null;
+        static string? Text(JsonElement record, string name) =>
+            record.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        var homes = labelled.GroupBy(l => l.Thing!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g
+            .GroupBy(l => l.Identity, StringComparer.Ordinal)
+            .Select(i => (Identity: i.Key, Statements: i.Select(l => l.Statement).Distinct().Count(), First: i.Min(l => l.Statement)))
+            .OrderByDescending(i => i.Statements).ThenBy(i => i.First).ThenBy(i => i.Identity, StringComparer.Ordinal).First().Identity,
+            StringComparer.Ordinal);
+        int count = 0, labelledRecords = 0, usable = 0, rankOne = 0, covered = 0;
+        var byOrigin = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var record in unresolved.EnumerateArray())
+        {
+            count++;
+            var origin = Text(record, "origin") ?? "unknown";
+            byOrigin[origin] = byOrigin.GetValueOrDefault(origin) + 1;
+            // The first statement the message's text is (a text said twice is placed where it was first said).
+            if (numbers([Text(record, "text")]) is not [var statement, ..]) continue;
+            var (thing, _) = Label(new Observation("", Text(record, "said") ?? "", Text(record, "type") ?? "", statement),
+                inStatement.GetValueOrDefault(statement) ?? [], things, names);
+            if (thing is null) continue;
+            labelledRecords++;
+            if (linked.Contains((statement, thing))) covered++;
+            if (!homes.TryGetValue(thing, out var home) ||
+                !labelled.Any(l => l.Identity == home && l.Thing == thing && l.Statement < statement)) continue;
+            var candidates = record.TryGetProperty("candidates", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!).ToList() : [];
+            var rank = candidates.IndexOf(home);
+            if (rank < 0) continue;
+            usable++;
+            if (rank == 0) rankOne++;
+        }
+        return new IdentityKindsRecords(count, labelledRecords, usable, rankOne, covered, byOrigin);
+    }
+
+    /// <summary>The label that rests on a type alone: the statement holds one key thing of the mention's type.</summary>
+    internal const string TypeOnly = "the one thing of this type in the statement";
+
+    /// <summary>
+    /// ER-YARD-TRACE: the counts of the identity win analysis (strategy designs/entity/09-identity-win, 04 and 05), ported from
+    /// its verified Python (h2h/coverage/m_common.py, _count). A key mention is linked when an identity is labelled with its
+    /// thing in its statement, and right when, besides, its thing is held by exactly one identity that holds nothing else.
+    /// In a merge: linked, and one of the identities labelled with it holds two things or more. Stray turns: for each such
+    /// identity, the statements of all but its most-mentioned thing. B-cubed over every key mention, an unlinked one being a
+    /// cluster of its own (the clustering above counts labelled mentions only).
+    /// </summary>
+    internal static IdentityKindsYardstick Yardstick(IdentityKindsGold gold, IReadOnlyList<LabelledMention> labelled)
+    {
+        var thingsOf = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var identitiesOf = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var at = new Dictionary<(int, string), HashSet<string>>();
+        var turns = new Dictionary<(string, string), HashSet<int>>();
+        static HashSet<TValue> Get<TKey, TValue>(Dictionary<TKey, HashSet<TValue>> map, TKey key) where TKey : notnull =>
+            map.TryGetValue(key, out var set) ? set : map[key] = [];
+        foreach (var l in labelled)
+        {
+            Get(thingsOf, l.Identity).Add(l.Thing!);
+            Get(identitiesOf, l.Thing!).Add(l.Identity);
+            Get(at, (l.Statement, l.Thing!)).Add(l.Identity);
+            Get(turns, (l.Identity, l.Thing!)).Add(l.Statement);
+        }
+        var right = identitiesOf.Where(p => p.Value.Count == 1 && thingsOf[p.Value.Single()].Count == 1).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        var merges = thingsOf.Where(p => p.Value.Count > 1).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        var key = gold.Mentions.Select(m => (m.Statement, m.Thing)).ToList();
+        var linked = key.Where(k => at.ContainsKey(k)).ToList();
+        var stray = merges.Sum(i => thingsOf[i].Select(t => turns[(i, t)].Count).Order().SkipLast(1).Sum());
+        string Cluster((int Statement, string Thing) k) => at.TryGetValue(k, out var ids)
+            ? ids.Min(StringComparer.Ordinal)! : "\u0000alone\u0000" + k.Statement.ToString(CultureInfo.InvariantCulture) + "\u0000" + k.Thing;
+        var clusterOf = key.Distinct().ToDictionary(k => k, Cluster);
+        var byCluster = key.GroupBy(k => clusterOf[k], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var byThing = key.GroupBy(k => k.Thing, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        double precision = 0, recall = 0;
+        foreach (var k in key)
+        {
+            var members = byCluster[clusterOf[k]];
+            var same = members.Count(x => x.Thing == k.Thing);
+            precision += (double)same / members.Count;
+            recall += (double)same / byThing[k.Thing];
+        }
+        if (key.Count > 0) { precision /= key.Count; recall /= key.Count; }
+        return new IdentityKindsYardstick(key.Count, linked.Count, linked.Count(k => right.Contains(k.Thing)), right.Count, merges.Count,
+            identitiesOf.Values.Sum(v => Math.Max(0, v.Count - 1)), linked.Count(k => at[k].Overlaps(merges)), stray,
+            precision + recall > 0 ? 2 * precision * recall / (precision + recall) : 0, precision, recall);
+    }
+
+    /// <summary>One identity decision as the match-key tally reads it: when and in what order it came, and its observations.</summary>
+    private sealed record DecisionRow(DateTimeOffset? At, int Order, int Status, string Identity, string Key, int First, int Count);
+
+    private static DateTimeOffset? CreatedAt(JsonElement observation) =>
+        observation.TryGetProperty("CreatedAtUtc", out var at) && at.ValueKind == JsonValueKind.String
+        && DateTimeOffset.TryParse(at.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
+
+    /// <summary>ER-EXPLAIN: the decision's match key (<see cref="AgentMemory.Abstractions.Domain.IdentityMatchKey"/>) from its stored row.</summary>
+    private static string MatchKeyOf(JsonElement decision, int status)
+    {
+        var diagnostics = decision.TryGetProperty("Diagnostics", out var d) && d.ValueKind == JsonValueKind.Array
+            ? d.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : [];
+        AgentMemory.Abstractions.Domain.IdentityReviewAction? review = null;
+        if (decision.TryGetProperty("LatestReview", out var r) && r.ValueKind == JsonValueKind.Object && r.TryGetProperty("Action", out var a))
+            review = a.ValueKind == JsonValueKind.Number ? (AgentMemory.Abstractions.Domain.IdentityReviewAction)a.GetInt32()
+                : Enum.TryParse<AgentMemory.Abstractions.Domain.IdentityReviewAction>(a.GetString(), ignoreCase: true, out var parsed) ? parsed : null;
+        return AgentMemory.Abstractions.Domain.IdentityMatchKey.For((AgentMemory.Abstractions.Domain.IdentityDecisionKind)status, review, diagnostics);
+    }
+
+    /// <summary>
+    /// ER-EXPLAIN: every decision counted by its match key, and each confirmation that joins a mention to an identity that
+    /// already holds a real thing scored by it: right when the mention's one labelled thing is among those held, wrong when it
+    /// is not (the join that begins or grows a wrong merge). Decisions are read in the order they were made.
+    /// </summary>
+    private static (IReadOnlyDictionary<string, int> Keys, IReadOnlyDictionary<string, IdentityKindsJoins> Joins) MatchKeyTallies(
+        IReadOnlyList<DecisionRow> rows, IReadOnlyList<LabelledMention> labels)
+    {
+        var keys = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var right = new Dictionary<string, int>(StringComparer.Ordinal);
+        var wrong = new Dictionary<string, int>(StringComparer.Ordinal);
+        var held = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var row in rows.OrderBy(r => r.At ?? DateTimeOffset.MinValue).ThenBy(r => r.Order))
+        {
+            keys[row.Key] = keys.GetValueOrDefault(row.Key) + 1;
+            var things = Enumerable.Range(row.First, row.Count).Select(i => labels[i].Thing).OfType<string>()
+                .Distinct(StringComparer.Ordinal).ToList();
+            if (!held.TryGetValue(row.Identity, out var before)) held[row.Identity] = before = new(StringComparer.Ordinal);
+            if (row.Status == 0 && before.Count > 0 && things is [var thing])
+            {
+                var tally = before.Contains(thing) ? right : wrong;
+                tally[row.Key] = tally.GetValueOrDefault(row.Key) + 1;
+            }
+            before.UnionWith(things);
+        }
+        var joins = new SortedDictionary<string, IdentityKindsJoins>(StringComparer.Ordinal);
+        foreach (var key in right.Keys.Union(wrong.Keys, StringComparer.Ordinal))
+            joins[key] = new(right.GetValueOrDefault(key), wrong.GetValueOrDefault(key));
+        return (keys, joins);
+    }
+
+    /// <summary>
+    /// ER-KIT fact attribution: each fact's subject or object bound to an identity (the store's identity bindings) against the
+    /// real things the fact's own statements mention. Right: the identity holds one real thing and the statement mentions
+    /// it. Wrong: it holds one real thing the statement does not mention (a namesake's, say). Merged: it holds several.
+    /// Unscored: the identity holds no thing of the key, or the fact has no source statement (reports before ER-KIT).
+    /// </summary>
+    private static IdentityKindsFactAttribution? FactAttribution(JsonElement store, Func<IEnumerable<string?>, int[]> numbers,
+        IReadOnlyDictionary<int, List<string>> inStatement, IReadOnlyDictionary<string, List<string>> thingsByIdentity)
+    {
+        var statementsOf = FactStatements(store, numbers);
+        if (statementsOf is null || !store.GetProperty("identity").TryGetProperty("bindings", out var bindings))
+            return null;
+        var identityOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var d in store.GetProperty("identity").GetProperty("decisions").EnumerateArray())
+            if (d.TryGetProperty("DecisionId", out var decisionId) && decisionId.GetString() is { Length: > 0 } key)
+                identityOf.TryAdd(key, d.GetProperty("Status").GetInt32() == 0 && d.TryGetProperty("ConfirmedEntityId", out var c) && c.ValueKind == JsonValueKind.String
+                    ? c.GetString()! : d.GetProperty("Observation").GetProperty("EntityId").GetString() ?? "");
+        int total = 0, right = 0, wrong = 0, merged = 0, unscored = 0;
+        foreach (var binding in bindings.EnumerateArray())
+        {
+            total++;
+            var statements = statementsOf.GetValueOrDefault(binding.GetProperty("factId").GetString() ?? "") ?? [];
+            var held = identityOf.TryGetValue(binding.GetProperty("decisionId").GetString() ?? "", out var identity)
+                ? thingsByIdentity.GetValueOrDefault(identity) ?? [] : [];
+            if (statements.Length == 0 || held.Count == 0) { unscored++; continue; }
+            if (held.Count > 1) { merged++; continue; }
+            if (statements.Any(n => inStatement.GetValueOrDefault(n)?.Contains(held[0]) == true)) right++; else wrong++;
+        }
+        return new(total, right, wrong, merged, unscored);
+    }
+
+    /// <summary>Each stored fact's source statements, by fact id; null when the store has no snapshot (reports before ER-KIT).</summary>
+    private static Dictionary<string, int[]>? FactStatements(JsonElement store, Func<IEnumerable<string?>, int[]> numbers)
+    {
+        if (!store.TryGetProperty("snapshot", out var snapshot) || snapshot.ValueKind != JsonValueKind.Object
+            || !snapshot.TryGetProperty("Facts", out var facts) || facts.ValueKind != JsonValueKind.Array)
+            return null;
+        return facts.EnumerateArray().Where(f => f.TryGetProperty("FactId", out var id) && id.ValueKind == JsonValueKind.String)
+            .ToDictionary(f => f.GetProperty("FactId").GetString()!,
+                f => f.TryGetProperty("Sources", out var s) && s.ValueKind == JsonValueKind.Array ? numbers(s.EnumerateArray().Select(x => x.GetString())) : [],
+                StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// B-cubed and pairwise precision, recall and F1 (Neo4j's resolution metric is B-cubed), over the labelled mentions: each
+    /// is an item, its identity the system's cluster and its real thing the key's. A wrong merge lowers precision, a split
+    /// recall. Mentions the store never made are not items; the levels' "found" counts measure them.
+    /// </summary>
+    internal static IdentityKindsClustering Clustering(IReadOnlyList<LabelledMention> labelled)
+    {
+        if (labelled.Count == 0) return new(0, 0, 0, 0, 0, 0, 0);
+        var byIdentity = labelled.GroupBy(l => l.Identity, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var byThing = labelled.GroupBy(l => l.Thing!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var both = labelled.GroupBy(l => (l.Identity, l.Thing!)).ToDictionary(g => g.Key, g => g.Count());
+        double precision = 0, recall = 0;
+        foreach (var l in labelled)
+        {
+            var common = both[(l.Identity, l.Thing!)];
+            precision += (double)common / byIdentity[l.Identity];
+            recall += (double)common / byThing[l.Thing!];
+        }
+        precision /= labelled.Count; recall /= labelled.Count;
+        static long Pairs(int n) => (long)n * (n - 1) / 2;
+        var together = both.Values.Sum(Pairs);
+        var sameIdentity = byIdentity.Values.Sum(Pairs);
+        var sameThing = byThing.Values.Sum(Pairs);
+        var pairPrecision = sameIdentity == 0 ? 1 : (double)together / sameIdentity;
+        var pairRecall = sameThing == 0 ? 1 : (double)together / sameThing;
+        static double F1(double p, double r) => p + r == 0 ? 0 : 2 * p * r / (p + r);
+        return new(Math.Round(precision, 4), Math.Round(recall, 4), Math.Round(F1(precision, recall), 4),
+            Math.Round(pairPrecision, 4), Math.Round(pairRecall, 4), Math.Round(F1(pairPrecision, pairRecall), 4), labelled.Count);
+    }
+
+    /// <summary>
+    /// Each split thing's identities in the order the conversation first gave them; every one after the first is classified
+    /// against the first by <see cref="SplitCause"/>, in that order of precedence (type, then name words, then its decision).
+    /// </summary>
+    private static (IReadOnlyDictionary<string, int> Causes, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> ByKind) SplitCauses(
+        IdentityKindsGold gold, IReadOnlyList<LabelledMention> labelled, IReadOnlyDictionary<string, List<string>> identitiesByThing,
+        IReadOnlyDictionary<string, int> firstStatus, string view)
+    {
+        var causes = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var byKind = new SortedDictionary<string, SortedDictionary<string, int>>(StringComparer.Ordinal);
+        foreach (var thing in gold.Things.Where(t => identitiesByThing[t.Id].Count > 1))
+        {
+            var order = labelled.Where(l => l.Thing == thing.Id).OrderBy(l => l.Statement)
+                .GroupBy(l => l.Identity, StringComparer.Ordinal).Select(g => g.First()).ToList();
+            var first = order[0];
+            foreach (var extra in order.Skip(1))
+            {
+                var cause = Kind(extra.Type) != Kind(first.Type) ? SplitCause.TypeChanged
+                    : !Words(extra.Words).Overlaps(Words(first.Words)) ? SplitCause.OtherName
+                    : view != IdentityGoldScorer.DecisionsView ? SplitCause.SameName
+                    : firstStatus.GetValueOrDefault(extra.Identity, -1) == 1 ? SplitCause.PendingRepeat
+                    : SplitCause.NewRepeat;
+                causes[cause] = causes.GetValueOrDefault(cause) + 1;
+                var kind = byKind.TryGetValue(thing.Kind, out var k) ? k : byKind[thing.Kind] = new(StringComparer.Ordinal);
+                kind[cause] = kind.GetValueOrDefault(cause) + 1;
+            }
+        }
+        return (causes, byKind.ToDictionary(p => p.Key, p => (IReadOnlyDictionary<string, int>)p.Value, StringComparer.Ordinal));
     }
 
     private static (string? Thing, string How) Label(Observation o, IReadOnlyList<string> candidates,
@@ -159,7 +497,7 @@ internal static class IdentityKindsScorer
         // in, the town a house is in), not the one thing of its type. Only a role noun ("the vet") is labelled by type.
         if (IsProperName(o.Words)) return (null, "a name the key does not hold in this statement");
         var typed = candidates.Where(c => things[c].Type == kind).ToList();
-        if (typed.Count == 1) return (typed[0], "the one thing of this type in the statement");
+        if (typed.Count == 1) return (typed[0], TypeOnly);
         return (null, typed.Count == 0 ? "no thing of this name or type in the statement" : "two things of this type, neither named");
     }
 
@@ -246,6 +584,22 @@ internal sealed record IdentityKindsTally(int Things, int Right, int Splits, int
 /// <summary>One level's mentions: how many, found in the store under their thing, and found under a right thing.</summary>
 internal sealed record IdentityKindsLevel(int Mentions, int Found, int Right);
 
+/// <summary>ER-KIT: B-cubed and pairwise precision, recall and F1 over the labelled mentions (how many: <see cref="Mentions"/>).</summary>
+internal sealed record IdentityKindsClustering(
+    double BCubedPrecision, double BCubedRecall, double BCubedF1, double PairwisePrecision, double PairwiseRecall, double PairwiseF1, int Mentions);
+
+/// <summary>ER-KIT: one kind's real things the store holds, and how many of them carry the key's type in every mention.</summary>
+internal sealed record IdentityKindsTyping(int Stored, int Typed);
+
+/// <summary>
+/// IKB-SCORER-COVERAGE: how much of the key a store's score covers. Of the key's mentions, those linked to their thing (a
+/// labelled mention of it in that statement), and how many of those only a fact bound to an identity links.
+/// </summary>
+internal sealed record IdentityKindsCoverage(int KeyMentions, int Linked, int OnlyFromBoundFacts);
+
+/// <summary>ER-KIT: the store's fact bindings, each scored against the real things its fact's statements mention.</summary>
+internal sealed record IdentityKindsFactAttribution(int Bindings, int Right, int Wrong, int ToAMergedIdentity, int Unscored);
+
 /// <summary>One mention of an identity in one statement, and the real thing it was labelled with (or why not).</summary>
 internal sealed record LabelledMention(string Identity, string Words, string Type, int Statement, string? Thing, string How);
 
@@ -265,4 +619,52 @@ internal sealed record IdentityKindsScore(
     int LabelledMentions,
     int UnlabelledMentions,
     int IdentitiesWithoutAStatement,
-    IReadOnlyList<LabelledMention> Mentions);
+    IReadOnlyList<LabelledMention> Mentions)
+{
+    /// <summary>ER-KIT: the field's clustering scores, beside ours.</summary>
+    public IdentityKindsClustering Clustering { get; init; } = new(0, 0, 0, 0, 0, 0, 0);
+    /// <summary>ER-KIT: per kind, the stored real things and how many carry the key's type.</summary>
+    public IReadOnlyDictionary<string, IdentityKindsTyping> TypeByKind { get; init; } = new Dictionary<string, IdentityKindsTyping>();
+    /// <summary>
+    /// ER-KIT: identities none of whose mentions names a thing of the key, with their first words. Spurious entities (words
+    /// that only look like names) are among them, and so are real things the key does not hold (the city a venue is in).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> IdentitiesOutsideTheKey { get; init; } = new Dictionary<string, string>();
+    /// <summary>ER-KIT: why each split's extra identities were not joined to the first (<see cref="IdentityKindsScorer.SplitCause"/>).</summary>
+    public IReadOnlyDictionary<string, int> SplitCauses { get; init; } = new Dictionary<string, int>();
+    /// <summary>ER-KIT: the same, per kind.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> SplitCausesByKind { get; init; } = new Dictionary<string, IReadOnlyDictionary<string, int>>();
+    /// <summary>ER-KIT: facts bound to the right identity (decisions view only; null for the entities view).</summary>
+    public IdentityKindsFactAttribution? FactAttribution { get; init; }
+    /// <summary>IKB-SCORER-COVERAGE: how many of the key's mentions this score covers.</summary>
+    public IdentityKindsCoverage Coverage { get; init; } = new(0, 0, 0);
+    /// <summary>ER-EXPLAIN: every decision counted by its match key (decisions view only; empty for the entities view).</summary>
+    public IReadOnlyDictionary<string, int> MatchKeys { get; init; } = new Dictionary<string, int>();
+    /// <summary>ER-EXPLAIN: the confirmations joining a mention to an identity already holding a real thing, right and wrong, by match key.</summary>
+    public IReadOnlyDictionary<string, IdentityKindsJoins> JoinsByMatchKey { get; init; } = new Dictionary<string, IdentityKindsJoins>();
+    /// <summary>ER-YARD-TRACE: the yardstick on every label.</summary>
+    public IdentityKindsYardstick? Yardstick { get; init; }
+    /// <summary>ER-YARD-TRACE: the yardstick on the labels that rest on a name.</summary>
+    public IdentityKindsYardstick? NameYardstick { get; init; }
+    /// <summary>R9-RECORD: the unresolved-mention records (decisions view, stores that list them; null otherwise).</summary>
+    public IdentityKindsRecords? Records { get; init; }
+}
+
+/// <summary>
+/// R9-RECORD: a store's unresolved-mention records: how many, labelled with a real thing, usable (the thing's home identity
+/// held it before and is among the record's candidates; at rank 1 when first), covered (already linked, should be 0), and
+/// how many came from each origin (refused, scan, listed). <c>usable_records</c> in the design is <see cref="Usable"/>.
+/// </summary>
+internal sealed record IdentityKindsRecords(int Records, int Labelled, int Usable, int UsableAtRankOne, int Covered,
+    IReadOnlyDictionary<string, int> ByOrigin);
+
+/// <summary>ER-EXPLAIN: joins to an identity already holding a real thing: to that thing (right) or to another (wrong).</summary>
+internal sealed record IdentityKindsJoins(int Right, int Wrong);
+
+/// <summary>
+/// ER-YARD-TRACE: the identity win analysis's yardstick over the key's mentions (<see cref="KeyMentions"/>): linked, right
+/// (under their one right identity), things right, wrong merges, splits, mentions in a wrong merge, stray turns, and
+/// B-cubed over every key mention.
+/// </summary>
+internal sealed record IdentityKindsYardstick(int KeyMentions, int Linked, int Right, int ThingsRight, int WrongMerges, int Splits,
+    int InMerge, int StrayTurns, double BCubedF1, double BCubedPrecision, double BCubedRecall);

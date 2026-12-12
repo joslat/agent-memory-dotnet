@@ -26,14 +26,20 @@ internal sealed partial class IdentityIngestion
     public IdentityIngestion(IdentityConfiguration configuration, TimeProvider clock,
         IIdentityCandidateProvider? candidates = null, IIdentityDecisionRepository? repository = null,
         IEmbeddingOrchestrator? embeddings = null, IIdGenerator? ids = null, IIdentityContextProvider? hostContext = null,
-        IIdentityAdjudicator? adjudicator = null, IIdentitySourceProvider? sources = null)
+        IIdentityAdjudicator? adjudicator = null, IIdentitySourceProvider? sources = null,
+        // LINK-FACT-ENDS: read only when DecideStoredFactEnds is on (IdentityIngestion.FactEnds). R9-RECORD: read only for
+        // unresolved-mention records, when a writer lists the turn's names (IdentityIngestion.Unresolved).
+        Abstractions.Repositories.IEntityRepository? entities = null)
     {
         _configuration = configuration; _clock = clock;
         if (!Enabled) return;
+        _entities = configuration.DecideStoredFactEnds ? entities : null;
+        _fitting = entities;
         if (candidates is null || repository is not { IsEnabled: true, SupportsAtomicIngestion: true } || embeddings is null || ids is null)
             throw new InvalidOperationException("Evidence-based identity requires its enabled schema, bounded candidates and atomic ingestion storage.");
         _repository = repository;
         _hostContext = hostContext;
+        _reader = adjudicator;
         if (adjudicator is not null && configuration.MaxAdjudicationsPerIngestion > 0)
             _contextual = new(adjudicator, configuration, clock, sources);
         _planner = new(candidates, embeddings, ids, clock, configuration);
@@ -53,6 +59,9 @@ internal sealed partial class IdentityIngestion
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
         AssertOwnsTransactionBoundary();
+        // ER-REFUSE-TO-ASK: an offered reference is read only when the option is on; otherwise the mention is planned as one
+        // without a reference, exactly as before the writer carried it.
+        if (mention.Reference is { Offered: true } && !_configuration.OfferRefusedWriterReferences) mention = mention with { Reference = null };
         var owner = SharedScopes.WriteOwner(scope);
         var roots = window.Targets.Select(message => message.MessageId).Distinct(StringComparer.Ordinal).ToArray();
         var fragments = new List<IdentitySourceFragment>();
@@ -107,10 +116,31 @@ internal sealed partial class IdentityIngestion
         var plan = await _planner!.PlanAsync(mention, initial.Decision.Context, scope, cancellationToken).ConfigureAwait(false);
         // A writer's checked stored-entity reference first: it needs no call; whatever it refuses reaches the adjudicator.
         (mention, plan) = await ResolveReferenceAsync(mention, plan, owner, cancellationToken).ConfigureAwait(false);
-        plan = IdentityWriterReference.Apply(mention, plan, _configuration.PolicyFor(mention.Type));
-        if (_contextual is not null)
+        // LINK-SLICE: a gated candidate is never confirmed on the writer's word; the reader decides it (IdentityIngestion.Gated).
+        if (mention.Reference is { Gated: true })
+        {
+            budget ??= CreateAdjudicationBudget();
+            plan = await ReadGatedAsync(mention, plan, window, owner, budget, cancellationToken).ConfigureAwait(false);
+        }
+        else plan = IdentityWriterReference.Apply(mention, plan, _configuration.PolicyFor(mention.Type));
+        // ER-BIND-REMENTIONS: a reference the writer implied (a fact naming a stored entity by its stored name) is kept only
+        // as a confirmation; the extraction stage drops it otherwise, so it never reaches the adjudicator.
+        var implied = mention.Reference is { Implied: true };
+        if (implied) plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_implied"] };
+        // ER-FULL-NAME: an implied reference from a shown person's full name said in the turn, counted under its own code.
+        if (implied && mention.Reference is { FullName: true })
+            plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_full_name"] };
+        // LINK-FACT-ENDS: a fact end the store looked up (not the writer's reference), counted under its own code.
+        if (implied && mention.Reference is { FactEnd: true })
+            plan = plan with { Diagnostics = [.. plan.Diagnostics, "identity_fact_end"] };
+        if (_contextual is not null && !implied)
             plan = await _contextual.ApplyAsync(mention, plan, budget ?? CreateAdjudicationBudget(), cancellationToken,
                 owner, scope?.IncludeShared ?? false).ConfigureAwait(false);
+        // ER-REFUSE-TO-ASK, the harm check of 30 Nov: a join into the entity the writer offered can carry another review reason
+        // (the turn's context nominated it too), so the reason code alone undercounts what the offer joined. Said here.
+        if (plan.Result is { Decision: IdentityDecisionKind.Confirmed, ConfirmedEntityId: { } target } &&
+            plan.Candidates.Any(candidate => candidate.Signals.WriterOffered && candidate.Entity.EntityId == target))
+            plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_offered_joined"] };
         return IdentityDecisionPayload.Capture(initial with
         {
             Decision = initial.Decision with
@@ -148,7 +178,8 @@ internal sealed partial class IdentityIngestion
     private async Task<(ExtractedEntity Mention, IdentityResolutionPlan Plan)> ResolveReferenceAsync(ExtractedEntity mention,
         IdentityResolutionPlan plan, string? owner, CancellationToken cancellationToken)
     {
-        if (mention.Reference is not { } reference || plan.Result.Decision != IdentityDecisionKind.Pending ||
+        // ER-REFUSE-TO-ASK: an offered reference confirms nothing, and the backend resolved its entity for the planner; no read.
+        if (mention.Reference is not { Offered: false } reference || plan.Result.Decision != IdentityDecisionKind.Pending ||
             !reference.EntityId.StartsWith(ObservationPrefix, StringComparison.Ordinal) ||
             plan.Candidates.Any(candidate => candidate.Entity.EntityId == reference.EntityId)) return (mention, plan);
         var decision = await _repository!.GetAsync(DecisionPrefix + reference.EntityId[ObservationPrefix.Length..], owner, cancellationToken)
@@ -232,6 +263,24 @@ internal sealed partial class IdentityIngestion
             }
             if (bindings.Count > 0)
                 await _repository!.SaveAsync(plan with { Bindings = bindings }, ownerId, cancellationToken).ConfigureAwait(false);
+        }
+        // AREAS-P1-FILE: after the bindings, each fact filed under the turn's decision whose name it says; for the store only,
+        // read by nothing the writer, the reader or recall asks today. Off by default.
+        if (_configuration.FileFactsByNameWord && _repository is not null)
+        {
+            IReadOnlyList<IdentityNameFiling> filings;
+            try
+            {
+                filings = NameFilings.Of(plans, persisted.WrittenFacts);
+            }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+            {
+                // A store-only extra never fails the turn's write (BoundedParse records the same failure class): this turn
+                // files nothing, and everything else it writes stands.
+                filings = [];
+            }
+            if (filings.Count > 0)
+                await _repository.SaveNameFilingsAsync(filings, ownerId, cancellationToken).ConfigureAwait(false);
         }
     }
 }

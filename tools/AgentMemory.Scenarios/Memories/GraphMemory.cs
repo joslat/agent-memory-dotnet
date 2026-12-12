@@ -6,8 +6,10 @@ using AgentMemory.AgentFramework;
 using AgentMemory.Extraction.Llm;
 using AgentMemory.Gate;
 using AgentMemory.Neo4j.Infrastructure;
+using AgentMemory.Reranking.Onnx;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Neo4j.Driver;
 
@@ -90,6 +92,7 @@ internal sealed class GraphMemory : IMemory
                 o.Password = neo4j.Password;
                 o.Database = "neo4j";
                 o.EmbeddingDimensions = neo4j.EmbeddingDimensions;
+                o.ExactVectorScores = Arms.ExactVectorScores;
                 if (arm.Identity is not null) o.Extensions.Add("identity-evidence");
             },
             arm.Extraction);
@@ -97,6 +100,13 @@ internal sealed class GraphMemory : IMemory
         {
             services.Configure(identity);
             if (identityChat is not null) services.AddIdentityAdjudication(_ => identityChat, maxInFlight: 1);
+            // AREAS-P3-RERANK: the local cross-encoder, only when a model directory was given (--rerank-model).
+            if (Arms.RerankModel is { } model)
+            {
+                services.AddOnnxPassageRelevanceScorer(o => o.ModelDirectory = model);
+                // AREAS-P3-E2E, why: each call traced as hashes and scores (RerankTrace), the model unchanged.
+                services.Replace(ServiceDescriptor.Singleton<IPassageRelevanceScorer>(sp => new RerankTrace(sp.GetRequiredService<OnnxPassageRelevanceScorer>())));
+            }
         }
         else
         {
@@ -131,6 +141,17 @@ internal sealed class GraphMemory : IMemory
                 });
                 gate(g);
             });
+        }
+
+        if (RecallOverride.Enabled)
+        {
+            // R9-ASK-ONLY (--ask-variants): the memory service is wrapped so one asking can run under other recall options;
+            // with no change set, every call passes through unchanged.
+            var registered = services.Last(d => d.ServiceType == typeof(IMemoryService));
+            services.Remove(registered);
+            services.Add(ServiceDescriptor.Describe(typeof(IMemoryService), sp => RecallOverride.Wrap((IMemoryService)(
+                registered.ImplementationInstance ?? registered.ImplementationFactory?.Invoke(sp)
+                ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)), options.Recall), registered.Lifetime));
         }
 
         var provider = services.BuildServiceProvider();
@@ -197,6 +218,41 @@ internal sealed class GraphMemory : IMemory
         };
     }
 
+    /// <summary>
+    /// NAMESAKE-FILTER-WHERE-IT-LEAKS: the recall with <see cref="RecallOptions.NamesakeFilter"/> set as asked and the
+    /// arm's other recall options as they are, its items rendered as one text the same way whichever way the filter is
+    /// set (every fact section, the messages, entities, relationships and preferences), so one question is scored off
+    /// and on over the same store. It writes nothing.
+    /// </summary>
+    /// <remarks>RECALL-LINE-JUDGE: <paramref name="lineJudge"/> sets RecallOptions.NamesakeLineJudge (null keeps the arm's), and
+    /// <paramref name="profile"/> adds the working-memory block's lines, which the judge may also leave out.</remarks>
+    public async Task<string> RecallItemsAsync(string question, bool namesakeFilter, CancellationToken cancellationToken = default,
+        bool? lineJudge = null, bool profile = false)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        var memory = scope.ServiceProvider.GetRequiredService<IMemoryService>();
+        var result = await memory.RecallAsync(new RecallRequest
+        {
+            SessionId = $"{Owner}-ask",
+            UserId = Owner,
+            Query = question,
+            Question = question,
+            Options = _options.Recall with { NamesakeFilter = namesakeFilter, NamesakeLineJudge = lineJudge ?? _options.Recall.NamesakeLineJudge },
+        }, cancellationToken).ConfigureAwait(false);
+        var context = result.Context;
+        var working = profile && !string.IsNullOrWhiteSpace(context.WorkingMemoryBlock)
+            ? context.WorkingMemoryBlock!.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0 && !line.EndsWith(':'))
+            : [];
+        var facts = context.RelevantFacts.Items.Concat(context.WindowFacts.Items).Concat(context.UpcomingFacts.Items)
+            .Concat(context.OverlappingFacts.Items).Concat(context.DueFacts.Items).Concat(context.ExpiringFacts.Items)
+            .DistinctBy(fact => fact.FactId).Select(Describe);
+        var messages = context.RecentMessages.Items.Concat(context.RelevantMessages.Items).DistinctBy(m => m.MessageId).Select(m => m.Content);
+        var entities = context.RelevantEntities.Items.Select(e => $"{e.Name} ({e.Type}){(e.Description is { } d ? ": " + d : "")}");
+        var relationships = context.RelevantRelationships.Items.Select(r => $"{r.SourceName} → {r.TargetName}");
+        var preferences = context.RelevantPreferences.Items.Select(p => p.PreferenceText);
+        return string.Join("\n", working.Concat(facts).Concat(messages).Concat(entities).Concat(relationships).Concat(preferences));
+    }
+
     /// <summary>Probe native event support on the actual written store, with no vector/model retrieval.</summary>
     public async Task<EventDetailProbe> ProbeEventDetailsAsync(DateTimeOffset start, DateTimeOffset end,
         CancellationToken cancellationToken = default)
@@ -220,12 +276,16 @@ internal sealed class GraphMemory : IMemory
         var facts = await RowsAsync(driver, """
             MATCH (f:Fact {owner_id: $owner})
             WHERE f.invalidated_at IS NULL
+            // ER-KIT fact attribution: the statements a fact was extracted from (its EXTRACTED_FROM messages).
+            OPTIONAL MATCH (f)-[:EXTRACTED_FROM]->(m:Message)
+            WITH f, [text IN collect(DISTINCT m.content) WHERE text IS NOT NULL] AS sources
             RETURN f.id AS factId, f.subject AS subject, f.predicate AS predicate, f.object AS object, f.category AS category,
-                   toString(f.occurred_on) AS occurred, toString(f.valid_from) AS validFrom, toString(f.valid_until) AS validUntil
+                   toString(f.occurred_on) AS occurred, toString(f.valid_from) AS validFrom, toString(f.valid_until) AS validUntil, sources
             ORDER BY f.created_at
             """, row => new StoredFact(
                 row["subject"].As<string>(), row["predicate"].As<string>(), row["object"].As<string>(),
-                Day(row["occurred"]), Day(row["validFrom"]), Day(row["validUntil"]), row["category"].As<string?>(), row["factId"].As<string>())).ConfigureAwait(false);
+                Day(row["occurred"]), Day(row["validFrom"]), Day(row["validUntil"]), row["category"].As<string?>(), row["factId"].As<string>())
+            { Sources = row["sources"].As<List<string>>() }).ConfigureAwait(false);
 
         var closed = await RowsAsync(driver, """
             MATCH (f:Fact {owner_id: $owner})
@@ -274,7 +334,25 @@ internal sealed class GraphMemory : IMemory
             """,row=>new { factId=row["factId"].As<string>(),bindingId=row["bindingId"].As<string>(),
                 role=row["role"].As<string>(),surface=row["surface"].As<string>(),decisionId=row["decisionId"].As<string>(),
                 entityId=row["entityId"].As<string?>() });
-        return new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096 };
+        // R9-RECORD: the unresolved-mention records (LlmExtractionOptions.MemoryWriterUnresolvedMentions), each with the text of
+        // the message it was said in, so the scorer can place it; never mixed into the decisions.
+        var unresolved=await RowsAsync(driver,"""
+            MATCH (u:UnresolvedMention {owner_id:$owner})
+            OPTIONAL MATCH (m:Message {id: head(u.identity_source_ids)})
+            RETURN u.id AS id,u.said AS said,u.said_type AS type,u.origin AS origin,u.refusal_code AS refusal,
+                   coalesce(u.identity_candidate_ids,[]) AS candidates,u.identity_pointer_id AS pointer,m.content AS text
+            ORDER BY u.said_at,u.quote_start,u.said_canonical,u.id LIMIT 4096
+            """,row=>new { id=row["id"].As<string>(),said=row["said"].As<string>(),type=row["type"].As<string?>(),
+                origin=row["origin"].As<string>(),refusal=row["refusal"].As<string?>(),candidates=row["candidates"].As<List<string>>(),
+                pointer=row["pointer"].As<string?>(),text=row["text"].As<string?>() });
+        // AREAS-P1-FILE: the name filings (IdentityResolutionOptions.FileFactsByNameWord), apart from the bindings; empty when off.
+        var filings=await RowsAsync(driver,"""
+            MATCH (f:Fact {owner_id:$owner}) WHERE f.invalidated_at IS NULL AND f.identity_name_filings IS NOT NULL
+            UNWIND f.identity_name_filings AS decisionId
+            RETURN f.id AS factId,decisionId ORDER BY factId,decisionId LIMIT 8193
+            """,row=>new { factId=row["factId"].As<string>(),decisionId=row["decisionId"].As<string>() });
+        return new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096,unresolved,
+            filings=filings.Take(8192).ToArray(),filingsTruncated=filings.Count>8192 };
     }
 
     /// <summary>

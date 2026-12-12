@@ -545,10 +545,18 @@ builder.Services.AddAgentMemoryGate(gate =>
 {
     gate.ApplyRecommended();
     gate.Judges.Add(new SystemOneEndpoint { Name = "jev", Endpoint = new Uri("https://api.typesafe.ai/v1/systemone"), KeyVariable = "TYPESAFE_API_KEY", Weight = 0.8 });
-    gate.Judges.Add(new SystemOneEndpoint { Name = "laya", Endpoint = new Uri("http://127.0.0.1:8765/v1/systemone"), Weight = 0.2 });
+    gate.Judges.Add(new SystemOneEndpoint { Name = "laya", Endpoint = new Uri("http://127.0.0.1:8765/v1/systemone"), Weight = 0.2, Threshold = 0.01 });
     gate.UpdateJudgeName = "jev";
 });
 ```
+
+The judges are asked at once and have `gate.Timeout` (three seconds by default; a voice host sets what is left of its
+turn budget). At that deadline the gate keeps whoever has answered: a memory type both judges answered is blended, a type
+one judge answered is that judge's alone, held to its own `SystemOneEndpoint.Threshold` when it has one (Laya was measured
+alone at 0.01, JEV and the pair at 0.23), and a type no judge answered in time takes the similarity floor's memories of
+that type. Only when no judge answered anything is the whole recall the floor. A late judge is not counted as a failure:
+it is asked again on the next turn. The trace (`MemoryGateTrace.LateJudges`, `FloorTypes`) and the `memory.gate` span
+(`memory.gate.late`, `memory.gate.floor_types`) say who was late and which types took the floor.
 
 What it adds to the Conversational preset:
 
@@ -948,7 +956,11 @@ and backends without identity storage, the previous resolver runs. The previous 
 merge two different people or things that share a name: two different "Alex Kim"s become one. Evidence-based identity
 keeps them apart and leaves a proposal for review. The memory tiers line, logged once on the first write
 (`IMemoryTiers`), says which one runs and why, for example `identity: evidence-based` or
-`identity: previous resolver (the store-aware writer is off; it can merge different things that share a name)`.
+`identity: previous resolver (the store-aware writer is off; it can merge different things that share a name)`. Switched on
+explicitly (`IdentityResolutionOptions.Enabled = true`) with nothing that can confirm a repeat (no type that
+context may confirm and no identity keys, or such types but neither the store-aware writer nor an adjudicator), the
+line says so, for example `identity: evidence-based (nothing can confirm a repeat: neither the store-aware writer
+nor an identity adjudicator runs; each mention is stored as a new one, for review)`.
 
 Where it runs, identity brings what it was measured with: its Neo4j schema extension (`identity-evidence`, applied at
 schema bootstrap with the rest of the migrations), at least 4 read-only context turns
@@ -966,8 +978,9 @@ services.Configure<IdentityResolutionOptions>(o => o.Enabled = false); // the pr
 ```
 
 Where it runs: an ingestion with more than `MaxMentionsPerIngestion` (64) entity mentions fails before persistence;
-ingestion started inside a caller-owned write transaction is rejected; mentions in one batch are not candidates for each
-other, so a bulk write can split one identity in two (never merge two). Within-extraction deduplication
+ingestion started inside a caller-owned write transaction is rejected. Mentions in one batch are checked at commit against the
+batch's earlier mentions, as if the turns had been written one after another: a host-verified key or alias joins them, while a
+shared name alone leaves a proposal for review. A bulk write never merges two things on a name. Within-extraction deduplication
 (`ExtractionOptions.DeduplicateWithinExtraction`) merges only exact copies, because identity keeps each original
 phrasing. Owner export and import work: importing an
 identity store's export brings back each confirmed identity as one entity, without decision history, evidence or open
@@ -1033,10 +1046,14 @@ services.Configure<IdentityResolutionOptions>(options =>
     options.MaxAdjudicationsPerIngestion = 2;
     options.ApplyConversationalPolicies(); // events, people, organisations: confirmable by checked contextual evidence
 });
-// Read context turns so "the cutover" said after "the go-live" is resolved with both turns.
-services.Configure<ExtractionOptions>(options => options.ExtractionContextTurns = 4);
+// Read context turns so "the cutover" said after "the go-live" is resolved with both turns. Extraction settings live
+// on MemoryOptions.Extraction: Core builds the extraction stage's options from it, so Configure<ExtractionOptions> has no effect.
+services.Configure<MemoryOptions>(options => options.Extraction.ExtractionContextTurns = 4);
 // Review queue: open proposals the policy left for a person or an operator.
 var queue = await provider.GetRequiredService<IIdentityDecisionRepository>().ListPendingAsync(ownerId, 50);
+// How long it is (IBP-10), and why each decision stands as it does (ER-EXPLAIN): "possibly-same: ambiguous-name, uncertain".
+var waiting = await provider.GetRequiredService<IIdentityDecisionRepository>().CountPendingAsync(ownerId);
+foreach (var decision in queue) Console.WriteLine($"{decision.Observation.Name}: {IdentityMatchKey.For(decision)}");
 services.Configure<LlmExtractionOptions>(options => { options.UseMemoryWriter = true; options.MemoryWriterEventIdentities = true; });
 ```
 

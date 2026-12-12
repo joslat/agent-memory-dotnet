@@ -99,6 +99,16 @@ public sealed class NamesakeFilterTests
         else found.Should().Contain(expected);
     }
 
+    /// <summary>The span tags memory.recall.namesakes.groups and .meant: how far the decision got.</summary>
+    [Fact]
+    public void The_decision_counts_the_namesake_groups_and_the_ones_meant()
+    {
+        NamesakeFilter.Decide("How old is my dog?", Animals, out var groups, out var meant);
+        (groups, meant).Should().Be((1, 1));
+        NamesakeFilter.Decide("How old is Luna?", Animals, out groups, out meant);
+        (groups, meant).Should().Be((1, 0));
+    }
+
     [Theory]
     [InlineData("How old is my dog, and what happened to her knee?", "dog")]
     [InlineData("What is new with my little niece?", "niece")]

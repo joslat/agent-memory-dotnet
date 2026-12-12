@@ -12,7 +12,7 @@ internal static class ModuleReservedNames
         "ToolCall", "Tool", "Extractor", "ConsolidationRun", "MemoryReadAudit", "Schema", "User",
         "Migration", "ModuleMigration", "ModuleKey", "PackLocalMount", "PackLocalChange", "PackLocalRevision", "PackLocalGate",
         "IdentityEvidenceAssertion", "IdentityDecision", "IdentityDecisionRevision",
-        "IdentityFactBinding", "IdentityEvidenceScopeLock", "IdentityRelationshipObservation"
+        "IdentityFactBinding", "IdentityEvidenceScopeLock", "IdentityRelationshipObservation", "UnresolvedMention"
     }.ToFrozenSet(StringComparer.Ordinal);
 
     internal static readonly FrozenSet<string> Relationships = new[]
@@ -22,7 +22,7 @@ internal static class ModuleReservedNames
         "HAS_TRACE", "INITIATED_BY", "TRIGGERED_BY", "EXTRACTED_BY", "HAS_FACT", "HAS_PREFERENCE",
         "IN_SESSION", "DERIVED_FROM",
         "HAS_IDENTITY_EVIDENCE", "HAS_IDENTITY_BINDING", "DECIDED_BY", "RESOLVES_TO",
-        "HAS_IDENTITY_REVISION", "POSSIBLE_SAME_AS", "SOURCE_IDENTITY", "TARGET_IDENTITY"
+        "HAS_IDENTITY_REVISION", "POSSIBLE_SAME_AS", "SOURCE_IDENTITY", "TARGET_IDENTITY", "HAS_UNRESOLVED_MENTION"
     }.ToFrozenSet(StringComparer.Ordinal);
 
     internal static readonly FrozenSet<string> Properties = new[]
@@ -125,6 +125,8 @@ internal static class ModuleReservedNames
         "trace_owner_idx",
         "trace_session_idx",
         "trace_success_idx",
+        "unresolved_mention_id",
+        "unresolved_mention_owner",
         "user_identifier",
     }.ToFrozenSet(StringComparer.Ordinal);
 

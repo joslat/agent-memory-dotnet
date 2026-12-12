@@ -10,6 +10,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Security (11 Dec 2026): Microsoft.Bcl.Cryptography 10.0.2, pulled in by Microsoft.IdentityModel 8.19.2 (JwtBearer), is
+         flagged by GHSA-jhxf-6qff-p2jg (NU1903). Pinned to the patched 10.0.16. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.10.1" />
     <PackageReference Include="Microsoft.Agents.AI.Abstractions" Version="1.23.0" />
     <PackageReference Include="ModelContextProtocol" Version="1.2.0" />
@@ -36,6 +39,7 @@
     <ProjectReference Include="..\..\src\AgentMemory.AgentFramework\AgentMemory.AgentFramework.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.AgentFramework.Nams\AgentMemory.AgentFramework.Nams.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.Observability\AgentMemory.Observability.csproj" />
+    <ProjectReference Include="..\..\src\AgentMemory.Reranking.Onnx\AgentMemory.Reranking.Onnx.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.Extraction.AzureLanguage\AgentMemory.Extraction.AzureLanguage.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.Enrichment\AgentMemory.Enrichment.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.McpServer\AgentMemory.McpServer.csproj" />
@@ -62,6 +66,9 @@
   </Target>
   <ItemGroup>
     <Compile Include="../../tools/AgentMemory.Scenarios/IdentityValidationClients.cs" Link="Scenarios/IdentityValidationClients.cs" />
+    <Compile Include="../../tools/AgentMemory.Scenarios/ProviderPace.cs" Link="Scenarios/ProviderPace.cs" />
+    <Compile Include="../../tools/AgentMemory.Scenarios/RecordedReplies.cs" Link="Scenarios/RecordedReplies.cs" />
+    <Compile Include="../../tools/AgentMemory.Scenarios/RecallVariants.cs" Link="Scenarios/RecallVariants.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/Checks.cs" Link="Scenarios/Checks.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/Scenario.cs" Link="Scenarios/Scenario.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/BarilocheValidation.cs" Link="Scenarios/BarilocheValidation.cs" />

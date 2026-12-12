@@ -45,6 +45,32 @@ public interface IIdentityDecisionRepository
         string? ownerId = null, bool includeShared = false, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This identity backend cannot retain relationship observations and endpoint support.");
 
+    /// <summary>
+    /// R9-RECORD: whether this backend keeps unresolved-mention records
+    /// (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>). A backend that does not keeps none, and ingestion reads
+    /// nothing for them.
+    /// </summary>
+    bool SupportsUnresolvedMentions => false;
+
+    /// <summary>
+    /// R9-RECORD: writes a turn's unresolved-mention records, each by its id (a retry writes the same records), with a link
+    /// from each of its <see cref="UnresolvedMention.FactIds"/> of the owner. Inside the turn's scoped ingestion. Every
+    /// record must be <paramref name="ownerId"/>'s; a record of the same id that belongs to another owner is left as it is.
+    /// Returns how many were written. Records never change an entity, a decision or a binding.
+    /// </summary>
+    Task<int> SaveUnresolvedMentionsAsync(IReadOnlyList<UnresolvedMention> mentions, string ownerId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend does not keep unresolved-mention records.");
+
+    /// <summary>
+    /// AREAS-P1-FILE (<see cref="Options.IdentityResolutionOptions.FileFactsByNameWord"/>): files each fact under the
+    /// decision whose name it says, apart from the bindings, inside the turn's scoped ingestion. Only the owner's facts;
+    /// a filing already kept is kept once. Returns how many facts were written. Filings never change an entity, a decision
+    /// or a binding. A backend that keeps no filings writes none.
+    /// </summary>
+    Task<int> SaveNameFilingsAsync(IReadOnlyList<IdentityNameFiling> filings, string? ownerId,
+        CancellationToken cancellationToken = default) => Task.FromResult(0);
+
     /// <summary>Inspect an original relationship claim in its exact owner scope; null means shared-only.</summary>
     Task<IdentityRelationshipObservation?> GetRelationshipObservationAsync(string observationId,
         string? ownerId = null, CancellationToken cancellationToken = default) =>
@@ -72,6 +98,25 @@ public interface IIdentityDecisionRepository
     Task<IReadOnlyList<IdentityDecision>> ListPendingAsync(string? ownerId, int limit, string? afterDecisionId = null,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This backend does not list identity proposals for review.");
+
+    /// <summary>
+    /// IBP-10: how many of the owner's decisions still hold open proposals, the size of <see cref="ListPendingAsync"/>'s
+    /// queue, so a growing queue is seen without paging through it. A null owner counts shared decisions only. Backends
+    /// without a queue reject it.
+    /// </summary>
+    Task<long> CountPendingAsync(string? ownerId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This backend does not count identity proposals for review.");
+
+    /// <summary>
+    /// ER-EXPLAIN: the decisions whose stored record names an entity (its own observation's, those confirmed into it, those
+    /// proposing it, and those that were offered it as a candidate), oldest first, at most <paramref name="limit"/> (1 to
+    /// 256), in the exact owner scope; a null owner reads shared decisions only. What <see cref="IdentityExplanation"/>
+    /// reads: <c>HowResolved(id, decisions)</c>, and <c>WhySeparate(a, b, ...)</c> over both entities' lists. A review-time
+    /// read, not for the write path. Backends without it reject it.
+    /// </summary>
+    Task<IReadOnlyList<IdentityDecision>> ListForEntityAsync(string entityId, string? ownerId, int limit = 64,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This backend does not list an entity's identity decisions.");
 
     /// <summary>Read the current decision only in its exact owner scope.</summary>
     Task<IdentityDecision?> GetAsync(string decisionId, string? ownerId = null,

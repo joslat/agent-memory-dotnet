@@ -72,6 +72,7 @@ internal sealed partial class Neo4jEntityRepository : IEntityRepository, IUpsert
     private readonly IMemoryRankingContext? _rankingContext;
     private readonly ISharedCorpusProbe? _sharedCorpus;
     private readonly bool _filteredOwnerIndex;
+    private readonly bool _exactVectorScores;
 
     /// <summary>37.1b: a shared (owner-less) entity is being written, so recall's shared search must not be skipped.</summary>
     private void NoteShared(IEnumerable<Entity> items)
@@ -94,6 +95,7 @@ internal sealed partial class Neo4jEntityRepository : IEntityRepository, IUpsert
         TimeProvider? clock = null)
     {
         _filteredOwnerIndex = neo4jOptions?.Value.FilteredVectorIndexes ?? false;
+        _exactVectorScores = neo4jOptions?.Value.ExactVectorScores ?? false;
         _workingMemory = workingMemory;
         _sharedCorpus = sharedCorpus;
         _workingMemoryOptions = memoryOptions?.Value.WorkingMemory ?? new WorkingMemoryOptions();
@@ -255,7 +257,8 @@ internal sealed partial class Neo4jEntityRepository : IEntityRepository, IUpsert
         async Task<List<(Entity, double)>> QueryAsync(int width, CancellationToken ct, string? filteredKey = null)
         {
             var cypher = EntityQueries.SearchByVector(
-                hasOwner, includeShared, width, recencyRerank, omitEmbedding, filteredOwner: filteredKey is not null);
+                hasOwner, includeShared, width, recencyRerank, omitEmbedding, filteredOwner: filteredKey is not null,
+                exactScore: _exactVectorScores);
             var parameters = new Dictionary<string, object?>
             {
                 ["embedding"] = queryEmbedding.ToList(),
@@ -456,6 +459,31 @@ internal sealed partial class Neo4jEntityRepository : IEntityRepository, IUpsert
                 var node = r["e"].As<INode>();
                 return MapToEntity(node, ReadEmbedding(node));
             }).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<Entity>> FindFittingAsync(string said, IReadOnlyCollection<string> nameWords,
+        IReadOnlyCollection<string>? types, string? pointerId, MemoryScope scope, int limit = 5, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(said);
+        ArgumentNullException.ThrowIfNull(nameWords);
+        ArgumentNullException.ThrowIfNull(scope);
+        if (!scope.HasOwnerFilter || limit < 1) return [];
+        var parameters = new Dictionary<string, object?>
+        {
+            ["ownerId"] = scope.OwnerId,
+            ["said"] = said.Trim().ToLowerInvariant(),
+            ["nameWords"] = nameWords.Select(word => word.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray(),
+            ["types"] = types?.Select(type => type.ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToArray(),
+            ["pointer"] = pointerId,
+            ["limit"] = Math.Min(limit, 16),
+        };
+        return await _tx.ReadAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(EntityQueries.FindFitting, parameters).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            // The vectors are not needed: the records keep ids, and the caller reads names and aliases only.
+            return (IReadOnlyList<Entity>)records.Select(r => MapToEntity(r["e"].As<INode>(), null)).ToList();
         }, cancellationToken).ConfigureAwait(false);
     }
 

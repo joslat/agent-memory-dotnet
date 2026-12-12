@@ -53,7 +53,10 @@ internal sealed partial class MemoryContextAssembler
                 token.ThrowIfCancellationRequested();
                 // Their live facts only, newest first: closed ones and those whose time has ended are not "now".
                 foreach (var fact in theirs.Where(f => f.InvalidatedAtUtc is null && (f.ValidUntil is null || f.ValidUntil > now))
-                             .OrderByDescending(f => f.CreatedAtUtc).ThenBy(f => f.FactId, StringComparer.Ordinal))
+                             .OrderByDescending(f => f.CreatedAtUtc)
+                             // R9-DETERMINISTIC-ORDER: facts of one turn share a time; what they say orders them, not a made-up id.
+                             .ThenBy(f => f.Subject, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Predicate, StringComparer.OrdinalIgnoreCase)
+                             .ThenBy(f => f.Object, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.FactId, StringComparer.Ordinal))
                 {
                     if (added >= options.MaxConnectionFacts) break;
                     if (!seen.Add(fact.FactId)) continue;

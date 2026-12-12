@@ -110,6 +110,31 @@ public interface IEntityRepository
         Task.FromResult<IReadOnlyList<Entity>>(Array.Empty<Entity>());
 
     /// <summary>
+    /// R9-RECORD: the owner's live entities a said name fits, best first, at most <paramref name="limit"/> (1 to 16), without
+    /// their vectors. Tiers: <paramref name="pointerId"/> itself when it is a live entity of the owner (0); the exact name (1);
+    /// an alias or a name identity saw the entity under (2); a shared name word of <paramref name="nameWords"/> (3); a person
+    /// with a name word that starts with the said words, three characters or more (4). Ties fall to content (mentions, name,
+    /// type, creation), and the id decides only between entities of identical content. <paramref name="types"/>, when given,
+    /// keeps those types (upper case) only; the pointer is kept whatever its type. Owned only; the default finds none.
+    /// </summary>
+    /// <param name="said">The words as said; compared case-insensitively.</param>
+    /// <param name="nameWords">The said words' proper name words, lower case (no possessive owner, no small words).</param>
+    /// <param name="types">The entity types kept (upper case), or null for any type.</param>
+    /// <param name="pointerId">The entity a reference pointed at, put first when it is the owner's and live; or null.</param>
+    /// <param name="scope">The owner whose entities are read; an unowned scope finds none.</param>
+    /// <param name="limit">The most entities returned, 1 to 16.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    Task<IReadOnlyList<Entity>> FindFittingAsync(
+        string said,
+        IReadOnlyCollection<string> nameWords,
+        IReadOnlyCollection<string>? types,
+        string? pointerId,
+        MemoryScope scope,
+        int limit = 5,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Entity>>(Array.Empty<Entity>());
+
+    /// <summary>
     /// <see cref="GetByTypeAsync"/> without the vectors (<see cref="Entity.Embedding"/> is null): the
     /// entity-resolution candidate set when the semantic stage goes through the vector index. The default
     /// body reads everything and drops the vectors; a backend overrides it to not read them at all.

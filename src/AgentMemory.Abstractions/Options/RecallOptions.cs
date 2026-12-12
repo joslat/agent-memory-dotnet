@@ -55,6 +55,31 @@ public sealed record RecallOptions
     public int MaxFacts { get; init; } = 10;
 
     /// <summary>
+    /// AREAS-P3-RERANK: with an <see cref="Services.IPassageRelevanceScorer"/> registered, the fact search fetches this
+    /// many candidates (at the same similarity floor), the scorer reads each with the question, and recall keeps
+    /// <see cref="MaxFacts"/> of them, best first. A cross-encoder reads question and fact together, so it ranks the fact
+    /// that answers above one that only shares words; the deeper pool also brings more facts about a namesake, which only
+    /// <see cref="NamesakeLineJudge"/> removes. <b>Opt-in.</b> On the fresh sealed run of 12 December 2026 (84 questions,
+    /// strategy 18-areas/08), with the judge on, it reached 7 more needed facts (126 to 133 of 158) and showed 7 more
+    /// namesake facts (12 to 19), and passed questions went 48 to 47: it missed the bar for a default and is not claimed.
+    /// <see cref="DefaultFactRerankPool"/> (50) is the measured pool. One scoring call a question (the optional
+    /// <c>AgentMemory.Reranking.Onnx</c> package: a median 144 ms, p95 352 ms, on a laptop CPU; the first call loads the
+    /// model, about 5.6 s).
+    /// <para>
+    /// <c>null</c> (default) or <c>0</c>: off. A value not above <see cref="MaxFacts"/>, or no scorer registered: the search
+    /// asks for <see cref="MaxFacts"/> exactly as before (a value set above it with no scorer logs one warning). A scorer that
+    /// fails, a spent latency budget, a question with no text, or <see cref="ExpandFactsByPredicate"/> on: recall keeps the
+    /// vector search's top <see cref="MaxFacts"/>. The reranked order replaces the search's order for the facts, including a
+    /// <see cref="Intent"/> ranking; facts added by later recall stages (person and event details, connections) and fan-out
+    /// legs are not reranked. As-of recall (a question with a date in it) reranks its pool the same way.
+    /// </para>
+    /// </summary>
+    public int? FactRerankPool { get; init; }
+
+    /// <summary>The measured pool for <see cref="FactRerankPool"/>: 50. Set it to turn reranking on.</summary>
+    public const int DefaultFactRerankPool = 50;
+
+    /// <summary>
     /// How derived facts (the session accountant's counts and sums) are treated at recall.
     /// <c>null</c> â€” the default â€” is today's behaviour: they compete for the ordinary fact budget.
     /// </summary>
@@ -337,6 +362,75 @@ public sealed record RecallOptions
     /// the recalled items link to two namesakes; no model call. Off (default): nothing is read and nothing changes.
     /// </summary>
     public bool NamesakeFilter { get; init; }
+
+    /// <summary>
+    /// Asks the identity reader which recalled lines are about a different person or thing that only shares a name with
+    /// the one the question asks about, and leaves those out (RECALL-LINE-JUDGE, round 7 of the identity work). "What has
+    /// Daniel Mensah asked for at the clinic?" no longer brings Pastor Daniel's church hall; "What does Auntie Esther do?"
+    /// no longer brings the canoe named after her. The name words in play are the question's own capitalised words and the
+    /// words of recalled names it says whole; every recalled entity, fact, relationship and profile line that says one of
+    /// them (at most 40) is shown to the reader with the sentence it was said in, and only the lines it lists as about
+    /// another one are dropped. One call a question that names someone, through the registered
+    /// <c>IIdentityAdjudicator</c>; none when the question names no one, when no adjudicator is registered, or when the
+    /// latency budget is spent. Any failure leaves the context as it was. Measured on 24 stored runs it had not seen
+    /// before it was frozen: questions passed 205 to 349 of 532, none newly failed. Off (default): nothing is read or asked.
+    /// Point-in-time recall does not judge lines.
+    /// </summary>
+    public bool NamesakeLineJudge { get; init; }
+
+    /// <summary>
+    /// R9-JUDGE-TURNS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled conversation turns
+    /// (<c>RelevantMessages</c>) that say a name in play, each as the sentences that say it (at most two, at most 12 turns
+    /// beside the 40 lines), and a turn it lists as about a different one leaves the context too. In the stored runs of the
+    /// v9 exam, 28% of the namesake facts the judge left in reached the answer on recalled turns and other lines it was not
+    /// shown. Off (default): turns are not shown and the judge asks exactly what it asked before. Nothing with the judge off.
+    /// </summary>
+    public bool NamesakeLineJudgeTurns { get; init; }
+
+    /// <summary>
+    /// AREAS-P2-JUDGE-PREFS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled preferences
+    /// (<c>RelevantPreferences</c>) that say a name in play, each as "[category] text" with the sentence it was said in,
+    /// after the facts and before the relationships, within the same 40 lines and the same call; a preference it lists as
+    /// about a different one leaves the context too. The judge read every other kind of recalled line, and preference lines
+    /// carried 7 of the namesake facts shown in the stored judge-on runs. Development data, not a claim: on a paired replay of
+    /// the judge's calls over 168 stored questions (v6, and v9 already read), questions passed 104 to 109, no needed fact lost, namesake facts
+    /// on preference lines 7 to 0. On (default) since 12 December 2026; off: preferences are not shown and the judge asks
+    /// exactly what it asked before. Nothing with the judge off.
+    /// </summary>
+    public bool NamesakeLineJudgePreferences { get; init; } = true;
+
+    /// <summary>
+    /// R9-REL-BY-ID: with <see cref="MaxRelationships"/> above zero, the connections recall adds for the people and things
+    /// the recalled facts name are found by identity, not by name, wherever identity has placed the fact: a recalled fact
+    /// bound to an entity (an identity binding, or ABOUT) brings that entity's connections, and its names are not looked
+    /// up. A fact bound to nothing is looked up by its names as before, so a fact identity has not placed loses nothing.
+    /// "Ana Ruiz works at Atlas", bound to Ana Ruiz, no longer brings the
+    /// connections of every Ana. One read of the recalled facts' bound entities. Off (default): connections are found by
+    /// the recalled entities and every name the recalled facts say, as before.
+    /// </summary>
+    public bool RelationshipsByBoundIdentity { get; init; }
+
+    /// <summary>
+    /// R9-JUDGE-IDENTITY: with <see cref="NamesakeLineJudge"/> on, each recalled fact (and, with
+    /// <see cref="NamesakeLineJudgeTurns"/>, each recalled turn) the reader is shown carries what identity recorded about it:
+    /// who the line is about, with what that one is known as ("about"), and the others identity has not yet told apart
+    /// from that one ("undecided"). The reader is told these records are usually right but can be wrong. The judge read text
+    /// only; in the v9 runs 40% of the namesake facts it left in sat on lines identity had already placed. One more read
+    /// a judged question. Lines with no record are shown as before; off (default), the judge asks exactly what it asked.
+    /// </summary>
+    public bool NamesakeLineJudgeIdentity { get; init; }
+
+    /// <summary>
+    /// R9-QUESTION-RESOLVE: with person details on, a name the question says that two or more people hold ("Ana"), or that a
+    /// role title alone borders ("Auntie Ana"), is resolved to one of them when the question's own words single that one out:
+    /// a title that is one holder's other name ("Aunt Ana"), or a relation ("my sister Ana") that fits what exactly one
+    /// confirmed holder, or one group an open decision has not told apart, is known as. The chosen person's facts are added
+    /// to the recalled ones, and, with <see cref="NamesakeLineJudge"/>, the judge is told who the question means and which
+    /// other holders it rules out. When the evidence does not single out one confirmed person the name stays unresolved: no
+    /// guess, and recall is as without the option. In the v9 runs 25 of 75 failed answers asked about such a name. One more
+    /// read when a contested name is said; none otherwise. Off (default): nothing is read and nothing changes.
+    /// </summary>
+    public bool ResolveContestedNames { get; init; }
 
     /// <summary>
     /// Gives the places IBP-1 frees back to the next entities (IBP-1b). The prompt shows each entity line once: entities

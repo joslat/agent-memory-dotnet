@@ -9,6 +9,11 @@ public sealed record IdentityAdjudicationRequest
     public required string DataJson { get; init; }
     /// <summary>Requested maximum output tokens for this single call.</summary>
     public required int MaxOutputTokens { get; init; }
+    /// <summary>
+    /// LINK-SLICE: true when the call asks for a verdict on one held entity (JSON with verdict "same", "different" or
+    /// "unsure", and a short why) instead of the quoted decision (decision, candidateId, evidence). Default false.
+    /// </summary>
+    public bool VerdictReply { get; init; }
 }
 
 /// <summary>

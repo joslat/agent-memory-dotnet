@@ -241,30 +241,30 @@ internal sealed class ExtractionStage : IExtractionStage
         else
         {
             entityRun = typesToExtract.HasFlag(ExtractionTypes.Entities)
-                ? RunExtractorsAsync(_entityExtractors, e => window.HasContext
+                ? RunExtractorsAsync(_entityExtractors, e => Uncontained(e, window.HasContext ? window : ExtractionWindow.ForTargets(messages), () => window.HasContext
                         ? e.ExtractWithContextAsync(window, cancellationToken)
-                        : e.ExtractAsync(messages, cancellationToken),
+                        : e.ExtractAsync(messages, cancellationToken), cancellationToken),
                     strategy, MergeStrategyFactory.CreateEntityStrategy, "entity",
                     MemoryItemKind.Entity, MemoryErrorCodes.EntityExtractionFailed, cancellationToken)
                 : EmptyRun<ExtractedEntity>();
             factRun = typesToExtract.HasFlag(ExtractionTypes.Facts)
-                ? RunExtractorsAsync(_factExtractors, f => window.HasContext
+                ? RunExtractorsAsync(_factExtractors, f => Uncontained(f, window.HasContext ? window : ExtractionWindow.ForTargets(messages), () => window.HasContext
                         ? f.ExtractWithContextAsync(window, cancellationToken)
-                        : f.ExtractAsync(messages, cancellationToken),
+                        : f.ExtractAsync(messages, cancellationToken), cancellationToken),
                     strategy, MergeStrategyFactory.CreateFactStrategy, "fact",
                     MemoryItemKind.Fact, MemoryErrorCodes.FactExtractionFailed, cancellationToken)
                 : EmptyRun<ExtractedFact>();
             prefRun = typesToExtract.HasFlag(ExtractionTypes.Preferences)
-                ? RunExtractorsAsync(_preferenceExtractors, p => window.HasContext
+                ? RunExtractorsAsync(_preferenceExtractors, p => Uncontained(p, window.HasContext ? window : ExtractionWindow.ForTargets(messages), () => window.HasContext
                         ? p.ExtractWithContextAsync(window, cancellationToken)
-                        : p.ExtractAsync(messages, cancellationToken),
+                        : p.ExtractAsync(messages, cancellationToken), cancellationToken),
                     strategy, MergeStrategyFactory.CreatePreferenceStrategy, "preference",
                     MemoryItemKind.Preference, MemoryErrorCodes.PreferenceExtractionFailed, cancellationToken)
                 : EmptyRun<ExtractedPreference>();
             relRun = typesToExtract.HasFlag(ExtractionTypes.Relationships)
-                ? RunExtractorsAsync(_relationshipExtractors, r => window.HasContext
+                ? RunExtractorsAsync(_relationshipExtractors, r => Uncontained(r, window.HasContext ? window : ExtractionWindow.ForTargets(messages), () => window.HasContext
                         ? r.ExtractWithContextAsync(window, cancellationToken)
-                        : r.ExtractAsync(messages, cancellationToken),
+                        : r.ExtractAsync(messages, cancellationToken), cancellationToken),
                     strategy, MergeStrategyFactory.CreateRelationshipStrategy, "relationship",
                     MemoryItemKind.Relationship, MemoryErrorCodes.RelationshipExtractionFailed, cancellationToken)
                 : EmptyRun<ExtractedRelationship>();
@@ -284,6 +284,17 @@ internal sealed class ExtractionStage : IExtractionStage
         outcomes.AddRange(prefOutcomes);
         outcomes.AddRange(relOutcomes);
 
+        // TT-05/TT-06: an oversized or malformed fact, preference or relationship never reaches resolution or storage.
+        // The raw lists stay as the model returned them (the result reports them); everything after works on the valid ones.
+        var itemRules = _options.ItemValidation;
+        var validFacts = Validated(rawFacts, fact => ExtractedItemValidator.Fact(fact, itemRules), MemoryItemKind.Fact,
+            fact => $"{fact.Subject} {fact.Predicate} {fact.Object}", MemoryErrorCodes.FactValidationFailed, outcomes);
+        var validPreferences = Validated(rawPreferences, preference => ExtractedItemValidator.Preference(preference, itemRules),
+            MemoryItemKind.Preference, preference => preference.PreferenceText, MemoryErrorCodes.PreferenceValidationFailed, outcomes);
+        var validRelationships = Validated(rawRelationships, relationship => ExtractedItemValidator.Relationship(relationship, itemRules),
+            MemoryItemKind.Relationship, relationship => $"{relationship.SourceEntity}->{relationship.TargetEntity}",
+            MemoryErrorCodes.RelationshipValidationFailed, outcomes);
+
         // FailFast (#101): the four extractor categories above already ran concurrently to completion --
         // in-flight extractor tasks can't be pre-empted -- so "stop at the first failure" is honored at
         // the first point after that where sequential, stoppable work begins: here, and again inside the
@@ -296,7 +307,7 @@ internal sealed class ExtractionStage : IExtractionStage
 
         // Freeze relationship data and reject unsupported storage before identity candidate/model awaits.
         var identityRelationships = _identity?.Enabled == true
-            ? _identity.PrepareRelationshipObservations(rawRelationships
+            ? _identity.PrepareRelationshipObservations(validRelationships
                 .Where(relationship => !(relationship.Confidence < _options.MinConfidenceThreshold)).ToArray(),
                 sourceMessageIds, AgentMemory.Core.Services.SharedScopes.WriteOwner(scope))
             : Array.Empty<IdentityRelationshipObservation>();
@@ -324,11 +335,30 @@ internal sealed class ExtractionStage : IExtractionStage
         resolutionActivity?.SetTag("memory.extract.candidate_entities", rawEntities.Count);
         resolutionActivity?.SetTag("memory.extract.source_messages", sourceMessageIds.Count);
 
+        // LINK-FACT-ENDS (IdentityResolutionOptions.DecideStoredFactEnds, opt-in): a fact end naming one live stored entity
+        // the writer was not shown becomes a gated implied mention the reader decides; none when the option is off. The
+        // result's RawEntities stay what the extraction returned.
+        var toResolve = rawEntities;
+        if (_identity?.Enabled == true && messages.Count == 1 && messages[0].Content is { Length: > 0 } turnText)
+        {
+            var factEnds = await _identity.StoredFactEndsAsync(validFacts, rawEntities, turnText, scope, cancellationToken).ConfigureAwait(false);
+            if (factEnds.Count > 0) toResolve = [.. rawEntities, .. factEnds];
+        }
+
+        // R9-RECORD (LlmExtractionOptions.MemoryWriterUnresolvedMentions, opt-in): the names the writer listed, for identity's
+        // unresolved-mention records; null when the writer listed none, which leaves everything below as it was. The names
+        // stand in the turn's one user message, the writer's last message.
+        var listedMentions = (written?.Result ?? preExtracted)?.ListedMentions is { } listed && _identity?.Enabled == true &&
+            messages.Where(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase)).ToList() is [{ Content.Length: > 0 } said] &&
+            AgentMemory.Core.Services.SharedScopes.WriteOwner(scope) is not null && _identity.KeepsUnresolvedMentions
+            ? (Listed: listed, Said: said) : ((IReadOnlyList<ListedMention> Listed, Message Said)?)null;
+        var refusedReferences = listedMentions is null ? null : new List<IdentityIngestion.RefusedReference>();
+        var keptReferences = listedMentions is null ? null : new HashSet<string>(StringComparer.Ordinal);
         var identityPlans = new List<IdentityDecisionWrite>();
         var identityBudget = _identity?.Enabled == true ? _identity.CreateAdjudicationBudget() : null;
         var identityOccurrences = new Dictionary<string, int>(StringComparer.Ordinal);
         var resolvedEntityMap = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
-        foreach (var extracted in rawEntities)
+        foreach (var extracted in toResolve)
         {
             // Confidence-threshold filtering is routine, expected pipeline behavior, not a failure or a
             // meaningful skip -- deliberately NOT recorded as an outcome (#101 acceptance: "important
@@ -367,11 +397,29 @@ internal sealed class ExtractionStage : IExtractionStage
                     if (identityPlans.Count >= _identity.MaxMentions)
                         throw new InvalidOperationException("Identity ingestion exceeds MaxMentionsPerIngestion.");
                     var plan = await _identity.PlanAsync(extracted, window, scope, cancellationToken, identityBudget).ConfigureAwait(false);
+                    // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
+                    // mention of its own: no decision and no proposal, and the turn's facts stay as they were.
+                    if (extracted.Reference is { Implied: true } && plan.Decision.Status != IdentityDecisionKind.Confirmed)
+                    {
+                        // ER-YARD-TRACE: counted, so the implied references identity refused leave a number in the run's trace.
+                        SpanCounts.Add(resolutionActivity, "identity.implied_reference_refused");
+                        // LINK-SLICE: and why, by the last check's code (gated_different, gated_not_candidate,
+                        // writer_reference_ambiguous, ...): a dropped reference leaves no decision to read it from.
+                        var why = plan.Decision.Diagnostics.LastOrDefault(code => code.StartsWith("gated_", StringComparison.Ordinal) ||
+                            code.StartsWith("writer_reference_", StringComparison.Ordinal) && code != "writer_reference_implied" &&
+                            code != "writer_reference_full_name");
+                        if (why is not null)
+                            SpanCounts.Add(resolutionActivity, "identity.refused." + why);
+                        // R9-RECORD: kept, with its code, only for its unresolved-mention record; nothing else reads it.
+                        refusedReferences?.Add(new(extracted, why ?? plan.Decision.Diagnostics.LastOrDefault() ?? "implied_refused"));
+                        continue;
+                    }
                     var baseKey = plan.Decision.ObservationKey;
                     var occurrence = identityOccurrences.GetValueOrDefault(baseKey);
                     identityOccurrences[baseKey] = occurrence + 1;
                     if (occurrence > 0) plan = IdentityIngestion.WithOccurrence(plan, occurrence);
                     identityPlans.Add(plan);
+                    if (extracted.Reference is { } kept) keptReferences?.Add(kept.EntityId);
                     continue;
                 }
                 var deferPersistence = failFast || _options.UseCoalescedPersistenceTransactions;
@@ -415,8 +463,26 @@ internal sealed class ExtractionStage : IExtractionStage
                 if (group.Count() == 1)
                     resolvedEntityMap.Add(group.Single().Decision.Observation.Name, group.Single().Decision.Observation);
 
+        // R9-RECORD: the turn's unresolved-mention records, once every decision is planned; they change none of them. A failed
+        // read loses the records only, never the turn.
+        IReadOnlyList<UnresolvedMention> unresolvedMentions = [];
+        if (listedMentions is { } turn)
+        {
+            try
+            {
+                unresolvedMentions = await _identity!.UnresolvedAsync(refusedReferences!, turn.Listed, identityPlans, keptReferences!,
+                    turn.Said, scope, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Unresolved-mention records could not be read; the turn is written without them.");
+                SpanCounts.Add(resolutionActivity, "identity.unresolved_mention.failed");
+            }
+        }
+
         // 3. Confidence-filter facts.
-        var filteredFacts = rawFacts
+        var filteredFacts = validFacts
             .Where(f =>
             {
                 if (f.Confidence >= _options.MinConfidenceThreshold) return true;
@@ -428,7 +494,7 @@ internal sealed class ExtractionStage : IExtractionStage
             .ToList();
 
         // 4. Confidence-filter preferences.
-        var filteredPrefs = rawPreferences
+        var filteredPrefs = validPreferences
             .Where(p =>
             {
                 if (p.Confidence >= _options.MinConfidenceThreshold) return true;
@@ -443,7 +509,7 @@ internal sealed class ExtractionStage : IExtractionStage
         var filteredRels = _identity?.Enabled == true
             ? identityRelationships.Select(observation => observation.Observation).ToList()
             : new List<ExtractedRelationship>();
-        foreach (var extracted in _identity?.Enabled == true ? Array.Empty<ExtractedRelationship>() : rawRelationships)
+        foreach (var extracted in _identity?.Enabled == true ? Array.Empty<ExtractedRelationship>() : validRelationships)
         {
             if (extracted.Confidence < _options.MinConfidenceThreshold)
             {
@@ -517,6 +583,7 @@ internal sealed class ExtractionStage : IExtractionStage
             IdentityRelationships = _identity?.Enabled == true
                 ? IdentityIngestion.WithRelationshipEndpoints(identityRelationships, identityPlans) : [],
             IdentityIncludeSharedSources = _identity?.Enabled == true && scope?.IncludeShared == true,
+            UnresolvedMentions = unresolvedMentions,
             FilteredFacts = filteredFacts.AsReadOnly(),
             FilteredPreferences = filteredPrefs.AsReadOnly(),
             FilteredRelationships = filteredRels.AsReadOnly(),
@@ -541,6 +608,51 @@ internal sealed class ExtractionStage : IExtractionStage
     }
 
     // ── Multi-extractor runner (ported from MultiExtractorPipeline) ──
+
+    /// <summary>
+    /// TT-05/TT-06: the items that pass <paramref name="check"/>; each that does not is skipped with a Validation outcome
+    /// (its source key shortened, since an oversized field is the usual reason).
+    /// </summary>
+    private IReadOnlyList<T> Validated<T>(IReadOnlyList<T> items, Func<T, string?> check, MemoryItemKind kind,
+        Func<T, string?> sourceKey, string errorCode, List<IngestionItemOutcome> outcomes)
+    {
+        List<T>? kept = null;
+        for (var i = 0; i < items.Count; i++)
+        {
+            var reason = check(items[i]);
+            if (reason is null)
+            {
+                kept?.Add(items[i]);
+                continue;
+            }
+            kept ??= [.. items.Take(i)];
+            var key = sourceKey(items[i]) ?? string.Empty;
+            if (key.Length > MaxValidationSourceKeyLength) key = key[..MaxValidationSourceKeyLength] + "…";
+            _logger.LogWarning("Skipping extracted {Kind} '{Key}' — {Reason}", kind, key, reason);
+            outcomes.Add(new IngestionItemOutcome
+            {
+                Kind = kind,
+                Stage = IngestionStage.Validation,
+                Status = IngestionItemStatus.Skipped,
+                SourceKey = key,
+                ErrorCode = errorCode,
+                ErrorMessage = reason,
+            });
+        }
+        return kept is null ? items : kept.AsReadOnly();
+    }
+
+    /// <summary>How much of a skipped item's text its Validation outcome carries.</summary>
+    private const int MaxValidationSourceKeyLength = 120;
+
+    /// <summary>
+    /// RVW-REST-WRITER (writer-2): an extractor built on <see cref="ExtractorBase{T}"/> is run without its own containment, so
+    /// a failure reaches <see cref="ExtractSafeAsync"/> (a Failed outcome; FailFast stops) instead of reading as an empty
+    /// success. Any other extractor runs as it always did.
+    /// </summary>
+    private static Task<IReadOnlyList<T>> Uncontained<T>(object extractor, ExtractionWindow window, Func<Task<IReadOnlyList<T>>> otherwise,
+        CancellationToken cancellationToken) =>
+        extractor is ExtractorBase<T> based ? based.ExtractUncontainedAsync(window, cancellationToken) : otherwise();
 
     private static Task<(IReadOnlyList<T> Items, IReadOnlyList<IngestionItemOutcome> Outcomes)> EmptyRun<T>() where T : class =>
         Task.FromResult<(IReadOnlyList<T>, IReadOnlyList<IngestionItemOutcome>)>(

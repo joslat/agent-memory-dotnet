@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Exceptions;
+using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using Microsoft.Extensions.AI;
@@ -49,8 +50,13 @@ internal static class MemoryWriterContract
     /// Problems reported as they are, never sent for a correction: an operation past the limit, an empty connection end (only
     /// a new name could fix it), and a person reference the conversation's relation words refuse (nothing is left to decide).
     /// </summary>
+    /// <summary>ER-YARD-TRACE: the store-aware writer's span, on which the contract's silent removals are counted.</summary>
+    internal const string WriterSpan = "memory.write.store_aware";
+
     internal static bool ReportedOnly(MemoryWriterOps.DropReason reason) => reason is MemoryWriterOps.DropReason.OverLimit
-        or MemoryWriterOps.DropReason.ConnectionEndEmpty or MemoryWriterOps.DropReason.ReferenceRelationConflict;
+        or MemoryWriterOps.DropReason.ConnectionEndEmpty or MemoryWriterOps.DropReason.ReferenceRelationConflict
+        // writer-4: only a rewrite could fix it, and a correction is accepted for the same text: reported at once.
+        or MemoryWriterOps.DropReason.RelationshipFormatInvalid;
 
     /// <summary>The stored types a writer's ref can confirm (IdentityResolutionOptions' conversational set, events aside).</summary>
     private static readonly HashSet<string> RefConfirmable = new(["PERSON", "ORGANIZATION"], StringComparer.Ordinal);
@@ -89,7 +95,7 @@ internal static class MemoryWriterContract
     /// operation stays, without its reference) and returned as issues, as are drops and missing event observations.
     /// </summary>
     internal static IReadOnlyList<Issue> Check(List<MemoryWriterOps.Op> ops, IReadOnlyList<MemoryWriterOps.DroppedOp> dropped,
-        IReadOnlyList<MemoryWriterOps.Stored> stored, string? owner, Persons? persons = null)
+        IReadOnlyList<MemoryWriterOps.Stored> stored, string? owner, Persons? persons = null, string? message = null)
     {
         var issues = new List<Issue>();
         // The paid check of 24 Nov (ihc1-v1-glm-2 and 3, statement 50): a rename answered as an entity "replace" whose text
@@ -130,9 +136,11 @@ internal static class MemoryWriterContract
             if (ops[i].Ref is null) continue;
             // A reference only means something on an entity add; elsewhere it is unused and silently dropped.
             if (ops[i].Kind != "entity" || ops[i].Action != "add") { ops[i] = ops[i] with { Ref = null }; continue; }
-            var (reason, problem) = ReferenceProblem(ops[i], byLabel);
+            var (reason, problem) = ReferenceProblem(ops[i], byLabel, message);
             if (reason is null) continue;
-            var kept = ops[i] with { Ref = null };
+            // ER-REFUSE-TO-ASK: a reference turned away only because the text does not use the stored name keeps its label as
+            // an offer to identity, which may ask the adjudicator about that entity; never kept as the reference itself.
+            var kept = ops[i] with { Ref = null, OfferedRef = reason == MemoryWriterOps.DropReason.ReferenceNameMismatch ? ops[i].Ref : null };
             issues.Add(new(reason.Value, ops[i].Index, ops[i].Kind, ops[i].Text, problem!) { Kept = kept });
             ops[i] = kept;
         }
@@ -140,7 +148,8 @@ internal static class MemoryWriterContract
         // is (below). A writer's reference confirms only a person, an organisation or an event, so the re-mention would stay
         // a pending observation, another identity of it (the sixth paid check, cover6-1 statement 40: "Atlas (OBJECT)" with
         // "ref": "E1"). Its facts already carry the stored name. A valid ref here names the stored entity's exact name.
-        ops.RemoveAll(op => RefersToStoredThing(op, byLabel));
+        // ER-YARD-TRACE: counted, so the lines this removes leave a number in the run's trace.
+        SpanCounts.AddToCurrent(WriterSpan, "memory.write.removed.stored_thing_ref", ops.RemoveAll(op => RefersToStoredThing(op, byLabel)));
         // IDENTITY-PERSON-REF-GUARD: a person reference the conversation's own relation words contradict is refused before
         // anything is stored, and the facts it carried keep the message's name. The third paid check, cover3-2 statement 13:
         // "My niece Valentina started school this year, she is six." was referred to the stored designer Valentina Ríos and
@@ -311,7 +320,8 @@ internal static class MemoryWriterContract
     /// unfixed becomes a visible rejection; a reference problem leaves its entity kept without the reference.
     /// </summary>
     internal static (List<MemoryWriterOps.Op> Ops, List<Issue> Unfixed) Merge(List<MemoryWriterOps.Op> ops, IReadOnlyList<Issue> issues,
-        IReadOnlyList<MemoryWriterOps.Op> corrected, IReadOnlyList<MemoryWriterOps.Stored> stored, int maxOperations)
+        IReadOnlyList<MemoryWriterOps.Op> corrected, IReadOnlyList<MemoryWriterOps.Stored> stored, int maxOperations,
+        string? message = null)
     {
         var byLabel = stored.ToDictionary(item => item.Label, StringComparer.OrdinalIgnoreCase);
         var result = new List<MemoryWriterOps.Op>(ops);
@@ -340,14 +350,17 @@ internal static class MemoryWriterContract
                 used.Add(fix);
                 continue;
             }
-            if (fix is not null && fix.Ref is not null && ReferenceProblem(fix, byLabel).Reason is not null) fix = fix with { Ref = null };
+            // ER-REFUSE-TO-ASK: a correction whose reference still does not use the stored name keeps it as an offer only.
+            if (fix is not null && fix.Ref is not null && ReferenceProblem(fix, byLabel, message).Reason is { } refused)
+                fix = fix with { Ref = null, OfferedRef = refused == MemoryWriterOps.DropReason.ReferenceNameMismatch ? fix.Ref : null };
             // IDENTITY-THING-REF-LEFT-OUT holds for a correction too (the paid check of 24 Nov, ihc1-v1-glm-1 statement 54:
             // a malformed "Luna (OBJECT) (also called: Luna) (OBJECT)" fixed as "Luna (OBJECT)" with "ref": "E1" was stored,
             // and the re-mention stayed pending as another identity of the stored thing).
             if (fix is not null && RefersToStoredThing(fix, byLabel))
             {
                 used.Add(fix);
-                if (issue.Kept is not null) result.Remove(issue.Kept);
+                if (issue.Kept is not null && result.Remove(issue.Kept))
+                    SpanCounts.AddToCurrent(WriterSpan, "memory.write.removed.stored_thing_ref");
                 continue;
             }
             // A place or a thing said again under exactly its stored name, with no name that tells it apart, is left out: its
@@ -356,7 +369,7 @@ internal static class MemoryWriterContract
             if (issue.RepeatedName is { } again && !issue.Confirmable && (fix is null || Canonical(EntityName(fix.Text)) == Canonical(again)))
             {
                 if (fix is not null) used.Add(fix);
-                result.Remove(issue.Kept!);
+                if (result.Remove(issue.Kept!)) SpanCounts.AddToCurrent(WriterSpan, "memory.write.removed.stored_thing_name");
                 continue;
             }
             // A repeated name is resolved by a ref, or by a name that tells the thing apart (Fixes checks it holds the old one).
@@ -381,7 +394,12 @@ internal static class MemoryWriterContract
                 if (at >= 0) result[at] = fix with { Index = issue.Kept.Index };
                 continue;
             }
-            if (result.Count >= cap || result.Any(op => SameOperation(op, fix))) { unfixed.Add(issue); continue; }
+            if (result.Count >= cap || result.Any(op => SameOperation(op, fix)))
+            {
+                if (result.Count >= cap) SpanCounts.AddToCurrent(WriterSpan, "memory.write.unfixed_over_cap");
+                unfixed.Add(issue);
+                continue;
+            }
             result.Add(fix with { Index = nextIndex++ });
         }
         return (result, unfixed);
@@ -420,8 +438,17 @@ internal static class MemoryWriterContract
             ? new() { EntityId = item.Id, Quote = message[start..end] }
             : null;
 
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: the entity a reference turned away for its name named (<see cref="MemoryWriterOps.Op.OfferedRef"/>), as
+    /// an offered reference, under the checks <see cref="Reference"/> makes; null otherwise.
+    /// </summary>
+    internal static ExtractedEntityReference? Offered(MemoryWriterOps.Op op, IReadOnlyDictionary<string, MemoryWriterOps.Stored> byLabel, string message) =>
+        op.OfferedRef is { } label && Reference(op with { Ref = label, OfferedRef = null }, byLabel, message) is { } reference
+            ? reference with { Offered = true }
+            : null;
+
     private static (MemoryWriterOps.DropReason? Reason, string? Problem) ReferenceProblem(MemoryWriterOps.Op op,
-        IReadOnlyDictionary<string, MemoryWriterOps.Stored> byLabel)
+        IReadOnlyDictionary<string, MemoryWriterOps.Stored> byLabel, string? message = null)
     {
         if (op.Kind != "entity" || op.Action != "add")
             return (MemoryWriterOps.DropReason.ReferenceInvalid, "\"ref\" belongs only on an entity add");
@@ -430,7 +457,7 @@ internal static class MemoryWriterContract
         if (op.QuoteStart is null)
             return (MemoryWriterOps.DropReason.ReferenceWithoutQuote, "a \"ref\" needs a quote of the last message's words that refer to the stored entity");
         var stored = EntityName(item.Text);
-        if (Canonical(EntityName(op.Text)) != Canonical(stored) && AlsoCalled(op, item) is null)
+        if (Canonical(EntityName(op.Text)) != Canonical(stored) && AlsoCalled(op, item, message) is null)
             return (MemoryWriterOps.DropReason.ReferenceNameMismatch, $"\"ref\" {op.Ref} is \"{stored}\"; with a ref, the text must use that exact stored name");
         return (null, null);
     }
@@ -443,9 +470,9 @@ internal static class MemoryWriterContract
     /// mention keeps the stored name, which tells namesakes apart, and the short form becomes its alias. Only people: an
     /// organisation, place, thing or event keeps the exact stored-name rule (ILC-10).
     /// </summary>
-    internal static string? AlsoCalled(MemoryWriterOps.Op op, MemoryWriterOps.Stored item)
+    internal static string? AlsoCalled(MemoryWriterOps.Op op, MemoryWriterOps.Stored item, string? message = null)
     {
-        if (Renamed(op, item) is { } renamed) return renamed;
+        if (Renamed(op, item, message) is { } renamed) return renamed;
         if (op.Kind != "entity" || op.Action != "add" || item.Letter != 'E' || op.Quote is not { } quote ||
             EntityText.Match(op.Text) is not { Success: true } said ||
             !string.Equals(said.Groups["t"].Value.Trim(), "PERSON", StringComparison.OrdinalIgnoreCase) || StoredType(item.Text) != "PERSON")
@@ -470,7 +497,24 @@ internal static class MemoryWriterContract
     /// </summary>
     /// <summary>Words that say a name is corrected or changed: "it's Okafor, not Okoro", "renamed it MedPath", "has a new name".</summary>
     private static readonly Regex RenameCue = new(
-        @"\b(?:not|renamed|rebranded|new\s+name|now\s+called|now\s+named|is\s+now|(?:is|are|was|were)\s+(?:now\s+)?(?:called|named)|spell(?:ed|ing|t)?|misspel\w*|actually|correction)\b",
+        @"\b(?:not|renamed|rebranded|new\s+name|now\s+called|now\s+named|is\s+now|(?:is|are|was|were)\s+(?:now\s+)?(?:called|named)|spell(?:ed|ing|t)?|misspel\w*|actually|correction"
+        // ER-RENAME-CUE: a future or explicit naming, a marriage, a reopening under a new name.
+        + @"|will\s+be\s+(?:called|named|known\s+as)|(?:going|about)\s+to\s+be\s+(?:called|named)|married|maiden\s+name|(?:re)?opens?\s+as|relaunch\w*\s+as)\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>ER-RENAME-CUE: the namings that say a new name on their own, without the old name beside it.</summary>
+    private static readonly Regex ExplicitRename = new(
+        @"\b(?:renamed|rebranded|new\s+name|will\s+be\s+(?:called|named|known\s+as)|(?:going|about)\s+to\s+be\s+(?:called|named))\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// ER-RENAME-CUE, second design: the cues that say a rename wherever they stand in the turn. The weak ones of
+    /// <see cref="RenameCue"/> ("not", "actually", "spelling", "correction") count only in the reference's own quote.
+    /// </summary>
+    private static readonly Regex StrongRenameCue = new(
+        @"\b(?:renamed|rebranded|new\s+name|now\s+called|now\s+named|(?:is|are|was|were)\s+now\s+(?:called|named)" +
+        @"|will\s+be\s+(?:called|named|known\s+as)|(?:going|about)\s+to\s+be\s+(?:called|named)|married|maiden\s+name" +
+        @"|(?:re)?opens?\s+as|relaunch\w*\s+as)\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -480,7 +524,7 @@ internal static class MemoryWriterContract
     /// the stored one and a correction or a rename, for the kinds a reference may confirm (a person, an organisation, an
     /// event); a place or a thing keeps the exact-name rule. Null otherwise.
     /// </summary>
-    private static string? Renamed(MemoryWriterOps.Op op, MemoryWriterOps.Stored item)
+    private static string? Renamed(MemoryWriterOps.Op op, MemoryWriterOps.Stored item, string? message = null)
     {
         if (op.Kind != "entity" || op.Action != "add" || item.Letter != 'E' || op.Quote is not { } quote ||
             EntityText.Match(op.Text) is not { Success: true } said) return null;
@@ -488,10 +532,26 @@ internal static class MemoryWriterContract
         if (type != StoredType(item.Text) || type is not ("PERSON" or "ORGANIZATION" or "EVENT")) return null;
         var name = said.Groups["n"].Value.Trim();
         var stored = EntityName(item.Text);
-        if (Canonical(name) == Canonical(stored) || !RenameCue.IsMatch(quote) || !Says(quote, name)) return null;
+        if (Canonical(name) == Canonical(stored) || !Says(quote, name)) return null;
         var newWords = NameWord.Matches(name).Select(m => Canonical(m.Value)).ToHashSet(StringComparer.Ordinal);
-        return NameWord.Matches(stored).Select(m => m.Value)
-            .Any(word => word.Length >= 3 && !newWords.Contains(Canonical(word)) && Says(quote, word)) ? name : null;
+        // ER-RENAME-CUE, third design (who's-who v4, statement 86): the engineer was shown as "Esi Quarcoo (PERSON), also
+        // called Esi Quaye", and the turn said "Quaye". A word of a shown other name is a word of the old name too.
+        var oldNames = OtherNames(item).Prepend(stored).ToList();
+        bool SaysOldWord(string text) => oldNames.SelectMany(old => NameWord.Matches(old).Select(m => m.Value))
+            .Any(word => word.Length >= 3 && !newWords.Contains(Canonical(word)) && Says(text, word));
+        if (RenameCue.IsMatch(quote) && SaysOldWord(quote)) return name;
+        // ER-RENAME-CUE (who's-who v4, both runs of the standing build): "Our practice will be called Studio Lamptey from
+        // January" names the firm by a role, not by its old name, and the rename the writer proposed was refused. An
+        // organisation or an event renamed by an explicit naming may be named so, when the new name keeps a word of the old
+        // one. A person still needs a word of the old name said: "our new intern is called Ana Vidal" renames no Ana Ruiz.
+        if (type is "ORGANIZATION" or "EVENT" && ExplicitRename.IsMatch(quote) &&
+            NameWord.Matches(stored).Select(m => Canonical(m.Value)).Any(word => word.Length >= 3 && newWords.Contains(word)))
+            return name;
+        // ER-RENAME-CUE, second design (who's-who v4, statement 86, 15 of 16 runs): "Esi Quaye got married on Saturday, so her
+        // emails are signed Esi Arthur now". The reference quoted only "her emails are signed Esi Arthur now"; the cue and the
+        // stored name were in the half quoted for a fact. A strong cue and a word of the stored name anywhere in the turn
+        // say the rename too; the new name must still be in the reference's own quote.
+        return message is not null && StrongRenameCue.IsMatch(message) && SaysOldWord(message) ? name : null;
 
         static bool Says(string text, string words) => Regex.IsMatch(text,
             $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(words)}(?![\p{{L}}\p{{M}}])",
@@ -709,6 +769,10 @@ internal static class MemoryWriterContract
         }
         if (issue.Kept is { } kept)
             return op.Kind == "entity" && op.Action == "add" && Canonical(EntityName(op.Text)) == Canonical(EntityName(kept.Text));
+        // RVW-REST-WRITER (the review's writer-3): a quote that is not in the message is fixed only by a quote that is (the
+        // correction is located before this merge). The same operation resent with an empty quote, or none, is not a fix.
+        if (issue.Reason is MemoryWriterOps.DropReason.QuoteNotFound or MemoryWriterOps.DropReason.QuoteMissing)
+            return issue.Text is { Length: > 0 } quoted && Canonical(op.Text) == Canonical(quoted) && op.QuoteStart is not null;
         return issue.Text is { Length: > 0 } text && Canonical(op.Text) == Canonical(text);
     }
 
@@ -721,9 +785,11 @@ internal static class MemoryWriterContract
         MemoryWriterOps.DropReason.MissingText => "an add, replace or correct needs \"text\"",
         MemoryWriterOps.DropReason.MissingId => "a confirm needs the \"id\" of the stored memory it confirms",
         MemoryWriterOps.DropReason.QuoteNotFound => "its quote is not exact, contiguous words of the last message",
+        MemoryWriterOps.DropReason.QuoteMissing => "it has no quote: give the exact, contiguous words of the last message it comes from",
         MemoryWriterOps.DropReason.NotAnObject => "each operation must be a JSON object",
         MemoryWriterOps.DropReason.OverLimit => "it was beyond the most operations one answer may hold",
         MemoryWriterOps.DropReason.ConnectionEndEmpty => "a connection joins two names: each end must hold a name",
+        MemoryWriterOps.DropReason.RelationshipFormatInvalid => "a connection is written \"A -[RELATION]-> B\" (or, as a fact, \"subject | predicate | object\")",
         _ => reason.ToString(),
     };
 

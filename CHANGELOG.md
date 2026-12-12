@@ -6,6 +6,741 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A local reranker for recall's facts** (AREAS-P3-RERANK, opt-in: `RecallOptions.FactRerankPool`). With an
+  `IPassageRelevanceScorer` registered and the pool set above `MaxFacts`, the fact search fetches that many candidates
+  and a cross-encoder keeps `MaxFacts` of them, best first; `RecallOptions.DefaultFactRerankPool` (50) is the measured
+  pool. The optional package `AgentMemory.Reranking.Onnx` (`AddOnnxPassageRelevanceScorer`) runs a model exported to
+  ONNX (measured: `hindsight-ai/hs-rerank-1`, MIT) with its own Hugging Face tokenizer on the CPU: a median 144 ms for
+  50 facts after a one-time load; it retries a failed load after a minute, refuses a tokenizer pair template it would
+  read wrongly, and can be stopped by recall's latency budget. A pool set with no scorer logs one warning. Measured on a
+  fresh sealed set (84 questions, the answer judge on): 7 more needed facts reached (126 to 133 of 158) and 7 more
+  namesake facts shown, questions passed 48 to 47, so it stays opt-in and unclaimed; the package is held from release.
+  Without a scorer, or unset, recall is unchanged.
+- **The answer judge reads preference lines** (AREAS-P2-JUDGE-PREFS: `RecallOptions.NamesakeLineJudgePreferences`, on
+  by default, acting only with `NamesakeLineJudge` on). The recalled preferences that say a name in play are judged with
+  the other lines, in the same call; on the fresh sealed set it changed nothing and lost no needed fact. Set it to
+  `false` for the judge's earlier request.
+- **Questions with a date are judged and reranked too.** A question that names a past instant is recalled as of that
+  date (`MemoryOptions.ResolveTemporalQueries`); that path now runs `NamesakeLineJudge` and `FactRerankPool` like the
+  live one. Before, those questions were never judged. The as-of divergence guard's list shrinks accordingly.
+- **Facts can be filed under the names they say** (AREAS-P1-FILE, opt-in, store only:
+  `IdentityResolutionOptions.FileFactsByNameWord`). Each fact is also filed under the turn's identity decision whose
+  name it says (`IdentityNameFiling`, `IIdentityDecisionRepository.SaveNameFilingsAsync`), apart from the bindings;
+  nothing reads filings yet and the owner export does not carry them. Measured: facts placed 59% to 75%, and on the
+  fresh sealed set facts organized under the right identity +7.6 points.
+- **The judge's drop also clears the ranked lists**, so a recall's explanation names only what its prompt holds.
+- **Two large-owner integration tests are deterministic**: they check that the people reads never scan identity
+  records and stay under 40 database hits a person, instead of an absolute bound that the store's background index
+  samples could move.
+
+- **Exact vector scores** (R9-EXACT-VECTOR-SCORES, opt-in: `Neo4jOptions.ExactVectorScores`). A vector index on Neo4j
+  5.23 and later quantizes its vectors by default, so the score it returns is approximate. Measured on neo4j:5.26 with
+  2,000 random vectors: up to 0.011 off the exact cosine, and on the 4-wide test index 0.0012. The score can also differ
+  between two builds of the same index, so two near-equal memories swapped places from one run to the next. In wave 59's
+  M3, that stopped a recorded v6 run from replaying at request 1,438. On, the live vector searches of facts, entities and
+  preferences, and identity's candidate search, score the index's candidates again with `vector.similarity.cosine` (as
+  the owner-first scan already does): one added `WITH` line, before any filter reads the score. The index still picks the
+  candidates. Off, every query is byte-for-byte unchanged (the Cypher snapshot pins it). The scenario tool takes
+  `--exact-vector-scores`. Tests: `ExactVectorScoresQueryTests` (the query text) and `ExactVectorScoresIntegrationTests`
+  (every returned score equals the exact cosine on a real index; with the switch off, all four fail).
+  Also on: whether a small owner's facts are scanned or searched through the index (`OwnerFirstVectorThreshold`)
+  follows a fresh count at each search, not the count cached for 30 seconds. A replay that ran faster than its recording
+  kept the cached count past the threshold, scanned 19 searches longer, and diverged at request 2,847 of 3,412.
+
+- **Identity keeps a record of the mentions it did not place** (R9-RECORD option 1, opt-in:
+  `LlmExtractionOptions.MemoryWriterUnresolvedMentions`; event-identity mode, identity on, owned writes). A mention
+  identity refused, or a name the writer was silent about, left no trace, so nothing later could join it to the person
+  it meant. On, two inputs become `:UnresolvedMention` records: each implied reference identity refuses (with the entity
+  it pointed at and the refusing check's code) and a free scan of the turn's last message (its capitalised runs and the
+  shown stored names it says whole, the owner's name left out). A mention is recorded only when it is said whole, fits
+  live stored entities of the owner (new `IEntityRepository.FindFittingAsync`: the pointer, the exact name, an alias, a
+  shared name word, a person's name a short form starts; at most five kept, best first, ties by content) and no decision
+  of the turn covers it; one record per message and words, at most eight a turn, each linked from the turn's facts that
+  name it (`HAS_UNRESOLVED_MENTION`). New records `ListedMention` (`UnifiedExtractionResult.ListedMentions`, null when
+  off) and `UnresolvedMention` (`IIdentityDecisionRepository.SaveUnresolvedMentionsAsync`). **It makes no model call**
+  and changes no request, decision, entity, binding, alias or recall; off, nothing is read or written. The records go with
+  the owner's export and import (candidates not imported or shared here are left off), owner erase and message delete.
+  The identity-evidence extension goes to version 6: migration `0006_unresolved_mentions` adds the `unresolved_mention_id`
+  constraint and the `unresolved_mention_owner` index. The scenario tool's `--memory-writer-unresolved-mentions`; the
+  identity kinds score then prints `records N; labelled L; usable U (rank 1 R1); covered C; by origin`, where
+  `usable_records` (U) counts the records whose real thing's home identity (the identity labelled with it in the most
+  statements) already held it before the record's statement and is among its candidates: the joins a later step could
+  make. The records are kept apart from the scored mentions, so the yardstick does not move.
+
+- **Recall resolves a contested name by the question's own words** (R9-QUESTION-RESOLVE, opt-in:
+  `RecallOptions.ResolveContestedNames`). Person details named someone only by a name one person holds, so "my sister
+  Ana" with two Anas, an undecided pair or "Auntie Ana" resolved nobody and recall fell back to similar text, the
+  namesake case; in the v9 runs 25 of 75 failed answers asked about such a name. On, the holders are read (one bounded read,
+  `ILongTermMemoryService.GetPersonHoldersAsync`, new record `PersonHolder`) and the name is resolved when a title is one
+  holder's other name or the question's relation fits what exactly one confirmed holder, or one undecided pair, is known
+  as; the chosen person's facts are added after today's under their own allowance, and with the answer judge on the judge
+  is told who is meant ("asked") and each line is marked "the one asked" or "a different person". No elimination and no
+  guess: anything else leaves the name unresolved, and a failed read leaves recall as without the option. Codes
+  `question_resolved_by_alias`, `_by_relation`, `question_unresolved_*` on the recall span. The design's recent-turns leg
+  is not built. Scenario flag `--recall-resolve-contested`.
+- **Scenario tool: ask a finished store again under every recall variant** (R9-ASK-ONLY, `--ask-variants`). Each identity
+  arm's store is asked every question again under all off (the answer judge on), every subset of the wave-59 recall
+  switches once, and all off, each alone and all a second time, through the prompt path; each prompt is scored as the
+  run's own are (no answer calls) and written to the report as `variants`.
+
+- **The answer judge sees identity's records** (R9-JUDGE-IDENTITY, opt-in: `RecallOptions.NamesakeLineJudgeIdentity`,
+  with `NamesakeLineJudge`). The judge read text only, though in the v9 runs 40% of the namesake facts it left in sat on
+  lines identity had already placed. On, each judged fact (and turn) identity has placed carries "about" (who, and what
+  that one is known as) and "undecided" (whom identity has not yet told apart from them), and the judge's instructions
+  say what those mean and that they can be wrong. `RecalledItemEntity.UndecidedWith` is read from open decisions, either
+  way round, until the decision is closed. A failed read leaves the judge asking as without the option. The scenario
+  tool's `--recall-line-judge-identity`.
+
+- **Recall finds a placed fact's connections by identity** (R9-REL-BY-ID, opt-in:
+  `RecallOptions.RelationshipsByBoundIdentity`). The connections recall adds for what the recalled facts name were found
+  by name, so "Ana Ruiz works at Atlas" brought the connections of every Ana. On, a recalled fact identity has placed
+  brings its entity's connections by id and its names are not looked up; a fact placed nowhere is looked up by name as
+  before, and a failed read finds every name as without the option. The scenario tool's `--recall-relationships-by-id`.
+
+- **The answer judge can read recalled turns** (R9-JUDGE-TURNS, opt-in: `RecallOptions.NamesakeLineJudgeTurns`, with
+  `NamesakeLineJudge`). The judge was shown the recalled entities, facts, connections and profile lines but not the
+  recalled conversation turns, and in the v9 runs 28% of the namesake facts it left in reached the answer on turns and
+  other lines it never saw. On, each recalled turn that says a name in play is shown as the sentences that say it (at most
+  12 turns, beside the 40 lines), and a turn listed as about a different one leaves the context. Off (default), the judge
+  asks exactly what it asked before. The scenario tool's `--recall-line-judge-turns` turns it on. The plan's other half,
+  running the judge before the context budget, is not built: no budget is set by default or in the measured runs, so it
+  could change nothing they show.
+
+- **One order for memories that tie** (R9-DETERMINISTIC-ORDER). Memories written in one turn share one creation time,
+  and the reads that show stored memories to the memory writer, to identity's judge and to recall broke that tie by the
+  memory's id, which each run makes up. Two runs given the same model replies then showed the model the same memories in
+  another order (E1 and E2 swapped), and a recorded run could not be replayed past its first turns. Ties are now broken by
+  what a memory says: a fact's subject, predicate and object; a preference's text; an entity's name, type and creation
+  time; a connection's two names and kind; a message's time. The id decides only between two that say the same. The writer
+  orders memories equally close in meaning by kind and text, recall's connections of a person by what the facts say, and
+  the date grounding keeps the retrieval rank of facts of one date instead of reordering them by id. Paging and export
+  reads keep their id order, which they need as a unique key. The identity candidates' fused ranking breaks equal ranks by
+  the order the searches found them; event details and the working-memory block order their ties by content too. Not behind a switch: which of two tied memories came first
+  was chance before, and is now the same in every run.
+
+- **Scenario tool: replay a stored run's recorded model replies** (R9-REPLAY). `--replay-from <run dir>[;<run dir>...]`
+  serves the replies those runs recorded (their `inference-http.jsonl`) for byte-identical requests, before the pace and
+  the cost reservation, so a run can be repeated without paying for what was already asked. `--replay-misses fail` (the
+  default) is a dry replay: the clients have no route to the provider and a request with no recorded reply is refused;
+  `live` sends only the misses, metered and paced. The build must match the recording's (the launchers build from a
+  `git archive` with `core.autocrlf=false`, or prompts differ by their line endings). Identity validation only.
+- **Scenario tool: the identity profiles by name** (R9-PROFILE-COVERAGE). `--identity-profile coverage|strict` sets the
+  measured profile's switches in one flag (Coverage, the recommended profile, adds `--identity-gated-candidates` to
+  Strict's three); other flags still add to it; an unknown name exits 2. Earlier launchers are unchanged.
+- **Identity explanations name the Coverage rules; the answer judge says when it cannot run** (R9-FIX-DOCS). A
+  decision joined by the Coverage profile's reader of gated candidates now reads `same by gated-reader`, and one joined
+  as the sole candidate with the exact proper name `same by exact-name` (both read `same by rule` before;
+  `IdentityMatchKey`). With `RecallOptions.NamesakeLineJudge` on and no `IIdentityAdjudicator` registered, recall logs
+  one warning per assembler instead of doing nothing in silence; the context is unchanged, as before. The options page's
+  identity section now says what the code does: the contextual adjudicator in both profiles, `JoinExactNameThings` for
+  things only, `CaptureIdentityAliases` and `MemoryWriterEventIdentities` in the table, Coverage as the recommended
+  profile, v9's measurements and the answer judge's measured harm and latency.
+- **Scenario tool: the second owner's questions** (LINK-V9-EXAM). With `--identity-kinds-other`, `--ask-other` also
+  asks the second owner's questions of the second owner's store, with the same recall (and the paired judge readings
+  under `--paired-line-judge`), reported as `askedOther`; off by default, so earlier runs are unchanged.
+- **Recall leaves out a namesake's lines, decided by the identity reader, opt-in** (RECALL-LINE-JUDGE).
+  With `RecallOptions.NamesakeLineJudge`, the assembled context is shown to the registered `IIdentityAdjudicator`
+  before it is returned: every recalled entity, fact, relationship and profile line that says a name the question asks
+  about (its own capitalised words, and the words of recalled names it says whole; at most 40 lines), each with the
+  sentence it was said in, read from its source messages in one read. The reader lists the lines about a different
+  person or thing that only shares the name ("Pastor Daniel" when the question asks about Daniel Mensah, the canoe
+  named after Auntie Esther), and only those leave; a line it cannot tell is kept. One call a question that names
+  someone; no call when the question names no one, no adjudicator is registered, or the latency budget is spent; any
+  failure, an unreadable reply included, leaves the context as it was. Live recall only (the as-of path does not judge
+  lines). Off by default. Measured before it was built, as a replay on 24 stored runs it had never seen: questions
+  passed 205 to 349 of 532, none newly failed, one needed fact lost. Then live, four runs of the harder who's-who test
+  with the judge, each question recalled on the same store with the judge off and on: passed 57 to 79 of 112, more in
+  every run, none newly failed, no needed fact lost, namesake facts shown 45 to 16. The scenario tool gains
+  `--recall-line-judge` and `--paired-line-judge` (each question recalled twice on the same store, judge off and on,
+  scored alike).
+- **Fact ends naming a stored entity the writer was not shown, decided by the gated reader, opt-in** (LINK-FACT-ENDS).
+  The store-aware writer is shown a bounded set of stored entities, so a fact naming a stored person it was not shown
+  reached the store as text with no identity decision on that name. With
+  `IdentityResolutionOptions.DecideStoredFactEnds`, the extraction stage looks up each fact end the message says whole,
+  a proper name that is not the user and no mention of the turn: when exactly one live person, organisation or place of
+  the owner holds that exact name (`IEntityRepository.FindLiveByNameAsync`), the end becomes a gated implied mention of
+  it (`ExtractedEntityReference.FactEnd`), decided by the same reader as LINK-SLICE's candidates: only its "same"
+  confirms, anything else drops the mention, never a new identity. A name whose words are all inside another candidate's
+  longer name is refused before the reader (`gated_fact_end_contained`); a confirmed one carries `identity_fact_end`. At
+  most four a turn. Off by default; the scenario tool's `--identity-fact-ends` turns it on. 16 new unit tests; its live
+  measurement is registered and pending.
+  Measured on v6 (6 December): 0.5 confirmed a run, under the 5 a run its test set; recorded as too small to matter and
+  left opt-in.
+- **The LongMemEval and TypedMemEval harness runs on AgentEval 1.0.0-rc.3** (AGENTEVAL-UPGRADE), the newest published
+  release, up from 0.38.0-beta. Only `tools/AgentMemory.LongMemEval` references AgentEval; Microsoft.Extensions.AI
+  11.0.0 now resolves inside that tool, while the libraries still target 10.10.1 (moving their floor is a separate
+  step). It builds without a source change, and all six unit test projects pass (12,223 tests). Results from 0.38.0-beta
+  and earlier stay comparable only where the corpus SHA-256 matches. A first paid check on rc.3 (one TypedMemEval
+  Prospective question, seed 1) ran end to end and was answered right; the report stamps 1.0.0-rc.3.
+- **The scenario tool paces its calls machine-wide** (`ProviderPace`): at most 120 calls a minute, 4 in flight, 4,000 an
+  hour and 40,000 a UTC day (the day cap refuses; the others wait), and the first HTTP 429 or 403 pauses every tool on
+  the machine for 60 seconds, doubling in a row up to 10 minutes, or for the provider's Retry-After when longer. Counts
+  and the pause live in one folder (`AGENTMEMORY_PACE_DIR`, by default LocalAppData `AgentMemory/provider-pace`), so
+  separate processes, including Python tools that follow the same file format, share them; the limits can be set with
+  `AGENTMEMORY_PACE_PER_MINUTE`, `_PER_HOUR`, `_PER_DAY` and `_IN_FLIGHT`. Six new unit tests.
+- **The scenario tool's bounded clients stop after 5 provider refusals in a row** (HTTP 429 or 403). They send no
+  retries, so a provider that blocks the machine used to be met with a refused call after every turn, thousands in one
+  run. Now nothing more is sent or reserved once five come in a row; a success resets the count, and a server error or
+  a lost connection neither counts nor resets it. The run ends INCOMPLETE and its failure line names the refusals,
+  not the call cap. Two new unit tests.
+
+- **Gated candidates: the links today's guards refuse, decided by a reader shown the entity's own facts, opt-in**
+  (LINK-SLICE). With `LlmExtractionOptions.MemoryWriterGatedCandidates`, the store-aware writer proposes, as
+  `ExtractedEntityReference.Gated`, the fact ends that name exactly one shown stored person, organisation or place but
+  are refused today (a one-word name not said in the shown turns, a shared name word, a naming act, an introduction as
+  someone new, a relation the message describes it by, a quote without the name), a place at a fact end, and a shown
+  stored name the message says while the reply is silent about it. Evidence-based identity never confirms one on the
+  writer's word: one call on the identity adjudicator's seam (`IdentityAdjudicationRequest.VerdictReply`), shown the
+  entity's own facts and the sentence it was first said in (`IdentityCandidate.KnownFacts`, `SourceTexts`, read by the
+  existing candidate hydration), its namesakes among the candidates, the turns before and the message, answers same,
+  different or unsure; only "same" confirms (reason `gated_link`), within the type policy and never into shared memory.
+  Anything else is dropped as a refused implied reference is, and each refusal is counted by its reason
+  (`identity.refused.<code>`). Measured before code on 166 stored runs and on four unseen conversations (a frozen model:
+  261 links, 3 wrong), then live on six runs of five readable conversations against the same conversations with the
+  option off: mentions under their right identity from 22-29% to 40-46%, utility at w = 10 up 0.09 on average (five
+  runs of six better), the option's own links right 392 times and wrong 7. On the sealed who's-who v6 (two runs, both
+  owners, against the same options off): mentions under their right identity from 33-34% to 45-49%, mentions linked
+  from 44% to 57%, B-cubed F1 from 0.45 to 0.59, utility at w = 10 up 0.070 and 0.048 (level at w = 20); the option's own links right 302 times and wrong 7, and wrong merges from 4 to 11 a run (both owners), 4 of
+  them begun by the option's own links. The scenario's questions: needed facts found level, about two questions of 28
+  fewer passed. More recall reach at a priced cost in wrong merges, so off by default. The scenario tool turns it on
+  with `--identity-gated-candidates`.
+
+- **A stored person's full name said in a turn is a mention of them, opt-in** (ER-FULL-NAME). The store-aware writer is
+  told a stored person needs no new entity, so a turn that said a shown person's full name and stored nothing about them
+  left no mention. With `LlmExtractionOptions.MemoryWriterFullNameMentions`, a shown person whose exact name has two or
+  more name words and is said whole in the message, where no other shown entity has that name and the reply does not
+  mention them, is an implied reference to that person (`ExtractedEntityReference.FullName`), which identity keeps only
+  when its checks confirm it (`writer_reference_full_name`; `memory.write.implied_full_name` on the writer's span). No
+  model call. Replayed as built on every stored benchmark run before code: 530 right links and none wrong over 222
+  owner-runs of five conversations. Off by default. The scenario tool turns it on with `--writer-full-name-mentions`.
+
+- **A thing whose only candidate has its exact proper name joins it, opt-in** (ER-JOIN-EXACT). A mention left for
+  review (after the exact and the approximate lookups) whose only candidate has its type and its exact name, a name with
+  a capitalised word other than "The", "A", "An", "Of" or "And", is that candidate: confirmed with the reason
+  `exact_name_sole_candidate`, with no model call. A second candidate of any name, a compatible but different type,
+  incomplete evidence or a veto stops it. The rule is part of the identity policy, so the decision write's revalidation
+  keeps such a join, and a rival written before the commit stops it there. Per type with
+  `EntityIdentityPolicy.JoinSoleExactNameCandidate`; `IdentityResolutionOptions.JoinExactNameThings` sets it for
+  things (OBJECT), in automatic mode too. Replayed on every stored benchmark run of four conversations before code, the
+  rule joined things 140 times right and never wrong, events 16 and 0, places 126 and 2; on the main conversation of two
+  paid runs of the sealed benchmark it joined 12 things that were left pending before and none wrong. Places are left
+  out for their replay and events for a wrong join on those two runs. Off by default. The scenario tool turns it on with
+  `--identity-join-exact-names`.
+
+- **Drops the writer and identity made without a trace now leave a count on their span** (ER-YARD-TRACE). On the
+  store-aware writer's span (`memory.write.store_aware`): `memory.write.removed.stored_thing_ref` and
+  `memory.write.removed.stored_thing_name` (a line about a stored place or thing left out), `memory.write.unfixed_over_cap`
+  (a correction past the operation cap), `memory.write.reply_without_json` and `memory.write.reply_cut_by_length`, and
+  `memory.write.implied_refused.<reason>` for a fact end that names a shown stored entity but is not made an implied
+  reference (`shared_name`, `no_quote`, `thing_or_place`, `no_proper_word`, `name_word_shared`,
+  `one_word_not_said_before`, `naming_act`, `introduces_new`, `described`, `quote_lacks_name`). On the resolution span
+  (`memory.extract.resolution`): `identity.implied_reference_refused`. A decision that joins the entity a writer offered
+  (ER-REFUSE-TO-ASK) now says so (`writer_offered_joined`), whatever its review reason. The scenario tool's identity-kinds
+  score adds the identity win analysis's yardstick (mentions under their one right identity, on every label and on the
+  name-based labels, linked, mentions in a wrong merge, stray turns and whole-key B-cubed) and prints it for both owners.
+
+- **A writer's reference turned away for its name can be offered to the identity adjudicator, opt-in**
+  (ER-REFUSE-TO-ASK). The store-aware writer may say a mention is a stored entity it was shown, and its contract turns
+  that reference away when the mention's text does not use the stored name ("Beatriz" for the stored Beatriz Molina).
+  The mention then reached identity with no link to that entity; the names differ, so the name lookup seldom found it,
+  and it became a new identity, a split. With `IdentityResolutionOptions.OfferRefusedWriterReferences` (off by default)
+  identity adds that stored entity to the mention's candidates, held for review, so the adjudicator is asked about it.
+  The reference alone never confirms anything: only the adjudicator's quoted "same" does, where the type policy allows
+  contextual confirmation, as for any other candidate held for review. Cannot-link rules still refuse it, and a quoted
+  "different" withdraws it. The writer now carries such a reference as `ExtractedEntityReference.Offered`, which
+  identity treats as no reference while the option is off. Neo4j reads the offered entity by id, only within the
+  query's owner scope and types, resolved to its current identity (`IdentityCandidateQuery.OfferedEntityIds`,
+  `IdentityCandidateCapabilities.WriterOfferedLookup`, `IdentityCandidateSignals.WriterOffered`); with the option on, a
+  backend without that lookup is refused by the capability check context-rooted review has. Runs can count
+  `writer_reference_offered`, `writer_offered_candidate` and `writer_offered_cannot_link`. The scenario tool turns it on
+  for the identity-writer arms with `--identity-offer-refused-references`.
+
+- **Five identity guards removed** (ER-GUARD-PRUNE). An audit over 257 stored benchmark runs found that five guards fitted
+  their own case or refused more right joins than wrong ones:
+  - the writer contract's fuller-name refusal (a reference to a stored one-word name whose quote gives a fuller name);
+  - `writer_reference_ambiguous` for a turn that names the person only by words another candidate holds;
+  - the "also called" cue (`writer_reference_namesake_cue`);
+  - the place-and-thing owner check (`contextual_same_owner_conflict`);
+  - identity's reading of an apposition with an article, and of "next door" as a neighbour; recall's namesake filter
+    no longer reads them either.
+  The general cannot-link rules stay. Stored runs that carry these diagnostics still read as before.
+
+- **Who's who, tier 1, as an open test** (IKB-open). `benchmarks/whos-who-tier1/` publishes the 134 scripted identity
+  cases (14 kinds of things crossed with 10 situations) as `cases.json`, with a dependency-free Python scorer
+  (`score.py`) any memory system can be judged by: for each mention, the identity it is stored under; each case right,
+  split or merged. Two naive reference systems (`naive.py`) show what it catches: one identity per name gets 79 right
+  with 55 wrong merges, one per name and type 83 with 42, which is exactly what the previous resolver recorded, case for
+  case. The case file is the harness's own generator output, pinned by a unit test. MIT.
+
+- **A doctor for hosts** (TOOL-doctor). `IMemoryDoctor.CheckAsync` (Neo4j) runs one read-only check of a host's own
+  memory and `agentmemory doctor [--owner <id>] [--samples <n>]` prints it, each finding with its fix: the database
+  round trip (median and 95th percentile of a one-statement read, and a warning when the store is more than 25 ms
+  away), what each leg of memory runs at, three configuration traps in the host's own options (evidence-based
+  identity with nothing that can confirm a repeat, recall waiting for its read note, no idle-connection check), and
+  store health (the integrity rules, open identity proposals, and entities whose creation time is still stored as text,
+  with the one-off conversion from the Upgrading note below). A check that cannot run says why; an unreachable
+  database is the only reason the rest is skipped. It writes nothing. The command reads its own configuration's
+  traps; a host checks its own by resolving `IMemoryDoctor`.
+
+- **Recall for people takes two reads instead of three** (PEOPLE-READ-FEWER). The people a question names are the
+  first three confirmed people among those who alone hold a name it says, so the confirmation is now read for those
+  candidates only. `GetPersonNamesPageAsync` lists the owner's people with their names, counted to the bound of 1,000
+  before any per-person work: an owner with that many people now stops at this read (it took two reads over 1,000
+  people before). `GetNamedPersonDetailsAsync` takes the candidates in the question's order and returns the first
+  three confirmed and their facts in one read. Both are new default members of `IFactRepository` and
+  `ILongTermMemoryService`, with `PersonNamesPage` and `NamedPersonDetails`; their defaults use the existing reads,
+  which stay. Who is named, and which facts come back, are unchanged.
+
+- **The integrity check counts likely duplicate entities** (RM-311, after Neo4j agent-memory's stats query). The
+  new warning `identity.likely-duplicates` of `IMemoryIntegrityService.CheckAsync` (and `agentmemory integrity`)
+  counts, per owner and type, the pairs of live entities that are probably one thing: the same name once case,
+  accents, punctuation and a leading "the" are folded; an alias that is the other's name; a one-word name of three
+  letters or more that is a word of the other's ("Priya" and "Priya Nair"); or a token-sort ratio of 90 or more.
+  Its examples are the first five pairs as `id ~ id (reason)`. Pairs an open identity proposal holds are left out
+  (`CountPendingAsync` counts those). Pairs, not verdicts: nothing is merged or proposed, and a warning never fails
+  the check.
+
+- **How an identity came together, and why two are apart, can be read** (ER-EXPLAIN, after Senzing's "how" and
+  "why not"). `IIdentityDecisionRepository.ListForEntityAsync(entityId, ownerId, limit)` reads, oldest first and in
+  the exact owner scope, the decisions whose stored record names an entity: its own observation's, those confirmed
+  into it, those proposing it and those offered it as a candidate. `IdentityExplanation.HowResolved(id, decisions)`
+  lists the decisions that resolve to it with each one's match key, the key that started it and the open proposals
+  that name it; `IdentityExplanation.WhySeparate(a, b, decisions)` gives one stable reason (`same`, `proposed`,
+  `rejected-on-review`, `revoked-on-review`, `different`, `offered-not-chosen`, `never-offered`) with the decision
+  behind it, its match key and the reason recorded for the candidate. Nothing is decided by them. Backends without
+  the read throw `NotSupportedException` (a default interface member).
+
+- **Every identity decision reads as a match key** (ER-EXPLAIN, after Senzing's match keys and AWS Entity
+  Resolution's rule numbers). `IdentityMatchKey.For(decision)` gives one short, stable line of what decided it and what
+  held it back: `same by writer-reference`, `possibly-same: ambiguous-name, uncertain`, `new: different`, computed from
+  what the decision stores. It explains a decision in a review and lets decisions be counted by rule; nothing is
+  decided by it. `IdentityMatchKey.For(status, review, diagnostics)` gives the same key from a stored row's parts. The
+  scenario tool's identity-kinds report counts every decision by its match key and scores each join to an identity
+  already holding a real thing by the rule that made it ("joins by match key"), so which rule gives the wrong merges
+  is read from every run.
+
+- **The identity review queue's size can be read** (IBP-10). `IIdentityDecisionRepository.CountPendingAsync(ownerId)`
+  counts the owner's decisions that still hold open proposals, the size of `ListPendingAsync`'s queue, so a growing
+  queue is seen without paging through it; a null owner counts shared decisions only. Backends without a queue throw
+  `NotSupportedException` (a default interface member, so other implementations still compile). The MCP
+  `memory_status` resource adds `openIdentityProposals`, a store-wide count like its other numbers.
+
+- **The memory tiers line says when switched-on identity can confirm nothing** (IBP-7). With
+  `IdentityResolutionOptions.Enabled = true` and no type that context may confirm and no identity keys, or such types
+  but neither the store-aware writer nor an identity adjudicator, three mentions of a person were three people with no
+  word of why. The identity tier now says `evidence-based (nothing can confirm a repeat: ...; each mention is stored as
+  a new one, for review)`. Automatic mode is unchanged.
+
+- **Merging extractors keys entities by name and type** (ER-UNION-KEY). The Union, Intersection and Confidence
+  strategies keyed entities by name alone, so "Paris (PERSON)" from one extractor and "Paris (LOCATION)" from another,
+  or both from one reply, became one entity with whichever type had the higher confidence. The key is now the name and
+  the type, both without case or surrounding spaces ("paris " and "Location" still fold into "Paris" and
+  "LOCATION"), as Neo4j's merge keys on name and type. Intersection now needs two extractors to agree on the type too.
+
+- **A place or thing the turn gives to someone else is not confirmed as the stored one of another owner**
+  (ER-THING-OWNER-GUARD, IBP-2's namesake guard). With `ConfirmPlacesAndThings` on, the adjudicator's "same" could
+  join "Nick also lends out his old tinny" to the stored "user's tinny". Over 119 stored runs, every such verdict was
+  wrong (16 of 16, all on one statement of the sealed who's-who v5). Now a place's or thing's "same" stays for review
+  when the candidate's name has an owner and the turn being decided gives the thing's head word to another named
+  person ("X's tinny", or "X ... his/her/their tinny" within the sentence). In the same runs no right verdict is held.
+  The option stays off by default.
+
+- **A person the turn names in full is not referred to a namesake known by the first name alone**
+  (ER-FULLER-NAME-GUARD). On the who's-who v4 the writer referred "Our structural engineer on the clinic is Esi
+  Quarcoo" to the stored friend "Esi", and "Kofi Fitter also services my Hilux" to the stored brother "Kofi". Across 40
+  stored runs, that happened 3 times, and all 3 were wrong merges. The writer contract now refuses such a reference when
+  all of these hold: the reference's own quote says the stored one-word name followed by another name word, not merely
+  the turn (a turn may name both: "My brother Kofi ... met Kofi Fitter"); the stored person is not
+  already known by that fuller name; and the turn names no rename or correction. The entity, and the facts whose own
+  quote says the fuller name, keep it, so a person first met as "Ana" and later as "Ana Ruiz" is at worst a split, never
+  a wrong merge.
+
+- **A description in apposition tells a person apart from a stored namesake** (ER-APPOSITION-GUARD). On the
+  who's-who v4 the writer was shown the stored office manager "Grace Addo". It put "Grace, the girl next door, babysits
+  Ama" under her name in 6 of 36 runs, and in all six the two Graces then merged. The relation cue now reads an
+  apposition with an article ("NAME, the|a|an ... ROLE"), as it reads "NAME, my ROLE", and it reads "next door" as a
+  neighbour. A girl next door is not the office manager, so the facts keep the message's own name. Identity's
+  writer-reference check reads the same cue.
+
+- **A second name the turn gives a new entity is its alias** (ER-SAME-TURN-ALIAS). "Our captain is Ebenezer, but
+  everybody calls him Ebo" was written by the store-aware writer as two people in 9 of 12 runs of the who's-who v4, so
+  the captain split from his first turn on. Now, when one reply adds two entities of one type, neither referring to a
+  stored one, and the turn gives one name as the other's second name, they become one entity carrying the second
+  name as an alias. The turn can say this with "everybody calls him", "for short", "known as", "nicknamed" or "goes
+  by". Event-identity mode only.
+
+- **Places and things may be confirmed by the identity adjudicator, opt-in** (IBP-2, first step).
+  `IdentityResolutionOptions.ConfirmPlacesAndThings` is off by default. It was on by default for a day, and then turned
+  off again: in a second harm check two wrong merges began on a place and a thing the adjudicator confirmed on the
+  sealed who's-who v5, where IBP-2's own check had none. Places and things need a namesake guard before they are
+  confirmable by default. When set, the conversational policy set, and
+  automatic mode, let the adjudicator's quoted "same" confirm a LOCATION or an OBJECT, as it already does for people,
+  organisations and events. Without it, such a "same" stays a proposal for review: "Akosombo cloth" stays apart from
+  the stored Akosombo wax print, the same thing. No context-rooted review is added for these types. The store-aware
+  writer's references to a stored place or thing are still left out, because namesake things (a town and a fabric
+  brand called Akosombo) need a guard first. The scenario tool follows the library's default and turns it on with
+  `--identity-confirm-places-things`.
+
+- **A rename the writer proposes is accepted in more of the ways people say it** (ER-RENAME-CUE). On the who's-who v4
+  the writer referred each rename to the stored entity with its new name, and the writer contract refused all three as
+  a name mismatch, so each became a new identity. The examples were a name after a wedding, a firm that "will be called"
+  something from January, and a project reopening under another name. The contract now also reads these as rename cues:
+  "will be called", "will be named", "will be known as", "going to be called", a marriage, and "opens as". An
+  organisation's or an event's explicit rename may name it by a role ("our firm") when the new name keeps a word of the
+  old one. A person still needs a word of the old name said, so "our new intern is called Ana Vidal" renames no stored
+  Ana Ruiz.
+  - *A rename split across the turn.* "Esi Quaye got married on Saturday, so her emails are signed Esi Arthur now" was
+    refused in 15 of 16 runs. The writer's reference quoted only the second half, while the cue and the stored name sat
+    in the half it quoted for a fact. A strong rename cue and a word of the stored name may now come from anywhere in the
+    turn, as long as the new name is in the reference's own quote. The strong cues are a renaming, a new name, "now
+    called", "will be called", a marriage and "opens as". The weak ones ("not", "actually", a spelling, "correction")
+    still count only inside the quote.
+  - *The old name may be another name the entity is shown with.* After the correction "it is Esi Quaye, not Esi
+    Quarcoo", the engineer was shown as "Esi Quarcoo, also called Esi Quaye". The turn's "Quaye" was therefore no word
+    of the stored name, and her rename was still refused. A word of any name the stored entity is shown as also called
+    by now counts as the old name.
+
+- **A document referred to by what it is becomes a thing of its own** (WRITER-DOCUMENTS-V4). In event-identity mode the
+  writer folded a document named by what it is for ("our tender for the library", "the building permit application")
+  into a fact about its owner, so on the who's-who v4 none of its three documents was ever stored (14 of 18 missed over
+  six runs). The writer's rules now say that a document, form, bid or application the message refers to by what it is
+  and what it is for is a THING of its own even with no title, named with the words that pin it down, and that two
+  owners' documents are two entities.
+
+- **A fact that names a stored person by the stored name is bound to that person** (ER-BIND-REMENTIONS).
+  - *The gap.* The store-aware writer is told that a stored entity needs no new entity: its facts use the stored name.
+    So a person met before and named again ("Adwoa has three weddings to cater this month") got a fact with the name as
+    text, and no identity decision bound it to Adwoa. On the who's-who v4, 116 to 129 of the key's 217 mentions were kept
+    only in such facts.
+  - *The change.* In event-identity mode, a fact whose subject or object is exactly the name of one stored person or
+    organisation the writer was shown now gives that entity a reference in the fact's own quoted words. These are the
+    guards connection ends already had: no namesake the reply names apart, no person the message describes by a relation
+    ("my neighbour Tomás"), and no thing or place. The reference is marked `ExtractedEntityReference.Implied`.
+  - *Guards for implied references.* A name of two or more capitalised words ("Kofi Fitter") is referred to only when no
+    other entity shown or named in the reply holds one of its words. A one-word name ("Adwoa", "Rocky") is referred to
+    only when the stored entity was already named in the turns the writer sees, and not after a naming act for that
+    name there ("named it Esther", "called it", "named after", "also called"). Two earlier versions were measured and
+    reverted. The first merged one-word namesakes (two teams called the Eagles; an aunt and the canoe named after her).
+    The second, two-word names only, bound too few mentions to move coverage.
+  - *A new namesake in the window* (ER-IMPLIED-NEW-NAMESAKE). A one-word name is not referred to when a turn the writer
+    sees introduces it as someone new: "We have a new intern, Akosua", "a mechanic called Kofi", "another Tomás", "our
+    new goalkeeper Tomás". The exception is the turn the stored entity was written from. On the who's-who v4, "Akosua
+    redrew all the clinic elevations" had been bound to the stored sister the turn after the intern was introduced.
+  - *The checks.* Evidence-based identity checks it as it checks the writer's own references. A confirmation is kept
+    (`writer_reference_implied`) and binds the turn's facts that name the entity. Anything else is dropped before the
+    adjudicator and before persistence, so the turn ends as it did before: no proposal and no model call.
+
+- **The identity adjudicator sees the turns already bound to each candidate** (ER-ADJUDICATOR-BOUND-SOURCES).
+  - *The problem.* A confirmed mention adds no source to the identity it joins, so the adjudicator saw each candidate
+    only through the turn it was first stored from. On the who's-who v4, "so Esi has finally won their argument" about
+    Woodin fabric stayed uncertain between the two stored Esis. "Esi swears by Woodin instead", said and bound to the
+    friend 66 turns before, never reached it.
+  - *The change.* The Neo4j candidate query also returns the source messages of the candidate's live bound facts,
+    newest first, at most four, as `IdentityCandidate.BoundSourceIds`. The adjudicator loads up to three of them per
+    candidate through the owner-scoped source capability, within the existing 32-source and byte budgets, and lists them
+    under that candidate's `sourceIds`.
+
+- **The identity adjudicator sees what each candidate is, and its "none of these" is read** (ER-ADJUDICATOR-EVIDENCE).
+  - *What each candidate is.* The adjudicator was shown each candidate's id, name, type, description and source ids, but
+    not the phrases its own facts and sources say it is. The candidates already carried those phrases (`KnownAs`, such as
+    "is the office manager"), for the check on the writer's reference. They now go into the adjudicator's data as
+    `knownAs`, at most eight phrases of 160 characters each. On the who's-who v4, the office manager Grace had been
+    confirmed for "Grace is seventeen and learning to drive" with nothing beside the name to say what each Grace was.
+  - *"None of these."* About one adjudication in four was refused as invalid. A v4 run's 28 requests, sent again, showed
+    why: all 8 refused replies were `different` with no candidate and quotes that checked out. That answer is now read as
+    different from every candidate offered, under the rule for a single `different`: nominations offered only by context
+    leave no proposal, and same-name candidates stay for review (`contextual_different_from_all`). A `same` must still name
+    its candidate, and no verdict without a candidate is stored as evidence. An identical second ask was tried and
+    withdrawn: at temperature 0, 27 of the 28 replays gave the same verdict.
+
+- **One batch decides what the same turns decide one after the other** (ILC-14, the ILCS cell CROSS-01 same-batch, now
+  verified). Mentions planned in one extraction cannot see each other, because nothing is written yet. When the decision is
+  written, a mention is now checked against the observations written just before it in the same extraction. If the
+  deterministic policy confirms one of them (a host-verified key or alias), the mention joins it
+  (`identity_confirmed_in_batch`), as it would a turn later. Before, two records sharing a verified key in one bulk import
+  became an open proposal. A shared name alone still leaves a proposal for review, so two identical mentions in one turn stay
+  two identities with a proposal between them, as in 2.2.0. Only observations of the extraction's own source turns that the
+  plan could not see qualify. Evidence written by anyone else between planning and commit can still only veto. The paid
+  who's-who sets are unaffected: in eight runs our extractor never named one thing twice in a turn. No Identity Kinds tier 1
+  row moved.
+
+- **Names that say they are different things are never offered for review** (ER-CANNOT-LINK, the entity study's R14):
+  evidence-based identity rejects a candidate, whatever its fuzzy or semantic score, when both names carry numbers (digits,
+  or roman II to XVI) and neither's are among the other's ("invoice batch 6" and "invoice batch 1", 0.93 fuzzy), both name
+  a month with none in common, the words differ only by a negation ("non-smoking room"), or one name is two letters or
+  fewer, not the same letters and not a whole word of the other ("Al" and "Ali"). Rejected, it cannot be confirmed by the
+  writer's reference or the adjudicator either; a host-verified key, or an alias equal to the mention, still decides. A
+  prefix is not a reason ("Priya" for "Priya Nair", "Kansas" and "Kansas City" stay reviewable). On the Identity Kinds tier
+  1, the six numbered filler batches of each S02-later case are no longer proposed to each other: 70 fewer open proposals in
+  each identity arm (247 to 177, 214 to 144), no verdict moved (baseline version 4).
+
+- **Two ways a writer's reference merged namesakes are closed** (IDENTITY-THING-NAMESAKES; traced in the sealed who's-who
+  v4, where the writer's reference made 9 of the 10 confirmations into a wrong identity):
+  - *A rediscovered exact candidate no longer takes a namesake's slot.* The approximate routes find the exact candidates
+    again, often first, and each such hit used one of their few slots: "Adom delivered the last load of blocks" found the
+    stored caterer twice, the supplier also called Adom was never offered, and the writer's reference to the caterer was
+    confirmed. The routes are now asked for as many more as the exact lookup found (never more than `MaxCandidates` in all),
+    and no more than the remaining slots are added; with the namesake offered, a bare name another candidate's name holds
+    keeps the writer's guess for review.
+  - *A turn that says the name is shared does not confirm it.* "Our team is also called the Eagles" was referred to the one
+    Eagles stored, and every later mention of either team went to it. When the turn says something is (was) also called or
+    also named the very name the writer matched, the reference is kept for review (`writer_reference_namesake_cue`). An alias
+    ("the Eagles, also called the Birds"; "Roberto is also called Bob") names something else and still confirms.
+
+- **Identity's near-name candidates are this owner's, however many others share the store** (ER-OWNER-CROWDING): the
+  fuzzy and semantic routes take a pool of eight times the candidate limit (32 by default) from the store-wide full-text and
+  vector indexes and keep this owner's, of the mention's type, only afterwards. In a store shared by many owners, or one
+  owner's many entities of other types, the pool filled with entities this owner can never be resolved to, and its own
+  near-names were not proposed at all. Each route now also reports the pool's size, and when the pool came back full with
+  fewer than the limit visible, scores the scope's own entities directly in the same query (by `entity_owner_idx`, and the
+  shared ones by `owner_key = '*'`): bounded by that scope's data, no extra round trip, and only when the pool was crowded.
+  The lexical scan matches the name's words whole and case-insensitively in the name or description, as the full-text index
+  splits them (an inner apostrophe aside). Measured on the Identity Kinds tier 1 (134 scripted cases, no model): with another
+  arm's records left in the store, the rules arm's open proposals fell from 236 to 204 and the writer arm's from 197 to 172;
+  now an arm run beside its own earlier records gives every identity row unchanged. Alone, where an arm's 134 owners had
+  crowded each other, rules propose 247 (from 236) and writer 214 (from 197), in 13 rows named again after six unrelated
+  turns; no verdict moves and no wrong merge appears (tier 1 baseline version 3). On a store of 3,000 other owners' namesakes
+  each route reads about 230 database hits, the owner's half by two index seeks. Wall time on tier 1 is not yet measured
+  cleanly (the arms took longer, on a loaded machine, with more proposals to make).
+
+- **The memory gate keeps whoever has answered by its deadline** (GATE-DEADLINE-WHOEVER): the judges are still asked at
+  once, but `MemoryGateOptions.Timeout` is no longer all or nothing. At the deadline each memory type is judged by the
+  judges that answered it in time (both blended, or one alone), a type no judge answered in time takes the similarity
+  floor's memories of that type, and only when no judge answered at all is the whole recall the floor. Before, a judge
+  still working at the deadline sent everything to the floor, discarding the other judge's finished answer. A judge that
+  answers alone can be held to its own bar, `SystemOneEndpoint.Threshold` (Laya was measured alone at 0.01; JEV and the
+  pair at 0.23). A late judge is no longer counted toward the cool-down. New: `MemoryGateDecision.Thresholds` and `Late`,
+  `MemoryGateTrace.LateJudges` and `FloorTypes`, span attributes `memory.gate.late` and `memory.gate.floor_types`. A
+  custom `IMemoryGate` is unchanged: cancelled at the deadline, the floor.
+
+- **`LlmExtractionOptions.MemoryWriterRequireQuotes` (opt-in, default off):** the store-aware writer drops an add, replace or
+  correct without a quote of the message (under the identity contract it is sent back once), and a confirm whose quote is
+  not in the message. Measured before any default change (WRITER-QUOTES-REQUIRED): on GLM-5.3-Flash the writer quoted 1,351
+  of 1,352 writes, with or without the contract, so the default stays off; it is there for a host whose model omits quotes.
+  The scenario tool's `--writer-require-quotes` turns it on for every graph arm.
+
+- **Owners' identity ingestions no longer all wait on one shared lock** (review of main, identity-4, second half): an owner
+  ingestion that included shared memory held the single shared identity scope lock to commit, so every owner's ingestion
+  waited on every other's. It now holds its owner's scope and takes the shared one only when a decision involves a shared
+  entity (a shared candidate found, a shared target re-read), so those decisions are still serialized with shared writers.
+  Eight owners ingesting at once took 4.7–6.4 s for 48 ingestions, and now take 1.9–2.7 s, as fast as with shared memory left out.
+
+- **Packs: erasures, imports, removals and expiry hold in the cases the review found open** (review of main, extensibility):
+  - *An erasure reaches a record of a type the current version no longer declares* (extensibility-0): a later version that
+    dropped a type keeps its records as history, and an erasure naming one deleted nothing and left no tombstone.
+  - *Two imports of one pack run one at a time* (extensibility-1): each whole-pack import, removal or erasure takes the pack's
+    lock before it reads what the pack holds. Before, a second import read the live records before the first committed, and
+    both versions' records could stay live.
+  - *The same signed pack reached by two routes at different priorities is held by each* (extensibility-2, R-HOST-067): a
+    nested family, a member priority or the pack also on its own was refused as "already added". It takes the lowest priority
+    of the routes that hold it, whatever their order. Other content under the same id is still refused.
+  - *A snapshot pack's records leave the host once it expires* (extensibility-3): `UsePackPolicy`, the host's declaration of a
+    snapshot pack, now holds the pack's end (its validUntil or its signing key's), and no view or walk offers its records after
+    it, as `ampack serve` already did.
+  - *Removing a pack by a manifest whose types the store never held closes the version it holds* (extensibility-4), read
+    from the namespace ledger as a removal by id; it reported success and closed nothing.
+  - *A definition pack's publisher cannot erase what the host built* (extensibility-5): a definition pack carries no records,
+    so its erasures are not held; a host-built snapshot record under its id was hidden from every view and walk.
+  - *An upgrade that changed no record still refuses an older version* (extensibility-6): the store's version is the higher
+    of its records' stamps and the version last imported, so an import between the two needs `allowDowngrade`.
+- **Packs: a ledger's revocation freshness, inspect and the gate's judges are bounded as the review asked** (review of main, packs):
+  - *A pack loaded beside its host's ledger is valid no longer than the ledger's revocation list* (packs-0): its validity was
+    read from the trust alone, so with the list kept only in the ledger the pack stayed served after the list went stale, and a
+    later revocation of it was not looked for. The same for sets and families.
+  - *`ampack inspect` bounds what nobody verified before reading it* (packs-1): listing a pack's vectors parsed every record
+    line with no bound; it now refuses oversized content first, as lint, diff and scan do (the rule registry names the door).
+  - *Every memory-gate judge answer has a byte bound* (packs-2): the gate's own judge client read answers whole; a client now
+    reads at most 1 MiB unless its caller names another bound (the applicability judge keeps its 128 KiB).
+- **Behaviour change, module ingestion test:** since conversations belong to the owner who writes them (RVW-ERASE-CONVERSATIONS),
+  a native host's turn under an owner is a source of that owner's module records even without an explicit
+  `AddConversationAsync`; the integration test that pinned the earlier refusal now pins the adoption.
+
+- **The store-aware writer no longer loses turns without a trace** (review of main, writer):
+  - *A reply in another shape is read as the answer, or asked again* (writer-1): a bare list of operations, `Ops` or
+    `operations`, or one operation object are read as the answer; `{}` is an empty one; any other shape is no answer, so
+    the writer asks again and can fall back. Before, a reply without an `ops` list was a successful empty answer: the
+    turn stored nothing, with no retry, log or outcome.
+  - *An extractor's provider failure is a Failed outcome* (writer-2): `ExtractorBase` keeps returning an empty list to
+    its direct callers, but the extraction stage now sees the exception, records it, and stops under `FailFast`; a
+    per-kind extraction that failed (or a writer fallback to it) read as a successful turn that stored nothing.
+  - *A quote that is not in the message is not "fixed" by dropping it* (writer-3): under the identity contract, an
+    operation dropped for its quote and sent back with an empty quote was accepted and the unsupported memory written.
+  - *A connection not written as "A -[RELATION]-> B" is not thrown away silently* (writer-4): kept as the fact it states
+    when it is one ("Ana | sister of | user"), otherwise reported (`RelationshipFormatInvalid`).
+  - *A re-assertion without a quote drops the earlier message's quote offsets* (writer-5), which pointed into the wrong
+    message once the fact's sources were replaced.
+  - *A replacement whose target was not shown is named* (writer-6): written as an addition, as before, with a warning and
+    a span tag (`memory.write.replacement_unresolved`) instead of nothing.
+
+- **Storage fixes from the review of main** (storage):
+  - *A restated fact in other casing no longer writes its whole batch twice* (storage-2): the fused batch returns the
+    stored node with its stored text, and persistence matched results on the raw text, so "user | likes | coffee"
+    against a stored "User | likes | Coffee" went missing and every fact of the batch was replayed through the item
+    path. Results are matched on the store's canonical key.
+  - *A revived decayed fact is no longer marked as decayed* (storage-3): a restatement cleared `invalidated_at` but kept
+    `invalidated_reason = 'decay'`, so a later forget or plain supersede read as decayed and legible forgetting said the
+    system "used to know" it. All three fact upserts clear the reason with the date.
+  - *Dreaming's unsaid-preference check sees the earlier turns* (storage-4): it read `Message.created_at`, which no
+    message has (they carry `timestamp`), so the model judged each preference's source sentence with no context and the
+    request was dated now.
+  - *The writer finds preferences that name a person* (storage-5): `FindMentioning` read `preference_text`, which no
+    preference has, and always returned nothing.
+  - *GraphRAG's owner-scoped walk checks the edges too* (storage-6): an edge carries its owner, so another owner's
+    association between two shared entities is no longer walked; invalidated or merged-away nodes and invalidated edges
+    are not walked; a message seeds a scoped walk only when its conversation is the owner's.
+  - *The decay prune works a batch per transaction* (storage-7), 2,000 nodes at a time, as the owner erase does, so a
+    first prune after months or a hard prune of a large store is never one transaction.
+
+- **Agent Framework and MCP host fixes from the review of main** (hosts):
+  - *Users of one agent no longer share a memory session* (hosts-2). Without a session id the providers used the agent's
+    id as the session, so every user of one agent instance had the others' recent turns replayed into their requests.
+    The fallback is now the agent's id qualified by the owner (`agentId:userId`). Behaviour change: a host that relied on
+    the bare agent id with a user id set reads a new, per-user session.
+  - *A caller's message id cannot pull in another conversation's message* (hosts-3). Client ids such as "1", "2" were
+    global keys: a colliding id linked the other conversation's message into this one, overwrote its vector and handed
+    its text back as this turn's. Such a message is now written under its id qualified by its conversation
+    (`id@conversation`), in the single, batch and optimized batch writes alike; every component writing it still
+    converges on one node.
+  - *The providers keep the owner the host set around the run* (hosts-4). Under the documented
+    `using (ownerContext.BeginOwnerScope(userId)) { await agent.RunAsync(...) }`, a session without a user id replaced
+    that owner with none: recall read every owner's memory and the turn was stored as shared. `MemoryOwnerScopingAgent`
+    still makes the session the authority (a session without an owner clears it).
+  - *`memory_search` and `memory_recall_as_of` hold `maxResults` to 1..100 per section* (hosts-5); the vector over-fetch
+    arithmetic saturates instead of overflowing.
+  - *The MCP add tools refuse a confidence outside 0..1* (hosts-6): `memory_add_entity`, `memory_add_fact`,
+    `memory_add_preference` and `memory_create_relationship` return an error instead of storing 1000000.
+  - *A failed native open leaves no context behind* (hosts-9): the context is published only after its writer starts.
+  - *Coding mode's review tools answer only the review folder's project* (hosts-7): `review_list` and `review_decide`
+    were not bound to the caller's project, so another project's token on the same host read and decided its
+    proposals. `modules.reviewProject` names the project (optional when the host serves one); a host with several
+    projects and a review folder must set it.
+  - *NAMS reasoning steps come back escaped, delimited and flagged* (hosts-8): `nams_list_reasoning_steps` and
+    `nams_reasoning_trace` returned recorded reasoning, action and result text verbatim; they now get the
+    `<untrusted_tool_content>` delimiting and instruction-like flag the tool calls' input and output already had.
+
+- **Evidence-based identity's exact lookup reads by index, not by scanning the store** (review of main, identity-4).
+  Every mention's exact lookup (by name, calendar key, key assertion or alias assertion), run at planning, at
+  revalidation and on replay, was one WHERE no index could serve: with shared memory included (the default) the planner
+  scanned every Entity in the store each time. Each way of naming is now its own index-backed branch, with visibility and
+  type checked on what they find; the same entities come back.
+
+- **An extraction with no owner reads shared memory only** (review of main, identity-3). A write that names no owner
+  is stored as shared; under the default `SingleTenant` (and `WarnOnUnscoped`) isolation it nevertheless read with the
+  Global scope, so entity resolution could match another owner's private entity and write the shared message's aliases
+  and sources onto it (and supersession and deduplication saw every owner's facts). It now reads shared-only, as a
+  `ShareWithEveryone` request and the evidence-based identity path already did (G-15). A store whose memories all
+  have no owner sees no change.
+- **A model's "same" verdict no longer binds an owner's mention to shared knowledge** (review of main, identity-6).
+  With evidence-based identity and contextual confirmation on (PERSON, ORGANIZATION and EVENT under the
+  conversational policies), the assessor's verdict could confirm a person's mention as a shared entity on the strength
+  of that entity's own source text, which anyone who writes shared memory controls and which can address the assessor.
+  Such a verdict now leaves the proposal for review (`contextual_same_shared_requires_review`), the boundary the
+  previous resolver keeps (36.3); the owner's own candidates are confirmed on context as before.
+
+- **An explicit supersession needs a winner that meets a bar** (threat TT-13). `SupersedeFactAsync`,
+  `SupersedePreferenceAsync` and the MCP tool `memory_supersede` refuse, with the new `MemorySupersessionRefusedException`
+  (the tool returns `superseded: false` and `refused` with the reason), when the winner has no source message and the
+  memory it would replace was extracted from a conversation, or when the winner's confidence is below
+  `LongTermMemoryOptions.SupersessionConfidenceFloor` (default 0.7) and below the loser's. Ordinary corrections from
+  extraction pass; the host can lower the bar (`SupersessionConfidenceFloor = 0`, `RequireSourcedWinnerForSourcedLoser =
+  false`). The extraction pipeline's own supersession and the operator CLI's `supersede` are unchanged. Behaviour change:
+  a caller that superseded a stronger memory with a weaker or unsourced one now gets the exception.
+
+- **A generated embedding with the wrong length or a NaN or infinite value is not stored** (threat TT-09). The
+  embedding orchestrator checks every vector the generator returns against the store's configured dimensions
+  (`Neo4jOptions.EmbeddingDimensions`) and for finite values; one that fails counts as a failed embedding: the memory is
+  stored without a vector (as when the generator throws), a warning is logged once per call, and nothing is cached.
+  Before, a misbehaving generator's vectors reached Neo4j, where the vector index ignored a wrong-length one and a NaN
+  broke similarity.
+
+- **Extracted facts, preferences, relationships and entity names pass length caps and content checks before they are
+  stored** (threats TT-05 and TT-06). An item with an empty required field (a fact's subject, predicate or object; a
+  preference's text; a relationship's endpoints or type), a field over its cap, a control character (tab and line
+  breaks aside) or a broken surrogate pair is skipped with a Validation outcome (`MEMORY_FACT_VALIDATION_FAILED`,
+  `MEMORY_PREFERENCE_VALIDATION_FAILED`, `MEMORY_RELATIONSHIP_VALIDATION_FAILED`, or the existing entity code) instead of
+  stored; the stage result's raw lists still show what the model returned. The caps are configurable
+  (`ExtractionOptions.ItemValidation`, `EntityValidationOptions.MaxNameLength`; 0 turns one off) and sit well above
+  real output: the longest values in 151,632 facts, 36,217 preferences, 62,656 entities and 41,514 relationships
+  extracted in the LongMemEval and HaluMem runs were 377 characters for a fact object (566 in a DemoBrain store), 293
+  for a preference, 100 for an entity name and 153 for a relationship description; the defaults are 2,000, 2,000, 200
+  and 2,000. Behaviour change: an item with an empty required field, which real extraction returns now and then (96
+  empty predicates in those 151,632 facts), is no longer stored.
+
+- **Conversations written before owners were stamped can get their owner back** (`agentmemory owner
+  backfill-conversations [--apply]`, `Neo4jConversationOwnerBackfill`). Message writes now stamp the conversation's owner,
+  but older conversations have none, so the owner erase (which finds an owner's messages through their conversation)
+  missed them and an owner-scoped MCP caller no longer saw them. The backfill gives such a conversation the owner of the
+  memories extracted from its messages when they all belong to one owner; a conversation with no owned memory, or with
+  several owners, is left without one and listed. A dry run unless `--apply`; a conversation that has an owner is never
+  touched, so it is safe to run again.
+
+- **Module selection can interleave packs when no judge decides** (`ModuleSelectionOptions.InterleaveContributorsWithoutJudge`,
+  off by default). Without a judge's decision, kept items follow contributor (pack priority) order, so the first packs fill
+  `MaxItems` and a later pack's best item never reaches the prompt: in the co-speaker evaluation (seven packs, eight items)
+  the sixth pack was kept 0 times in 15 questions about it. Interleaving keeps every pack's first item, then every second
+  item, each round in priority order; a judge's decision still orders by its scores. Measured on the co-speaker's 75
+  questions with the similarity floor: the right pack answered 60 of 60 (0 of 15 for the starved pack before), against 57
+  of 60 with the online judge, at p90 1.7 s to the first words instead of 3.3 s.
+
+- **Fixed: the default entity resolver no longer folds a near name of another kind into a stored entity.** A fuzzy or
+  semantic match between `SameAsThreshold` (0.85) and `AutoMergeThreshold` (0.95) resolved to the stored entity with no
+  alias and no link (the SAME_AS relationship the option described was never written), so "Australia" (0.875 against
+  "Austria") or "Slovakia Telecom" became the stored one and their facts went with it. For every kind but a person, such a
+  match now stays a separate entity; `FindPotentialDuplicatesAsync` still lists the pair. Persons keep their given-name
+  guard, and exact and partial-name matches resolve as before. **Behaviour change** for stores without evidence-based
+  identity: a near-spelling of a place or organisation (a typo below 0.95) is now a new entity rather than the stored one.
+
+- **Fixed: an identity review can no longer hide facts silently (evidence-based identity).** When a mention stayed an
+  open proposal, its observation was stored as an entity, and later mentions could be confirmed into it. Confirming the
+  first mention into another entity then hid that observation from identity lookups and people recall, with the later
+  mentions' facts still bound to it. `IIdentityDecisionRepository.ReviewAsync` now refuses such a review before writing
+  anything, naming the decisions confirmed into the observation; the host reviews or revokes those first.
+
+- **Fixed: recall no longer brings back forgotten, superseded or merged preferences and entities.** When an owner-scoped
+  vector search and its widening return nothing, the preference and entity paths score the owner's own rows directly;
+  that scan filtered the owner only, so a forgotten (`invalidated_at`) or merged (`merged_into`) item was recalled, and a
+  single row embedded at another width (after an embedding-model change) made the whole search fail. It now applies what
+  the fact fallback applies (live rows only, the query's width only; shared entities by the indexed `owner_key`).
+  Merging an entity sets `merged_into` but not `invalidated_at`, so the indexed entity search now leaves merged entities
+  out as well.
+
+- **Fixed: multi-session batch extraction never puts two owners' sessions in one prompt.** Each extracted item is filed
+  under the session the model names and saved as that session's owner's, so a batch holding two owners' sessions could
+  put one person's words in another person's memory when the model mis-filed an item or a message wrote its own session
+  tag. `IMultiSessionUnifiedMemoryExtractor.Plan` and `ExtractAsync` now batch each owner's sessions apart (a
+  `ShareWithEveryone` request is its own owner), keeping each owner's order; and a `source_session` tag inside a
+  message or a role is neutralised before the prompt (its bracket becomes `‹`). A host that batches many owners at once
+  makes one call per owner's batch instead of fewer mixed ones. Opt-in path (`UseUnifiedExtraction` with
+  `UseMultiSessionBatchExtraction`).
+
+- **Fixed: `MemoryOwnerScopingAgent` keeps the owner for the whole streamed run.** In `RunStreamingAsync` the owner and
+  store scopes were begun once inside an async iterator, which resumes in its caller's context at every step, so after
+  the first streamed update they were gone: a tool the model asked for after writing some text (run while the caller
+  enumerates) recalled across owners and wrote to shared memory. Every step of the inner stream now runs inside the
+  scopes; the caller's own context is untouched between updates. `RunAsync` was not affected.
+
+- **Fixed: the HTTP MCP host refuses requests not addressed to it.** It has no authentication and is meant for localhost,
+  but it checked neither `Host` nor `Origin`, so a web page could reach a local server through DNS rebinding (its own
+  domain resolved to 127.0.0.1). A request now passes only when its `Host`, and its `Origin` when it has one, names
+  `localhost`, `127.0.0.1`, `::1`, the host in `--url`, or a host named in the new `--allowed-hosts`
+  (`AGENT_MEMORY_MCP_ALLOWED_HOSTS`); any other gets 403. Ports are not compared. **Behaviour change** for a server
+  reached through a proxy or a container network by another name: add that name to `--allowed-hosts`.
+
+- **Fixed: erasing an owner now erases their conversations and messages.** A conversation was stamped with its owner only by
+  `IShortTermMemoryService.AddConversationAsync`, which no host path calls, so `IMemoryOwnerDataService.EraseAsync` left
+  every message the Agent Framework providers or the MCP server saved, and still reported success. A message saved while an
+  owner is in scope (`IWritableMemoryOwnerContext.BeginOwnerScope`, as the providers do) now creates its conversation for
+  that owner, or adopts it when it has none; a message for one owner into a conversation another owner holds is refused
+  with `UnauthorizedAccessException`, and nothing of that write is stored. A save with no owner is unchanged.
+  - **MCP.** `memory_store_message` takes an optional `userId` (and a pinned owner applies to it). With an owner named per
+    call and no session, the default session is that owner's (`default:<userId>`), so two owners using the defaults do not
+    meet in one conversation. A write into another owner's conversation is an MCP error that says so.
+  - **Behaviour change (MCP).** `memory_get_conversation`, `memory_list_sessions` and the `memory://conversations` resource
+    no longer show a scoped caller a conversation with no owner. A conversation is one person's dialogue, not shared
+    knowledge; before this fix every conversation an owned host wrote had no owner, so they were shown to every scoped
+    caller. A conversation written before this release is adopted by the first owner who writes to it again; until then a
+    scoped caller does not see it, and the owner erase does not remove it (erase such conversations by id, or wait for the
+    owner backfill planned next).
 - Add private speech profile setup, live diagnostics and optional in-process canary warm-up to the Python AgentMemory MDS adapter.
 - Add optional embedding keep-warm requests for the lifetime of the docked speech provider.
 
@@ -445,6 +1180,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ampack --json` (DIST-2): `lint`, `verify`, `inspect`, `diff`, `test`, `scan`, `install`, `uninstall` and `list` answer
+  with one JSON document on standard output, the same shape for every command, so a wrapper in another language and the
+  hub's checks read results without parsing text: `{"format": "ampack.result/1", "command", "ok", "exitCode",
+  "problems": [...], "result": {...}}`. A refusal and a usage error answer the same way, with their problems and no
+  result; `ok` is whether the exit code is 0. The document is written without reflection, so the native build stays
+  possible. **Changed:** `diff --json` now answers in this shape, its comparison under `result`. `install` and
+  `uninstall` also say (in text and in JSON) which packs they let go of (R-HOST-067).
 - A host switches a member of a nested family on or off, or gives it a priority, by its path (R-HOST-068): the ids of
   the families it sits in and then its own, joined by `CompositeOptions.PathSeparator` (`/`), as in
   `AddFamily(arts, o => o.Disable("io.example.styles/io.example.karate/io.example.shotokan"))`. Before, only a family's
