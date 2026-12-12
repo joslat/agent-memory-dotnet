@@ -120,20 +120,12 @@ public sealed class AsOfRecallDivergenceTests
         // so inside a reconstruction of March it could drop an item by a role learned later. Recorded here until those reads
         // take the two clocks.
         "NamesakeFilter",
-        // RECALL-LINE-JUDGE, live path only. The reader is shown the source sentences as stored now, and a reconstruction
-        // of March is a forensic read that should not depend on a model's answer. Recorded here until a case needs it.
-        "NamesakeLineJudge",
-        // R9-JUDGE-TURNS: the judge's turns, live path only with the judge itself.
-        "NamesakeLineJudgeTurns",
-        // AREAS-P2-JUDGE-PREFS: the judge's preference lines, live path only with the judge itself.
-        "NamesakeLineJudgePreferences",
-        // AREAS-P3-RERANK: the deeper fact pool and its passage scorer, live path only. A reconstruction of March is a
-        // forensic read that should not depend on a model's ranking. Recorded here until a case needs it.
-        "FactRerankPool",
+        // RECALL-LINE-JUDGE and AREAS-P3-RERANK (NamesakeLineJudge with its Turns, Preferences and Identity, and
+        // FactRerankPool) LEFT this list on 12 December 2026 (AREAS-P3-WHY): a question with a date in it routes to the
+        // as-of path, so its namesake lines were never judged and its facts never reranked (2 of 42 questions on the v6
+        // recording). Both only leave out or order what was read as of the instant; neither adds anything of the present.
         // R9-REL-BY-ID: a refinement of the relationship read, which is live-only (MaxRelationships).
         "RelationshipsByBoundIdentity",
-        // R9-JUDGE-IDENTITY: the judge's identity records, live path only with the judge itself.
-        "NamesakeLineJudgeIdentity",
     ];
 
     [Fact]

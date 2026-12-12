@@ -149,6 +149,28 @@ public sealed class NamesakeLineJudgeTests
     }
 
     [Fact]
+    public async Task On_a_question_with_a_date_takes_the_as_of_path_and_its_namesake_lines_leave_too()
+    {
+        // AREAS-P3-WHY: a date in the question routes to the as-of path, which never judged its lines.
+        _relevant = [Clinic, Church, Kiosk];
+        _longTerm.SearchFactsAsOfAsync(Arg.Any<float[]>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<double>(),
+                Arg.Any<MemoryScope?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(_relevant));
+        _shortTerm.GetRecentMessagesAsOfAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Message>>([]));
+        ReaderSays("""{"different": [2], "unsure": []}""");
+        var asOf = Now.AddDays(-1);
+
+        var off = await Assembler(withReader: true, NullLogger<MemoryContextAssembler>.Instance)
+            .AssembleContextAsOfAsync(Request(Question, RecallOptions.Default), asOf, asOf, CancellationToken.None);
+        var on = await Assembler(withReader: true, NullLogger<MemoryContextAssembler>.Instance)
+            .AssembleContextAsOfAsync(Request(Question, RecallOptions.Default with { NamesakeLineJudge = true }), asOf, asOf, CancellationToken.None);
+
+        Ids(off).Should().Equal("clinic", "church", "kiosk");
+        Ids(on).Should().Equal("clinic", "kiosk");
+    }
+
+    [Fact]
     public async Task On_the_lines_the_reader_lists_as_another_one_leave_and_the_rest_stay_in_order()
     {
         _relevant = [Clinic, Church, Kiosk];

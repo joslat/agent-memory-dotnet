@@ -94,6 +94,32 @@ public sealed class FactRerankPoolTests
     }
 
     [Fact]
+    public async Task A_question_with_a_date_takes_the_as_of_path_and_is_reranked_from_the_same_pool()
+    {
+        // AREAS-P3-WHY: 2 of 42 questions on the v6 recording took the as-of path and kept the vector search's top.
+        var asked = new List<int>();
+        _longTerm.SearchFactsAsOfAsync(Arg.Any<float[]>(), Arg.Any<DateTimeOffset>(), Arg.Do<int>(n => asked.Add(n)), Arg.Any<double>(),
+                Arg.Any<MemoryScope?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(Pool.Take(call.ArgAt<int>(2)).ToArray()));
+        _shortTerm.GetRecentMessagesAsOfAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Message>>([]));
+        ScorerSays(0.1f, 0.9f, 0.2f, 0.8f, 0.3f, 0.7f);
+        var assembler = new MemoryContextAssembler(_shortTerm, _longTerm, _reasoning, null, _embeddings, _clock,
+            Options.Create(new MemoryOptions()), _log, Policy, rankingContext: null, truncationStrategies: null, rerankers: null,
+            projectionFeatures: null, passageScorer: _scorer);
+        var request = new RecallRequest
+        {
+            SessionId = "s1", Query = Question, Question = Question, QueryEmbedding = new float[8],
+            Options = RecallOptions.Default with { MaxFacts = 3 },
+        };
+
+        var context = await assembler.AssembleContextAsOfAsync(request, Now.AddDays(-1), Now.AddDays(-1), CancellationToken.None);
+
+        asked.Should().Equal(RecallOptions.DefaultFactRerankPool);
+        Ids(context).Should().Equal("f2", "f4", "f6");
+    }
+
+    [Fact]
     public async Task Unset_with_no_scorer_registered_the_search_asks_for_MaxFacts_and_nothing_is_logged()
     {
         MemoryContextAssembler.ResetNoScorerWarning();

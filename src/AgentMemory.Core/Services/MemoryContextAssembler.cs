@@ -1477,6 +1477,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             ? MemoryRelationLexicon.Default.ResolveQuestion(request.Query)
             : Array.Empty<string>();
 
+        // AREAS-P3-WHY: the same pool the live path asks for (unset: 50 with a scorer registered), so a question with a date
+        // in it, which routes here, is reranked as every other question is. No scorer, or 0: MaxFacts exactly as before.
+        var factLimit = FactSearchLimit(recallOpts.MaxFacts, recallOpts.FactRerankPool, recallOpts.ExpandFactsByPredicate);
         var factsTask = searchFacts && scoredLongTerm is null
             // Only the expansion path takes the wider overload. When expansion is off the call is
             // byte-for-byte the pre-W1c one, which is what keeps every sealed as-of measurement
@@ -1484,17 +1487,17 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // consulted, rather than silently losing the call to a default interface method.
             ? (recallOpts.ExpandFactsByPredicate
                 ? _longTerm.SearchFactsAsOfAsync(
-                    queryEmbedding, validAsOf, recallOpts.MaxFacts, minScore, scope, systemAsOf,
+                    queryEmbedding, validAsOf, factLimit, minScore, scope, systemAsOf,
                     // THE INVARIANT: both clocks travel with the expansion. An expanded hop that
                     // dropped them would return a relation "whole" as of NOW inside an answer that
                     // claims to be as of `validAsOf`.
                     true, recallOpts.MaxExpandedFacts, resolvedQueryRelations, cancellationToken)
                 : _longTerm.SearchFactsAsOfAsync(
-                    queryEmbedding, validAsOf, recallOpts.MaxFacts, minScore, scope, systemAsOf,
+                    queryEmbedding, validAsOf, factLimit, minScore, scope, systemAsOf,
                     cancellationToken))
             : Empty<Fact>();
         var factsScoredTask = searchFacts && scoredLongTerm is not null
-            ? scoredLongTerm!.SearchFactsAsOfWithScoresAsync(queryEmbedding, validAsOf, recallOpts.MaxFacts, minScore, scope, systemAsOf, cancellationToken)
+            ? scoredLongTerm!.SearchFactsAsOfWithScoresAsync(queryEmbedding, validAsOf, factLimit, minScore, scope, systemAsOf, cancellationToken)
             : null;
 
         var tracesTask = searchTraces && scoredReasoning is null
@@ -1582,6 +1585,13 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             factScores = await factsScoredTask.ConfigureAwait(false);
             facts = factScores.Select(static scored => scored.Fact).ToArray();
         }
+
+        // AREAS-P3-WHY: the passage scorer reads the as-of pool with the question; recall keeps MaxFacts, best first. It only
+        // orders facts already read as of the instant, so nothing of the present enters the reconstruction.
+        if (factLimit != recallOpts.MaxFacts)
+            (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
+                recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
+                remaining: null, cancellationToken).ConfigureAwait(false);
 
         facts = await ExpandByIdentityAsync(
             facts, recallOpts, scope, cancellationToken, (validAsOf, systemAsOf))
@@ -1793,6 +1803,13 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _logger.LogDebug(
             "Assembled bitemporal context for session {SessionId} validAsOf {ValidAsOf} systemAsOf {SystemAsOf}: {Entities} entities, {Facts} facts, {Prefs} preferences, {Traces} traces",
             request.SessionId, validAsOf, systemAsOf, entities.Count, facts.Count, preferences.Count, traces.Count);
+
+        // AREAS-P3-WHY: a question with a date in it routes here, and its namesake lines were never judged. The judge only
+        // leaves lines out, so the reconstruction gains nothing of the present; with the option off nothing is read.
+        if (recallOpts.NamesakeLineJudge)
+            context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
+                recallOpts.NamesakeLineJudgePreferences, recallOpts.NamesakeLineJudgeIdentity, resolved: null, scope, cancellationToken,
+                remaining: null).ConfigureAwait(false);
 
         return context;
     }
