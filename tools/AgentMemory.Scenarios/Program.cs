@@ -37,6 +37,8 @@ using Testcontainers.Neo4j;
 //       tokenizer.json in dir); their fact search fetches the measured pool (50), or n (0: off), and it keeps MaxFacts (AREAS-P3-RERANK)
 //   ... --recall-relationships-by-id: recall finds the connections of facts identity has placed by id, not name (R9-REL-BY-ID)
 //   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
+//   ... --measure: a measurement run on a test set: the identity acceptance checks are reported as a count, not a gate,
+//       and never print question ids or mentions; an incomplete run still exits 1
 //   ... --ask-variants [areas]: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
 //       switches, the answer judge on (R9-ASK-ONLY), or with "areas" under the sealed run's six arms (AREAS-SEALED-RUN);
 //       reported as variants, each prompt scored like the run's own
@@ -170,6 +172,8 @@ var askOther = args.Contains("--ask-other");
 // R9-ASK-ONLY: after the asking, the identity arms' stores are asked again under every subset of the wave-59 recall
 // switches (RecallVariants), the answer judge on, through the prompt path; counts only on the console.
 var askVariants = args.Contains("--ask-variants");
+// 12 Dec: a measurement run on a test set; the identity acceptance checks are counted, not a gate (see the run's end).
+var measureRun = args.Contains("--measure");
 // AREAS-SEALED-RUN: "--ask-variants areas" asks the six arms of the sealed run's register instead of the wave-59 subsets.
 var askVariantsAt = Array.IndexOf(args, "--ask-variants");
 var areasVariants = askVariantsAt >= 0 && askVariantsAt + 1 < args.Length && args[askVariantsAt + 1] == "areas";
@@ -943,8 +947,17 @@ try
     Console.WriteLine($"  every model call: calls.jsonl · every span: spans.jsonl · the library's log: agentmemory.log");
     if (identityValidation && acceptanceFailures.Count > 0)
     {
-        Console.WriteLine("  VALIDATION FAILED: "+string.Join("; ",acceptanceFailures));
-        return 1;
+        // 12 Dec: on a measurement run (a test set, where wrong merges and namesake facts are what is measured) the
+        // acceptance checks are reported as a count only: no question id or mention text reaches the console, and the run
+        // fails only if it is incomplete. Without --measure, the gate stands as before, and an incomplete run says so too.
+        if (measureRun)
+            Console.WriteLine($"  VALIDATION (measured, not a gate): {acceptanceFailures.Count} acceptance check(s) did not hold");
+        else
+        {
+            Console.WriteLine("  VALIDATION FAILED: "+string.Join("; ",acceptanceFailures));
+            if (failures.Count > 0) Console.WriteLine($"  INCOMPLETE: {failures.Count} failure(s)");
+            return 1;
+        }
     }
     if (failures.Count > 0)
     {
