@@ -65,8 +65,10 @@ public sealed record RecallOptions
     /// namesake facts shown 35 to 34. One scoring call a question (the optional <c>AgentMemory.Reranking.Onnx</c>
     /// package: a median 164 to 241 ms for 50 facts on a laptop CPU).
     /// <para>
-    /// <c>null</c> (default): <see cref="DefaultFactRerankPool"/> whenever a scorer is registered, so adding the package
-    /// turns reranking on. <c>0</c>: off. A value not above <see cref="MaxFacts"/>, or no scorer registered: the search asks
+    /// <c>null</c> (default): <see cref="DefaultFactRerankPool"/> whenever a scorer is registered and
+    /// <see cref="NamesakeLineJudge"/> is on, so adding the package turns reranking on wherever the judge runs; with the
+    /// judge off, unset stays off (without the judge the reranked facts measured level or worse: clean 75 and 75 of 168,
+    /// 101 to 92 of 220). A value set explicitly is honoured with or without the judge. <c>0</c>: off. A value not above <see cref="MaxFacts"/>, or no scorer registered: the search asks
     /// for <see cref="MaxFacts"/> exactly as before (a value set above it with no scorer logs one warning). A scorer that
     /// fails, a spent latency budget, a question with no text, or <see cref="ExpandFactsByPredicate"/> on: recall keeps the
     /// vector search's top <see cref="MaxFacts"/>. The reranked order replaces the search's order for the facts, including a <see cref="Intent"/> ranking; facts added
@@ -76,7 +78,7 @@ public sealed record RecallOptions
     /// </summary>
     public int? FactRerankPool { get; init; }
 
-    /// <summary>The pool <see cref="FactRerankPool"/> uses when it is left unset and a scorer is registered: 50, the measured pool.</summary>
+    /// <summary>The pool <see cref="FactRerankPool"/> uses when it is left unset, a scorer is registered and the judge is on: 50, the measured pool.</summary>
     public const int DefaultFactRerankPool = 50;
 
     /// <summary>
