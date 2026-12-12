@@ -6,6 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A local reranker for recall's facts** (AREAS-P3-RERANK, opt-in: `RecallOptions.FactRerankPool`). With an
+  `IPassageRelevanceScorer` registered and the pool set above `MaxFacts`, the fact search fetches that many candidates
+  and a cross-encoder keeps `MaxFacts` of them, best first; `RecallOptions.DefaultFactRerankPool` (50) is the measured
+  pool. The optional package `AgentMemory.Reranking.Onnx` (`AddOnnxPassageRelevanceScorer`) runs a model exported to
+  ONNX (measured: `hindsight-ai/hs-rerank-1`, MIT) with its own Hugging Face tokenizer on the CPU: a median 144 ms for
+  50 facts after a one-time load; it retries a failed load after a minute, refuses a tokenizer pair template it would
+  read wrongly, and can be stopped by recall's latency budget. A pool set with no scorer logs one warning. Measured on a
+  fresh sealed set (84 questions, the answer judge on): 7 more needed facts reached (126 to 133 of 158) and 7 more
+  namesake facts shown, questions passed 48 to 47, so it stays opt-in and unclaimed; the package is held from release.
+  Without a scorer, or unset, recall is unchanged.
+- **The answer judge reads preference lines** (AREAS-P2-JUDGE-PREFS: `RecallOptions.NamesakeLineJudgePreferences`, on
+  by default, acting only with `NamesakeLineJudge` on). The recalled preferences that say a name in play are judged with
+  the other lines, in the same call; on the fresh sealed set it changed nothing and lost no needed fact. Set it to
+  `false` for the judge's earlier request.
+- **Questions with a date are judged and reranked too.** A question that names a past instant is recalled as of that
+  date (`MemoryOptions.ResolveTemporalQueries`); that path now runs `NamesakeLineJudge` and `FactRerankPool` like the
+  live one. Before, those questions were never judged. The as-of divergence guard's list shrinks accordingly.
+- **Facts can be filed under the names they say** (AREAS-P1-FILE, opt-in, store only:
+  `IdentityResolutionOptions.FileFactsByNameWord`). Each fact is also filed under the turn's identity decision whose
+  name it says (`IdentityNameFiling`, `IIdentityDecisionRepository.SaveNameFilingsAsync`), apart from the bindings;
+  nothing reads filings yet and the owner export does not carry them. Measured: facts placed 59% to 75%, and on the
+  fresh sealed set facts organized under the right identity +7.6 points.
+- **The judge's drop also clears the ranked lists**, so a recall's explanation names only what its prompt holds.
+- **Two large-owner integration tests are deterministic**: they check that the people reads never scan identity
+  records and stay under 40 database hits a person, instead of an absolute bound that the store's background index
+  samples could move.
+
 - **Exact vector scores** (R9-EXACT-VECTOR-SCORES, opt-in: `Neo4jOptions.ExactVectorScores`). A vector index on Neo4j
   5.23 and later quantizes its vectors by default, so the score it returns is approximate. Measured on neo4j:5.26 with
   2,000 random vectors: up to 0.011 off the exact cosine, and on the 4-wide test index 0.0012. The score can also differ
