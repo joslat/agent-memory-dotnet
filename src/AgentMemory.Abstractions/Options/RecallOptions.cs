@@ -374,7 +374,7 @@ public sealed record RecallOptions
     /// <c>IIdentityAdjudicator</c>; none when the question names no one, when no adjudicator is registered, or when the
     /// latency budget is spent. Any failure leaves the context as it was. Measured on 24 stored runs it had not seen
     /// before it was frozen: questions passed 205 to 349 of 532, none newly failed. Off (default): nothing is read or asked.
-    /// Point-in-time recall does not judge lines.
+    /// Point-in-time recall also judges lines when enabled. The judge can only remove lines from the reconstructed context.
     /// </summary>
     public bool NamesakeLineJudge { get; init; }
 
