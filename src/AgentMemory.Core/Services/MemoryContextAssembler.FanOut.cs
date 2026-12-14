@@ -327,10 +327,14 @@ internal sealed partial class MemoryContextAssembler
                     started.Add(found.Entities = Throttled(() => scoredLongTerm.SearchEntitiesWithScoresAsync(
                         embedding, recallOpts.MaxEntities, minScore, scope, cancellationToken)));
                 else if (section == "facts" && recallOpts.MaxFacts > 0)
-                    started.Add(found.Facts = Throttled(() => scoredLongTerm.SearchFactsWithScoresAsync(
-                        embedding, recallOpts.MaxFacts, minScore, scope,
-                        expandByPredicate: false, expansionLimit: 0,
-                        questionRelations: Array.Empty<string>(), cancellationToken)));
+                    started.Add(found.Facts = Throttled(() => recallOpts.ValidTime == ValidTimeMode.Current
+                        ? scoredLongTerm.SearchCurrentFactsWithScoresAsync(
+                            embedding, recallOpts.MaxFacts, minScore, scope, recallOpts with { ExpandFactsByPredicate = false },
+                            Array.Empty<string>(), cancellationToken)
+                        : scoredLongTerm.SearchFactsWithScoresAsync(
+                            embedding, recallOpts.MaxFacts, minScore, scope,
+                            expandByPredicate: false, expansionLimit: 0,
+                            questionRelations: Array.Empty<string>(), cancellationToken)));
                 // R3. Session-scoped, matching the monolithic message search: a fan-out must not widen the session
                 // boundary the ordinary path respects.
                 else if (section == "messages" && recallOpts.MaxRelevantMessages > 0 && scoredMessages is not null)

@@ -704,6 +704,21 @@ internal sealed partial class LongTermMemoryService : ILongTermMemoryService, IS
         return new ScoredFactSearchResult(facts, scoreSink);
     }
 
+    public async Task<ScoredFactSearchResult> SearchCurrentFactsWithScoresAsync(
+        float[] queryEmbedding, int limit, double minScore, MemoryScope? scope,
+        RecallOptions options, IReadOnlyList<string> questionRelations, CancellationToken cancellationToken)
+    {
+        var scores = new List<(Fact Fact, double Score)>();
+        var derivedBudget = options.ExpandFactsByPredicate ? options.MaxDerivedFacts : null;
+        // A separate derived budget needs the derived-mode repository overload. The assembler
+        // checks its results alongside predicate expansion before anything can consume them.
+        var facts = await SearchFactsCoreAsync(
+            queryEmbedding, limit, minScore, scope, options.ExpandFactsByPredicate, options.MaxExpandedFacts,
+            questionRelations, scores, cancellationToken,
+            derivedBudget is null ? ValidTimeMode.Current : ValidTimeMode.Ignore, derivedBudget).ConfigureAwait(false);
+        return new ScoredFactSearchResult(facts, scores);
+    }
+
     /// <inheritdoc/>
     public Task<IReadOnlyList<Fact>> SearchFactsAsync(
         float[] queryEmbedding,
@@ -1297,6 +1312,10 @@ internal interface IScoredLongTermSearch
         int expansionLimit,
         IReadOnlyList<string> questionRelations,
         CancellationToken cancellationToken);
+
+    Task<ScoredFactSearchResult> SearchCurrentFactsWithScoresAsync(
+        float[] queryEmbedding, int limit, double minScore, MemoryScope? scope,
+        RecallOptions options, IReadOnlyList<string> questionRelations, CancellationToken cancellationToken);
 
     // Point-in-time siblings. Bitemporal recall assembles the same five sections from a second code path,
     // so leaving these out would have shipped the instrument to only one of the two recall paths.

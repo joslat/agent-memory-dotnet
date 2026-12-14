@@ -720,6 +720,13 @@ query and 1.4.1's owner-scoped fallback (§3.3.2) — so starved multi-tenant ow
 two writers stamp validity bounds: `TemporalValidityMode.Extract` and supersession (for which the gate
 is redundant, since `invalidated_at` already removes superseded facts).
 
+Neo4j implements the validity-aware `IFactRepository` overload explicitly. Live vector searches
+with scores, including fan-out, carry the same choice. With `Current`, the assembler also checks
+relevant facts and their scores before reranking and after expansion. A missing bound is open,
+the start is inclusive and the end is exclusive. Expansion can return fewer usable rows than its cap
+because the assembler removes out-of-window rows after retrieval. Dedicated time-window, upcoming
+and due sections retain their own selection rules. Explicit as-of reads retain both clocks.
+
 **When supersession actually fires, which is narrower than it reads.** Two conditions, both easy to
 miss. It is **opt-in** — `ExtractionOptions.SupersedeReplacedFacts` defaults to `false` — and it
 applies only to predicates the relation vocabulary declares **single-valued**: `age`, `belongs to`,

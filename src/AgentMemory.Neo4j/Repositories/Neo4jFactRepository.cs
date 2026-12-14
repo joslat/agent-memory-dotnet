@@ -520,6 +520,13 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
         SearchByVectorAsync(
             queryEmbedding, ValidTimeMode.Ignore, limit, minScore, scope, cancellationToken, derivedMode);
 
+    // The optional derived-mode argument on the implementation changes its signature. Bind the
+    // six-parameter interface method explicitly so it cannot fall back to the ungated default.
+    Task<IReadOnlyList<(Fact Fact, double Score)>> IFactRepository.SearchByVectorAsync(
+        float[] queryEmbedding, ValidTimeMode validTime, int limit, double minScore,
+        MemoryScope? scope, CancellationToken cancellationToken) =>
+        SearchByVectorAsync(queryEmbedding, validTime, limit, minScore, scope, cancellationToken, DerivedFactMode.Include);
+
     public async Task<IReadOnlyList<(Fact Fact, double Score)>> SearchByVectorAsync(
         float[] queryEmbedding,
         ValidTimeMode validTime,

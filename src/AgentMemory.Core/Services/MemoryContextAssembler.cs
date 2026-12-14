@@ -317,6 +317,19 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         }
     }
 
+    // Expanded, derived and third-party rows can arrive without a provider-side validity gate.
+    // Keep the same start precedence and exclusive end as the Neo4j live vector query.
+    private static (IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores) KeepCurrent(
+        IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, DateTimeOffset now)
+    {
+        static bool Current(Fact fact, DateTimeOffset at) =>
+            ((fact.ValidFrom ?? fact.OccurredOn) is not { } from || from <= at)
+            && (fact.ValidUntil is not { } until || until > at);
+
+        if (facts.All(f => Current(f, now))) return (facts, scores);
+        return (facts.Where(f => Current(f, now)).ToArray(), scores.Where(s => Current(s.Fact, now)).ToArray());
+    }
+
     /// <summary>J-6 (b): <see cref="ValueHandOver"/>, with the scores filtered in lockstep (a score for a dropped fact would point at nothing).</summary>
     private static (IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores) HandOver(
         IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, DateTimeOffset at)
@@ -638,6 +651,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // knowing the query was not blank and a vector was needed, can the two be told apart.
         bool queryEmbeddingUnavailable = false;
 
+        var currentAt = recallOpts.ValidTime == ValidTimeMode.Current && includeMemory ? _clock.GetUtcNow() : (DateTimeOffset?)null;
         Stopwatch? budgetClock = null;
         if (includeMemory)
         {
@@ -760,7 +774,15 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // reproduces the narrow overload exactly.
             // AREAS-P3-RERANK: a deeper pool for the passage scorer to choose from; with the option off, MaxFacts exactly.
             var factLimit = FactSearchLimit(recallOpts.MaxFacts, recallOpts.FactRerankPool, recallOpts.ExpandFactsByPredicate);
-            var factsScoredTask = searchFacts && scoredLongTerm is not null
+            // Current needs the validity-aware overload even when scores are requested internally.
+            // Use it for predicate expansion too, so both modes start with the same vector pool.
+            var currentSearch = currentAt is not null && (scoredLongTerm is not null || recallOpts.ExpandFactsByPredicate)
+                ? _longTerm as IScoredLongTermSearch : null;
+            var factsScoredTask = searchFacts && currentSearch is not null
+                ? TimedAsync("memory.recall.facts",
+                    () => currentSearch.SearchCurrentFactsWithScoresAsync(
+                        queryEmbedding, factLimit, minScore, scope, recallOpts, resolvedQueryRelations, cancellationToken))
+                : searchFacts && scoredLongTerm is not null
                 ? TimedAsync("memory.recall.facts",
                     () => scoredLongTerm!.SearchFactsWithScoresAsync(
                         queryEmbedding, factLimit, minScore, scope,
@@ -770,7 +792,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                         cancellationToken))
                 : null;
 
-            var factsTask = searchFacts && scoredLongTerm is null
+            var factsTask = searchFacts && factsScoredTask is null
                 ? TimedAsync("memory.recall.facts",
                     // Only the expansion path takes the wider overload. Off by default, the call is
                     // byte-for-byte the original, so no existing behaviour or contract shifts.
@@ -793,10 +815,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                             // consuming the budget belonging to its own inputs.
                             recallOpts.MaxDerivedFacts,
                             cancellationToken)
-                        // Valid time is applied on the non-expansion path only. Expansion fetches by
-                        // predicate rather than by vector and would need its own clause; gating one and
-                        // silently not the other would be worse than gating neither, so expansion keeps
-                        // today's behaviour until it is done deliberately.
+                        // Custom providers can supply expanded rows through the existing contract.
+                        // KeepCurrent checks those rows as well as additions from later stages.
                         // Same rule as the service below it: take the pre-existing overload unless the
                         // gate is on, so an ungated recall is byte-identical to what it always was.
                         : recallOpts.ValidTime == ValidTimeMode.Ignore
@@ -943,6 +963,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 factScores = factResult.Scored;
             }
 
+            if (currentAt is { } poolTime)
+                (facts, factScores) = KeepCurrent(facts, factScores, poolTime);
+
             // AREAS-P3-RERANK: the passage scorer reads the pool with the question; recall keeps MaxFacts, best first.
             if (factLimit != recallOpts.MaxFacts)
                 (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
@@ -992,6 +1015,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             }
         }
 
+        if (currentAt is { } identityTime)
+            (facts, factScores) = KeepCurrent(facts, factScores, identityTime);
+
         // J-6 (b). A plan that has begun takes over from the value it was planned to replace (now).
         (facts, factScores) = HandOver(facts, factScores, _clock.GetUtcNow());
 
@@ -1026,6 +1052,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (includeMemory && recallOpts.MaxConnectionFacts != 0)
             facts = await ExpandConnectionsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+
+        if (currentAt is { } detailTime)
+            (facts, factScores) = KeepCurrent(facts, factScores, detailTime);
 
         // PR260-N3, REV1-L10: the details above arrive after the hand-over to current values, so a value a begun plan
         // replaced could come back with them. Hand over again over everything recall now holds, the dated sections'
@@ -1081,6 +1110,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             relevantMessages = fanOut.Messages;
             traces = fanOut.Traces;
             fanOutLegs = fanOut.Legs;
+            if (currentAt is { } mergedTime)
+                (facts, factScores) = KeepCurrent(facts, factScores, mergedTime);
         }
 
         // RECALL-NAMESAKE-LEAK: once the fact and message sections are final (fan-out included) and before the budget, the

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Current fact validity.** Asking for `ValidTimeMode.Current` now excludes facts that have
+  expired or have yet to begin from live relevant facts through the Neo4j repository interface.
+  Diagnostics and predicate expansion respect the same dates. The default remains `Ignore`.
+
 - **A local reranker for recall's facts** (AREAS-P3-RERANK, opt-in: `RecallOptions.FactRerankPool`). With an
   `IPassageRelevanceScorer` registered and the pool set above `MaxFacts`, the fact search fetches that many candidates
   and a cross-encoder keeps `MaxFacts` of them, best first; `RecallOptions.DefaultFactRerankPool` (50) is the measured

@@ -1,7 +1,13 @@
 using FluentAssertions;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Abstractions.Services;
+using AgentMemory.Core.Stubs;
 using AgentMemory.Neo4j.Repositories;
 using AgentMemory.Tests.Integration.Fixtures;
 
@@ -52,12 +58,12 @@ public class ValidTimeGateIntegrationTests : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     private Task<Fact> StoreAsync(
-        string @object, DateTimeOffset? validFrom = null, DateTimeOffset? validUntil = null) =>
+        string @object, DateTimeOffset? validFrom = null, DateTimeOffset? validUntil = null, string predicate = "lives in") =>
         _facts.UpsertAsync(new Fact
         {
             FactId = $"fact-{Guid.NewGuid():N}",
             Subject = "user",
-            Predicate = "lives in",
+            Predicate = predicate,
             Object = @object,
             Confidence = 0.9,
             OwnerId = "alice",
@@ -74,6 +80,66 @@ public class ValidTimeGateIntegrationTests : IAsyncLifetime
 
     private static string[] Objects(IReadOnlyList<(Fact Fact, double Score)> results) =>
         [.. results.Select(r => r.Fact.Object).OrderBy(o => o, StringComparer.Ordinal)];
+
+    [Fact]
+    public async Task CurrentReachesNeo4jThroughTheRepositoryInterface()
+    {
+        await StoreAsync("previous", validUntil: DateTimeOffset.UtcNow.AddDays(-1));
+        await StoreAsync("next", validFrom: DateTimeOffset.UtcNow.AddDays(1));
+        await StoreAsync("open");
+
+        IFactRepository registered = _facts;
+        var owner = MemoryScope.For("alice", includeShared: false);
+        Objects(await registered.SearchByVectorAsync(Embedding, scope: owner)).Should().Equal("next", "open", "previous");
+        Objects(await registered.SearchByVectorAsync(Embedding, ValidTimeMode.Current, scope: owner))
+            .Should().Equal("open");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task CurrentKeepsOnlyValidFactsInTheAssembledSection(bool diagnostics, bool expand)
+    {
+        // A multi-valued predicate prevents a change of value from dropping one of the controls.
+        await StoreAsync("previous", validUntil: DateTimeOffset.UtcNow.AddDays(-1), predicate: "visits");
+        await StoreAsync("next", validFrom: DateTimeOffset.UtcNow.AddDays(1), predicate: "visits");
+        var open = await StoreAsync("open", predicate: "visits");
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddNeo4jAgentMemory(new MemoryOptions(), configureNeo4j: options =>
+        {
+            options.Uri = _fixture.ConnectionString;
+            options.Username = _fixture.User;
+            options.Password = _fixture.Password;
+            options.EmbeddingDimensions = Neo4jIntegrationFixture.TestEmbeddingDimensions;
+        });
+        services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp =>
+            new StubEmbeddingGenerator(sp.GetRequiredService<ILogger<StubEmbeddingGenerator>>(), Embedding.Length));
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        await using var scope = provider.CreateAsyncScope();
+        var memory = scope.ServiceProvider.GetRequiredService<IMemoryService>();
+        var request = new RecallRequest
+        {
+            UserId = "alice", SessionId = "valid-time", Query = "Where do I visit?", QueryEmbedding = Embedding,
+            Options = new RecallOptions
+            {
+                MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                MaxTraces = 0, MinSimilarityScore = 0, IncludeDiagnostics = diagnostics, ExpandFactsByPredicate = expand,
+            },
+        };
+        var original = (await memory.RecallAsync(request)).Context.RelevantFacts;
+        original.Items.Select(f => f.Object).Should().BeEquivalentTo("open", "previous", "next");
+        var current = (await memory.RecallAsync(request with
+        {
+            Options = request.Options with { ValidTime = ValidTimeMode.Current },
+        })).Context.RelevantFacts;
+        current.Items.Select(f => f.FactId).Should().Equal(open.FactId);
+        if (diagnostics)
+            current.RankedItems.Select(item => item.ItemId).Should().Equal(open.FactId);
+    }
 
     [Fact]
     public async Task WithNoValidityBoundsAnywhereBothModesReturnTheSameSet()

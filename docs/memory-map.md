@@ -1409,9 +1409,10 @@ opt-in and off by default**:
 - **Expression** is written by `TemporalValidityMode.Extract` (1.4.0). The prompt deliberately tells
   the model to *omit* validity rather than guess it, because a fabricated `valid_until` deletes a
   memory from every future answer.
-- **Gating** is `RecallOptions.ValidTime = ValidTimeMode.Current`, applied on both live fact paths
-  ([Unreleased]) — **due-on-next-interaction** semantics. Supersession also stamps `valid_until` as
-  it closes a fact.
+- **Gating** uses `RecallOptions.ValidTime = ValidTimeMode.Current` for live relevant facts.
+  The Neo4j vector query and owner fallback check validity. The assembler checks expanded facts
+  too, including when diagnostics are enabled. A filtered expansion can leave slots empty.
+  Supersession also stamps `valid_until` as it closes a fact.
 - **Firing, in its query-triggered form**, is `RecallOptions.ProspectiveFiring` (default `false`).
   On a recall it volunteers facts that *became* due since `DueLookback` (7 days) and facts whose
   `valid_until` falls inside `ExpiringWindow` (7 days), selected by **time alone** — no query
