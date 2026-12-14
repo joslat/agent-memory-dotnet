@@ -44,6 +44,10 @@ internal static class MessageQueries
     /// this message: merged on it, the write linked the other conversation's message into this one, overwrote its vector
     /// and read it back as this turn's. Such a write takes the id qualified by its own conversation (<c>id@conversation</c>),
     /// the same for every component writing it, so they still converge on one node; the read-back carries the id used.
+    /// Ids may contain '@', so another conversation can already hold the qualified id itself (#282 review): the node the
+    /// write lands on is checked after the MERGE, and when it is another conversation's the row ends there, before
+    /// anything is set or linked. No row comes back, the repository refuses the write and the transaction rolls back.
+    /// A node with no conversation_id (written before conversations were recorded) is accepted, as before.
     /// </remarks>
     public const string Add = @"
             OPTIONAL MATCH (held:Message {id: $id})
@@ -63,6 +67,7 @@ internal static class MessageQueries
                 m.tool_call_ids   = $toolCallIds,
                 m.metadata        = $metadata
             WITH conv, m, id, m { .* } AS persisted
+            WHERE NOT coalesce(m.conversation_id <> $conversationId, false)
             SET m.embedding = CASE
                 WHEN $embedding IS NOT NULL THEN $embedding
                 ELSE m.embedding
@@ -113,7 +118,8 @@ internal static class MessageQueries
     /// is only ever fed fresh-GUID messages today (batch ingestion doesn't accept caller-supplied ids) --
     /// if a caller ever passed two Message objects with the same id in one call, MERGE would collapse them
     /// to one node and the returned list would have one fewer entry than the input, silently. Out of scope
-    /// to guard against since nothing does this.</summary>
+    /// to guard against since nothing does this. A message whose node turns out to be another conversation's returns no
+    /// row (see <see cref="Add"/>), and the repository refuses the whole batch.</summary>
     public const string AddBatch = @"
             UNWIND $messages AS msg
             OPTIONAL MATCH (held:Message {id: msg.id})
@@ -132,13 +138,17 @@ internal static class MessageQueries
                 m.timestamp       = datetime(msg.timestamp),
                 m.tool_call_ids   = msg.tool_call_ids,
                 m.metadata        = msg.metadata
+            WITH msg, id, conv, m
+            WHERE NOT coalesce(m.conversation_id <> msg.conversation_id, false)
             MERGE (conv)-[:HAS_MESSAGE]->(m)
             RETURN msg.id AS requested, id AS used";
 
     /// <summary>
     /// One-query batch write preserving <see cref="AddBatch"/>'s behavior: first-write-wins message
     /// properties, unconditional overwrite for supplied embeddings, intra-batch ordering, connection to
-    /// the prior conversation tail, and ordered read-back. The input must already be timestamp ordered.
+    /// the prior conversation tail, and ordered read-back. The input must already be timestamp ordered. A message whose
+    /// node turns out to be another conversation's gets no vector and no link, and the batch then returns no row (see
+    /// <see cref="Add"/>): the links and the read-back never run on it, and the repository refuses the whole batch.
     /// </summary>
     public static string AddBatchOptimized { get; } = @"
             UNWIND range(0, size($messages) - 1) AS i
@@ -163,11 +173,15 @@ internal static class MessageQueries
                 m.timestamp       = datetime(msg.timestamp),
                 m.tool_call_ids   = msg.tool_call_ids,
                 m.metadata        = msg.metadata
-            FOREACH (_ IN CASE WHEN msg.embedding IS NULL THEN [] ELSE [1] END |
+            WITH messages, batchIds, msg, conv, m, coalesce(m.conversation_id <> msg.conversation_id, false) AS foreign
+            FOREACH (_ IN CASE WHEN msg.embedding IS NULL OR foreign THEN [] ELSE [1] END |
                 SET m.embedding = msg.embedding
             )
-            MERGE (conv)-[:HAS_MESSAGE]->(m)
-            WITH messages, batchIds
+            FOREACH (_ IN CASE WHEN foreign THEN [] ELSE [1] END |
+                MERGE (conv)-[:HAS_MESSAGE]->(m)
+            )
+            WITH messages, batchIds, sum(CASE WHEN foreign THEN 1 ELSE 0 END) AS refused
+            WHERE refused = 0
             CALL {
                 WITH messages
                 UNWIND CASE

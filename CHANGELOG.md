@@ -600,7 +600,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     global keys: a colliding id linked the other conversation's message into this one, overwrote its vector and handed
     its text back as this turn's. Such a message is now written under its id qualified by its conversation
     (`id@conversation`), in the single, batch and optimized batch writes alike; every component writing it still
-    converges on one node.
+    converges on one node. Ids may contain `@`, so another conversation can already hold the qualified id itself; such
+    a write is refused (`UnauthorizedAccessException`, a batch whole) and that conversation's message is left as it was.
+  - *The location search no longer logs the point searched*: its debug line keeps the radius and the owner only.
   - *The providers keep the owner the host set around the run* (hosts-4). Under the documented
     `using (ownerContext.BeginOwnerScope(userId)) { await agent.RunAsync(...) }`, a session without a user id replaced
     that owner with none: recall read every owner's memory and the turn was stored as shared. `MemoryOwnerScopingAgent`

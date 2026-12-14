@@ -940,6 +940,7 @@ OPTIONAL MATCH (held:Message {id: $id})
                 m.tool_call_ids   = $toolCallIds,
                 m.metadata        = $metadata
             WITH conv, m, id, m { .* } AS persisted
+            WHERE NOT coalesce(m.conversation_id <> $conversationId, false)
             SET m.embedding = CASE
                 WHEN $embedding IS NOT NULL THEN $embedding
                 ELSE m.embedding
@@ -978,6 +979,8 @@ UNWIND $messages AS msg
                 m.timestamp       = datetime(msg.timestamp),
                 m.tool_call_ids   = msg.tool_call_ids,
                 m.metadata        = msg.metadata
+            WITH msg, id, conv, m
+            WHERE NOT coalesce(m.conversation_id <> msg.conversation_id, false)
             MERGE (conv)-[:HAS_MESSAGE]->(m)
             RETURN msg.id AS requested, id AS used
 

@@ -875,7 +875,8 @@ internal sealed partial class Neo4jEntityRepository : IEntityRepository, IUpsert
     {
         bool hasOwner = scope?.HasOwnerFilter == true;
         bool includeShared = scope?.IncludeShared ?? true;
-        _logger.LogDebug("Searching entities near ({Lat},{Lon}) radius={RadiusKm}km, owner={Owner}", latitude, longitude, radiusKm, scope?.OwnerId);
+        // The point searched is a user's location: kept out of the log (code scanning alerts 1 and 2).
+        _logger.LogDebug("Searching entities near a point, radius={RadiusKm}km, owner={Owner}", radiusKm, scope?.OwnerId);
 
         var cypher = EntityQueries.SearchByLocation(hasOwner, includeShared);
 

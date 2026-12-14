@@ -95,8 +95,9 @@ internal sealed class Neo4jMessageRepository : IMessageRepository
             };
 
             var cursor = await runner.RunAsync(MessageQueries.Add, createParams).ConfigureAwait(false);
-            var record = await cursor.SingleAsync().ConfigureAwait(false);
-            var returned = record["m"];
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            if (rows.Count == 0) throw HeldByAnotherConversation(message);
+            var returned = rows[0]["m"];
             var properties = returned is INode node
                 ? node.Properties
                 : returned.As<IReadOnlyDictionary<string, object>>();
@@ -104,6 +105,17 @@ internal sealed class Neo4jMessageRepository : IMessageRepository
             return MapToMessage(properties, message.Embedding);
         }, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The #282 review of hosts-3: the id a message would be written under (its own, or qualified by its conversation)
+    /// is already another conversation's message. The write queries stop that row before anything is set or linked;
+    /// throwing here rolls back the transaction, so nothing of the write is kept and no caller falls back to the raw id.
+    /// </summary>
+    private static UnauthorizedAccessException HeldByAnotherConversation(Message message) => new(
+        $"Message '{message.MessageId}' was not added to conversation '{message.ConversationId}': the id it would be stored under belongs to another conversation's message.");
+
+    private static UnauthorizedAccessException HeldByAnotherConversation(IReadOnlyList<Message> batch) => new(
+        $"None of the {batch.Count} messages was added: the id one of them would be stored under belongs to another conversation's message.");
 
     /// <summary>
     /// REV4-6: an owner import writes its memories' sources as <c>imported-message-</c> markers, derived from the owner
@@ -153,6 +165,8 @@ internal sealed class Neo4jMessageRepository : IMessageRepository
                     MessageQueries.AddBatchOptimized,
                     new { messages = msgParams }).ConfigureAwait(false);
                 var records = await cursor.ToListAsync().ConfigureAwait(false);
+                // The query returns no row when one of the batch's messages would land on another conversation's.
+                if (records.Count == 0) throw HeldByAnotherConversation(ordered);
                 // DRT-10: the read-back is the mapped fields only; the caller already holds the embeddings.
                 return records.Select(record =>
                 {
@@ -175,7 +189,11 @@ internal sealed class Neo4jMessageRepository : IMessageRepository
             var used = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var row in await cursor.ToListAsync().ConfigureAwait(false))
                 used[row["requested"].As<string>()] = row["used"].As<string>();
-            string Used(Message m) => used.TryGetValue(m.MessageId, out var id) ? id : m.MessageId;
+            // A message with no row would land on another conversation's: refuse the batch before any statement below
+            // could work on that message's raw id.
+            var refused = ordered.FirstOrDefault(m => !used.ContainsKey(m.MessageId));
+            if (refused is not null) throw HeldByAnotherConversation(refused);
+            string Used(Message m) => used[m.MessageId];
 
             // Set embeddings — only for messages with a real (non-empty) vector.
             foreach (var msg in ordered.Where(m => m.Embedding is { Length: > 0 }))
