@@ -55,6 +55,11 @@ PREVIEW:AgentMemory.Validation|src/AgentMemory.Validation/AgentMemory.Validation
 # preview release. Publishing it waits for a module release line (the owner decides).
 HELD:AgentMemory.Packs.Repository
 
+# The local cross-encoder for RecallOptions.FactRerankPool (AREAS-P3-RERANK, 11 Dec): built and tested on the working
+# branch; it brings ONNX Runtime and a native tokenizer. The sealed run of 12 Dec (strategy 18-areas/08) missed its reranker
+# bar, so the option is opt-in and the package stays held: publishing it is the owner's decision with the next release.
+HELD:AgentMemory.Reranking.Onnx
+
 # The code map memory pack and its C# reader (coding packs CMP-2a): held like the repository pack, until their trial on this
 # repository passes (owner decision 26 Oct: packs held until their trial passes).
 HELD:AgentMemory.Packs.CodeMap

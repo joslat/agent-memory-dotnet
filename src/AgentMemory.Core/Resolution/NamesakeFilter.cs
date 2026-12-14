@@ -18,8 +18,13 @@ internal static class NamesakeFilter
 
     /// <summary>The item ids to drop, and the entities they belong to, for the diagnostics.</summary>
     public static (IReadOnlySet<string> DropItems, IReadOnlyList<string> DroppedEntities) Decide(
-        string question, IReadOnlyList<RecalledItemEntity> links)
+        string question, IReadOnlyList<RecalledItemEntity> links) => Decide(question, links, out _, out _);
+
+    /// <summary><see cref="Decide(string, IReadOnlyList{RecalledItemEntity})"/>, and how many namesake groups there were and in how many the question picked out one.</summary>
+    public static (IReadOnlySet<string> DropItems, IReadOnlyList<string> DroppedEntities) Decide(
+        string question, IReadOnlyList<RecalledItemEntity> links, out int groupCount, out int meantCount)
     {
+        groupCount = 0; meantCount = 0;
         var none = ((IReadOnlySet<string>)new HashSet<string>(StringComparer.Ordinal), (IReadOnlyList<string>)[]);
         if (string.IsNullOrWhiteSpace(question) || links.Count == 0) return none;
         var entities = links.GroupBy(l => l.Entity.EntityId, StringComparer.Ordinal).Select(g => g.First()).ToList();
@@ -39,6 +44,7 @@ internal static class NamesakeFilter
                 else byWord[word] = entity.Entity.EntityId;
         var groups = entities.GroupBy(e => Find(e.Entity.EntityId), StringComparer.Ordinal)
             .Select(g => g.Select(e => e.Entity.EntityId).ToList()).Where(g => g.Count >= 2).ToList();
+        groupCount = groups.Count;
         if (groups.Count == 0) return none;
 
         var asked = IdentityRelationCue.InQuestion(question);
@@ -59,6 +65,7 @@ internal static class NamesakeFilter
                 if (named.Count == 1) target = named[0];
             }
             if (target is null) continue;
+            meantCount++;
             var meant = known[target].Union(asked).ToHashSet(StringComparer.Ordinal);
             foreach (var id in group)
                 if (id != target && known[id].Count > 0 && meant.Count > 0 && !known[id].Overlaps(meant))

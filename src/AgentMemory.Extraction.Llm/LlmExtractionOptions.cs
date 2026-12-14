@@ -189,6 +189,41 @@ public sealed class LlmExtractionOptions
     /// </summary>
     public bool? MemoryWriterEventIdentities { get; set; }
 
+    /// <summary>
+    /// ER-FULL-NAME (default false; opt-in): a stored person the writer was shown whose exact name has two or more name words
+    /// and is said whole in the last message, where no other shown entity has that name and the reply does not mention them,
+    /// is an implied reference to that person (<c>ExtractedEntityReference.FullName</c>), which evidence-based identity
+    /// keeps only when its checks confirm it. The writer is told a stored person needs no new entity, so such a turn left no
+    /// mention. No model call. Needs MemoryWriterEventIdentities. Replayed as built on every stored benchmark run before
+    /// code: 530 right and 0 wrong over 222 owner-runs; 8.3 right links a run on the sealed v6's main conversation.
+    /// </summary>
+    public bool MemoryWriterFullNameMentions { get; set; }
+
+    /// <summary>
+    /// LINK-SLICE (event-identity mode; default false): the links today's guards refuse become gated candidates
+    /// (<c>ExtractedEntityReference.Gated</c>) that evidence-based identity confirms only on a reader's "same": a fact end
+    /// naming exactly one shown stored person, organisation or place that is refused for a one-word name not said in the
+    /// shown turns, a name word another shown entity holds, a naming act, an introduction as someone new, a relation the
+    /// message describes it by, or a quote that lacks the name while the message holds it; a place at a fact end; and a
+    /// shown stored person, organisation or place whose exact name the message says while the reply is silent about it.
+    /// Measured before code on 166 stored runs and four unseen conversations (strategy 10-decision-model/04-checkpoint-1.md
+    /// sections 13 to 16): the reader's "same", shown what the store bound to the entity, was right 95 to 99% of the time.
+    /// </summary>
+    public bool MemoryWriterGatedCandidates { get; set; }
+
+    /// <summary>
+    /// R9-RECORD option 1 (event-identity mode, with evidence-based identity on and an owned write; default false): records the
+    /// mentions no kept identity path confirms, as <c>:UnresolvedMention</c> nodes beside the turn's facts. Two inputs: each
+    /// implied reference identity refuses (with the entity it pointed at and the refusing check's code), and a free scan of the
+    /// last message (its capitalised runs and the shown stored names it says whole, the owner's name left out). A mention is
+    /// recorded only when it fits live stored entities of the owner (their ids kept, best first, at most five) and no decision
+    /// of the turn covers it; at most eight a turn. No model call: requests, decisions, entities, bindings and aliases are
+    /// exactly as with the option off, and only the records and their links from the turn's facts are added. Off, nothing is
+    /// read or written and <c>UnifiedExtractionResult.ListedMentions</c> stays null. Design: strategy
+    /// designs/entity/12-round9/04-record-design.md.
+    /// </summary>
+    public bool MemoryWriterUnresolvedMentions { get; set; }
+
 
     /// <summary>
     /// The writer's closings confirmed by this chat model when no outside update judge answers (none registered or enabled,
@@ -217,6 +252,14 @@ public sealed class LlmExtractionOptions
     /// come first, up to six more). 14, as measured.</summary>
 
     public int MemoryWriterCandidates { get; set; } = 14;
+
+    /// <summary>
+    /// Requires the store-aware writer's quotes (WRITER-QUOTES-REQUIRED, from the review of main's writer-3): an add, replace
+    /// or correct without a quote of the last message is dropped as unsupported (under the identity contract it is sent back
+    /// once, and a located quote fixes it), and a confirm's quote, when it gives one, must be in the message. Default off,
+    /// and off is byte-identical: an operation without a quote is kept, and a confirm's quote is not read.
+    /// </summary>
+    public bool MemoryWriterRequireQuotes { get; set; }
 
     /// <summary>The most operations the writer may propose for one turn. 6, as measured.</summary>
 

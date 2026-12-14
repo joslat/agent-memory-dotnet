@@ -59,4 +59,36 @@ public sealed class PersonDetailBoundaryTests
         await repository.Invoking(r => r.GetPersonDetailsAsync(["a"], [], 8, null, new CancellationToken(true))).Should().ThrowAsync<OperationCanceledException>();
         tx.ReceivedCalls().Should().BeEmpty();
     }
+
+    // PEOPLE-READ-FEWER: the two reads recall now takes keep the same bounds and refusals.
+
+    [Fact]
+    public async Task The_names_page_and_the_named_read_are_bounded_before_a_query()
+    {
+        var (repository, tx) = Create();
+        await repository.Invoking(r => r.GetPersonNamesPageAsync(1001, null)).Should().ThrowAsync<ArgumentOutOfRangeException>();
+        await repository.Invoking(r => r.GetNamedPersonDetailsAsync(Enumerable.Range(0, 17).Select(i => "p" + i).ToArray(), [], 8, null))
+            .Should().ThrowAsync<ArgumentOutOfRangeException>();
+        await repository.Invoking(r => r.GetNamedPersonDetailsAsync(["a"], [], 65, null)).Should().ThrowAsync<ArgumentOutOfRangeException>();
+        await repository.Invoking(r => r.GetNamedPersonDetailsAsync(["a"], Enumerable.Range(0, 513).Select(i => "x" + i).ToArray(), 8, null))
+            .Should().ThrowAsync<ArgumentOutOfRangeException>();
+        await repository.Invoking(r => r.GetNamedPersonDetailsAsync([" "], [], 8, null)).Should().ThrowAsync<ArgumentException>();
+        tx.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_new_reads_ask_nothing_of_a_store_when_nothing_is_asked_and_refuse_one_without_the_schema()
+    {
+        var (off, offTx) = Create(false);
+        (await off.GetPersonNamesPageAsync(0, null)).People.Should().BeEmpty();
+        (await off.GetNamedPersonDetailsAsync([], [], 8, null)).NamedIds.Should().BeEmpty();
+        (await off.GetNamedPersonDetailsAsync(["a"], [], 0, null)).Facts.Should().BeEmpty();
+        offTx.ReceivedCalls().Should().BeEmpty();
+        await off.Invoking(r => r.GetPersonNamesPageAsync(1000, null)).Should().ThrowAsync<NotSupportedException>();
+        await off.Invoking(r => r.GetNamedPersonDetailsAsync(["a"], [], 8, null)).Should().ThrowAsync<NotSupportedException>();
+        var (on, onTx) = Create();
+        await on.Invoking(r => r.GetPersonNamesPageAsync(1000, null, new CancellationToken(true))).Should().ThrowAsync<OperationCanceledException>();
+        await on.Invoking(r => r.GetNamedPersonDetailsAsync(["a"], [], 8, null, new CancellationToken(true))).Should().ThrowAsync<OperationCanceledException>();
+        onTx.ReceivedCalls().Should().BeEmpty();
+    }
 }

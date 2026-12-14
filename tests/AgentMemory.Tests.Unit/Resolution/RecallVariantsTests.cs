@@ -1,0 +1,94 @@
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Services;
+using AgentMemory.Scenarios;
+using FluentAssertions;
+using NSubstitute;
+
+namespace AgentMemory.Tests.Unit.Resolution;
+
+/// <summary>
+/// R9-ASK-ONLY: the scenario tool asks a finished store again under every subset of the wave-59 recall switches, with
+/// the answer judge on, through the prompt path; the memory service is wrapped so one asking runs under other options,
+/// and every other call, and every recall with nothing set, passes through unchanged.
+/// </summary>
+public sealed class RecallVariantsTests
+{
+    [Fact]
+    public void Every_subset_is_asked_once_then_all_off_each_alone_and_all_again()
+    {
+        var plan = RecallVariants.All();
+
+        plan.Should().HaveCount((1 << RecallVariants.Switches.Count) + RecallVariants.Switches.Count + 2);
+        (plan[0].Name, plan[0].Asking, plan[0].On.Count).Should().Be(("all-off", 1, 0), "every variant is read against all off");
+        plan.Count(v => v.Asking == 1).Should().Be(1 << RecallVariants.Switches.Count);
+        plan.Where(v => v.Asking == 1).Select(v => string.Join("+", v.On)).Should().OnlyHaveUniqueItems();
+        plan.Where(v => v.Asking == 2).Select(v => v.Name).Should().Equal(
+            new[] { "all-off" }.Concat(RecallVariants.Switches.Select(s => s.Name)).Append("all"));
+    }
+
+    [Fact]
+    public void A_variant_turns_the_judge_on_its_switches_on_and_the_others_off_whatever_the_arm_had()
+    {
+        var arm = new RecallOptions { MaxRelationships = 5, NamesakeLineJudgeIdentity = true, RelationshipsByBoundIdentity = true, ResolveContestedNames = true };
+
+        var allOff = RecallVariants.Options(new("all-off", 1, []))(arm);
+        var turns = RecallVariants.Options(new("judge-turns", 1, ["judge-turns"]))(arm);
+        var all = RecallVariants.Options(RecallVariants.All().Last())(arm);
+
+        allOff.Should().Be(arm with { NamesakeLineJudge = true, NamesakeLineJudgeIdentity = false, RelationshipsByBoundIdentity = false, ResolveContestedNames = false, NamesakeLineJudgePreferences = false });
+        turns.Should().Be(allOff with { NamesakeLineJudgeTurns = true });
+        all.Should().Be(allOff with { NamesakeLineJudgeTurns = true, NamesakeLineJudgeIdentity = true, RelationshipsByBoundIdentity = true, ResolveContestedNames = true });
+    }
+
+    [Fact]
+    public void The_areas_set_is_the_sealed_run_registers_six_arms_on_the_arms_own_pool()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, NamesakeLineJudgeTurns = true, ResolveContestedNames = true };
+        var plan = RecallVariants.Areas();
+        RecallOptions Of(string name, int asking = 1) => RecallVariants.Options(plan.Single(v => v.Name == name && v.Asking == asking))(arm);
+        var a = RecallVariants.AllOff(arm) with { FactRerankPool = 0 };
+
+        plan.Select(v => v.Asking == 2 ? v.Name + " again" : v.Name).Should().Equal("A", "A again", "P", "RP", "O", "OR");
+        plan.Where(v => v.Asking == 1 && v.On.Count == 0).Select(v => v.Name).Should().Equal("A");   // what the others are read against
+        Of("A").Should().Be(a);
+        Of("A", 2).Should().Be(a);
+        Of("P").Should().Be(a with { NamesakeLineJudgePreferences = true });
+        Of("RP").Should().Be(a with { NamesakeLineJudgePreferences = true, FactRerankPool = 50 });
+        Of("O").Should().Be(a with { NamesakeLineJudge = false });
+        Of("OR").Should().Be(a with { NamesakeLineJudge = false, FactRerankPool = 50 });
+        RecallVariants.Options(plan.Single(v => v.Name == "RP"))(arm with { FactRerankPool = null }).FactRerankPool.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
+    {
+        var inner = Substitute.For<IMemoryService>();
+        var seen = new List<RecallOptions?>();
+        inner.RecallAsync(Arg.Do<RecallRequest>(r => seen.Add(r.Options)), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new RecallResult { Context = new MemoryContext { SessionId = "s", AssembledAtUtc = DateTimeOffset.UnixEpoch } }));
+        var arm = new RecallOptions { MaxRelationships = 5 };
+        var wrapped = RecallOverride.Wrap(inner, arm);
+
+        await wrapped.RecallAsync(new RecallRequest { SessionId = "s", Query = "q" });
+        RecallOverride.Current.Value = o => o with { NamesakeLineJudge = true };
+        try { await wrapped.RecallAsync(new RecallRequest { SessionId = "s", Query = "q" }); }
+        finally { RecallOverride.Current.Value = null; }
+
+        seen.Should().HaveCount(2);
+        seen[0].Should().BeSameAs(RecallOptions.Default, "with nothing set the request reaches the service as it was sent");
+        seen[1].Should().Be(arm with { NamesakeLineJudge = true }, "a request left at the default runs with the arm's options, changed");
+    }
+
+    [Fact]
+    public async Task A_failure_inside_the_wrapped_service_surfaces_as_itself()
+    {
+        var inner = Substitute.For<IMemoryService>();
+        inner.RecallAsync(Arg.Any<RecallRequest>(), Arg.Any<CancellationToken>()).Returns<Task<RecallResult>>(_ => throw new InvalidOperationException("down"));
+        var wrapped = RecallOverride.Wrap(inner, new RecallOptions());
+
+        var act = () => wrapped.RecallAsync(new RecallRequest { SessionId = "s", Query = "q" });
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("down");
+    }
+}

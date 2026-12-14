@@ -117,6 +117,19 @@ internal sealed class CypherBuilder
     }
 
     /// <summary>
+    /// R9-EXACT-VECTOR-SCORES: replaces the index's score with the exact cosine of the stored vector, right after a
+    /// vector-index head. A vector index on Neo4j 5.23 and later quantizes its vectors by default, so the score it
+    /// yields is approximate (measured on neo4j:5.26: up to 0.011 off the exact cosine) and can differ between two
+    /// builds of the same index; two near-equal candidates then swap places from run to run. The exact score is the
+    /// one <see cref="WithOwnerScan"/> already uses. Skipped when <paramref name="when"/> is false, which leaves the
+    /// query byte-for-byte what it was.
+    /// </summary>
+    public CypherBuilder WithExactScore(string nodeAlias, string embeddingParam, bool when = true)
+        => when
+            ? new CypherBuilder(new List<string>(_lines) { $"WITH {nodeAlias}, vector.similarity.cosine({nodeAlias}.embedding, {embeddingParam}) AS score" }, whereStarted: false)
+            : this;
+
+    /// <summary>
     /// G-16: the head of an owner-filtered vector search (Neo4j 2026.x, Cypher 25): the owner-filtered index, filtered
     /// inside the index on <c>owner_key = {ownerKeyParam}</c> (the server accepts an exact value there, not a list or
     /// an OR), yielding the same <c>node, score</c> pair as <see cref="WithVectorSearch"/> so every clause after it is

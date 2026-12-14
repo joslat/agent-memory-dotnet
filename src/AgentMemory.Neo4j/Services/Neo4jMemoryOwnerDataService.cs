@@ -404,6 +404,16 @@ internal sealed class Neo4jMemoryOwnerDataService(
                     .Concat(decision.ConfirmedEntityId is { } target ? new[] { target } : Array.Empty<string>())
                     .Concat(reserved ? Array.Empty<string>() : new[] { observation });
             }
+            // R9-RECORD: an unresolved-mention record names the entities it fits and the one a refused reference pointed at,
+            // by id and without a link. Each must be one the import brings or a shared entity here; any other is left off the
+            // copy's record (ImportIdentityAsync), never linked or kept.
+            foreach (var node in state.Nodes.Where(node => node.Label == "UnresolvedMention"))
+            {
+                if (node.Properties.TryGetValue("identity_candidate_ids", out var candidates))
+                    ends = ends.Concat((candidates.Items ?? []).Select(item => item.Text).OfType<string>());
+                if (node.Properties.TryGetValue("identity_pointer_id", out var pointer) && pointer.Text is { } pointed)
+                    ends = ends.Append(pointed);
+            }
             // REV1-M5: every typed value is checked here (a retirement date among them), so a malformed one cannot stop the
             // import half-way.
             if (state.Nodes.Concat(state.EntityProperties).Concat(state.Retirements).SelectMany(node => node.Properties.Values)
@@ -646,6 +656,30 @@ internal sealed class Neo4jMemoryOwnerDataService(
             ? OwnerIdentityPortability.ObservationPrefix + key
             : null;
 
+    /// <summary>
+    /// R9-RECORD: an unresolved-mention record keeps only the candidates and the pointer the import brings or that are shared
+    /// here (<paramref name="missing"/> holds the others, checked before anything was written); what is left off is counted.
+    /// </summary>
+    private static IReadOnlyDictionary<string, OwnerGraphValue> WithoutMissing(IReadOnlyDictionary<string, OwnerGraphValue> properties,
+        IReadOnlySet<string> missing, Dictionary<string, int> written)
+    {
+        var kept = new Dictionary<string, OwnerGraphValue>(properties, StringComparer.Ordinal);
+        var dropped = 0;
+        if (kept.TryGetValue("identity_candidate_ids", out var candidates) && candidates.Items is { } items)
+        {
+            var present = items.Where(item => item.Text is not { } id || !missing.Contains(id)).ToList();
+            dropped += items.Count - present.Count;
+            kept["identity_candidate_ids"] = candidates with { Items = present };
+        }
+        if (kept.TryGetValue("identity_pointer_id", out var pointer) && pointer.Text is { } pointed && missing.Contains(pointed))
+        {
+            kept.Remove("identity_pointer_id");
+            dropped++;
+        }
+        if (dropped > 0) written["identity:unresolved-ids-not-in-store"] = written.GetValueOrDefault("identity:unresolved-ids-not-in-store") + dropped;
+        return kept;
+    }
+
     /// <summary>What the identity-evidence schema declares for each record: the only properties an import writes.</summary>
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> IdentityProperties =
         new IdentityEvidenceSchemaExtension().DeclaredProperties;
@@ -803,7 +837,8 @@ internal sealed class Neo4jMemoryOwnerDataService(
         {
             var declared = IdentityProperties[node.Label];
             var values = new Dictionary<string, object?>(StringComparer.Ordinal);
-            foreach (var (name, value) in node.Properties)
+            var properties = node.Label == "UnresolvedMention" ? WithoutMissing(node.Properties, missing, written) : node.Properties;
+            foreach (var (name, value) in properties)
                 if (declared.Contains(name)) values[name] = OwnerIdentityPortability.FromValue(remap.Value(name, value));
                 else dropped++;
             if (node.Label is "IdentityDecision" or "IdentityDecisionRevision" or "IdentityRelationshipObservation" &&

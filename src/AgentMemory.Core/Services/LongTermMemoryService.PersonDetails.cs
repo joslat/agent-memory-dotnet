@@ -21,12 +21,37 @@ internal sealed partial class LongTermMemoryService
         return _factRepo.GetPersonNamesAsync(limit, resolved, cancellationToken);
     }
 
+    public Task<PersonNamesPage> GetPersonNamesPageAsync(int limit, MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        var resolved = _isolationPolicy.ResolveReadScope(
+            scope, ownerId: null, nameof(GetPersonNamesPageAsync), MemoryOperationAccess.Tenant);
+        return _factRepo.GetPersonNamesPageAsync(limit, resolved, cancellationToken);
+    }
+
+    public Task<NamedPersonDetails> GetNamedPersonDetailsAsync(IReadOnlyList<string> candidateIds,
+        IReadOnlyCollection<string> excludeFactIds, int limit, MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        var resolved = _isolationPolicy.ResolveReadScope(
+            scope, ownerId: null, nameof(GetNamedPersonDetailsAsync), MemoryOperationAccess.Tenant);
+        return _factRepo.GetNamedPersonDetailsAsync(candidateIds, excludeFactIds, limit, resolved, cancellationToken);
+    }
+
     public Task<IReadOnlyList<RecalledItemEntity>> GetRecalledItemEntitiesAsync(IReadOnlyList<string> factIds,
         IReadOnlyList<string> messageIds, MemoryScope? scope, CancellationToken cancellationToken = default)
     {
         var resolved = _isolationPolicy.ResolveReadScope(
             scope, ownerId: null, nameof(GetRecalledItemEntitiesAsync), MemoryOperationAccess.Tenant);
         return _factRepo.GetRecalledItemEntitiesAsync(factIds, messageIds, resolved, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<PersonHolder>> GetPersonHoldersAsync(IReadOnlyList<string> holderIds, MemoryScope? scope,
+        CancellationToken cancellationToken = default)
+    {
+        var resolved = _isolationPolicy.ResolveReadScope(
+            scope, ownerId: null, nameof(GetPersonHoldersAsync), MemoryOperationAccess.Tenant);
+        return _factRepo.GetPersonHoldersAsync(holderIds, resolved, cancellationToken);
     }
 
     public Task<IReadOnlyList<Fact>> GetPersonDetailsAsync(IReadOnlyList<string> personEntityIds,

@@ -181,8 +181,9 @@ public sealed class IdentityOwnerCompatibilityTests
         export.IdentityState.Should().BeNull();
         export.IdentityStateOmitted.Should().BeFalse("nothing is left out any more");
         export.IdentityResolutions.Should().NotBeNull();
-        f.Queries.Count.Should().Be(6 + 1 + 5 + 1 + 9 + 1,
-            "the six memory queries, the resolutions, the five identity records, the entities' identity properties, the nine links " +
+        // R9-RECORD: the unresolved-mention records are the sixth identity record, their fact link the tenth link.
+        f.Queries.Count.Should().Be(6 + 1 + 6 + 1 + 10 + 1,
+            "the six memory queries, the resolutions, the six identity records, the entities' identity properties, the ten links " +
             "and the retired entities identity records point at");
         f.Embeddings.ReceivedCalls().Should().BeEmpty();
     }

@@ -27,7 +27,21 @@ public sealed class MemoryWriterContractTests : IDisposable
     private readonly List<(List<ChatMessage> Messages, ChatOptions? Options)> _calls = [];
     private readonly IEntityRepository _entities = Substitute.For<IEntityRepository>();
     private readonly IMessageRepository _messages = Substitute.For<IMessageRepository>();
+    private readonly WarningLog _log = new();
     private readonly ServiceProvider _services;
+
+    /// <summary>The writer's warnings, as text: a drop must reach a warning, not only Debug.</summary>
+    private sealed class WarningLog : Microsoft.Extensions.Logging.ILogger<LlmMemoryWriter>
+    {
+        public List<string> Warnings { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning) Warnings.Add(formatter(state, exception));
+        }
+    }
 
     private const string GoLiveId = "identity-observation-golive";
     private static readonly Entity GoLive = new()
@@ -68,11 +82,11 @@ public sealed class MemoryWriterContractTests : IDisposable
 
     private const string PersonId = "identity-observation-beatriz";
 
-    private void ShowStored(string id, string name, string type) =>
+    private void ShowStored(string id, string name, string type, params string[] aliases) =>
         _entities.SearchByVectorAsync(default!, default, default, default, default).ReturnsForAnyArgs([(new Entity
         {
             EntityId = id, Name = name, Type = type, OwnerId = "bruna", Confidence = 1, SourceMessageIds = ["prior"],
-            CreatedAtUtc = DateTimeOffset.UnixEpoch,
+            CreatedAtUtc = DateTimeOffset.UnixEpoch, Aliases = aliases,
         }, 0.9)]);
 
     private void ShowStoredPerson() => ShowStored(PersonId, "Beatriz Molina", "PERSON");
@@ -80,7 +94,7 @@ public sealed class MemoryWriterContractTests : IDisposable
     private Task<UnifiedExtractionResult> Write(string text, bool eventIdentities = true, params string[] before)
     {
         var writer = new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions
-        { UseMemoryWriter = true, MemoryWriterEventIdentities = eventIdentities }), _services, NullLogger<LlmMemoryWriter>.Instance);
+        { UseMemoryWriter = true, MemoryWriterEventIdentities = eventIdentities }), _services, _log);
         static Message Turn(string id, string content) => new() { MessageId = id, ConversationId = "c", SessionId = "s", Role = "user",
             Content = content, TimestampUtc = DateTimeOffset.UnixEpoch };
         return writer.WriteAsync(new(ExtractionWindow.ForTargets([Turn("current", text)]) with
@@ -154,6 +168,77 @@ public sealed class MemoryWriterContractTests : IDisposable
         _calls.Select(c => c.Options!.ResponseFormat is null).Should().Equal(false, true, true);
     }
 
+    /// <summary>
+    /// ER-SAME-TURN-ALIAS (who's-who v4, statement 27, 9 of 12 stored runs): "Our captain is Ebenezer, but everybody calls him
+    /// Ebo" was written as two people, so the captain split from his first turn on. A second name the turn gives a new entity
+    /// is its alias: one entity, the other name kept on it.
+    /// </summary>
+    [Theory]
+    [InlineData("Our captain is Ebenezer, but everybody calls him Ebo.", "Our captain is Ebenezer", "everybody calls him Ebo")]
+    [InlineData("Our new client is Abena Owusu, Abby for short.", "Our new client is Abena Owusu", "Abby for short")]
+    public async Task A_second_name_the_turn_gives_a_new_person_is_an_alias_not_a_second_person(string message, string first, string second)
+    {
+        var (name, alias) = message.Contains("Ebo") ? ("Ebenezer", "Ebo") : ("Abena Owusu", "Abby");
+        _replies.Enqueue($$"""{"ops":[{"op":"add","kind":"entity","text":"{{name}} (PERSON)","quote":"{{first}}"},{"op":"add","kind":"entity","text":"{{alias}} (PERSON)","quote":"{{second}}"}]}""");
+
+        var result = await Write(message);
+
+        var entity = result.Entities.Should().ContainSingle().Which;
+        entity.Name.Should().Be(name);
+        entity.Aliases.Should().Equal(alias);
+    }
+
+    /// <summary>
+    /// ER-SAME-TURN-ALIAS: two people named in one turn without a second-name cue, or a cue that names someone else, stay two.
+    /// </summary>
+    [Theory]
+    [InlineData("Our captain is Ebenezer, and Ebo is his brother.", "Our captain is Ebenezer", "Ebo is his brother")]
+    [InlineData("Ebenezer says everybody calls him Ebo but his mother calls Kwesi.", "Ebenezer says", "his mother calls Kwesi")]
+    public async Task Two_people_in_one_turn_without_a_second_name_cue_between_them_stay_two(string message, string first, string second)
+    {
+        var other = message.Contains("Kwesi") ? "Kwesi" : "Ebo";
+        _replies.Enqueue($$"""{"ops":[{"op":"add","kind":"entity","text":"Ebenezer (PERSON)","quote":"{{first}}"},{"op":"add","kind":"entity","text":"{{other}} (PERSON)","quote":"{{second}}"}]}""");
+
+        var result = await Write(message);
+
+        result.Entities.Select(e => e.Name).Should().BeEquivalentTo(["Ebenezer", other]);
+    }
+
+    /// <summary>
+    /// ER-GUARD-PRUNE (29 Nov): the fuller-name guard refused 7 references in the audit's stored runs and 4 were wrong, all
+    /// four on v6: a person first stored by one name and later named in full. A reference to a stored one-word name whose
+    /// quote gives that name in full stands; the writer saw the stored person and the turn together.
+    /// </summary>
+    [Fact]
+    public async Task A_reference_whose_quote_gives_a_stored_one_word_name_in_full_stands()
+    {
+        ShowStored("stored-1", "Mireille", "PERSON");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Mireille (PERSON)","quote":"Mireille Okafor","ref":"E1"},{"op":"add","kind":"fact","text":"Mireille | called back about | the lease","quote":"Mireille Okafor called back about the lease"}]}""");
+
+        var result = await Write("Mireille Okafor called back about the lease, and she will send the papers tomorrow.");
+
+        _calls.Should().ContainSingle("nothing is refused, so nothing is asked again");
+        result.Entities.Should().ContainSingle().Which.Reference!.EntityId.Should().Be("stored-1");
+        result.Facts.Should().ContainSingle().Which.Subject.Should().Be("Mireille");
+    }
+
+    /// <summary>A fuller name the stored person is already known by, a turn that says only the stored name, or a rename leaves
+    /// the reference as it was.</summary>
+    [Theory]
+    [InlineData("Esi Quarcoo sent the steel schedule today.", "Esi Quarcoo")]
+    [InlineData("Esi sent the steel schedule today.", null)]
+    [InlineData("Esi has a new name: it is Esi Quarcoo now.", null)]
+    public async Task A_fuller_name_the_stored_person_is_known_by_or_a_rename_keeps_the_reference(string message, string? alsoCalled)
+    {
+        if (alsoCalled is null) ShowStored("stored-1", "Esi", "PERSON");
+        else ShowStored("stored-1", "Esi", "PERSON", alsoCalled);
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Esi (PERSON)","quote":"Esi","ref":"E1"}]}""");
+
+        var result = await Write(message);
+
+        result.Entities.Should().ContainSingle().Which.Reference!.EntityId.Should().Be("stored-1");
+    }
+
     [Fact]
     public async Task A_clean_reply_is_not_corrected()
     {
@@ -174,6 +259,49 @@ public sealed class MemoryWriterContractTests : IDisposable
         _calls[1].Messages.Last().Text.Should().Contain("Lucia wedding (EVENT)");
         result.Entities.Should().ContainSingle().Which.Type.Should().Be("EVENT");
         result.Outcomes.Should().BeEmpty();
+    }
+
+    // ── WRITER-SILENT-DROPS: the two drops of the full Bariloche run of 12 Nov, replayed with the model's recorded replies ──
+    // (strategy/core/identity-resolution-validation/bariloche49-actual-complete-quality-failed, calls 37 and 44). Then they
+    // were Debug lines and zero warnings. The worst case for the correction is the model repeating its mistake.
+
+    private const string Turn36 = "The wedding is in Bariloche on Saturday, December 12. I already booked my flights: I will be in Bariloche from December 9 to December 13.";
+    private const string Turn36Reply = """
+        {"ops": [
+        {"op": "entity", "kind": "entity", "text": "Lucía's wedding (EVENT)", "quote": "The wedding is in Bariloche on Saturday, December 12."},
+        {"op": "add", "kind": "fact", "text": "Lucía's wedding | is scheduled for | Saturday, December 12", "quote": "The wedding is in Bariloche on Saturday, December 12."},
+        {"op": "add", "kind": "fact", "text": "Lucía's wedding | takes place at | Bariloche", "quote": "The wedding is in Bariloche on Saturday, December 12."},
+        {"op": "add", "kind": "fact", "text": "Bruna | will be in Bariloche from | December 9 to December 13", "quote": "I already booked my flights: I will be in Bariloche from December 9 to December 13."}
+        ]}
+        """;
+
+    [Fact]
+    public async Task Bariloche_turn_36_an_unknown_action_repeated_in_the_correction_surfaces_as_a_warning_and_a_rejected_outcome()
+    {
+        _replies.Enqueue(Turn36Reply);
+        _replies.Enqueue(Turn36Reply);
+
+        var result = await Write(Turn36);
+
+        _calls.Should().HaveCount(2, "one correction, never a third call");
+        _calls[1].Messages.Last().Text.Should().Contain("Lucía's wedding (EVENT)");
+        result.Outcomes.Should().Contain(o => o.ErrorCode == MemoryErrorCodes.WriterOperationRejected && o.ErrorMessage!.Contains("Lucía's wedding"));
+        _log.Warnings.Should().ContainSingle(w => w.Contains("remain after one correction") && w.Contains("Lucía's wedding"));
+    }
+
+    [Fact]
+    public async Task Bariloche_turn_43_a_split_quote_repeated_in_the_correction_surfaces_and_the_valid_fact_is_kept()
+    {
+        const string reply = """{"ops": [{"op": "add", "kind": "fact", "text": "go-live runbook | needs | to be written by Bruna", "quote": "I still need to write the go-live runbook"}, {"op": "add", "kind": "fact", "text": "rollback checklist | needs | to be written by Bruna", "quote": "I still need to write... the rollback checklist"}]}""";
+        _replies.Enqueue(reply);
+        _replies.Enqueue(reply);
+
+        var result = await Write("I still need to write the go-live runbook and the rollback checklist.");
+
+        _calls.Should().HaveCount(2, "one correction, never a third call");
+        result.Facts.Should().ContainSingle().Which.Subject.Should().Be("go-live runbook");
+        result.Outcomes.Should().ContainSingle().Which.ErrorMessage.Should().Contain("rollback checklist");
+        _log.Warnings.Should().ContainSingle(w => w.Contains("remain after one correction") && w.Contains("rollback checklist"));
     }
 
     [Fact]
@@ -251,8 +379,103 @@ public sealed class MemoryWriterContractTests : IDisposable
         _replies.Enqueue("""{"ops":[]}""");
         var result = await Write("The cutover happens on-site.");
         _calls.Should().HaveCount(2);
+        // ER-REFUSE-TO-ASK: not kept as a reference; only offered to identity, which reads it when its option is on.
+        result.Entities.Should().ContainSingle().Which.Reference!.Offered.Should().BeTrue();
+        result.Outcomes.Should().ContainSingle();
+    }
+
+    // ── ER-REFUSE-TO-ASK: a reference turned away for its name is carried to identity as an offer, never as a reference ──
+
+    /// <summary>
+    /// The contract turns a reference away when the entity's text does not use the stored name, and the entity reached identity
+    /// with no link to the stored one. The entity is still kept as written and the rejection still reported; the stored
+    /// entity the writer named now comes with it as an offered reference, which identity reads only when its option is on.
+    /// </summary>
+    [Fact]
+    public async Task A_reference_turned_away_for_its_name_is_kept_only_as_an_offer_to_identity()
+    {
+        ShowStoredPerson();
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished the floor plans today","ref":"E1"}]}""");
+        _replies.Enqueue("""{"ops":[]}""");
+
+        var result = await Write("Beatriz finished the floor plans today.");
+
+        _calls.Should().HaveCount(2, "the name mismatch is still sent for its one correction");
+        var entity = result.Entities.Should().ContainSingle().Which;
+        entity.Name.Should().Be("Beatriz");
+        entity.Aliases.Should().BeEmpty();
+        entity.Reference.Should().NotBeNull();
+        entity.Reference!.Offered.Should().BeTrue();
+        entity.Reference.Implied.Should().BeFalse();
+        entity.Reference.EntityId.Should().Be(PersonId);
+        entity.Reference.Quote.Should().Be("Beatriz finished the floor plans today");
+        result.Outcomes.Should().ContainSingle().Which.ErrorMessage.Should().StartWith("ReferenceNameMismatch");
+    }
+
+    [Fact]
+    public async Task A_correction_that_still_does_not_use_the_stored_name_keeps_the_offer()
+    {
+        ShowStoredPerson();
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished the floor plans today","ref":"E1"}]}""");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished","ref":"E1"}]}""");
+
+        var result = await Write("Beatriz finished the floor plans today.");
+
+        var reference = result.Entities.Should().ContainSingle().Which.Reference;
+        reference!.Offered.Should().BeTrue();
+        reference.EntityId.Should().Be(PersonId);
+    }
+
+    [Fact]
+    public async Task A_dropped_entity_corrected_with_a_reference_turned_away_for_its_name_is_offered()
+    {
+        ShowStoredPerson();
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatrix finished","ref":"E1"}]}""");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished","ref":"E1"}]}""");
+
+        var result = await Write("Beatriz finished the floor plans today.");
+
+        var entity = result.Entities.Should().ContainSingle().Which;
+        entity.Name.Should().Be("Beatriz");
+        entity.Reference!.Offered.Should().BeTrue();
+        entity.Reference.EntityId.Should().Be(PersonId);
+        entity.Reference.Quote.Should().Be("Beatriz finished");
+    }
+
+    /// <summary>Only a name mismatch is offered: a label that was not shown, or a reference with no quote, offers nothing.</summary>
+    [Theory]
+    [InlineData("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":"Beatriz finished","ref":"E7"}]}""")]
+    [InlineData("""{"ops":[{"op":"add","kind":"entity","text":"Beatriz (PERSON)","quote":null,"ref":"E1"}]}""")]
+    public async Task Other_reference_problems_offer_nothing(string reply)
+    {
+        ShowStoredPerson();
+        _replies.Enqueue(reply);
+        _replies.Enqueue("""{"ops":[]}""");
+
+        var result = await Write("Beatriz finished the floor plans today.");
+
         result.Entities.Should().ContainSingle().Which.Reference.Should().BeNull();
         result.Outcomes.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// ER-SAME-TURN-ALIAS still joins a second name the turn gives an entity whose reference was turned away: with identity's
+    /// option off the extraction is what it was before the offer existed.
+    /// </summary>
+    [Fact]
+    public async Task An_offered_reference_does_not_keep_a_second_name_the_turn_gives_apart()
+    {
+        ShowStored("stored-1", "Thaddeus Pembry", "PERSON");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Thaddeus (PERSON)","quote":"The new site lead is Thaddeus","ref":"E1"},{"op":"add","kind":"entity","text":"Teddy (PERSON)","quote":"everybody calls him Teddy"}]}""");
+        _replies.Enqueue("""{"ops":[]}""");
+
+        var result = await Write("The new site lead is Thaddeus, though everybody calls him Teddy.");
+
+        var entity = result.Entities.Should().ContainSingle().Which;
+        entity.Name.Should().Be("Thaddeus");
+        entity.Aliases.Should().Equal("Teddy");
+        entity.Reference!.Offered.Should().BeTrue();
+        entity.Reference.EntityId.Should().Be("stored-1");
     }
 
     // ── IDENTITY-NICKNAME-SPLIT (whos-who-v1 tier 2: "Vale" for the stored "Valentina Ríos" stayed a person of its own) ──
@@ -300,7 +523,7 @@ public sealed class MemoryWriterContractTests : IDisposable
         _calls.Should().HaveCount(2, "the name mismatch is corrected as before");
         var entity = result.Entities.Should().ContainSingle().Which;
         entity.Name.Should().Be(said);
-        entity.Reference.Should().BeNull();
+        entity.Reference!.Offered.Should().BeTrue("ER-REFUSE-TO-ASK: not kept as a reference, only offered to identity");
         entity.Aliases.Should().BeEmpty();
     }
 
@@ -314,7 +537,7 @@ public sealed class MemoryWriterContractTests : IDisposable
         var result = await Write("Beatriz finished the floor plans today.");
 
         _calls.Should().HaveCount(2);
-        result.Entities.Should().ContainSingle().Which.Reference.Should().BeNull();
+        result.Entities.Should().ContainSingle().Which.Reference!.Offered.Should().BeTrue("ER-REFUSE-TO-ASK: not kept as a reference, only offered to identity");
     }
 
     [Theory]
@@ -330,7 +553,7 @@ public sealed class MemoryWriterContractTests : IDisposable
         var result = await Write(message + ".");
 
         _calls.Should().HaveCount(2);
-        result.Entities.Should().ContainSingle().Which.Reference.Should().BeNull();
+        result.Entities.Should().ContainSingle().Which.Reference!.Offered.Should().BeTrue("ER-REFUSE-TO-ASK: not kept as a reference, only offered to identity");
     }
 
     [Fact]
@@ -471,6 +694,10 @@ public sealed class MemoryWriterContractTests : IDisposable
     [InlineData("Ms. Ortega", "PERSON", "Ms. Vidal", "I've been getting her name wrong: it's Ms. Vidal, not Ortega.", "it's Ms. Vidal, not Ortega")]
     [InlineData("Nexo Studio", "ORGANIZATION", "Brightline", "Nexo Studio has a new name: it's Brightline now.", "Nexo Studio has a new name: it's Brightline now")]
     [InlineData("Nexo Studio", "ORGANIZATION", "Brightline", "Nexo Studio was renamed Brightline last week.", "Nexo Studio was renamed Brightline")]
+    // ER-RENAME-CUE: the writer proposed these renames on the sealed v4 and the contract refused them (ReferenceNameMismatch).
+    [InlineData("Ana Ruiz", "PERSON", "Ana Vidal", "Ana Ruiz got married in June, so she signs as Ana Vidal now.", "Ana Ruiz got married in June, so she signs as Ana Vidal now")]
+    [InlineData("Ortega Partners", "ORGANIZATION", "Studio Ortega", "Our firm will be called Studio Ortega from March.", "Our firm will be called Studio Ortega from March")]
+    [InlineData("Nexo Studio", "ORGANIZATION", "Nexo Labs", "The studio will be known as Nexo Labs after the merger.", "The studio will be known as Nexo Labs after the merger")]
     public async Task A_stored_name_corrected_or_renamed_in_the_message_is_that_entity_also_called_by_the_new_name(
         string stored, string type, string renamed, string message, string quote)
     {
@@ -485,6 +712,69 @@ public sealed class MemoryWriterContractTests : IDisposable
         entity.Aliases.Should().Equal(renamed);
         entity.Reference!.EntityId.Should().Be("stored-1");
         result.Outcomes.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// ER-RENAME-CUE, second design (the who's-who v4, statement 86, "Esi Quaye got married on Saturday, so her emails are
+    /// signed Esi Arthur now"): the writer referred the new name to the stored engineer with the quote of the second half
+    /// only, and quoted the first half ("got married", "Quaye") for a fact. Neither the cue nor the stored name was in the
+    /// reference's own quote, so the rename was refused in 15 of 16 runs. A rename may rest on the whole turn: a strong rename
+    /// cue and a word of the stored name anywhere in it, the new name in the reference's own quote.
+    /// </summary>
+    [Fact]
+    public async Task A_rename_whose_cue_and_old_name_are_in_another_part_of_the_turn_is_that_entity_also_called_by_the_new_name()
+    {
+        ShowStored("stored-1", "Ana Ruiz", "PERSON");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"fact","text":"Ana Ruiz | got married in | June","quote":"Ana Ruiz got married in June"},{"op":"add","kind":"entity","text":"Ana Vidal (PERSON)","quote":"her emails are signed Ana Vidal now","ref":"E1"}]}""");
+
+        var result = await Write("Ana Ruiz got married in June, so her emails are signed Ana Vidal now.");
+
+        _calls.Should().ContainSingle("the turn says the rename, so there is no name mismatch to correct");
+        var entity = result.Entities.Should().ContainSingle(e => e.Reference != null).Which;
+        entity.Name.Should().Be("Ana Ruiz");
+        entity.Aliases.Should().Equal("Ana Vidal");
+        entity.Reference!.EntityId.Should().Be("stored-1");
+        result.Outcomes.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// ER-RENAME-CUE, third design (who's-who v4, statement 86, the second design's runs 1 and 3): the engineer was shown as
+    /// "Esi Quarcoo (PERSON), also called Esi Quaye". The correction kept "Esi Quaye" as an alias, so the turn's "Quaye" was
+    /// no word of the stored name and the rename was refused. A word of a shown other name counts as the old name too.
+    /// </summary>
+    [Fact]
+    public async Task A_rename_that_names_the_stored_entity_by_its_other_name_is_that_entity_also_called_by_the_new_name()
+    {
+        ShowStored("stored-1", "Ana Ruiz", "PERSON", "Ana Rius");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"fact","text":"Ana Rius | got married in | June","quote":"Ana Rius got married in June"},{"op":"add","kind":"entity","text":"Ana Vidal (PERSON)","quote":"her emails are signed Ana Vidal now","ref":"E1"}]}""");
+
+        var result = await Write("Ana Rius got married in June, so her emails are signed Ana Vidal now.");
+
+        _calls.Should().ContainSingle("the turn names the stored person by her other name and says the rename");
+        var entity = result.Entities.Should().ContainSingle(e => e.Reference != null).Which;
+        entity.Name.Should().Be("Ana Ruiz");
+        entity.Aliases.Should().Contain("Ana Vidal");
+        entity.Reference!.EntityId.Should().Be("stored-1");
+        result.Outcomes.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// ER-RENAME-CUE, second design: only a strong rename cue counts from elsewhere in the turn, and the turn must say a word
+    /// of the stored name. A "not" elsewhere in the turn, or a marriage of someone the turn does not name as the stored
+    /// person, is no rename: the mismatch is corrected as before.
+    /// </summary>
+    [Theory]
+    [InlineData("Ana Ruiz is not in today, and her emails are signed Ana Vidal now.")]
+    [InlineData("My cousin got married in June, and her emails are signed Ana Vidal now.")]
+    public async Task A_weak_cue_or_no_stored_name_elsewhere_in_the_turn_is_no_rename(string message)
+    {
+        ShowStored("stored-1", "Ana Ruiz", "PERSON");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Ana Vidal (PERSON)","quote":"her emails are signed Ana Vidal now","ref":"E1"}]}""");
+        _replies.Enqueue("""{"ops":[]}""");
+
+        await Write(message);
+
+        _calls.Should().HaveCount(2, "the name mismatch is corrected as before");
     }
 
     /// <summary>
@@ -513,6 +803,9 @@ public sealed class MemoryWriterContractTests : IDisposable
     [Theory]
     [InlineData("Ms. Vidal called about the will.", "Ms. Vidal called")]                       // the stored name is not said
     [InlineData("Ms. Vidal and Ms. Ortega both called.", "Ms. Vidal and Ms. Ortega both called")] // both said, no correction
+    // ER-RENAME-CUE: a new person introduced by a name is no rename of a stored one, even with a naming verb and a shared word.
+    [InlineData("Our new intern is called Ms. Vidal.", "Our new intern is called Ms. Vidal")]
+    [InlineData("The new lawyer will be called in as Ms. Vidal's second.", "The new lawyer will be called in as Ms. Vidal's second")]
     public async Task Another_name_without_a_correction_or_a_rename_still_needs_the_stored_name(string message, string quote)
     {
         ShowStored("stored-1", "Ms. Ortega", "PERSON");
@@ -522,6 +815,23 @@ public sealed class MemoryWriterContractTests : IDisposable
         await Write(message);
 
         _calls.Should().HaveCount(2, "the name mismatch is corrected as before");
+    }
+
+    /// <summary>
+    /// ER-RENAME-CUE: an organisation's rename may name it by a role ("our firm") instead of its old name, when the cue is an
+    /// explicit naming and the new name keeps a word of the old one. Without a shared word it stays a mismatch to correct: a
+    /// role noun alone does not say which organisation.
+    /// </summary>
+    [Fact]
+    public async Task An_organisations_rename_by_role_without_a_shared_word_still_needs_the_stored_name()
+    {
+        ShowStored("stored-1", "Ortega Partners", "ORGANIZATION");
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"entity","text":"Brightline (ORGANIZATION)","quote":"Our firm will be called Brightline from March","ref":"E1"}]}""");
+        _replies.Enqueue("""{"ops":[]}""");
+
+        await Write("Our firm will be called Brightline from March.");
+
+        _calls.Should().HaveCount(2, "no word of the stored name in the new one and the old name not said: corrected as before");
     }
 
     [Fact]
@@ -584,6 +894,28 @@ public sealed class MemoryWriterContractTests : IDisposable
         result.Relationships.Should().BeEmpty();
         result.Facts.Should().BeEmpty();
         result.Outcomes.Should().ContainSingle().Which.ErrorMessage.Should().Contain(nameof(MemoryWriterOps.DropReason.ConnectionEndEmpty));
+    }
+
+    // RVW-REST-WRITER (the review's writer-4): a connection not stated as "A -[RELATION]-> B" was thrown away at the end,
+    // with no fact, no connection and no trace. A fact-shaped one is kept as the fact it states; any other is reported.
+    [Fact]
+    public async Task A_connection_written_as_a_fact_is_kept_as_that_fact()
+    {
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"relationship","text":"Ana | sister of | user","quote":"Ana is my sister"}]}""");
+        var result = await Write("Ana is my sister.");
+        result.Facts.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Subject = "Ana", Predicate = "sister of" }, o => o.ExcludingMissingMembers());
+        result.Outcomes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_connection_that_is_neither_form_is_reported_when_dropped()
+    {
+        _replies.Enqueue("""{"ops":[{"op":"add","kind":"relationship","text":"Ana is my sister","quote":"Ana is my sister"}]}""");
+        var result = await Write("Ana is my sister.");
+        _calls.Should().HaveCount(1, "only a rewrite could fix it: reported at once, not sent back");
+        result.Facts.Should().BeEmpty();
+        result.Relationships.Should().BeEmpty();
+        result.Outcomes.Should().ContainSingle().Which.ErrorMessage.Should().Contain(nameof(MemoryWriterOps.DropReason.RelationshipFormatInvalid));
     }
 
     [Fact]
@@ -1319,5 +1651,573 @@ public sealed class MemoryWriterContractTests : IDisposable
         var result = await Write(Parents, eventIdentities: false);
 
         result.Entities.Should().NotContain(e => e.Name == "Tomás", "off is byte-identical");
+    }
+
+    // ── ER-YARD-TRACE: the writer's silent drops leave a count on its span ──
+
+    /// <summary>
+    /// The writer's spans of one test: a parent span is started here and only its children are kept, so tests running in
+    /// parallel cannot add theirs.
+    /// </summary>
+    private sealed class WriterSpans : IDisposable
+    {
+        private static readonly System.Diagnostics.ActivitySource Test = new("AgentMemory.Tests.WriterSpans");
+        private readonly System.Diagnostics.ActivityListener _listener;
+        private readonly System.Diagnostics.Activity _parent;
+        private readonly List<System.Diagnostics.Activity> _spans = [];
+
+        public WriterSpans()
+        {
+            _listener = new()
+            {
+                ShouldListenTo = source => source.Name is AgentMemory.Abstractions.Diagnostics.AgentMemoryDiagnostics.SourceName or "AgentMemory.Tests.WriterSpans",
+                Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                    System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = activity => { lock (_spans) _spans.Add(activity); },
+            };
+            System.Diagnostics.ActivitySource.AddActivityListener(_listener);
+            _parent = Test.StartActivity("writer-spans-test")!;
+        }
+
+        public int Count(string tag)
+        {
+            lock (_spans)
+                return _spans.Where(span => span.OperationName == "memory.write.store_aware" && span.ParentSpanId == _parent.SpanId)
+                    .Sum(span => span.GetTagItem(tag) as int? ?? 0);
+        }
+
+        public void Dispose()
+        {
+            _parent.Dispose();
+            _listener.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task A_stored_thing_referred_to_again_and_left_out_is_counted_on_the_writer_span()
+    {
+        using var spans = new WriterSpans();
+        ShowStored("thing-atlas", "Atlas", "OBJECT");
+        _replies.Enqueue("""
+            {"ops":[
+              {"op":"add","kind":"entity","text":"Atlas (OBJECT)","quote":"Atlas","ref":"E1"},
+              {"op":"add","kind":"fact","text":"Atlas | is | two weeks late","quote":"Atlas is two weeks late","ref":null}
+            ]}
+            """);
+
+        var result = await Write("Atlas is two weeks late.");
+
+        result.Entities.Should().BeEmpty();
+        spans.Count("memory.write.removed.stored_thing_ref").Should().Be(1);
+        spans.Count("memory.write.removed.stored_thing_name").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_fact_naming_a_stored_thing_is_no_implied_reference_and_says_why_on_the_writer_span()
+    {
+        using var spans = new WriterSpans();
+        ShowStored("thing-atlas", "Atlas", "OBJECT");
+        ReplyWithFact("Atlas | is | two weeks late", "Atlas is two weeks late");
+
+        var result = await Write("Atlas is two weeks late.");
+
+        result.Entities.Should().BeEmpty("a reference cannot confirm a thing or a place");
+        spans.Count("memory.write.implied_refused.thing_or_place").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_fact_naming_a_stored_person_the_message_describes_by_a_relation_says_why_on_the_writer_span()
+    {
+        using var spans = new WriterSpans();
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"));
+        ReplyWithFact("Tomás Etxeberria | slept over at | the cabin", "My son's friend Tomás Etxeberria slept over");
+
+        var result = await Write("My son's friend Tomás Etxeberria slept over at the cabin.");
+
+        result.Entities.Should().BeEmpty();
+        spans.Count("memory.write.implied_refused.described").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_reply_without_json_is_counted_on_the_writer_span()
+    {
+        using var spans = new WriterSpans();
+        _replies.Enqueue("I could not decide.");
+        _replies.Enqueue("""{"ops":[]}""");
+
+        await Write("Atlas is two weeks late.");
+
+        spans.Count("memory.write.reply_without_json").Should().Be(1);
+        spans.Count("memory.write.reply_cut_by_length").Should().Be(0);
+    }
+
+    // ── ER-BIND-REMENTIONS: a fact that names a stored entity by its stored name implies the writer's reference ──
+
+    private void ReplyWithFact(string fact, string quote, string entityOp = "") => _replies.Enqueue($$"""
+        {"ops":[
+          {{entityOp}}
+          {"op":"add","kind":"fact","text":"{{fact}}","quote":"{{quote}}","ref":null}
+        ]}
+        """);
+
+    /// <summary>
+    /// ER-BIND-REMENTIONS: the writer is told a stored entity "needs no new entity: its facts use the stored name", so on
+    /// v4 116 to 129 of 217 mentions were facts naming a stored person as text, bound to no identity. A fact end that names
+    /// exactly one stored person the writer was shown, by that person's stored name, is that person, referred to in the
+    /// fact's own quoted words and marked implied: identity keeps it only if its checks confirm it.
+    /// </summary>
+    [Fact]
+    public async Task A_fact_naming_one_stored_person_by_the_stored_name_implies_a_reference_to_that_person()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"));
+        ReplyWithFact("Tomás Etxeberria | started | school in Bilbao", "Tomás Etxeberria started school in Bilbao");
+
+        var result = await Write("Tomás Etxeberria started school in Bilbao today.");
+
+        var tomas = result.Entities.Should().ContainSingle().Which;
+        tomas.Name.Should().Be("Tomás Etxeberria");
+        tomas.Type.Should().Be("PERSON");
+        tomas.Reference!.EntityId.Should().Be(SonId);
+        tomas.Reference.Quote.Should().Be("Tomás Etxeberria");
+        tomas.Reference.Implied.Should().BeTrue();
+        result.Facts.Should().ContainSingle().Which.Subject.Should().Be("Tomás Etxeberria");
+    }
+
+    [Fact]
+    public async Task A_fact_naming_a_name_two_stored_people_share_implies_no_reference()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"), StoredPerson("identity-observation-tomas-2", "Tomás Etxeberria"));
+        ReplyWithFact("Tomás Etxeberria | started | school in Bilbao", "Tomás Etxeberria started school in Bilbao");
+
+        var result = await Write("Tomás Etxeberria started school in Bilbao today.");
+
+        result.Entities.Should().BeEmpty("two stored people of that name: which one is not the writer's to guess");
+    }
+
+    [Fact]
+    public async Task A_fact_about_a_person_the_reply_names_itself_is_left_to_that_mention()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"));
+        ReplyWithFact("Tomás Etxeberria | started | school in Bilbao", "Tomás Etxeberria started school in Bilbao",
+            """{"op":"add","kind":"entity","text":"Tomás Etxeberria (PERSON)","quote":"Tomás Etxeberria","ref":null},""");
+
+        var result = await Write("Tomás Etxeberria started school in Bilbao today.");
+
+        result.Entities.Should().ContainSingle().Which.Reference.Should().BeNull("the reply's own mention stands");
+    }
+
+    [Fact]
+    public async Task A_fact_naming_a_stored_thing_implies_no_reference()
+    {
+        ShowStoredEntities(new Entity
+        {
+            EntityId = "thing-atlas", Name = "Atlas Platform", Type = "OBJECT", OwnerId = "bruna", Confidence = 1, SourceMessageIds = ["prior"],
+            CreatedAtUtc = DateTimeOffset.UnixEpoch,
+        });
+        ReplyWithFact("Atlas Platform | ships | in March", "Atlas Platform ships in March");
+
+        var result = await Write("Atlas Platform ships in March.");
+
+        result.Entities.Should().BeEmpty("a reference confirms no thing or place");
+    }
+
+    [Fact]
+    public async Task A_fact_naming_a_person_the_message_describes_by_a_relation_implies_no_reference()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"));
+        ReplyWithFact("Tomás Etxeberria | fixed | the fence", "My neighbour Tomás Etxeberria fixed the fence");
+
+        var result = await Write("My neighbour Tomás Etxeberria fixed the fence.");
+
+        result.Entities.Should().BeEmpty("a person the message introduces by a relation may be someone new");
+    }
+
+    [Fact]
+    public async Task A_fact_whose_other_end_is_the_user_implies_a_reference_only_for_the_named_end()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"));
+        ReplyWithFact("user | drove to school | Tomás Etxeberria", "I drove Tomás Etxeberria to school");
+
+        var result = await Write("I drove Tomás Etxeberria to school.");
+
+        var tomas = result.Entities.Should().ContainSingle().Which;
+        tomas.Name.Should().Be("Tomás Etxeberria");
+        tomas.Reference!.Implied.Should().BeTrue("the object end names the stored person; the user end names nobody");
+    }
+
+    [Fact]
+    public async Task A_fact_end_that_holds_more_than_the_stored_name_implies_no_reference()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"));
+        ReplyWithFact("user | drove | Tomás Etxeberria to school", "I drove Tomás Etxeberria to school");
+
+        var result = await Write("I drove Tomás Etxeberria to school.");
+
+        result.Entities.Should().BeEmpty("only an end that is the stored name itself refers to the stored entity");
+    }
+
+    /// <summary>
+    /// ER-BIND-REMENTIONS, second design: the first one's paid after-run merged exact one-word namesakes through implied
+    /// references (the two Eagles, Auntie Esther and the canoe Esther), each where the other one was not stored under that
+    /// name. A bare first name is a mention only earlier facts decide, so an implied end needs two capitalised name words,
+    /// and no other shown entity may hold one of them.
+    /// </summary>
+    [Fact]
+    public async Task A_fact_naming_a_stored_person_by_one_name_word_implies_no_reference()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
+
+        var result = await Write("Tomás started school in Bilbao today.");
+
+        result.Entities.Should().BeEmpty("a bare first name not named in the turns before may be a namesake not yet stored");
+    }
+
+    /// <summary>
+    /// ER-BIND-REMENTIONS, third design: the second design's two-word rule left 2 or 3 implied references a run, too few to
+    /// move coverage, because most repeats are one-word names. A one-word name the writer saw named in the turns before is
+    /// the stored entity those turns are about.
+    /// </summary>
+    [Fact]
+    public async Task A_one_word_name_named_in_an_earlier_turn_of_the_window_implies_a_reference()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
+
+        var result = await Write("Tomás started school in Bilbao today.", true, "Tomás was nervous about the first day.");
+
+        var tomas = result.Entities.Should().ContainSingle().Which;
+        tomas.Reference!.EntityId.Should().Be(SonId);
+        tomas.Reference.Implied.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// The first design's paid run (v4, statements 51 and 52): "Her husband has just built a new canoe and named it Esther,
+    /// after her." then "Esther went out at four in the morning and came back full of herring." The canoe was never stored,
+    /// and the bare name was referred to the aunt. A naming act brings in a namesake whether or not it was stored.
+    /// </summary>
+    [Theory]
+    [InlineData("My uncle built a new boat and named it Tomás, after my son.")]
+    [InlineData("The new puppy is called Tomás too.")]
+    [InlineData("They named the bakery after Tomás.")]
+    public async Task A_one_word_name_after_a_naming_act_for_it_implies_no_reference(string before)
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | came back | full of fish", "Tomás came back full of fish");
+
+        var result = await Write("Tomás came back full of fish.", true, before, "Tomás was out all night.");
+
+        result.Entities.Should().BeEmpty("a naming act in the turns the writer sees makes the name a shared one");
+    }
+
+    /// <summary>
+    /// ER-IMPLIED-NEW-NAMESAKE (the ER-RENAME-CUE after-run, v4 run 1, statement 64): "We have a new intern, Akosua" then
+    /// "Akosua redrew all the clinic elevations" was bound through an implied reference to the stored sister. The intern
+    /// was never shown as an entity. A window turn that introduces the name as someone new makes it a shared one.
+    /// </summary>
+    [Theory]
+    [InlineData("We have a new intern, Tomás, who has just finished his degree.")]
+    [InlineData("A boy called Tomás moved in next door.")]
+    [InlineData("Another Tomás joined the football team today.")]
+    [InlineData("Our new goalkeeper Tomás is only twelve.")]
+    public async Task A_one_word_name_a_window_turn_introduces_as_someone_new_implies_no_reference(string before)
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | redrew | the plans", "Tomás redrew the plans");
+
+        var result = await Write("Tomás redrew the plans in one afternoon.", true, before);
+
+        result.Entities.Should().BeEmpty("the turn before introduces a new Tomás beside the stored one");
+    }
+
+    /// <summary>
+    /// ER-IMPLIED-NEW-NAMESAKE: an introduction in the turn the stored entity was written from is that entity's own.
+    /// </summary>
+    [Fact]
+    public async Task A_one_word_name_introduced_in_the_turn_it_was_stored_from_still_implies_a_reference()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás") with { SourceMessageIds = ["before-0"] });
+        ReplyWithFact("Tomás | redrew | the plans", "Tomás redrew the plans");
+
+        var result = await Write("Tomás redrew the plans in one afternoon.", true, "We have a new intern, Tomás, who has just finished his degree.");
+
+        var tomas = result.Entities.Should().ContainSingle().Which;
+        tomas.Reference!.EntityId.Should().Be(SonId);
+        tomas.Reference.Implied.Should().BeTrue();
+    }
+
+    private Task<UnifiedExtractionResult> WriteFullNames(string text, bool on = true)
+    {
+        var writer = new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions
+        { UseMemoryWriter = true, MemoryWriterEventIdentities = true, MemoryWriterFullNameMentions = on }), _services, _log);
+        return writer.WriteAsync(new(ExtractionWindow.ForTargets([new() { MessageId = "current", ConversationId = "c", SessionId = "s",
+            Role = "user", Content = text, TimestampUtc = DateTimeOffset.UnixEpoch }]), MemoryScope.For("bruna", false)));
+    }
+
+    [Fact]
+    public void Full_name_mentions_are_off_by_default() =>
+        new LlmExtractionOptions().MemoryWriterFullNameMentions.Should().BeFalse("ER-FULL-NAME is opt-in");
+
+    /// <summary>
+    /// ER-FULL-NAME (the narrowed ER-SHORT-FORM): the writer is told a stored person needs no new entity, so a turn that says
+    /// a shown person's full name and stores nothing about them leaves no mention. A shown person's exact name of two or more
+    /// name words, said whole in the turn, is an implied reference to that person. Replayed as built on every stored run
+    /// before code: 530 right, 0 wrong over 222 owner-runs; 8.3 right links a run on the sealed v6's main conversation.
+    /// </summary>
+    [Fact]
+    public async Task With_the_option_a_shown_persons_full_name_said_in_the_turn_is_an_implied_reference()
+    {
+        ShowStoredPerson();
+
+        var result = await WriteFullNames("Beatriz Molina called me about the lease this morning.");
+
+        var beatriz = result.Entities.Should().ContainSingle().Which;
+        beatriz.Name.Should().Be("Beatriz Molina");
+        beatriz.Reference!.EntityId.Should().Be(PersonId);
+        beatriz.Reference.Quote.Should().Be("Beatriz Molina");
+        beatriz.Reference.Implied.Should().BeTrue("identity keeps it only when its checks confirm it");
+        beatriz.Reference.FullName.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Without_the_option_a_full_name_said_in_passing_is_no_mention()
+    {
+        ShowStoredPerson();
+
+        var result = await WriteFullNames("Beatriz Molina called me about the lease this morning.", on: false);
+
+        result.Entities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_full_name_the_reply_already_mentions_is_not_added_again()
+    {
+        ShowStoredPerson();
+        ReplyWithFact("Beatriz Molina | called | user about the lease", "Beatriz Molina called me about the lease");
+
+        var result = await WriteFullNames("Beatriz Molina called me about the lease this morning.");
+
+        result.Entities.Should().ContainSingle("the fact's end already refers to her").Which.Reference!.FullName.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Tomás", "PERSON", "Tomás called me about the lease.")]
+    [InlineData("Atlas Planner", "OBJECT", "I opened Atlas Planner again this morning.")]
+    [InlineData("Beatriz Molina", "PERSON", "I wrote to beatriz molina about the lease.")]
+    [InlineData("Beatriz Molina", "PERSON", "Beatriz called me about the lease.")]
+    public async Task Only_a_persons_name_of_two_or_more_words_said_whole_is_a_full_name_mention(string name, string type, string text)
+    {
+        ShowStored("identity-observation-x", name, type);
+
+        var result = await WriteFullNames(text);
+
+        result.Entities.Should().BeEmpty("a one-word name, a thing, a name not written as a name or a part of it is no full-name mention");
+    }
+
+    [Fact]
+    public async Task A_full_name_two_shown_entities_share_is_no_mention()
+    {
+        ShowStoredEntities(StoredPerson("identity-observation-a", "Beatriz Molina"), StoredPerson("identity-observation-b", "Beatriz Molina"));
+
+        var result = await WriteFullNames("Beatriz Molina called me about the lease this morning.");
+
+        result.Entities.Should().BeEmpty("which of the two is meant is not the writer's to say");
+    }
+
+    [Theory]
+    [InlineData("We have a new intern, Tomás, who has just finished his degree.", true)]
+    [InlineData("A boy called Tomás moved in next door.", true)]
+    [InlineData("I met a girl named Tomás at the party.", true)]
+    [InlineData("Another Tomás joined the football team.", true)]
+    [InlineData("There is a second Tomás in his class.", true)]
+    [InlineData("Our new goalkeeper Tomás is only twelve.", true)]
+    [InlineData("My son Tomás has a new bike.", false)]
+    [InlineData("I gave a present to Tomás.", false)]
+    [InlineData("We bought a new dress for Tomás's sister.", false)]
+    [InlineData("Tomás has a new teacher, Ms. Vidal.", false)]
+    [InlineData("I called Tomás about a new job.", false)]
+    public void A_new_namesake_is_a_turn_that_introduces_the_name_as_someone_new(string turn, bool introduces)
+    {
+        MemoryWriterOps.IntroducesNew(turn, "tomás").Should().Be(introduces);
+    }
+
+    [Fact]
+    public async Task A_fact_naming_a_stored_organisation_by_one_name_word_implies_no_reference()
+    {
+        ShowStoredEntities(new Entity
+        {
+            EntityId = "org-eagles", Name = "the Eagles", Type = "ORGANIZATION", OwnerId = "bruna", Confidence = 1, SourceMessageIds = ["prior"],
+            CreatedAtUtc = DateTimeOffset.UnixEpoch,
+        });
+        ReplyWithFact("the Eagles | lost | 4-2 on Saturday", "the Eagles lost 4-2 on Saturday");
+
+        var result = await Write("Ugh, the Eagles lost 4-2 on Saturday.");
+
+        result.Entities.Should().BeEmpty("'the Eagles' holds one name word, which another team may share");
+    }
+
+    [Fact]
+    public async Task A_fact_end_sharing_a_name_word_with_another_shown_entity_implies_no_reference()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"), StoredPerson("identity-observation-tomas-ruiz", "Tomás Ruiz"));
+        ReplyWithFact("Tomás Etxeberria | started | school in Bilbao", "Tomás Etxeberria started school in Bilbao");
+
+        var result = await Write("Tomás Etxeberria started school in Bilbao today.");
+
+        result.Entities.Should().BeEmpty("another stored person is called Tomás too");
+    }
+
+    [Fact]
+    public async Task A_name_word_that_is_only_a_possessive_owner_elsewhere_does_not_block_the_reference()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás Etxeberria"), new Entity
+        {
+            EntityId = "thing-bike", Name = "Tomás Etxeberria's bike", Type = "OBJECT", OwnerId = "bruna", Confidence = 1, SourceMessageIds = ["prior"],
+            CreatedAtUtc = DateTimeOffset.UnixEpoch,
+        });
+        ReplyWithFact("Tomás Etxeberria | started | school in Bilbao", "Tomás Etxeberria started school in Bilbao");
+
+        var result = await Write("Tomás Etxeberria started school in Bilbao today.");
+
+        result.Entities.Should().ContainSingle().Which.Reference!.EntityId.Should().Be(SonId, "his bike is named after him, it is not a namesake");
+    }
+
+    [Theory]
+    [InlineData("Her husband has just built a new canoe and named it Tomás, after her.", true)]
+    [InlineData("They named the bakery after Tomás.", true)]
+    [InlineData("The new puppy is called Tomás too.", true)]
+    [InlineData("We called him Tomás after his grandfather.", true)]
+    [InlineData("Our landlord is also called Tomás.", true)]
+    [InlineData("I called Tomás yesterday about the fence.", false)]
+    [InlineData("Tomás named his price for the car.", false)]
+    [InlineData("Tomás was out all night.", false)]
+    public void A_naming_act_is_a_turn_that_gives_the_name_to_something(string turn, bool naming)
+    {
+        MemoryWriterOps.NamingAct(turn, "tomás").Should().Be(naming);
+    }
+
+    [Fact]
+    public async Task A_connection_ends_reference_is_not_marked_implied()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithTheParents();
+
+        var result = await Write(Parents);
+
+        result.Entities.Should().ContainSingle(e => e.Name == "Tomás").Which.Reference!.Implied.Should().BeFalse(
+            "connection ends keep their behaviour; only fact ends are dropped when identity does not confirm them");
+    }
+
+    // ---- LINK-SLICE: gated candidates (strategy 10-decision-model/04-checkpoint-1.md sections 13 to 16) ----
+
+    private Task<UnifiedExtractionResult> WriteGated(string text, bool on = true, params string[] before)
+    {
+        var writer = new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions
+        { UseMemoryWriter = true, MemoryWriterEventIdentities = true, MemoryWriterGatedCandidates = on }), _services, _log);
+        static Message Turn(string id, string content) => new() { MessageId = id, ConversationId = "c", SessionId = "s", Role = "user",
+            Content = content, TimestampUtc = DateTimeOffset.UnixEpoch };
+        return writer.WriteAsync(new(ExtractionWindow.ForTargets([Turn("current", text)]) with
+        {
+            Context = [.. before.Select((content, i) => Turn($"before-{i}", content))],
+        }, MemoryScope.For("bruna", false)));
+    }
+
+    private static Entity Stored(string id, string name, string type) => StoredPerson(id, name) with { Type = type };
+
+    [Fact]
+    public void Gated_candidates_are_off_by_default() =>
+        new LlmExtractionOptions().MemoryWriterGatedCandidates.Should().BeFalse("LINK-SLICE is opt-in");
+
+    /// <summary>A one-word name the shown turns never said is refused today; with the option it is a gated candidate.</summary>
+    [Fact]
+    public async Task A_refused_one_word_fact_end_becomes_a_gated_candidate_only_with_the_option()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
+        (await WriteGated("Tomás started school in Bilbao today.", on: false)).Entities.Should().BeEmpty("today's guard refuses it");
+
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
+        var tomas = (await WriteGated("Tomás started school in Bilbao today.")).Entities.Should().ContainSingle().Which;
+
+        tomas.Name.Should().Be("Tomás");
+        tomas.Reference!.EntityId.Should().Be(SonId);
+        tomas.Reference.Gated.Should().BeTrue();
+        tomas.Reference.Implied.Should().BeTrue();
+        tomas.Reference.Quote.Should().Be("Tomás", "the quote is the name as the message says it");
+    }
+
+    /// <summary>A naming act or an introduction as someone new is refused today; the reader sees those words and decides.</summary>
+    [Fact]
+    public async Task A_fact_end_after_a_naming_act_is_a_gated_candidate_with_the_option()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | came back | full of fish", "Tomás came back full of fish");
+
+        var result = await WriteGated("Tomás came back full of fish.", true, "My uncle built a new boat and named it Tomás, after my son.");
+
+        result.Entities.Should().ContainSingle().Which.Reference!.Gated.Should().BeTrue();
+    }
+
+    /// <summary>A place is never referred to today; with the option a place at a fact end is a gated candidate.</summary>
+    [Fact]
+    public async Task A_place_at_a_fact_end_is_a_gated_candidate_but_a_thing_is_not()
+    {
+        ShowStoredEntities(Stored("identity-observation-piha", "Piha", "LOCATION"));
+        ReplyWithFact("user | walked on | Piha", "walked on Piha");
+        (await WriteGated("We walked on Piha beach all morning.", true, "Piha was windy last week."))
+            .Entities.Should().ContainSingle().Which.Reference!.Gated.Should().BeTrue();
+
+        ShowStoredEntities(Stored("identity-observation-plan", "Care Plan", "OBJECT"));
+        ReplyWithFact("user | filled in | Care Plan", "filled in the Care Plan");
+        (await WriteGated("I filled in the Care Plan twice today.")).Entities.Should().BeEmpty(
+            "objects with shared titles were the confident wrong links; they stay as today");
+    }
+
+    /// <summary>A name two shown entities share is still refused: which one is not the writer's word to propose.</summary>
+    [Fact]
+    public async Task A_name_two_shown_entities_share_is_still_refused()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"), StoredPerson("identity-observation-other-tomas", "Tomás"));
+        ReplyWithFact("Tomás | came back | full of fish", "Tomás came back full of fish");
+
+        (await WriteGated("Tomás came back full of fish.")).Entities.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The stored-name candidates: a shown stored person whose exact name the message says while the reply is silent about
+    /// them is a gated candidate; never when the reply mentions them, and never with the option off.
+    /// </summary>
+    [Fact]
+    public async Task A_stored_name_the_message_says_while_the_reply_is_silent_is_a_gated_candidate()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("user | bought | a new bike", "bought a new bike");
+        var tomas = (await WriteGated("I bought a new bike, Tomás helped me choose it.")).Entities.Should().ContainSingle().Which;
+        tomas.Reference!.EntityId.Should().Be(SonId);
+        tomas.Reference.Gated.Should().BeTrue();
+
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("user | bought | a new bike", "bought a new bike");
+        (await WriteGated("I bought a new bike, Tomás helped me choose it.", on: false)).Entities.Should().BeEmpty();
+
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("user | bought | a new bike", "bought a new bike", """{"op":"add","kind":"entity","text":"Tomás Ruiz (PERSON)","quote":"Tomás","ref":null},""");
+        (await WriteGated("I bought a new bike, Tomás helped me choose it.")).Entities.Should().NotContain(e => e.Reference != null && e.Reference.Gated,
+            "a reply mention holding the name is the writer's own word about it");
+    }
+
+    /// <summary>A reference today's guards accept stays an ordinary implied reference: the option adds, it never replaces.</summary>
+    [Fact]
+    public async Task A_fact_end_today_accepts_is_not_gated()
+    {
+        ShowStoredEntities(StoredPerson(SonId, "Tomás"));
+        ReplyWithFact("Tomás | started | school in Bilbao", "Tomás started school in Bilbao");
+
+        var tomas = (await WriteGated("Tomás started school in Bilbao today.", true, "Tomás was nervous about the first day."))
+            .Entities.Should().ContainSingle().Which;
+
+        tomas.Reference!.Implied.Should().BeTrue();
+        tomas.Reference.Gated.Should().BeFalse();
     }
 }

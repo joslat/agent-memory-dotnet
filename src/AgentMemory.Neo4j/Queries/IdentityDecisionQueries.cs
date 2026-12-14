@@ -64,9 +64,27 @@ internal static class IdentityDecisionQueries
         RETURN d.identity_record_json AS identity_record_json ORDER BY d.id LIMIT $limit
         """;
 
+    // IBP-10: the review queue's size, counted as ListPending selects (decisions holding proposal edges).
+    internal const string CountPending = """
+        MATCH (d:IdentityDecision {owner_scope: $ownerScope})
+        WHERE EXISTS { MATCH (d)-[:POSSIBLE_SAME_AS]->(:Entity) }
+        RETURN count(d) AS pending
+        """;
+
+    // ER-EXPLAIN: the decisions whose stored record names an entity, oldest first. The record holds the observation, the
+    // confirmed target, the proposals and the evidence receipt's candidates; the repository keeps only exact matches.
+    internal const string ListForEntity = """
+        MATCH (d:IdentityDecision {owner_scope: $ownerScope})
+        WHERE d.identity_record_json CONTAINS $entityId
+        RETURN d.identity_record_json AS identity_record_json ORDER BY d.created_at, d.id LIMIT $limit
+        """;
+
     internal const string Get = """
         MATCH (d:IdentityDecision {id: $decisionId, owner_scope: $ownerScope}) RETURN d.identity_record_json AS identity_record_json
         """;
+
+    // RVW-IDENTITY-SHARED-LOCK: whether any of these entities is shared, so an owner ingestion takes the shared scope first.
+    internal const string SharedAmong = "MATCH (e:Entity) WHERE e.id IN $ids AND e.owner_id IS NULL RETURN count(e) AS shared";
 
     internal const string LockCandidates = """
         UNWIND $ids AS id

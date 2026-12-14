@@ -6,6 +6,7 @@ using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Exceptions;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Services;
+using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Services.Budgeting;
 
@@ -32,6 +33,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     private readonly IReadOnlyDictionary<TruncationStrategy, ITruncationStrategy> _truncationStrategies;
     private readonly ILogger<MemoryContextAssembler> _logger;
     private readonly IMemoryIsolationPolicy _isolationPolicy;
+    // RECALL-LINE-JUDGE: the identity reader and the message read it shows sentences from; both optional, both read only
+    // when RecallOptions.NamesakeLineJudge is on.
+    private readonly IIdentityAdjudicator? _lineJudge;
+    private readonly IMessageRepository? _messages;
+    private readonly IPassageRelevanceScorer? _passageScorer;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MemoryContextAssembler"/> class with the built-in
@@ -79,7 +85,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // not registered a deriver keeps the exact previous construction, and the planner never runs.
         ISubQueryDeriver? subQueryDeriver = null,
         // ILC-25: event details follow identity unless a caller chose; absent, only an explicit true reads them.
-        Resolution.IdentityActivation? identity = null)
+        Resolution.IdentityActivation? identity = null,
+        // RECALL-LINE-JUDGE: optional and last; a host with no adjudicator registered never judges a line.
+        IIdentityAdjudicator? lineJudge = null,
+        IMessageRepository? messages = null,
+        // AREAS-P3-RERANK: optional and last; a host with no scorer registered never fetches a deeper fact pool.
+        IPassageRelevanceScorer? passageScorer = null)
     {
         _shortTerm = shortTerm;
         _longTerm = longTerm;
@@ -99,6 +110,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _subQueryDeriver = subQueryDeriver;
         _identity = identity;
         _workingMemory = workingMemory;
+        _lineJudge = lineJudge;
+        _messages = messages;
+        _passageScorer = passageScorer;
         _truncationStrategies = BuildStrategyMap(truncationStrategies);
         _logger = logger;
         _isolationPolicy = isolationPolicy;
@@ -256,11 +270,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     /// recall: a store that cannot read them, or a read that fails, leaves the section empty, never the recall.
     /// </summary>
     private async Task<IReadOnlyList<RecalledRelationship>> RelationshipsAmongAsync(
-        IReadOnlyList<Entity> entities, IReadOnlyList<string> factNames, int limit, MemoryScope? scope, CancellationToken cancellationToken)
+        IReadOnlyList<Entity> entities, IReadOnlyList<string> boundIds, IReadOnlyList<string> factNames, int limit,
+        MemoryScope? scope, CancellationToken cancellationToken)
     {
         try
         {
-            var ids = entities.Select(entity => entity.EntityId).Distinct(StringComparer.Ordinal).ToList();
+            var ids = entities.Select(entity => entity.EntityId).Concat(boundIds).Distinct(StringComparer.Ordinal).ToList();
             return await TimedAsync("memory.recall.relationships", () => factNames.Count == 0
                     ? _longTerm.GetRelationshipsAmongAsync(ids, limit, _clock.GetUtcNow(), scope, cancellationToken)
                     : _longTerm.GetRelationshipsAroundAsync(ids, factNames, limit, _clock.GetUtcNow(), scope, cancellationToken))
@@ -272,6 +287,33 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         {
             _logger.LogWarning(ex, "Relationship recall failed; the context carries none.");
             return Array.Empty<RecalledRelationship>();
+        }
+    }
+
+    /// <summary>
+    /// R9-REL-BY-ID (<see cref="RecallOptions.RelationshipsByBoundIdentity"/>): the entities the recalled facts are bound
+    /// to (an identity binding, or ABOUT), in fact order, and the names of the facts bound to none. A read that fails, or
+    /// a store that cannot tell, leaves every fact's names, as without the option.
+    /// </summary>
+    private async Task<(IReadOnlyList<string> Ids, IReadOnlyList<string> Names)> BoundRelationshipEndsAsync(
+        IReadOnlyList<Fact> facts, MemoryScope? scope, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var links = await TimedAsync("memory.recall.relationships.bound", () => _longTerm.GetRecalledItemEntitiesAsync(
+                facts.Select(f => f.FactId).ToList(), [], scope, cancellationToken)).ConfigureAwait(false);
+            var byFact = links.GroupBy(l => l.ItemId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Select(l => l.Entity.EntityId).ToList(), StringComparer.Ordinal);
+            var ids = facts.SelectMany(f => byFact.TryGetValue(f.FactId, out var bound) ? bound : [])
+                .Distinct(StringComparer.Ordinal).ToList();
+            Activity.Current?.SetTag("memory.recall.relationships.bound_facts", facts.Count(f => byFact.ContainsKey(f.FactId)));
+            return (ids, NamesIn([.. facts.Where(f => !byFact.ContainsKey(f.FactId))]));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Reading the recalled facts' bound entities failed; their connections are found by name.");
+            return ([], NamesIn(facts));
         }
     }
 
@@ -716,10 +758,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // The scored fact search takes the widest overload unconditionally because it can: the
             // expansion arguments below are the same values the unscored calls pass, and false/0/empty
             // reproduces the narrow overload exactly.
+            // AREAS-P3-RERANK: a deeper pool for the passage scorer to choose from; with the option off, MaxFacts exactly.
+            var factLimit = FactSearchLimit(recallOpts.MaxFacts, recallOpts.FactRerankPool, recallOpts.ExpandFactsByPredicate);
             var factsScoredTask = searchFacts && scoredLongTerm is not null
                 ? TimedAsync("memory.recall.facts",
                     () => scoredLongTerm!.SearchFactsWithScoresAsync(
-                        queryEmbedding, recallOpts.MaxFacts, minScore, scope,
+                        queryEmbedding, factLimit, minScore, scope,
                         recallOpts.ExpandFactsByPredicate,
                         recallOpts.ExpandFactsByPredicate ? recallOpts.MaxExpandedFacts : 0,
                         resolvedQueryRelations,
@@ -738,7 +782,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                     // table looked identical to one failing for any other reason.
                     () => recallOpts.ExpandFactsByPredicate
                         ? _longTerm.SearchFactsAsync(
-                            queryEmbedding, recallOpts.MaxFacts, minScore, scope,
+                            queryEmbedding, factLimit, minScore, scope,
                             true, recallOpts.MaxExpandedFacts,
                             // J2.2. Empty unless explicitly enabled, and an unrecognised verb resolves
                             // to nothing, so both the option-off and the no-match paths reproduce the
@@ -757,9 +801,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                         // gate is on, so an ungated recall is byte-identical to what it always was.
                         : recallOpts.ValidTime == ValidTimeMode.Ignore
                             ? _longTerm.SearchFactsAsync(
-                                queryEmbedding, recallOpts.MaxFacts, minScore, scope, cancellationToken)
+                                queryEmbedding, factLimit, minScore, scope, cancellationToken)
                             : _longTerm.SearchFactsAsync(
-                                queryEmbedding, recallOpts.ValidTime, recallOpts.MaxFacts, minScore,
+                                queryEmbedding, recallOpts.ValidTime, factLimit, minScore,
                                 scope, cancellationToken))
                 : Empty<Fact>();
 
@@ -899,6 +943,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 factScores = factResult.Scored;
             }
 
+            // AREAS-P3-RERANK: the passage scorer reads the pool with the question; recall keeps MaxFacts, best first.
+            if (factLimit != recallOpts.MaxFacts)
+                (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
+                    recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
+                    Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+
             facts = await ExpandByIdentityAsync(
                 facts, recallOpts, scope, cancellationToken,
                 remaining: Remaining(recallOpts.LatencyBudget, budgetClock))
@@ -966,8 +1016,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         IReadOnlyDictionary<string, string> personSubjects = new Dictionary<string, string>(StringComparer.Ordinal);
+        QuestionResolution? resolved = null;
         if (includeMemory && PersonDetailsOn(recallOpts))
-            (facts, personSubjects) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
+            (facts, personSubjects, resolved) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         // SPEECH-RELATION-RECALL: one hop from a recalled connection to the owner, by a relation the question names, to
@@ -1166,8 +1217,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // J-7: and the people and things the recalled facts name ("Daniel | works as | chef" brings "Priya Nair married
         // to Daniel" to "what does my manager's husband do?"), even when those entities were not recalled themselves.
         IReadOnlyList<string> factNames = recallOpts.MaxRelationships > 0 ? NamesIn(facts) : [];
-        var relationships = recallOpts.MaxRelationships > 0 && (entities.Count > 0 || factNames.Count > 0)
-            ? await RelationshipsAmongAsync(entities, factNames, recallOpts.MaxRelationships, scope, cancellationToken).ConfigureAwait(false)
+        // R9-REL-BY-ID: a fact identity has placed brings its entity's connections by id instead of its names.
+        IReadOnlyList<string> boundIds = [];
+        if (recallOpts.MaxRelationships > 0 && recallOpts.RelationshipsByBoundIdentity && facts.Count > 0)
+            (boundIds, factNames) = await BoundRelationshipEndsAsync(facts, scope, cancellationToken).ConfigureAwait(false);
+        var relationships = recallOpts.MaxRelationships > 0 && (entities.Count > 0 || boundIds.Count > 0 || factNames.Count > 0)
+            ? await RelationshipsAmongAsync(entities, boundIds, factNames, recallOpts.MaxRelationships, scope, cancellationToken).ConfigureAwait(false)
             : Array.Empty<RecalledRelationship>();
 
         var context = new MemoryContext
@@ -1289,6 +1344,13 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _logger.LogDebug(
             "Assembled context for session {SessionId}: {Chars} chars (~{Tokens} tokens), truncated={Truncated}",
             request.SessionId, estimatedChars, estimatedChars / 4, truncated);
+
+        // RECALL-LINE-JUDGE: last, on the context as it will reach the prompt (after the budget, the working memory and the
+        // relationships), the lines about a namesake of the one the question asks about leave. Off by default: nothing read.
+        if (includeMemory && recallOpts.NamesakeLineJudge)
+            context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
+                recallOpts.NamesakeLineJudgePreferences, recallOpts.NamesakeLineJudgeIdentity, resolved, scope, cancellationToken,
+                Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         return context;
     }
@@ -1415,6 +1477,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             ? MemoryRelationLexicon.Default.ResolveQuestion(request.Query)
             : Array.Empty<string>();
 
+        // AREAS-P3-WHY: the same pool the live path asks for (when one is set and a scorer is registered), so a question with a date
+        // in it, which routes here, is reranked as every other question is. No scorer, or 0: MaxFacts exactly as before.
+        var factLimit = FactSearchLimit(recallOpts.MaxFacts, recallOpts.FactRerankPool, recallOpts.ExpandFactsByPredicate);
         var factsTask = searchFacts && scoredLongTerm is null
             // Only the expansion path takes the wider overload. When expansion is off the call is
             // byte-for-byte the pre-W1c one, which is what keeps every sealed as-of measurement
@@ -1422,17 +1487,17 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // consulted, rather than silently losing the call to a default interface method.
             ? (recallOpts.ExpandFactsByPredicate
                 ? _longTerm.SearchFactsAsOfAsync(
-                    queryEmbedding, validAsOf, recallOpts.MaxFacts, minScore, scope, systemAsOf,
+                    queryEmbedding, validAsOf, factLimit, minScore, scope, systemAsOf,
                     // THE INVARIANT: both clocks travel with the expansion. An expanded hop that
                     // dropped them would return a relation "whole" as of NOW inside an answer that
                     // claims to be as of `validAsOf`.
                     true, recallOpts.MaxExpandedFacts, resolvedQueryRelations, cancellationToken)
                 : _longTerm.SearchFactsAsOfAsync(
-                    queryEmbedding, validAsOf, recallOpts.MaxFacts, minScore, scope, systemAsOf,
+                    queryEmbedding, validAsOf, factLimit, minScore, scope, systemAsOf,
                     cancellationToken))
             : Empty<Fact>();
         var factsScoredTask = searchFacts && scoredLongTerm is not null
-            ? scoredLongTerm!.SearchFactsAsOfWithScoresAsync(queryEmbedding, validAsOf, recallOpts.MaxFacts, minScore, scope, systemAsOf, cancellationToken)
+            ? scoredLongTerm!.SearchFactsAsOfWithScoresAsync(queryEmbedding, validAsOf, factLimit, minScore, scope, systemAsOf, cancellationToken)
             : null;
 
         var tracesTask = searchTraces && scoredReasoning is null
@@ -1520,6 +1585,13 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             factScores = await factsScoredTask.ConfigureAwait(false);
             facts = factScores.Select(static scored => scored.Fact).ToArray();
         }
+
+        // AREAS-P3-WHY: the passage scorer reads the as-of pool with the question; recall keeps MaxFacts, best first. It only
+        // orders facts already read as of the instant, so nothing of the present enters the reconstruction.
+        if (factLimit != recallOpts.MaxFacts)
+            (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
+                recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
+                remaining: null, cancellationToken).ConfigureAwait(false);
 
         facts = await ExpandByIdentityAsync(
             facts, recallOpts, scope, cancellationToken, (validAsOf, systemAsOf))
@@ -1731,6 +1803,13 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _logger.LogDebug(
             "Assembled bitemporal context for session {SessionId} validAsOf {ValidAsOf} systemAsOf {SystemAsOf}: {Entities} entities, {Facts} facts, {Prefs} preferences, {Traces} traces",
             request.SessionId, validAsOf, systemAsOf, entities.Count, facts.Count, preferences.Count, traces.Count);
+
+        // AREAS-P3-WHY: a question with a date in it routes here, and its namesake lines were never judged. The judge only
+        // leaves lines out, so the reconstruction gains nothing of the present; with the option off nothing is read.
+        if (recallOpts.NamesakeLineJudge)
+            context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
+                recallOpts.NamesakeLineJudgePreferences, recallOpts.NamesakeLineJudgeIdentity, resolved: null, scope, cancellationToken,
+                remaining: null).ConfigureAwait(false);
 
         return context;
     }

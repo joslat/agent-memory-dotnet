@@ -20,6 +20,7 @@
     <ProjectReference Include="..\..\src\AgentMemory\AgentMemory.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.Inference\AgentMemory.Inference.csproj" />
     <ProjectReference Include="..\..\src\AgentMemory.Gate\AgentMemory.Gate.csproj" />
+    <ProjectReference Include="..\..\src\AgentMemory.Reranking.Onnx\AgentMemory.Reranking.Onnx.csproj" />
     <!-- The graph memory recalls and writes through the Agent Framework facade, as a host does. -->
     <ProjectReference Include="..\..\src\AgentMemory.AgentFramework\AgentMemory.AgentFramework.csproj" />
   </ItemGroup>

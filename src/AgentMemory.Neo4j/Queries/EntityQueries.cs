@@ -99,14 +99,18 @@ internal static class EntityQueries
     /// </summary>
     public static string SearchByVector(
         bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false, bool omitEmbedding = false,
-        bool filteredOwner = false) =>
+        bool filteredOwner = false, bool exactScore = false) =>
         VectorRerank.Finish(
             (filteredOwner
                 // G-16: one owner key per search ($ownerKey), filtered inside the index.
                 ? new CypherBuilder().WithFilteredVectorSearch("Entity", "entity_embedding_owner_idx", "$embedding", "node", topK, "$ownerKey")
                 : new CypherBuilder().WithVectorSearch("entity_embedding_idx", "$embedding", "node", topK))
+                // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score (Neo4jOptions.ExactVectorScores).
+                .WithExactScore("node", "$embedding", exactScore)
                 .Where("score >= $minScore")
                 .And("node.invalidated_at IS NULL")
+                // RVW-FALLBACK-FORGOTTEN: a merge sets merged_into, not invalidated_at, so a merged-away entity was recalled.
+                .And("node.merged_into IS NULL")
                 .And(includeShared ? "(node.owner_id = $ownerId OR node.owner_id IS NULL)" : "node.owner_id = $ownerId", when: hasOwnerFilter && !filteredOwner)
                 .And("(($ownerKey = '*' AND node.owner_id IS NULL) OR ($ownerKey <> '*' AND node.owner_id = $ownerId))", when: filteredOwner),
             recencyRerank, omitEmbedding);
@@ -177,7 +181,27 @@ internal static class EntityQueries
                 WHERE e.identity_observation_key IS NOT NULL AND o.identity_observation_key = e.identity_observation_key
                   AND o.owner_scope = 'owned:' + e.owner_id AND t.id <> e.id AND NOT EXISTS { (o)-[:POSSIBLE_SAME_AS]->() } }
             RETURN e
-            ORDER BY coalesce(e.mention_count, 1) DESC, e.id
+            ORDER BY coalesce(e.mention_count, 1) DESC, toLower(e.name), e.type, e.created_at, e.id
+            LIMIT $limit";
+
+    /// <summary>
+    /// R9-RECORD: the owner's live entities a said name fits, best first. Tier 0 the pointer itself (a refused reference's
+    /// entity), 1 the exact name, 2 an alias or a name identity saw it under, 3 a shared name word, 4 a person whose name
+    /// word starts with the said words (three characters or more). Ties fall to content; the id decides only between entities
+    /// of identical content (R9-DETERMINISTIC-ORDER). Owned only: an unresolved-mention record never names another owner's.
+    /// </summary>
+    public const string FindFitting = @"
+            MATCH (e:Entity {owner_id: $ownerId})
+            WHERE e.merged_into IS NULL AND e.invalidated_at IS NULL
+              AND ($types IS NULL OR e.id = $pointer OR toUpper(e.type) IN $types)
+            WITH e, split(toLower(e.name), ' ') AS words,
+                 [a IN coalesce(e.aliases, []) + coalesce(e.identity_surfaces, []) | toLower(a)] AS others
+            WITH e, CASE WHEN e.id = $pointer THEN 0 WHEN toLower(e.name) = $said THEN 1 WHEN $said IN others THEN 2
+                         WHEN any(w IN $nameWords WHERE w IN words) THEN 3
+                         WHEN toUpper(e.type) = 'PERSON' AND size($said) >= 3 AND any(w IN words WHERE w STARTS WITH $said) THEN 4 END AS tier
+            WHERE tier IS NOT NULL
+            RETURN e, tier
+            ORDER BY tier, coalesce(e.mention_count, 1) DESC, toLower(e.name), e.type, e.created_at, e.id
             LIMIT $limit";
 
     /// <summary>
@@ -592,13 +616,19 @@ internal static class EntityQueries
     /// </remarks>
     public static string SearchByVectorOwnerScopedFallback(bool includeShared)
     {
+        // G-14 as in the fact fallback: shared rows by owner_key = '*' (indexed); `owner_id IS NULL` cannot be seeked.
         var owner = includeShared
-            ? "(n.owner_id = $ownerId OR n.owner_id IS NULL)"
+            ? "(n.owner_id = $ownerId OR (n.owner_key = '*' AND n.owner_id IS NULL))"
             : "n.owner_id = $ownerId";
+        // RVW-FALLBACK-FORGOTTEN: what the fact fallback applies. Without it a forgotten, superseded or merged entity
+        // came back whenever the indexed search found nothing, and one row embedded at another width made it fail.
         return $@"
             MATCH (n:Entity)
             WHERE {owner}
               AND n.embedding IS NOT NULL
+              AND size(n.embedding) = size($embedding)
+              AND n.invalidated_at IS NULL
+              AND n.merged_into IS NULL
             WITH n, vector.similarity.cosine(n.embedding, $embedding) AS score
             WHERE score >= $minScore
             RETURN n AS node, score

@@ -8,6 +8,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace AgentMemory.Tests.Unit.Services;
 
@@ -169,28 +170,71 @@ public sealed class LookAheadAssemblerTests
     private static readonly Fact Monitoring = Mate with { FactId = "monitoring", Subject = "Valentina", Predicate = "will monitor", Object = "the invoice queue remotely" };
     private static readonly Fact Tutorial = Mate with { FactId = "tutorial", Subject = "Valentina", Predicate = "will prepare", Object = "a video tutorial for the clerks" };
 
+    private IReadOnlyList<Fact> _personDetails = [];
+
+    /// <summary>
+    /// PEOPLE-READ-FEWER: the store's two reads for people. The names page lists everyone with their names, or nobody and
+    /// BoundReached when there are 1,000 or more; the named read takes the candidates in order and, as the backend does,
+    /// names the first three confirmed and returns their facts.
+    /// </summary>
     private void People(params PersonIdentity[] people)
     {
-        _longTerm.GetPersonNamesAsync(Arg.Any<int>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<string>>([.. people.SelectMany(person => person.Surfaces)]));
-        _longTerm.GetPersonIdentitiesAsync(Arg.Any<int>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<PersonIdentity>>(people));
+        var reached = people.Length >= AgentMemory.Core.Memory.PersonMentions.MaxPeopleRead;
+        _longTerm.GetPersonNamesPageAsync(Arg.Any<int>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new PersonNamesPage { People = reached ? [] : people, BoundReached = reached }));
+        _longTerm.GetNamedPersonDetailsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(),
+            Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>()).Returns(call =>
+            {
+                var named = call.ArgAt<IReadOnlyList<string>>(0).Where(id => people.Single(person => person.EntityId == id).Confirmed)
+                    .Take(3).ToArray();
+                return Task.FromResult(new NamedPersonDetails { NamedIds = named, Facts = named.Length == 0 ? [] : _personDetails });
+            });
     }
 
     private static PersonIdentity Person(string id, params string[] names) => new() { EntityId = id, Surfaces = names };
+
+    private async Task NoOldPersonReadsAsync()
+    {
+        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonNamesAsync(default, default, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonIdentitiesAsync(default, default, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonDetailsAsync(default!, default!, default, default, default);
+    }
 
     [Fact]
     public async Task A_question_naming_a_confirmed_person_brings_their_facts_once_without_fake_scores()
     {
         _relevant = [Mate, Tutorial];
         People(Person("valentina", "Valentina"), Person("tomas", "Tomás"));
-        _longTerm.GetPersonDetailsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(),
-            Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Fact>>([Monitoring, Tutorial]));
+        _personDetails = [Monitoring, Tutorial];
         var context = await AskAsync("I have my mentoring session with Valentina tomorrow.", RecallOptions.Default with { PersonDetails = true });
         context.RelevantFacts.Items.Select(f => f.FactId).Should().OnlyHaveUniqueItems().And.Contain(["mate", "tutorial", "monitoring"]);
-        await _longTerm.Received(1).GetPersonDetailsAsync(Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "valentina" })),
+        await _longTerm.Received(1).GetNamedPersonDetailsAsync(Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "valentina" })),
             Arg.Is<IReadOnlyCollection<string>>(ids => ids.Contains("mate") && ids.Contains("tutorial")), 8,
             Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_question_naming_someone_takes_two_reads()
+    {
+        // PEOPLE-READ-FEWER: the names page, then the named read; the three earlier reads never run.
+        People(Person("valentina", "Valentina"));
+        _personDetails = [Monitoring];
+        await AskAsync("What is Valentina working on?", RecallOptions.Default with { PersonDetails = true });
+        await _longTerm.Received(1).GetPersonNamesPageAsync(1000, Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        await _longTerm.ReceivedWithAnyArgs(1).GetNamedPersonDetailsAsync(default!, default!, default, default, default);
+        await NoOldPersonReadsAsync();
+    }
+
+    [Fact]
+    public async Task The_candidates_go_to_the_named_read_in_the_questions_order_confirmed_or_not()
+    {
+        // Who is confirmed is the store's to say: an open proposal's "AK" is a candidate the named read passes over.
+        People(new PersonIdentity { EntityId = "pending", Surfaces = ["AK"], Confirmed = false }, Person("valentina", "Valentina"));
+        _personDetails = [Monitoring];
+        var context = await AskAsync("Ping AK, then Valentina.", RecallOptions.Default with { PersonDetails = true });
+        await _longTerm.Received(1).GetNamedPersonDetailsAsync(Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "pending", "valentina" })),
+            Arg.Any<IReadOnlyCollection<string>>(), 8, Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        context.RelevantFacts.Items.Select(f => f.FactId).Should().Contain("monitoring");
     }
 
     [Fact]
@@ -198,29 +242,73 @@ public sealed class LookAheadAssemblerTests
     {
         People(Person("cousin", "Alex Kim"), Person("colleague", "Alex Kim"));
         await AskAsync("What do I know about Alex Kim?", RecallOptions.Default with { PersonDetails = true });
-        await _longTerm.Received(1).GetPersonIdentitiesAsync(1000, Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
-        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonDetailsAsync(default!, default!, default, default, default);
+        await _longTerm.Received(1).GetPersonNamesPageAsync(1000, Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
+    }
+
+    // R9-QUESTION-RESOLVE: a name two people hold, resolved by the question's relation, only with the option.
+    private void Holders(params PersonHolder[] holders) =>
+        _longTerm.GetPersonHoldersAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<PersonHolder>>(holders));
+
+    private static PersonHolder Holder(string id, params string[] knownAs) => new()
+    {
+        Entity = new Entity { EntityId = id, Name = "Ana " + id, Type = "PERSON", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch },
+        Confirmed = true, KnownAs = knownAs,
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_name_two_people_hold_is_resolved_by_the_questions_relation_only_with_the_option(bool on)
+    {
+        People(Person("ruiz", "Ana"), Person("gomez", "Ana"));
+        Holders(Holder("ruiz", "is the user's sister"), Holder("gomez", "is the user's colleague"));
+        _personDetails = [Monitoring];
+
+        var context = await AskAsync("Where does my sister Ana live?", RecallOptions.Default with { PersonDetails = true, ResolveContestedNames = on });
+
+        await _longTerm.Received(on ? 1 : 0).GetPersonHoldersAsync(
+            Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "gomez", "ruiz" })), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        await _longTerm.Received(on ? 1 : 0).GetNamedPersonDetailsAsync(Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "ruiz" })),
+            Arg.Any<IReadOnlyCollection<string>>(), 8, Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        context.RelevantFacts.Items.Select(f => f.FactId).Contains("monitoring").Should().Be(on);
     }
 
     [Fact]
-    public async Task A_question_that_names_no_known_person_reads_only_the_names()
+    public async Task A_failed_holder_read_leaves_recall_as_without_the_option()
     {
-        // REV2-2: the cheap names read decides; the full read, with every binding's name, never runs.
+        People(Person("ruiz", "Ana"), Person("gomez", "Ana"));
+        _longTerm.GetPersonHoldersAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("store down"));
+        _personDetails = [Monitoring];
+
+        var context = await AskAsync("Where does my sister Ana live?", RecallOptions.Default with { PersonDetails = true, ResolveContestedNames = true });
+
+        await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
+        context.RelevantFacts.Items.Select(f => f.FactId).Should().NotContain("monitoring");
+    }
+
+    [Fact]
+    public async Task A_question_that_names_no_known_person_takes_one_read()
+    {
         People(Person("valentina", "Valentina"));
         await AskAsync("What did I buy for the go-live?", RecallOptions.Default with { PersonDetails = true });
-        await _longTerm.ReceivedWithAnyArgs(1).GetPersonNamesAsync(default, default, default);
-        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonIdentitiesAsync(default, default, default);
+        await _longTerm.ReceivedWithAnyArgs(1).GetPersonNamesPageAsync(default, default, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
+        await NoOldPersonReadsAsync();
     }
 
     [Fact]
-    public async Task A_full_page_of_spellings_goes_on_to_the_full_read()
+    public async Task A_large_owner_stops_at_the_first_read()
     {
-        // REV2-2: a full page may leave the question's name out, so the light read never decides "nobody" from one.
-        People(Person("valentina", "Valentina"));
-        _longTerm.GetPersonNamesAsync(Arg.Any<int>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<string>>([.. Enumerable.Range(0, AgentMemory.Core.Memory.PersonMentions.MaxSpellingsRead).Select(i => "Person " + i)]));
+        // REV4-1 and PEOPLE-READ-FEWER: with 1,000 people or more a namesake may lie past the bound, so nobody is named, and
+        // the names page already says so.
+        _longTerm.GetPersonNamesPageAsync(Arg.Any<int>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new PersonNamesPage { People = [], BoundReached = true }));
         await AskAsync("What did Valentina say?", RecallOptions.Default with { PersonDetails = true });
-        await _longTerm.ReceivedWithAnyArgs(1).GetPersonIdentitiesAsync(default, default, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
+        await NoOldPersonReadsAsync();
     }
 
     [Fact]
@@ -234,8 +322,7 @@ public sealed class LookAheadAssemblerTests
             CreatedAtUtc = new(2025, 6, 1, 10, 0, 0, TimeSpan.Zero), ValidFrom = new(2025, 6, 1, 0, 0, 0, TimeSpan.Zero) };
         _relevant = [madrid];
         People(Person("garcia", "Ana García", "Ana"), Person("lopez", "Ana López", "Ana"));
-        _longTerm.GetPersonDetailsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(),
-            Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Fact>>([paris]));
+        _personDetails = [paris];
 
         var context = await AskAsync("Where does Ana García live?", RecallOptions.Default with { PersonDetails = true });
 
@@ -252,8 +339,7 @@ public sealed class LookAheadAssemblerTests
             CreatedAtUtc = new(2025, 3, 1, 10, 0, 0, TimeSpan.Zero), ValidFrom = new(2025, 3, 1, 0, 0, 0, TimeSpan.Zero) };
         _relevant = [];
         People(Person("ana", "Ana", "Ana García"));
-        _longTerm.GetPersonDetailsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(),
-            Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Fact>>([berlin, paris]));
+        _personDetails = [berlin, paris];
 
         var context = await AskAsync("Where does Ana live?", RecallOptions.Default with { PersonDetails = true });
 
@@ -271,12 +357,11 @@ public sealed class LookAheadAssemblerTests
             CreatedAtUtc = new(2026, 10, 1, 10, 0, 0, TimeSpan.Zero), ValidFrom = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero) };
         _relevant = [madrid];
         People(Person("valentina", "Valentina"));
-        _longTerm.GetPersonDetailsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(),
-            Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Fact>>([cordoba]));
+        _personDetails = [cordoba];
 
         var context = await AskAsync("Where does Valentina live now?", RecallOptions.Default with { PersonDetails = true });
 
-        await _longTerm.ReceivedWithAnyArgs(1).GetPersonDetailsAsync(default!, default!, default, default, default);
+        await _longTerm.ReceivedWithAnyArgs(1).GetNamedPersonDetailsAsync(default!, default!, default, default, default);
         context.RelevantFacts.Items.Select(f => f.FactId).Should().Contain("madrid").And.NotContain("cordoba");
     }
 
@@ -303,7 +388,7 @@ public sealed class LookAheadAssemblerTests
         // PR260-N4: each person's names are read up to a bound; one whose list was cut could carry this name too.
         People(Person("valentina", "Valentina"), new PersonIdentity { EntityId = "other", Surfaces = ["Vale"], Complete = false });
         await AskAsync("I have my mentoring session with Valentina tomorrow.", RecallOptions.Default with { PersonDetails = true });
-        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonDetailsAsync(default!, default!, default, default, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
     }
 
     [Fact]
@@ -313,7 +398,7 @@ public sealed class LookAheadAssemblerTests
         // bound, so "Valentina" is not known to be unique and nobody is expanded.
         People([Person("valentina", "Valentina"), .. Enumerable.Range(1, 999).Select(i => Person($"person-{i:D4}", $"Person {i}"))]);
         await AskAsync("I have my mentoring session with Valentina tomorrow.", RecallOptions.Default with { PersonDetails = true });
-        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonDetailsAsync(default!, default!, default, default, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
     }
 
     [Fact]
@@ -323,8 +408,8 @@ public sealed class LookAheadAssemblerTests
         await AskAsync("What is Valentina working on?", RecallOptions.Default);
         await AskAsync("What is Valentina working on?", RecallOptions.Default with { PersonDetails = true, MaxFacts = 0 });
         await AskAsync("What is Valentina working on?", RecallOptions.Default with { PersonDetails = true, MaxPersonDetailFacts = 0 });
-        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonIdentitiesAsync(default, default, default);
-        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonDetailsAsync(default!, default!, default, default, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonNamesPageAsync(default, default, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
     }
 
     [Fact]

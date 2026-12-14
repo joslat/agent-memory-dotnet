@@ -21,7 +21,7 @@ if (cli.Command is null || string.Equals(cli.Command, "help", StringComparison.O
     return cli.Command is null ? 1 : 0;
 }
 
-var known = new[] { "migrate", "bootstrap", "retrim", "consolidate", "decay", "conflicts", "schema-parity", "schema-check", "invalidate", "supersede", "history", "evaluate", "perf", "block", "routing-score", "integrity", "owner", "modules", "packs", "codemap", "decisions", "work", "architecture", "intent", "project", "onboard", "trial" };
+var known = new[] { "migrate", "bootstrap", "retrim", "consolidate", "decay", "conflicts", "schema-parity", "schema-check", "invalidate", "supersede", "history", "evaluate", "perf", "block", "routing-score", "integrity", "doctor", "owner", "modules", "packs", "codemap", "decisions", "work", "architecture", "intent", "project", "onboard", "trial" };
 if (!known.Contains(cli.Command, StringComparer.OrdinalIgnoreCase))
 {
     Console.Error.WriteLine($"error: unknown command '{cli.Command}'.");
@@ -375,11 +375,15 @@ try
         // shadow of what the system believes.
         // G3 (40.47): an owner's data as a whole; erase asks for --confirm.
         "owner" => await new OwnerCommand(
-            sp.GetRequiredService<IMemoryOwnerDataService>(), output)
-            .ExecuteAsync(cli.Subcommand, cli.Get("owner"), cli.Get("file"), cli.HasFlag("confirm")),
+            sp.GetRequiredService<IMemoryOwnerDataService>(), output,
+            sp.GetService<AgentMemory.Neo4j.Services.Neo4jConversationOwnerBackfill>())
+            .ExecuteAsync(cli.Subcommand, cli.Get("owner"), cli.Get("file"), cli.HasFlag("confirm"), cli.HasFlag("apply")),
         // G6 (40.50): the store's integrity rules, read-only.
         "integrity" => await new IntegrityCommand(
             sp.GetRequiredService<IMemoryIntegrityService>(), output).ExecuteAsync(cli.Get("owner")),
+        // TOOL-doctor: the round trip, what runs, traps and store health, read-only.
+        "doctor" => await new DoctorCommand(
+            sp.GetRequiredService<IMemoryDoctor>(), output).ExecuteAsync(cli.Get("owner"), cli.Get("samples")),
         "block" => await new BlockCommand(
             sp.GetRequiredService<IMemoryHistoryService>(), output)
             .ExecuteAsync(cli.Get("owner"), cli.Get("limit")),

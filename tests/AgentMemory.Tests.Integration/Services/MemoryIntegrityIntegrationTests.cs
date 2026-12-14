@@ -75,6 +75,34 @@ public sealed class MemoryIntegrityIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Likely_duplicate_entities_are_a_warning_counted_as_pairs_per_owner_leaving_out_held_ones()
+    {
+        // RM-311, the duplicate entity counter: pairs, not verdicts.
+        await WriteAsync(CleanStore);
+        await WriteAsync(@"
+            CREATE (:Entity {id: 'p1', owner_id: 'ana', type: 'PERSON', name: 'José García'}),
+                   (:Entity {id: 'p2', owner_id: 'ana', type: 'PERSON', name: 'jose garcia'}),
+                   (:Entity {id: 'p3', owner_id: 'ana', type: 'PERSON', name: 'Priya'}),
+                   (:Entity {id: 'p4', owner_id: 'ana', type: 'PERSON', name: 'Priya Nair'}),
+                   (:Entity {id: 'p5', owner_id: 'bob', type: 'PERSON', name: 'José García'}),
+                   (:Entity {id: 'p6', owner_id: 'ana', type: 'PERSON', name: 'Jose Garcia', merged_into: 'p1'}),
+                   (:Entity {id: 'p7', owner_id: 'ana', type: 'PERSON', name: 'José García', invalidated_at: datetime()}),
+                   (:Entity {id: 'r1', owner_id: 'ana', type: 'OBJECT', name: 'Rocky', identity_observation_key: 'k-r1'}),
+                   (r2:Entity {id: 'r2', owner_id: 'ana', type: 'OBJECT', name: 'Rocky'})
+            CREATE (:IdentityDecision {id: 'd-r1', owner_id: 'ana', owner_scope: 'owned:ana', identity_observation_key: 'k-r1'})
+                   -[:POSSIBLE_SAME_AS]->(r2)");
+
+        var report = await Sut().CheckAsync();
+
+        var rule = report.Rules.Single(r => r.Id == "identity.likely-duplicates");
+        rule.Severity.Should().Be(MemoryIntegrityRule.Warning);
+        rule.Violations.Should().Be(2, "José García twice and Priya with Priya Nair; not the merged or closed copies, Bob's, or the held Rockys");
+        rule.Examples.Should().Equal("p1 ~ p2 (same-name)", "p3 ~ p4 (partial-name)");
+        report.Passed.Should().BeTrue("likely duplicates do not make a store inconsistent");
+        (await Sut().CheckAsync("bob")).Rules.Single(r => r.Id == "identity.likely-duplicates").Violations.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_fact_with_no_source_is_a_warning_that_does_not_fail_the_store()
     {
         await WriteAsync(CleanStore);

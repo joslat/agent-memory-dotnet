@@ -175,7 +175,7 @@ internal static class TemporalQueries
               AND {FactBelievedAsOf("f", "$systemAsOf")}
               AND {FactValidAsOf("f", "$validAsOf", "$systemAsOf")}{owner}
             RETURN f
-            ORDER BY {priority}f.confidence DESC, f.id ASC
+            ORDER BY {priority}f.confidence DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id ASC
             LIMIT $limit";
     }
 

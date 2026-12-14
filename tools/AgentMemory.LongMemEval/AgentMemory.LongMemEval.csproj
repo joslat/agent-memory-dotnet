@@ -33,12 +33,13 @@
 
   <ItemGroup>
     <!--
-      0.23.0-beta is the v3-corpora TypedMemEval release (ADR-026 family; v1's corpora had
-      gold-separability tells — V7 probe — and must not be cited). Nothing in this harness
-      hard-codes a corpus SHA-256 or question count — counts and identifiers are read from
-      TypedMemEvalCorpus/TypedMemEvalVerticals at run time, which is what made this a one-line bump.
+      1.0.0-rc.3 is the newest published AgentEval (3 Dec 2026; 1.0.0 is finished upstream but not
+      on NuGet yet). It brings Microsoft.Extensions.AI 11 into this tool only; the library itself
+      still pins 10.10.1. Nothing in this harness hard-codes a corpus SHA-256 or question count —
+      counts and identifiers are read from TypedMemEvalCorpus/TypedMemEvalVerticals at run time.
+      Results from 0.38.0-beta and earlier stay comparable only where the corpus sha matches.
     -->
-    <PackageReference Include="AgentEval" Version="0.38.0-beta" />
+    <PackageReference Include="AgentEval" Version="1.0.0-rc.3" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
     <!--
       A real tokenizer, for the publication path only. The chars/4 heuristic stays for RATIOS between

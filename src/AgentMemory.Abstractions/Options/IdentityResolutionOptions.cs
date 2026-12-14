@@ -42,10 +42,68 @@ public sealed class IdentityResolutionOptions
         new Dictionary<string, EntityIdentityPolicy>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// IBP-2, first step; opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) also lets checked
+    /// contextual evidence, a checked writer reference or the adjudicator's quoted verdict, confirm a place (LOCATION) or a
+    /// thing (OBJECT). No context-rooted review is added for them, and the store-aware writer's references to a stored place
+    /// or thing are still left out. Vetoes, host keys and ambiguity rules still apply. Off by default: on for a day, it was
+    /// turned off again after two wrong merges began on places and things the adjudicator confirmed (who's-who v5, 28 Nov
+    /// 2026); places and things need a namesake guard first.
+    /// </summary>
+    public bool ConfirmPlacesAndThings { get; set; }
+
+    /// <summary>
+    /// ER-REFUSE-TO-ASK; opt-in. The store-aware writer may say a mention is a stored entity it was shown, and its contract
+    /// turns that reference away when the mention's text does not use the stored name. The mention then reached identity
+    /// with no link to that entity, and since the names differ the name lookup seldom found it: a new identity, a split.
+    /// When set, identity adds that stored entity to the mention's candidates, held for review, so the identity
+    /// adjudicator is asked about it. The reference alone never confirms anything: only the adjudicator's quoted "same",
+    /// where the type policy allows contextual confirmation, as for any other candidate held for review; cannot-link rules
+    /// still refuse it and a quoted "different" withdraws it. Costs one bounded read by id and possibly an adjudication call
+    /// per such mention, and needs a backend with <c>WriterOfferedLookup</c>. Off by default: nothing is read or asked.
+    /// </summary>
+    public bool OfferRefusedWriterReferences { get; set; }
+
+    /// <summary>
+    /// ER-JOIN-EXACT; opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) sets
+    /// <see cref="EntityIdentityPolicy.JoinSoleExactNameCandidate"/> for things (OBJECT): a mention whose only candidate, once
+    /// every lookup is in, has its type and its exact name, a proper name, joins that candidate with no model call. Replayed
+    /// on the stored benchmark runs of four conversations, the rule joined things 140 times right and never wrong; on two
+    /// paid runs of the sealed benchmark it joined 12 things there that were left pending before, none wrong. Places
+    /// (LOCATION; 126 right, 2 wrong in the replay) and events (EVENT; a wrong join on the paid runs) are left out; a host
+    /// may still set the policy for any type itself. Off by default.
+    /// </summary>
+    public bool JoinExactNameThings { get; set; }
+
+    /// <summary>
+    /// LINK-FACT-ENDS; opt-in. A store-aware writer is shown a bounded set of stored entities, so a fact naming a stored
+    /// person it was not shown reaches the store as text, with no identity decision on that name (on the strategy's
+    /// measurements, a third of the named, held, unlinked mentions). When set, the extraction stage looks up each fact end
+    /// that the message says whole, that is a proper name, not the user and no mention of the turn: when exactly one live
+    /// person, organisation or place of the owner holds that exact name, the end becomes an implied, gated mention of it,
+    /// which the gated reader decides (only its "same" confirms; anything else drops the mention, never a new identity).
+    /// At most four a turn, one owner-scoped name read each. Needs the identity adjudicator (the reader). Off by default.
+    /// </summary>
+    public bool DecideStoredFactEnds { get; set; }
+
+    /// <summary>
+    /// AREAS-P1-FILE; opt-in, for the store only. Today a fact is placed with an identity only where its subject or object
+    /// is the decided name (a binding). When set, each fact of a turn is also filed under the turn's identity decision whose
+    /// name it says: a word of three letters or more of the decision's name (without a possessive's owner or the place it is
+    /// in) that the fact's words hold and no other identity decided in that turn holds. Filings are kept apart from
+    /// bindings, on the fact (<c>identity_name_filings</c>, the deciding decision ids): no decision, binding, entity, alias
+    /// or relationship changes, and nothing recall, the writer or the reader reads today returns them. They leave with their
+    /// fact; the owner export does not carry them yet, so an imported copy starts without filings. Measured on seven stored runs: facts placed with an identity 59.0% to
+    /// 75.1%, 3 of 1,453 filings the answer key contradicts, the needed facts reachable from the asked identity 34.3% to
+    /// 42.9% (paired). Off by default.
+    /// </summary>
+    public bool FileFactsByNameWord { get; set; }
+
+    /// <summary>
     /// The measured conversational policy set (Identity Lifecycle Benchmark, 2026-11): EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other
-    /// type, places and calendar values included, stays review-only. Vetoes, host keys and ambiguity rules still apply.
+    /// type, places and calendar values included, stays review-only, unless <see cref="ConfirmPlacesAndThings"/> opens places
+    /// and things. Vetoes, host keys and ambiguity rules still apply.
     /// Existing policies for those three types keep their other settings. Automatic mode uses this set for any of the three
     /// types left unset. Does not switch identity on or off. Returns this instance.
     /// </summary>
@@ -56,10 +114,24 @@ public sealed class IdentityResolutionOptions
             var current = Policies.TryGetValue(type, out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
             Policies[type] = current with { AllowContextualConfirmation = true, ReviewContextRootedCandidates = true };
         }
+        if (ConfirmPlacesAndThings)
+            foreach (var type in PlaceAndThingTypes)
+            {
+                var current = Policies.TryGetValue(type, out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
+                Policies[type] = current with { AllowContextualConfirmation = true };
+            }
+        if (JoinExactNameThings)
+            foreach (var type in ExactNameJoinTypes)
+            {
+                var current = Policies.TryGetValue(type, out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
+                Policies[type] = current with { JoinSoleExactNameCandidate = true };
+            }
         return this;
     }
 
     private static readonly string[] ConversationalTypes = ["EVENT", "PERSON", "ORGANIZATION"];
+    private static readonly string[] PlaceAndThingTypes = ["LOCATION", "OBJECT"];
+    private static readonly string[] ExactNameJoinTypes = ["OBJECT"];
 }
 
 /// <summary>Domain rules for one entity type. Similarity thresholds only select review candidates.</summary>
@@ -97,4 +169,12 @@ public sealed record EntityIdentityPolicy
     /// with <c>ContextRootedLookup</c>; costs one bounded query per mention and possibly an adjudication call.
     /// </summary>
     public bool ReviewContextRootedCandidates { get; init; }
+    /// <summary>
+    /// ER-JOIN-EXACT. A mention left for review whose only candidate, once every lookup is in, has this type and the
+    /// mention's exact name (whitespace and case aside), and whose name has a capitalised word other than "The", "A", "An",
+    /// "Of" or "And", is that candidate: confirmed with the reason <c>exact_name_sole_candidate</c>, with no model call. Two
+    /// candidates of that name, a rival found by any lookup, a compatible but different type, incomplete evidence or a
+    /// veto stop it. Default false. <see cref="IdentityResolutionOptions.JoinExactNameThings"/> sets it for things.
+    /// </summary>
+    public bool JoinSoleExactNameCandidate { get; init; }
 }

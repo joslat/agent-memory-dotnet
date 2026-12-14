@@ -57,7 +57,8 @@ internal static class IdentityRelationshipReadQueries
                 [a IN coalesce(s.aliases,[]) | toLower(a)] + [a IN coalesce(t.aliases,[]) | toLower(a)]] AS byName
         RETURN r, s.name AS sourceName, t.name AS targetName
         ORDER BY CASE WHEN size(byId) > 0 THEN byId[0] WHEN size(byName) > 0 THEN size($entityIds)+byName[0]
-            ELSE size($entityIds)+size($names) END, r.confidence DESC, r.created_at DESC, r.id
+            ELSE size($entityIds)+size($names) END, r.confidence DESC, r.created_at DESC,
+            toLower(s.name), r.relation_type, toLower(t.name), r.id
         LIMIT $limit
         """;
 

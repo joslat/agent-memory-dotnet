@@ -200,6 +200,21 @@ public sealed class LlmMemoryWriterTests
     }
 
     /// <summary>
+    /// WRITER-DOCUMENTS-V4: on the sealed v4 no document was ever stored (14 of 18 missed over six runs): the writer refers to
+    /// a tender or a permit application by what it is and folds it into a fact about its owner. A document referred to by what
+    /// it is and what it is for is a thing of its own, named with the words that pin it down; our own examples, none of a test.
+    /// </summary>
+    [Fact]
+    public void Event_identity_prompt_makes_a_document_referred_to_by_what_it_is_a_thing()
+    {
+        var prompt = EventIdentityPrompt();
+        prompt.Should().Contain("A document, form, bid or application the message refers to by what it is");
+        prompt.Should().Contain("\"the planning permit for the barn\"");
+        prompt.Should().Contain("is a THING of its own even with no title");
+        prompt.Should().Contain("Two owners' documents are two entities");
+    }
+
+    /// <summary>
     /// IDENTITY-NICKNAME-SPLIT: in six tier 2 runs the writer, shown the stored person, wrote her nickname as a new person
     /// with "ref" null: the prompt said a similar name alone is no reference, and a reference had to carry the stored name.
     /// A short form or nickname of a stored person's name, with the context making it clear, is that person; a first name
@@ -278,6 +293,31 @@ public sealed class LlmMemoryWriterTests
         new() { EntityId = "e-beatriz", Name = "Beatriz Molina", Type = "PERSON", Aliases = aliases, Confidence = 1, CreatedAtUtc = Now };
 
     private static string[] Stored(string context) => context.Split("STORED (live, most relevant):\n")[1].Split('\n');
+
+    /// <summary>
+    /// R9-DETERMINISTIC-ORDER: stored memories found equally close in meaning were shown in the order the store returned
+    /// them, which followed ids a run makes up; two runs given the same replies showed the writer E1 and E2 swapped, and a
+    /// recorded run could not be replayed. Equal scores are now shown by kind and text, whatever order the store gives.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Stored_memories_equally_close_in_meaning_are_shown_in_one_order_whatever_the_store_returns(bool reversed)
+    {
+        (Entity, double)[] found =
+        [
+            (new Entity { EntityId = "e-9", Name = "Ana Ruiz", Type = "PERSON", Confidence = 1, CreatedAtUtc = Now }, 0.8),
+            (new Entity { EntityId = "e-1", Name = "Ana Gómez", Type = "PERSON", Confidence = 1, CreatedAtUtc = Now }, 0.8),
+        ];
+        _entities.SearchByVectorAsync(default!, default, default, default, default)
+            .ReturnsForAnyArgs(reversed ? [found[1], found[0]] : found);
+
+        await Writer().WriteAsync(Turn("Ana is coming to dinner.", MemoryScope.For("lukas")));
+
+        var shown = Stored(_asked.Single().User);
+        shown[0].Should().Be("E1: Ana Gómez (PERSON)");
+        shown[1].Should().Be("E2: Ana Ruiz (PERSON)");
+    }
 
     private static Entity Cafe(string id, string source) => new()
     {

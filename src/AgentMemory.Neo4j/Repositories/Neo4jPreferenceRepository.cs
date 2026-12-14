@@ -31,6 +31,7 @@ internal sealed partial class Neo4jPreferenceRepository : IPreferenceRepository,
     private readonly bool _skipEscalationWhenOwnerHasNoRows;
     /// <summary>Payload projection: drop the ~3 KB vector nothing on the recall path reads.</summary>
     private readonly bool _omitEmbeddingsFromRecall;
+    private readonly bool _exactVectorScores;
     private readonly ILogger<Neo4jPreferenceRepository> _logger;
     private readonly MemoryRankingOptions _ranking;
     private readonly MemoryDecayOptions _decay;
@@ -83,8 +84,11 @@ internal sealed partial class Neo4jPreferenceRepository : IPreferenceRepository,
         IMemoryRankingContext? rankingContext = null,
         IOptions<MemoryOptions>? memoryOptions = null,
         ISharedCorpusProbe? sharedCorpus = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        // R9-EXACT-VECTOR-SCORES: last and optional, so every existing construction keeps its shape.
+        IOptions<Neo4jOptions>? neo4jOptions = null)
     {
+        _exactVectorScores = neo4jOptions?.Value.ExactVectorScores ?? false;
         _sharedCorpus = sharedCorpus;
         _rescueShortOwnerResults = memoryOptions?.Value.RescueShortOwnerResults ?? false;
         _skipEscalationWhenOwnerHasNoRows =
@@ -277,7 +281,7 @@ internal sealed partial class Neo4jPreferenceRepository : IPreferenceRepository,
         async Task<List<(Preference, double)>> QueryAsync(int width, CancellationToken ct)
         {
             var cypher = PreferenceQueries.SearchByVector(
-                hasOwner, includeShared, width, recencyRerank, _omitEmbeddingsFromRecall);
+                hasOwner, includeShared, width, recencyRerank, _omitEmbeddingsFromRecall, exactScore: _exactVectorScores);
             var parameters = new Dictionary<string, object?>
             {
                 ["embedding"] = queryEmbedding.ToList(),

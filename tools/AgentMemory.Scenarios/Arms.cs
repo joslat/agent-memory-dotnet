@@ -12,6 +12,107 @@ internal static class Arms
 {
     public static readonly IReadOnlyList<string> Baselines = ["file", "vector"];
 
+    /// <summary>
+    /// IBP-2: whether the identity arms let the adjudicator's quoted verdict confirm places and things
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.ConfirmPlacesAndThings"/>). The library's default
+    /// (opt-in); <c>--identity-confirm-places-things</c> turns it on, <c>--identity-review-places-things</c> off.
+    /// </summary>
+    public static bool ConfirmPlacesAndThings { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().ConfirmPlacesAndThings;
+
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: whether the identity-writer arms offer a writer's reference turned away for its name to the
+    /// adjudicator (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.OfferRefusedWriterReferences"/>).
+    /// The library's default (off); <c>--identity-offer-refused-references</c> turns it on.
+    /// </summary>
+    public static bool OfferRefusedWriterReferences { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().OfferRefusedWriterReferences;
+
+    /// <summary>
+    /// ER-JOIN-EXACT: whether a thing whose only candidate has its exact proper name and type joins it
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.JoinExactNameThings"/>). The library's
+    /// default (off); <c>--identity-join-exact-names</c> turns it on for the identity-writer arms.
+    /// </summary>
+    public static bool JoinExactNameThings { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().JoinExactNameThings;
+
+    /// <summary>
+    /// ER-FULL-NAME: whether the identity-writer arms' writer makes a shown person's full name said in the turn an implied
+    /// reference (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterFullNameMentions"/>). The library's
+    /// default (off); <c>--writer-full-name-mentions</c> turns it on.
+    /// </summary>
+    public static bool FullNameMentions { get; set; } =
+        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterFullNameMentions;
+
+    /// <summary>
+    /// LINK-SLICE: whether the identity-writer arms' writer proposes gated candidates that identity's reader decides
+    /// (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterGatedCandidates"/>). The library's default
+    /// (off); <c>--identity-gated-candidates</c> turns it on.
+    /// </summary>
+    public static bool GatedCandidates { get; set; } =
+        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterGatedCandidates;
+
+    /// <summary>
+    /// R9-RECORD option 1: whether the identity-writer arms' writer lists the turn's names for identity's unresolved-mention
+    /// records (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterUnresolvedMentions"/>; no model call). The
+    /// library's default (off); <c>--memory-writer-unresolved-mentions</c> turns it on.
+    /// </summary>
+    public static bool UnresolvedMentions { get; set; } =
+        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterUnresolvedMentions;
+
+    /// <summary>
+    /// LINK-FACT-ENDS (round 7): whether the identity-writer arms look up fact ends that name one live stored entity the
+    /// writer was not shown, for the gated reader to decide
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.DecideStoredFactEnds"/>). The library's
+    /// default (off); <c>--identity-fact-ends</c> turns it on.
+    /// </summary>
+    public static bool DecideStoredFactEnds { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().DecideStoredFactEnds;
+
+    /// <summary>
+    /// AREAS-P1-FILE: each fact filed under its turn's decision whose name it says, for the store only
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.FileFactsByNameWord"/>; <c>--identity-file-by-name</c>).
+    /// </summary>
+    public static bool FileFactsByNameWord { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().FileFactsByNameWord;
+
+    /// <summary>
+    /// RECALL-LINE-JUDGE (round 7): whether the identity-writer arms' recall asks the identity reader to leave out the lines
+    /// about a namesake of the one the question asks about (<see cref="AgentMemory.Abstractions.Options.RecallOptions.NamesakeLineJudge"/>).
+    /// The library's default (off); <c>--recall-line-judge</c> turns it on.
+    /// </summary>
+    public static bool LineJudge { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudge;
+
+    /// <summary>R9-JUDGE-TURNS: the judge also reads the recalled turns (<c>--recall-line-judge-turns</c>; the library's default, off).</summary>
+    public static bool LineJudgeTurns { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgeTurns;
+
+    /// <summary>
+    /// AREAS-P3-RERANK: the fact pool the local cross-encoder chooses from (<c>--recall-fact-rerank-pool n</c>, with
+    /// <c>--rerank-model dir</c>); the library's default, unset, is off; <c>--rerank-model</c> alone sets the measured pool, 50.
+    /// </summary>
+    public static int? FactRerankPool { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().FactRerankPool;
+
+    /// <summary>AREAS-P3-RERANK: the exported model directory (model.onnx and tokenizer.json) for <see cref="FactRerankPool"/>.</summary>
+    public static string? RerankModel { get; set; }
+
+    /// <summary>AREAS-P2-JUDGE-PREFS: the judge also reads the recalled preferences (the library's default since 12 Dec, on; <c>--recall-line-judge-preferences-off</c> turns it off).</summary>
+    public static bool LineJudgePreferences { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgePreferences;
+
+    /// <summary>
+    /// R9-EXACT-VECTOR-SCORES: the store's vector searches score the index's candidates with the exact cosine
+    /// (<see cref="AgentMemory.Neo4j.Infrastructure.Neo4jOptions.ExactVectorScores"/>), so a recorded run replays exactly.
+    /// </summary>
+    public static bool ExactVectorScores { get; set; } = new AgentMemory.Neo4j.Infrastructure.Neo4jOptions().ExactVectorScores;
+
+    /// <summary>R9-REL-BY-ID: connections of placed facts found by identity (<c>--recall-relationships-by-id</c>; the library's default, off).</summary>
+    public static bool RelationshipsById { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().RelationshipsByBoundIdentity;
+
+    /// <summary>R9-JUDGE-IDENTITY: the judge sees identity's records on its lines (<c>--recall-line-judge-identity</c>; the library's default, off).</summary>
+    public static bool LineJudgeIdentity { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().NamesakeLineJudgeIdentity;
+
+    /// <summary>R9-QUESTION-RESOLVE: contested names resolved by the question's own words (<c>--recall-resolve-contested</c>; the library's default, off).</summary>
+    public static bool ResolveContested { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().ResolveContestedNames;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -28,7 +129,7 @@ internal static class Arms
         // extracted from. Four turns, as the option documents; the frozen gold reaches 12 of 13 same-session follow-ups at 3.
         options.Extraction.ExtractionContextTurns = 4;
         // REV4-1: recall for people is opt-in; the identity arms measure it.
-        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true } };
+        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, NamesakeLineJudgePreferences = LineJudgePreferences, FactRerankPool = FactRerankPool, RelationshipsByBoundIdentity = RelationshipsById, NamesakeLineJudgeIdentity = LineJudgeIdentity, ResolveContestedNames = ResolveContested } };
     }
 
     public static readonly IReadOnlyList<GraphArm> Graph =
@@ -86,6 +187,7 @@ internal static class Arms
             {
                 o.Enabled=true; o.MaxCandidates=4; o.MaxAdjudicationsPerIngestion=2;
                 o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
+                o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
                 o.ApplyConversationalPolicies();
             }),
         new(
@@ -99,13 +201,20 @@ internal static class Arms
             "graph-identity-writer", "identity-writer",
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
-            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true; },
+            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates;
+                o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
             {
                 o.Enabled=true; o.MaxCandidates=4; o.MaxAdjudicationsPerIngestion=2;
                 o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
+                o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
+                o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
+                o.JoinExactNameThings = JoinExactNameThings;
+                o.DecideStoredFactEnds = DecideStoredFactEnds;
+                o.FileFactsByNameWord = FileFactsByNameWord;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -121,13 +230,20 @@ internal static class Arms
             "graph-identity-writer-filled", "identity-writer",
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
-            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true; },
+            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates;
+                o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
             {
                 o.Enabled=true; o.MaxCandidates=4; o.MaxAdjudicationsPerIngestion=2;
                 o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
+                o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
+                o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
+                o.JoinExactNameThings = JoinExactNameThings;
+                o.DecideStoredFactEnds = DecideStoredFactEnds;
+                o.FileFactsByNameWord = FileFactsByNameWord;
                 o.ApplyConversationalPolicies();
             }),
     ];

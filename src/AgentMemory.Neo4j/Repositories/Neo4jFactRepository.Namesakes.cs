@@ -58,7 +58,16 @@ internal sealed partial class Neo4jFactRepository
                 aliases: coalesce(e.aliases, [])[..32], source_message_ids: coalesce(e.source_message_ids, [])[..32]} AS entity,
                coalesce(e.identity_surfaces, [])[..32] AS kept,
                [x IN facts | {subject: coalesce(x.subject, ''), predicate: coalesce(x.predicate, ''), object: coalesce(x.object, '')}] AS known,
-               texts
+               texts,
+               // R9-JUDGE-IDENTITY: the others an open decision has not yet told apart from this entity, either way round.
+               [(e)<-[:RESOLVES_TO]-(:IdentityDecision)-[:POSSIBLE_SAME_AS]->(o:Entity)
+                    WHERE o.id <> e.id AND o.invalidated_at IS NULL AND o.merged_into IS NULL
+                      AND (NOT $hasOwner OR o.owner_id = $ownerId OR ($includeShared AND o.owner_id IS NULL))
+                    | o.name + ' (' + coalesce(o.type, '') + ')']
+               + [(e)<-[:POSSIBLE_SAME_AS]-(:IdentityDecision)-[:RESOLVES_TO]->(o:Entity)
+                    WHERE o.id <> e.id AND o.invalidated_at IS NULL AND o.merged_into IS NULL
+                      AND (NOT $hasOwner OR o.owner_id = $ownerId OR ($includeShared AND o.owner_id IS NULL))
+                    | o.name + ' (' + coalesce(o.type, '') + ')'] AS undecided
         """;
 
     public async Task<IReadOnlyList<RecalledItemEntity>> GetRecalledItemEntitiesAsync(IReadOnlyList<string> factIds,
@@ -90,11 +99,14 @@ internal sealed partial class Neo4jFactRepository
                 var knownAs = IdentityRelationCue.FromFacts(entity, known);
                 var kept = row["kept"].As<List<object>>().Select(value => value?.ToString()).OfType<string>().ToList();
                 var texts = row["texts"].As<List<string>>();
+                var undecided = row["undecided"].As<List<object>>().Select(value => value?.ToString()).OfType<string>()
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(4).ToList();
                 foreach (var pair in row["pairs"].As<List<Dictionary<string, object>>>())
                     if (pair["id"].As<string>() == entity.EntityId)
                         result.Add(new RecalledItemEntity
                         {
                             ItemId = pair["item"].As<string>(), Entity = entity, KeptNames = kept, KnownAs = knownAs, SourceTexts = texts,
+                            UndecidedWith = undecided,
                         });
             }
             return (IReadOnlyList<RecalledItemEntity>)result;

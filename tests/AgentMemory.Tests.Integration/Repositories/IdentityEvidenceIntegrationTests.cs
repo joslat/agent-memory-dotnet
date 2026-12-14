@@ -72,6 +72,74 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
         result.Candidates.Should().OnlyContain(c => c.Entity.OwnerId == owner || includeShared && c.Entity.OwnerId == null);
     }
 
+    /// <summary>
+    /// ER-ADJUDICATOR-BOUND-SOURCES: a confirmed mention adds no source to its target, so the candidate carries the turns its
+    /// live bound facts were said in, newest binding first and at most four; an invalidated fact and another owner's
+    /// binding give none.
+    /// </summary>
+    [Fact]
+    public async Task A_candidate_carries_the_source_turns_of_its_live_bound_facts_newest_first()
+    {
+        var esi = await Seed("Esi");
+        await _fixture.TransactionRunner.WriteAsync(async runner =>
+        {
+            foreach (var (fact, scope, sources, minutes, invalidated) in new (string, string, string[], int, bool)[]
+            {
+                ("f1", "owned:pablito", ["m1"], 1, false), ("f2", "owned:pablito", ["m2", "m1"], 2, false),
+                ("f3", "owned:pablito", ["m3"], 3, true), ("f4", "owned:other", ["m4"], 4, false),
+                ("f5", "owned:pablito", ["m5"], 5, false), ("f6", "owned:pablito", ["m6"], 6, false), ("f7", "owned:pablito", ["m7"], 7, false),
+            })
+                await runner.RunAsync("""
+                    MATCH (e:Entity {id: $entityId})
+                    CREATE (f:Fact {id: $fact, owner_id: 'pablito', subject: 'Esi', predicate: 'swears by', object: 'Woodin'})
+                    SET f.invalidated_at = CASE WHEN $invalidated THEN datetime() ELSE null END
+                    CREATE (b:IdentityFactBinding {id: 'b-' + $fact, owner_scope: $scope, identity_source_ids: $sources,
+                        created_at: datetime('2026-11-27T10:00:00Z') + duration({minutes: $minutes})})
+                    CREATE (f)-[:HAS_IDENTITY_BINDING]->(b)-[:RESOLVES_TO]->(e)
+                    """, new { entityId = esi.EntityId, fact, scope, sources, minutes, invalidated });
+        });
+
+        var candidate = (await _identity.FindExactCandidatesAsync(Query("Esi"))).Candidates.Should().ContainSingle().Subject;
+
+        candidate.BoundSourceIds.Should().Equal("m7", "m6", "m5", "m2");
+    }
+
+    /// <summary>
+    /// LINK-PROFILE: the candidate carries its own live facts as they are ("subject | predicate | object", newest first), the
+    /// profile the gated candidates' reader is shown: facts bound to it, never facts whose text merely holds its name; an
+    /// invalidated fact and another owner's binding give none.
+    /// </summary>
+    [Fact]
+    public async Task A_candidate_carries_its_own_live_facts_as_they_are_newest_first()
+    {
+        var kofi = await Seed("Kofi");
+        await _fixture.TransactionRunner.WriteAsync(async runner =>
+        {
+            foreach (var (fact, scope, predicate, @object, minutes, invalidated) in new (string, string, string, string, int, bool)[]
+            {
+                ("k1", "owned:pablito", "lives in", "Leeds", 1, false), ("k2", "owned:pablito", "coaches", "the under-12s", 2, false),
+                ("k3", "owned:pablito", "works at", "the old bakery", 3, true), ("k4", "owned:other", "plays", "five-a-side", 4, false),
+            })
+                await runner.RunAsync("""
+                    MATCH (e:Entity {id: $entityId})
+                    CREATE (f:Fact {id: $fact, owner_id: 'pablito', subject: 'Kofi', predicate: $predicate, object: $object,
+                        created_at: datetime('2026-12-03T01:00:00Z') + duration({minutes: $minutes})})
+                    SET f.invalidated_at = CASE WHEN $invalidated THEN datetime() ELSE null END
+                    CREATE (b:IdentityFactBinding {id: 'b-' + $fact, owner_scope: $scope, identity_source_ids: ['m-' + $fact],
+                        created_at: datetime('2026-12-03T01:00:00Z') + duration({minutes: $minutes})})
+                    CREATE (f)-[:HAS_IDENTITY_BINDING]->(b)-[:RESOLVES_TO]->(e)
+                    """, new { entityId = kofi.EntityId, fact, scope, predicate, @object, minutes, invalidated });
+        });
+        // An unbound fact whose text holds the name is no part of the profile.
+        await _fixture.TransactionRunner.WriteAsync(runner => runner.RunAsync(
+            "CREATE (:Fact {id: 'k5', owner_id: 'pablito', subject: 'Kofi', predicate: 'sells', object: 'coffee', created_at: datetime()})"));
+
+        var candidate = (await _identity.FindExactCandidatesAsync(Query("Kofi"))).Candidates.Should().ContainSingle().Subject;
+
+        candidate.KnownFacts.Should().Equal("Kofi | coaches | the under-12s", "Kofi | lives in | Leeds");
+        candidate.SourceTexts.Should().BeEmpty("the seeded entity names no source message");
+    }
+
     [Fact]
     public async Task Duplicate_exact_matches_report_truncation_before_context_hydration()
     {
@@ -191,6 +259,59 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// ER-OWNER-CROWDING: each route takes a pool of eight times the limit from the store-wide index and keeps this owner's
+    /// only afterwards. With more of other owners' namesakes than that pool, all of them closer than this owner's own
+    /// near-name, the owner's entity was never proposed, though no other owner's is visible to it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Other_owners_namesakes_do_not_crowd_out_this_owners_own_near_name(bool vector)
+    {
+        var own = await Seed("Jose Garcia Lopez");
+        await _entities.UpsertAsync(own with { Embedding = [0.9f, 0.1f, 0, 0] });
+        for (var i = 0; i < 40; i++)
+        {
+            var other = await Seed("Jose Garcia", "other-" + i);
+            await _entities.UpsertAsync(other with { Embedding = [1, 0, 0, 0] });
+        }
+        await _fixture.TransactionRunner.ReadAsync(async runner => { await runner.RunAsync("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()"); });
+
+        var query = Query("Jose Garcia", limit: 2);
+        var result = vector
+            ? await _identity.FindApproximateCandidatesAsync(query with { UseFuzzyCandidates = false }, [1, 0, 0, 0])
+            : await _identity.FindApproximateCandidatesAsync(query, null);
+
+        result.Candidates.Should().ContainSingle().Which.Entity.EntityId.Should().Be(own.EntityId);
+    }
+
+    /// <summary>
+    /// ER-OWNER-CROWDING, within one owner: the pool is also filtered by type afterwards, so the owner's own entities of
+    /// another type, closer to the name, can fill it and leave no candidate of the mention's type.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task This_owners_entities_of_another_type_do_not_crowd_out_one_of_the_mentions_type(bool vector)
+    {
+        var person = await Seed("Jose Garcia Lopez");
+        await _entities.UpsertAsync(person with { Embedding = [0.9f, 0.1f, 0, 0] });
+        for (var i = 0; i < 40; i++)
+        {
+            var place = await Seed("Jose Garcia", type: "LOCATION");
+            await _entities.UpsertAsync(place with { Embedding = [1, 0, 0, 0] });
+        }
+        await _fixture.TransactionRunner.ReadAsync(async runner => { await runner.RunAsync("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()"); });
+
+        var query = Query("Jose Garcia", limit: 2);
+        var result = vector
+            ? await _identity.FindApproximateCandidatesAsync(query with { UseFuzzyCandidates = false }, [1, 0, 0, 0])
+            : await _identity.FindApproximateCandidatesAsync(query, null);
+
+        result.Candidates.Should().ContainSingle().Which.Entity.EntityId.Should().Be(person.EntityId);
+    }
+
+    /// <summary>
     /// IDENTITY-HARD-CASES D against the real lookup (the second paid check of 24 Nov, ihc2-v2-glm-1 statement 113): one
     /// stored person has a bare first name exactly, two others hold it in longer names. The full-text lookup finds the
     /// longer names, and the plan reviews them with the exact one, so the adjudicator is never offered only one of them.
@@ -213,6 +334,27 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
         plan.Result.Decision.Should().Be(IdentityDecisionKind.Pending);
         plan.Result.PendingEntityIds.Should().BeEquivalentTo([exact.EntityId, colleague.EntityId, big.EntityId]);
         plan.Result.CanAdjudicate.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// IDENTITY-FIRSTNAME-NAMESAKES against the real lookup: the writer wrote a first name out as one stored person's full name.
+    /// The lookup for that full name must bring the stored person called by the first name alone among the candidates, or the
+    /// namesake checks (they read the candidates, no I/O) could not see that the turn's words name two people.
+    /// </summary>
+    [Fact]
+    public async Task A_full_name_s_candidates_include_the_stored_person_called_by_its_first_name_alone()
+    {
+        var full = await Seed("Inés Varela");
+        var bare = await Seed("Inés");
+        await Seed("Marta");
+        await _fixture.TransactionRunner.ReadAsync(async runner => { await runner.RunAsync("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()"); });
+        var planner = new IdentityPlanner(_identity, Substitute.For<IEmbeddingOrchestrator>(), Substitute.For<IIdGenerator>(), TimeProvider.System,
+            IdentityConfiguration.Capture(new IdentityResolutionOptions { Enabled = true, MaxCandidates = 4 }), useSemanticCandidates: false);
+
+        var plan = await planner.PlanAsync(new ExtractedEntity { Name = "Inés Varela", Type = "PERSON", Confidence = 1 },
+            new EntityIdentityResolutionContext { SourceMessageIds = ["m"] }, MemoryScope.For("pablito", includeShared: false));
+
+        plan.Candidates.Select(c => c.Entity.EntityId).Should().Contain([full.EntityId, bare.EntityId]);
     }
 
     private Task SeedSourceMessages() => _fixture.TransactionRunner.WriteAsync(async runner =>
@@ -269,6 +411,62 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
         result.Candidates.Select(c => c.Entity.EntityId).Should().BeEquivalentTo(["event-a", "event-t"]);
         result.Candidates.Should().OnlyContain(c => c.Signals.ContextRooted);
         _identity.Capabilities.ContextRootedLookup.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// ER-REFUSE-TO-ASK: the entities a query offers by id (a writer's reference the contract turned away for its name) come
+    /// back only within the query's owner scope and types, resolved to their current identity and marked WriterOffered. An id
+    /// of another owner never comes back, not even as the shared entity its own decision resolved to; nor does a shared id
+    /// for an owner-only query, an entity of another type, or an id that is not stored.
+    /// </summary>
+    [Fact]
+    public async Task Offered_entities_are_read_by_id_within_the_owner_scope_and_resolved_to_their_current_identity()
+    {
+        await _fixture.TransactionRunner.WriteAsync(async runner =>
+        {
+            await runner.RunAsync("""
+                CREATE (:Entity {id:'person-a', name:'Ignatius Halvard', type:'PERSON', owner_id:'pablito'}),
+                       (:Entity {id:'foreign', name:'Ignatius Halvard', type:'PERSON', owner_id:'other'}),
+                       (:Entity {id:'shared-person', name:'Ignatius Halvard', type:'PERSON'}),
+                       (:Entity {id:'place', name:'Halvard Street', type:'LOCATION', owner_id:'pablito'}),
+                       (:Entity {id:'identity-observation-k', name:'Iggy', type:'PERSON', owner_id:'pablito', identity_observation_key:'k'}),
+                       (t:Entity {id:'person-t', name:'Ignatius Ostrow', type:'PERSON', owner_id:'pablito'}),
+                       (:IdentityDecision {id:'identity-decision-k', identity_observation_key:'k', owner_scope:'owned:pablito', owner_id:'pablito'})-[:RESOLVES_TO]->(t),
+                       (:Entity {id:'identity-observation-f', name:'Iggy', type:'PERSON', owner_id:'other', identity_observation_key:'f'}),
+                       (s:Entity {id:'shared-target', name:'Ignatius Varn', type:'PERSON'}),
+                       (:IdentityDecision {id:'identity-decision-f', identity_observation_key:'f', owner_scope:'owned:other', owner_id:'other'})-[:RESOLVES_TO]->(s)
+                """);
+        });
+        Task<IdentityCandidateSet> Offer(bool includeShared, params string[] ids) => _identity.FindApproximateCandidatesAsync(new IdentityCandidateQuery
+        { Name = "Iggy", Type = "PERSON", OwnerId = "pablito", IncludeShared = includeShared, Limit = 8, UseFuzzyCandidates = false, OfferedEntityIds = ids }, null);
+
+        var own = await Offer(false, "person-a", "foreign", "place", "identity-observation-k");
+        own.Candidates.Select(c => c.Entity.EntityId).Should().BeEquivalentTo(["person-a", "person-t"]);
+        own.Candidates.Should().OnlyContain(c => c.Signals.WriterOffered && !c.Signals.ContextRooted);
+
+        (await Offer(false, "shared-person", "missing")).Candidates.Should().BeEmpty("an owner-only query reads no shared entity");
+        var shared = await Offer(true, "shared-person", "identity-observation-f");
+        shared.Candidates.Select(c => c.Entity.EntityId).Should().Equal("shared-person");
+        _identity.Capabilities.WriterOfferedLookup.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Offered_entities_are_bounded_and_ranked_ahead_of_the_name_routes()
+    {
+        foreach (var name in new[] { "Iggy Dunmore", "Iggy Brackett", "Iggy Juno" }) await Seed(name);
+        var offered = new List<string>();
+        foreach (var name in new[] { "Silas Pembry", "Juno Ostrow", "Thaddeus Varn", "Halvard Brackett", "Dunmore Silas" }) offered.Add((await Seed(name)).EntityId);
+        await _fixture.TransactionRunner.ReadAsync(async runner => { await runner.RunAsync("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()"); });
+
+        var first = await _identity.FindApproximateCandidatesAsync(Query("Iggy", limit: 1) with { OfferedEntityIds = [offered[0]] }, null);
+        first.Candidates.Should().ContainSingle().Which.Entity.EntityId.Should().Be(offered[0], "the entity the writer named is never cut by the name routes");
+        first.Candidates[0].Signals.WriterOffered.Should().BeTrue();
+
+        var bounded = await _identity.FindApproximateCandidatesAsync(Query("Iggy", limit: 8) with { UseFuzzyCandidates = false, OfferedEntityIds = offered }, null);
+        bounded.Candidates.Select(c => c.Entity.EntityId).Should().BeEquivalentTo(offered.Take(4), "at most four offered ids are read");
+
+        var none = await _identity.FindApproximateCandidatesAsync(Query("Iggy", limit: 8), null);
+        none.Candidates.Should().HaveCount(3).And.OnlyContain(c => !c.Signals.WriterOffered, "nothing is offered unless the query offers it");
     }
 
     [Fact]

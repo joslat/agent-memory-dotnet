@@ -24,6 +24,7 @@
     <Project Path="src/AgentMemory.Analytics/AgentMemory.Analytics.csproj" />
     <Project Path="src/AgentMemory.Enrichment/AgentMemory.Enrichment.csproj" />
     <Project Path="src/AgentMemory.Extraction.AzureLanguage/AgentMemory.Extraction.AzureLanguage.csproj" />
+    <Project Path="src/AgentMemory.Reranking.Onnx/AgentMemory.Reranking.Onnx.csproj" />
     <Project Path="src/AgentMemory.Extraction.Llm/AgentMemory.Extraction.Llm.csproj" />
     <Project Path="src/AgentMemory.Inference/AgentMemory.Inference.csproj" />
     <Project Path="src/AgentMemory.Observability/AgentMemory.Observability.csproj" />

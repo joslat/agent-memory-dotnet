@@ -59,6 +59,18 @@ public sealed record IdentityFactBinding
 }
 
 /// <summary>
+/// AREAS-P1-FILE: a fact filed under an identity decision of its own turn whose name it says, kept apart from the
+/// decision's bindings (<see cref="Options.IdentityResolutionOptions.FileFactsByNameWord"/>).
+/// </summary>
+public sealed record IdentityNameFiling
+{
+    /// <summary>The filed fact.</summary>
+    public required string FactId { get; init; }
+    /// <summary>The decision it is filed under; the identity is that decision's, as reviews leave it.</summary>
+    public required string DecisionId { get; init; }
+}
+
+/// <summary>
 /// One atomic initial write or idempotent replay. The backend revalidates scoped candidate evidence;
 /// a stale or contradictory plan cannot overwrite the original observation or silently merge it.
 /// </summary>

@@ -2218,7 +2218,9 @@ the owner is read with the names it is known by (at most 1,000); a name that app
 case and accents aside, and belongs to one person only, names that person (at most 3), who is expanded when facts are
 bound to them through a decided identity. Their live facts come through the same bindings, newest first, at most
 `MaxPersonDetailFacts` (default 8, maximum 64). A name two people share expands nothing, whether the other is confirmed,
-an open proposal (never followed) or a person with no bound facts; a full read of 1,000 people expands nobody. See
+an open proposal (never followed) or a person with no bound facts; an owner with 1,000 people or more expands nobody.
+Two reads at most (PEOPLE-READ-FEWER): the people with their names, counted to the bound before any per-person work,
+then, only when the question could name someone, who of those candidates is confirmed and their facts in one read. See
 [the identity extension](extensions/identity-evidence.md#recall-for-people).
 
 Extra facts enter `RelevantFacts` without invented vector scores, are de-duplicated against the date
@@ -2278,5 +2280,23 @@ window's read-only context turns (`ExtractionOptions.ExtractionContextTurns`) fo
 after "the go-live" reaches the adjudicator with both turns even when the writer names it differently. A free offline
 calibration on three recorded runs rejected name-to-sentence similarity as the nomination signal: it ranked a different
 event (0.55) above the right one (0.53). `IdentityResolutionOptions.ApplyConversationalPolicies()` applies the measured set
-(EVENT, PERSON, ORGANIZATION confirmable by checked contextual evidence; everything else review-only), and
-`IIdentityDecisionRepository.ListPendingAsync` gives hosts a bounded review queue of open proposals.
+(EVENT, PERSON, ORGANIZATION confirmable by checked contextual evidence; places and things, LOCATION and OBJECT, too when
+`ConfirmPlacesAndThings` is turned on, except that a place's or thing's "same" stays for review when the turn gives it
+to another named person than the candidate's name does; everything else review-only), and
+`IIdentityDecisionRepository.ListPendingAsync` gives hosts a bounded review queue of open proposals,
+`CountPendingAsync` its size, and `IdentityMatchKey.For(decision)` one stable line of what decided a decision and
+what held it back ("same by writer-reference", "possibly-same: ambiguous-name, uncertain", "new: different"),
+also from a stored row's parts (`IdentityMatchKey.For(status, review, diagnostics)`). For a review,
+`ListForEntityAsync(entityId, ownerId)` reads the decisions whose record names an entity, and `IdentityExplanation`
+reads them: `HowResolved(id, decisions)` lists the decisions that resolve to it, oldest first, each with its match key,
+and `WhySeparate(a, b, decisions)` says why two identities are apart (`proposed`, `rejected-on-review`, `different`,
+`offered-not-chosen`, `never-offered`) with the decision behind it.
+The integrity check (`IMemoryIntegrityService`, `agentmemory integrity`) adds the warning
+`identity.likely-duplicates` (RM-311): per owner and type, the pairs of live entities that are probably one
+thing (the same name once case, accents, punctuation and a leading "the" are folded; an alias that is the
+other's name; a one-word name that is a word of the other's; a token-sort ratio of 90 or more), leaving out
+the pairs an open proposal holds. Pairs, not verdicts.
+`IMemoryDoctor` (TOOL-doctor, `agentmemory doctor`) is one read-only check of a host's memory: the database round trip,
+what each leg runs at, traps in the host's own options (identity with nothing that can confirm a repeat, recall waiting
+for its read note, no idle-connection check) and store health (the integrity rules, open proposals, creation times
+stored as text), each finding with its fix.

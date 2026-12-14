@@ -111,8 +111,26 @@ internal static class PersonMentions
         return spellings.Any(surface => Key(surface) is { } key && keys.Contains(key));
     }
 
+    /// <summary>PEOPLE-READ-FEWER: candidates passed to the named read per question.</summary>
+    internal const int MaxCandidates = 16;
+
     /// <summary>The ids of the people the question names, in the order it names them, at most <see cref="MaxNamed"/>.</summary>
     internal static IReadOnlyList<string> Named(string question, IReadOnlyList<Person> people)
+    {
+        var confirmed = people.Where(person => person.Confirmed).Select(person => person.Id).ToHashSet(StringComparer.Ordinal);
+        return [.. Candidates(question, people, int.MaxValue).Where(confirmed.Contains).Take(MaxNamed)];
+    }
+
+    /// <summary>
+    /// PEOPLE-READ-FEWER: who the question could name before anyone's confirmation is known: each person who alone holds a
+    /// name it says (standing alone, written as a name), in the order it names them, at most <see cref="MaxCandidates"/>.
+    /// The people it names are the first <see cref="MaxNamed"/> confirmed candidates, so the store checks the
+    /// confirmation for these only. An unconfirmed person's name still makes a namesake ambiguous here.
+    /// </summary>
+    internal static IReadOnlyList<string> Candidates(string question, IReadOnlyList<Person> people) =>
+        Candidates(question, people, MaxCandidates);
+
+    private static IReadOnlyList<string> Candidates(string question, IReadOnlyList<Person> people, int limit)
     {
         if (string.IsNullOrWhiteSpace(question) || people.Count == 0) return [];
         var tokens = Tokens(question).Take(MaxQuestionWords).ToArray();
@@ -158,14 +176,92 @@ internal static class PersonMentions
         bool Capitalised(int at) => at >= 0 && at < tokens.Length && tokens[at].Capitalized && !tokens[at].SentenceStart && tokens[at].Word != "i";
         IEnumerable<int> Alone(string key) => starts[key].Where(start => !Bordered(start, Length(key)) && !said.Any(other => Length(other) > Length(key) &&
             starts[other].Any(at => at <= start && start + Length(key) <= at + Length(other))));
-        var confirmed = people.Where(person => person.Confirmed).Select(person => person.Id).ToHashSet(StringComparer.Ordinal);
         return said.Select(key => (Key: key, Alone: Alone(key).ToList()))
-            .Where(name => name.Alone.Count > 0 && owners[name.Key].Count == 1 && confirmed.Contains(owners[name.Key].Single()))
+            .Where(name => name.Alone.Count > 0 && owners[name.Key].Count == 1)
             .Select(name => (Id: owners[name.Key].Single(), Position: name.Alone.Min()))
             .GroupBy(named => named.Id, StringComparer.Ordinal)
             .Select(group => (Id: group.Key, Position: group.Min(named => named.Position)))
             .OrderBy(named => named.Position).ThenBy(named => named.Id, StringComparer.Ordinal)
-            .Take(MaxNamed).Select(named => named.Id).ToArray();
+            .Take(limit).Select(named => named.Id).ToArray();
+    }
+
+    /// <summary>R9-QUESTION-RESOLVE: role titles that may stand right before a name ("Auntie Ana", "Coach Ana").</summary>
+    internal static readonly HashSet<string> RoleTitles = new(StringComparer.Ordinal)
+    {
+        "auntie", "aunt", "uncle", "grandma", "grandpa", "granny", "nana", "cousin", "coach", "pastor", "father", "mother",
+        "sister", "brother", "tia", "tio", "abuela", "abuelo",
+    };
+
+    /// <summary>R9-QUESTION-RESOLVE: contested names read per question.</summary>
+    internal const int MaxContested = 3;
+
+    /// <summary>
+    /// R9-QUESTION-RESOLVE: a name the question says that <see cref="Candidates(string, IReadOnlyList{Person})"/> names nobody by: its folded key, its
+    /// holders (in id order), the role title right before it if that is why ("auntie"), and where the question says it.
+    /// </summary>
+    internal sealed record ContestedName(string Name, IReadOnlyList<string> HolderIds, string? Title, int Position);
+
+    /// <summary>
+    /// R9-QUESTION-RESOLVE: the names the question says that today's rule leaves unresolved: one standing alone that two or
+    /// more people hold (an open proposal is a holder too), or one a role title alone borders ("Auntie Ana") with one or
+    /// more holders. In the order the question says them, at most <see cref="MaxContested"/>. A name the rule resolves is
+    /// never contested. Pure, and the same scan as <see cref="Candidates(string, IReadOnlyList{Person})"/>, whose result it does not change.
+    /// </summary>
+    internal static IReadOnlyList<ContestedName> Contested(string question, IReadOnlyList<Person> people)
+    {
+        if (string.IsNullOrWhiteSpace(question) || people.Count == 0) return [];
+        var tokens = Tokens(question).Take(MaxQuestionWords).ToArray();
+        var words = tokens.Select(token => token.Word).ToArray();
+        var starts = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var start = 0; start < words.Length; start++)
+            for (var length = 1; length <= MaxNameWords && start + length <= words.Length; length++)
+            {
+                var last = tokens[start + length - 1];
+                if (length > 1 && (!last.Joined || last.SentenceStart)) break;
+                var key = string.Join(' ', words, start, length);
+                if (!starts.TryGetValue(key, out var at)) starts[key] = at = [];
+                at.Add(start);
+            }
+        var owners = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var person in people)
+            foreach (var surface in person.Surfaces)
+            {
+                var key = Key(surface);
+                if (key is null || !starts.ContainsKey(key)) continue;
+                if (!owners.TryGetValue(key, out var ids)) owners[key] = ids = new HashSet<string>(StringComparer.Ordinal);
+                ids.Add(person.Id);
+            }
+        static int Length(string key) => key.Count(c => c == ' ') + 1;
+        bool Written(string key) => Length(key) > 1 || !CommonWords.Contains(key) ||
+            starts[key].Any(start => tokens[start].Capitalized && !tokens[start].SentenceStart);
+        var said = owners.Keys.Where(Written).ToList();
+        bool Capitalised(int at) => at >= 0 && at < tokens.Length && tokens[at].Capitalized && !tokens[at].SentenceStart && tokens[at].Word != "i";
+        bool RightBordered(int start, int length) => start + length < tokens.Length && tokens[start + length].Joined && Capitalised(start + length);
+        bool Bordered(int start, int length) =>
+            tokens[start].Joined && start > 0 && tokens[start - 1] is { Capitalized: true } before && before.Word != "i" &&
+                !Titles.Contains(before.Word) && (!before.SentenceStart || !Openers.Contains(before.Word)) ||
+            RightBordered(start, length);
+        bool Inside(string key, int start) => said.Any(other => Length(other) > Length(key) &&
+            starts[other].Any(at => at <= start && start + Length(key) <= at + Length(other)));
+        var found = new List<ContestedName>();
+        foreach (var key in said)
+        {
+            var holders = owners[key].Order(StringComparer.Ordinal).ToList();
+            var alone = starts[key].Where(start => !Bordered(start, Length(key)) && !Inside(key, start)).ToList();
+            if (alone.Count > 0)
+            {
+                if (holders.Count >= 2) found.Add(new(key, holders, null, alone.Min()));
+                continue;
+            }
+            foreach (var start in starts[key])
+                if (tokens[start].Joined && start > 0 && tokens[start - 1] is { Capitalized: true } title && RoleTitles.Contains(title.Word)
+                    && !RightBordered(start, Length(key)) && !Inside(key, start))
+                {
+                    found.Add(new(key, holders, title.Word, start));
+                    break;
+                }
+        }
+        return [.. found.OrderBy(name => name.Position).ThenBy(name => name.Name, StringComparer.Ordinal).Take(MaxContested)];
     }
 
     /// <summary>

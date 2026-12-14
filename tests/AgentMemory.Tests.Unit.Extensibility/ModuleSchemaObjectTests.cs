@@ -98,6 +98,7 @@ public sealed class ModuleSchemaObjectTests
     [InlineData("IdentityEvidenceAssertion")] [InlineData("IdentityDecision")]
     [InlineData("IdentityDecisionRevision")] [InlineData("IdentityFactBinding")]
     [InlineData("IdentityEvidenceScopeLock")] [InlineData("IdentityRelationshipObservation")]
+    [InlineData("UnresolvedMention")]
     public void AModuleCannotClaimAnIdentityStorageLabel(string label)
     {
         Module("identity", "Identity", Type(label, "business_key")).Validate()

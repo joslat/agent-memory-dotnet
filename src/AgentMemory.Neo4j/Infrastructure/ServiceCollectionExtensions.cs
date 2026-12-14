@@ -175,8 +175,16 @@ public static class ServiceCollectionExtensions
         // G6 (40.50). Store integrity rules; read-only.
         services.TryAddTransient<IMemoryIntegrityService, Neo4jMemoryIntegrityService>();
 
+        // TOOL-doctor: one read-only check of this host's memory (the round trip, what runs, traps in these options, store health).
+        services.TryAddScoped<IMemoryDoctorStore, Neo4jMemoryDoctorStore>();
+        services.TryAddScoped<IMemoryDoctor, Neo4jMemoryDoctor>();
+
         // G3 (40.47). Erase, export and import an owner's data. Scoped: it writes through the scoped repositories.
         services.TryAddScoped<IMemoryOwnerDataService, Neo4jMemoryOwnerDataService>();
+        services.TryAddScoped<Neo4jConversationOwnerBackfill>();
+        // TT-09: every generated embedding must have the store's configured length (and finite values) to be stored.
+        services.TryAddSingleton(sp => new AgentMemory.Core.Services.EmbeddingShape(
+            sp.GetRequiredService<IOptions<Neo4jOptions>>().Value.EmbeddingDimensions));
         // Applied-once writes (ExtractionRequest.OperationId): receipts on the stored message, in the persistence transaction.
         services.TryAddScoped<IMemoryOperationReceiptStore, Neo4jMemoryOperationReceiptStore>();
 

@@ -46,6 +46,48 @@ public sealed class OwnerFirstRecallIntegrationTests : IAsyncLifetime
             memoryOptions: Options.Create(new MemoryOptions { OwnerFirstVectorThreshold = threshold }),
             ownerRowCounts: new OwnerRowCounts());
 
+    private Neo4jFactRepository Repository(int threshold, bool exactVectorScores, OwnerRowCounts counts) =>
+        new(_fixture.TransactionRunner, NullLogger<Neo4jFactRepository>.Instance,
+            memoryOptions: Options.Create(new MemoryOptions { OwnerFirstVectorThreshold = threshold }),
+            ownerRowCounts: counts,
+            neo4jOptions: Options.Create(new AgentMemory.Neo4j.Infrastructure.Neo4jOptions { ExactVectorScores = exactVectorScores }));
+
+    /// <summary>
+    /// R9-EXACT-VECTOR-SCORES: with exact scores the scan-or-index choice follows a fresh count. The cached count (30
+    /// seconds) let a replay that ran faster than its recording scan 19 searches longer than the recording did, and the
+    /// replay diverged (wave 59, 11 Dec). Here the owner grows past the threshold between two searches inside the cache's
+    /// time: the cached plan still scans, the exact one switches to the index at once.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "Scan")]
+    [InlineData(true, "Index")]
+    public async Task With_exact_scores_the_plan_follows_a_fresh_count(bool exactVectorScores, string expectedPlan)
+    {
+        await SeedAsync();
+        var scope = MemoryScope.For("owner-000", includeShared: false);
+        var repository = Repository(FactsPerOwner, exactVectorScores, new OwnerRowCounts());
+        string? plan = null;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = _ => true,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = a =>
+            {
+                if (a.OperationName == "memory.recall.fact_vector") plan = a.GetTagItem("memory.vector.owner_first") as string;
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        await repository.SearchByVectorAsync(Query, Limit, 0.0, scope);
+        plan.Should().Be("Scan", "the owner holds exactly the threshold");
+        await repository.UpsertAsync(F("f-000-99", "owner-000", 99, [0.2f, 0.98f, 0f, 0f]));
+        await repository.SearchByVectorAsync(Query, Limit, 0.0, scope);
+
+        plan.Should().Be(expectedPlan, exactVectorScores
+            ? "with exact scores the count is fresh, and the owner is now over the threshold"
+            : "the cached count is trusted for 30 seconds");
+    }
+
     private static Fact F(string id, string? owner, int index, float[] embedding) => new()
     {
         FactId = id, Subject = $"subject-{owner ?? "shared"}", Predicate = "likes", Object = $"object-{index:D2}",

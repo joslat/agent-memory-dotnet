@@ -16,4 +16,9 @@ public sealed record RecalledItemEntity
     public IReadOnlyList<string> KnownAs { get; init; } = Array.Empty<string>();
     /// <summary>The text of a few of its source messages, where a relation may be said ("My dog Luna is a border collie").</summary>
     public IReadOnlyList<string> SourceTexts { get; init; } = Array.Empty<string>();
+    /// <summary>
+    /// R9-JUDGE-IDENTITY: the others identity has not yet told apart from this entity (an open decision proposes one as
+    /// possibly the same as the other), each as "Name (TYPE)", in name order, at most four.
+    /// </summary>
+    public IReadOnlyList<string> UndecidedWith { get; init; } = Array.Empty<string>();
 }

@@ -71,6 +71,88 @@ Behaviour with no switch:
 | Option | Default | What it does |
 |---|---|---|
 | `Neo4jOptions.FilteredVectorIndexes` | `false` | Neo4j 2026.x and later: bootstrap creates owner-filtered vector indexes for facts and entities (the embedding, filtered on `owner_key`), and owner-scoped recall searches them, so an owner is never crowded out of a global top-K by other owners' rows. Refused at bootstrap on an older server. |
+| `Neo4jOptions.ExactVectorScores` | `false` | The live vector searches of facts, entities and preferences, and identity's candidate search, score the index's candidates again with the exact cosine of their stored vectors. A vector index on Neo4j 5.23 and later quantizes its vectors by default, so its own score is approximate: up to 0.011 off on neo4j:5.26 in a 2,000-vector probe, and different between two builds of the same index. Near-equal memories can then swap places from run to run. The index still picks the candidates; only their scores and order change. Also on: whether a small owner's facts are scanned or searched through the index (`OwnerFirstVectorThreshold`) follows a fresh count at each search instead of the 30-second cached count, so the choice depends on the store alone, never on timing. Off, every query is unchanged. |
+
+## Who's who: the identity switches (opt-in)
+
+Evidence-based identity decides, per mention, which stored person, place or thing a name refers to (join one, create
+one, or leave the doubt open), and keeps that decision with its reason so it can be revised. The switches below change
+how far it links; all are off by default because each makes model calls and its effect depends on the model. Measured
+on sealed who's-who conversations against five open-source memory systems (one chat model and one embedder for all):
+
+| Option | Default | What it does |
+|---|---|---|
+| `MemoryOptions.Extraction.EntityResolution.Identity` (`IdentityResolutionOptions`) | on since 2.2 | Evidence-based identity. `ApplyConversationalPolicies()` applies the measured policy set. It includes the **contextual adjudicator**: when a mention has candidates that no rule settles, one model call reads the turn and the candidates and answers same, different or unsure (`MaxAdjudicationsPerIngestion`, 2 in the measured runs). |
+| `LlmExtractionOptions.ApplyRecommended()` | — | Turns on the store-aware writer (`UseMemoryWriter`): one model call per turn that is shown the stored entities and may refer to one instead of creating a new one. Most joins come from its references and from the contextual adjudicator. |
+| `LlmExtractionOptions.CaptureIdentityAliases` | `false` | Names a writer gives for a stored entity are kept as its aliases. |
+| `LlmExtractionOptions.MemoryWriterEventIdentities` | `null` (off) | The writer gives events identities of their own, so later mentions of the same event can join it. |
+| `IdentityResolutionOptions.OfferRefusedWriterReferences` | `false` | A reference the store-aware writer gave, turned away by a guard only because of its name, is offered to the contextual adjudicator instead of dropped. |
+| `IdentityResolutionOptions.JoinExactNameThings` | `false` | A **thing** (type OBJECT) whose only candidate has its exact proper name and type joins it with no model call. Places and events are not joined this way: places failed the replay before code, and events made a wrong join on a paid check. |
+| `IdentityResolutionOptions.FileFactsByNameWord` | `false` | For the store only. Each fact of a turn is also filed under the turn's identity decision whose name it says (a word of three letters or more of the decision's name, without a possessive's owner or the place it is in, that the fact holds and no other identity of the turn holds), kept on the fact apart from the bindings (`identity_name_filings`). No decision, binding or entity changes; recall, the writer and the reader do not read filings yet. Development data, not a claim (seven stored runs of conversations read many times): facts placed with an identity 59.0% to 75.1%, needed facts reachable from the asked identity 34.3% to 42.9% (paired), 3 of 1,453 filings contradicted by the answer key. The per-run floor of 70% was missed on six of 14 runs (64.7% to 69.8%); kept by the owner's decision. |
+| `LlmExtractionOptions.MemoryWriterFullNameMentions` | `false` | A stored person's full name said in the turn counts as a mention of that person even when the writer gave no reference. |
+| `LlmExtractionOptions.MemoryWriterGatedCandidates` | `false` | Links the guards refuse, and stored names the writer's reply is silent about, become candidates a reader decides by comparing the turn with each candidate's own bound facts; only its "same" links (match key `same by gated-reader`). A place the reader calls "same" is not linked and leaves no decision. More mentions linked, a few more wrong merges. |
+| `LlmExtractionOptions.MemoryWriterUnresolvedMentions` | `false` | Keeps a record (`:UnresolvedMention`, linked from the turn's facts) of each mention no kept identity path confirms: an implied reference identity refused, or a name of the last message (its capitalised runs and the shown stored names it says whole) that fits stored entities while no decision of the turn covers it, with up to five fitting entities, best first. At most eight a turn. No model call; requests, decisions, entities, bindings and recall are unchanged. Event-identity mode with identity on and an owned write only. |
+| `RecallOptions.NamesakeLineJudge` | `false` | Before recall returns, the recalled lines that say a name the question is about go, with up to two sentences each came from, to the registered identity adjudicator, which lists the lines about a different person or thing with the same name; only those are left out. It reads text only: it does not consult the stored identity decisions. One model call per question that names someone (in the v9 runs: median 604 ms, 95th percentile 1.4 s, 360 calls); any failure keeps the context as it was. On with no adjudicator registered, it logs one warning and does nothing. Since 12 December 2026 it also judges a question with a date in it, which recall answers as of that date (before, those lines were never judged). |
+| `RecallOptions.NamesakeLineJudgeTurns` | `false` | With `NamesakeLineJudge` on, the judge is also shown the recalled conversation turns that say a name in play (the sentences that say it, at most 12 turns), and a turn it lists as about a different one is left out too. In the v9 runs, 28% of the namesake facts the judge left in reached the answer on turns and other lines it was not shown. Measured on the v6 recording (11 December 2026): recall returned no turns there, so it never fired; no gain or harm shown. Off, the judge is unchanged. |
+| `RecallOptions.RelationshipsByBoundIdentity` | `false` | With `MaxRelationships` above zero, a recalled fact identity has placed (an identity binding, or ABOUT) brings its entity's connections by id, and its names are not looked up; a fact placed nowhere is looked up by its names as before. One read of the recalled facts' bound entities. Measured on the v6 recording (11 December 2026): it changed 9 prompts, none on a needed or a namesake fact; passed questions unchanged (28 of 42). |
+| `RecallOptions.NamesakeLineJudgePreferences` | `true` | With `NamesakeLineJudge` on, the judge is also shown the recalled preferences that say a name in play, as "[category] text" with the sentence each was said in, after the facts and before the relationships (same call, same 40 lines); a preference it lists as about a different one is left out too. Without it, preference lines were the one kind of recalled line the judge never read. Development data, not a claim (a paired replay of the judge's calls over 168 stored questions of v6 and the already-read v9, 11 December 2026): questions passed 104 to 109, no needed fact lost, namesake facts on preference lines 7 to 0. On by default since 12 December 2026; on the fresh sealed set of that day it changed nothing (passed 48 and 48 of 84, no needed fact lost). Off, the judge asks what it asked before. |
+| `RecallOptions.FactRerankPool` | unset (`null`), off | Opt-in. With an `IPassageRelevanceScorer` registered (the optional `AgentMemory.Reranking.Onnx` package) and this set above `MaxFacts`, the fact search fetches this many candidates at the same similarity floor, a local cross-encoder reads each with the question, and recall keeps `MaxFacts` of them, best first. `RecallOptions.DefaultFactRerankPool` (50) is the measured pool; pools of 80 and 100 found no more needed facts. Measured on a fresh sealed set (12 December 2026, 84 questions, with `NamesakeLineJudge` on): 7 more needed facts reached (126 to 133 of 158) and 7 more namesake facts shown (12 to 19), passed questions 48 to 47; it missed the bar for a default and is not claimed. Without the judge: passed 36 and 36, namesake facts +5. A scorer that fails, a spent latency budget, a question with no text or `ExpandFactsByPredicate` on keep the vector search's own top `MaxFacts`. The reranked order replaces the search's order for these facts, including a `RecallOptions.Intent` ranking; facts added by later recall stages (person and event details, connections) and fan-out legs are not reranked. A median 144 ms (p95 352 ms) for 50 facts on a laptop CPU; the first call loads the model (about 5.6 s). Questions with a date in them, answered as of that date, are reranked the same way. |
+| `RecallOptions.NamesakeLineJudgeIdentity` | `false` | With `NamesakeLineJudge` on, each judged fact (and turn, with `NamesakeLineJudgeTurns`) carries identity's record: who it is about and what that one is known as, and whom identity has not yet told apart from them; the judge is told the records are usually right but can be wrong. One more read a judged question; a line with no record is shown as before. Measured on the v6 recording (11 December 2026): the judge left out 16 more lines, none of them a namesake's or a needed fact, and the namesake facts shown stayed at 9. Not recommended. |
+| `RecallOptions.ResolveContestedNames` | `false` | With person details on, a name the question says that two or more people hold, or that a role title alone borders ("Auntie Ana"), is resolved to one of them when the question's own words single that one out: a title that is one holder's other name, or a relation ("my sister Ana") that fits what exactly one confirmed holder (or one undecided pair) is known as. The chosen person's facts are added, and with `NamesakeLineJudge` the judge is told who is meant and which holders the relation rules out. Doubt leaves the name unresolved (no guess). One read when a contested name is said. Measured on the v6 recording (11 December 2026): of 11 questions with a contested name it resolved 1 (in 8 the question's words single no one out); passed questions unchanged. Not recommended. |
+
+**Two profiles.** *Coverage* (recommended): the identity defaults above, the store-aware writer,
+`CaptureIdentityAliases`, `MemoryWriterEventIdentities`, `OfferRefusedWriterReferences`, `JoinExactNameThings`,
+`MemoryWriterFullNameMentions` and `MemoryWriterGatedCandidates`. *Strict*: the same without
+`MemoryWriterGatedCandidates`; one wrong merge fewer a run, far fewer mentions linked. On the sealed who's-who v9
+conversation (602 labelled mentions, two runs each), Coverage made 4.5 wrong merges a run and Strict 3.5, against 22.5
+to 35.5 for the five other systems (labels that rest on a name); mentions under their one right identity were 30.1%
+(Coverage), 20.4% (Strict) and 34.7% for the best other system, which links far more mentions (83% against our 50%
+and 35%).
+
+**The answer judge, measured.** With `NamesakeLineJudge`, questions whose recalled context held every needed fact and
+no namesake's fact went from 57 to 79 of 112 on the v6 conversation (development data, read many times; no needed fact lost), and from 62 to 94 of
+168 on v9 (paired on the same stores; 3 questions newly failed and 4 needed facts lost). It is a recall-time filter
+over text: it would do the same over any memory's recalled lines.
+
+**What identity does not do yet.** Recall finds facts, entities and turns by text similarity; stored identity
+decisions are read only to add a person's details (a name with exactly one holder), event details and relationship
+lines. A mention that no rule confirms is dropped without a trace, and doubtful pairs are kept but never revisited. The
+round of work that addresses these is planned, not shipped.
+
+**The local reranker (opt-in).** `FactRerankPool` needs a scorer; the optional package runs one on the CPU with ONNX Runtime and
+the model's own Hugging Face tokenizer. The model is not in the package. The measured one is `hindsight-ai/hs-rerank-1`
+(MIT, fine-tuned from `jhu-clsp/mmBERT-small`, also MIT), exported once to ONNX (about 456 MB):
+
+```python
+# Python with torch, transformers, onnx and onnxscript
+import torch
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
+name, out = "hindsight-ai/hs-rerank-1", "models/hs-rerank-1"
+tok = AutoTokenizer.from_pretrained(name)
+model = AutoModelForSequenceClassification.from_pretrained(name, attn_implementation="eager").eval()
+enc = tok([("question", "passage")] * 2, padding=True, return_tensors="pt")
+batch, seq = torch.export.Dim("batch", min=1, max=256), torch.export.Dim("seq", min=2, max=256)
+torch.onnx.export(model, (enc["input_ids"], enc["attention_mask"]), f"{out}/model.onnx",
+                  input_names=["input_ids", "attention_mask"], output_names=["logits"],
+                  dynamic_shapes=({0: batch, 1: seq}, {0: batch, 1: seq}), dynamo=True, external_data=False)
+tok.save_pretrained(out)  # writes tokenizer.json
+```
+
+```csharp
+services.AddOnnxPassageRelevanceScorer(o => o.ModelDirectory = "models/hs-rerank-1");
+// and in MemoryOptions.Recall: FactRerankPool = 50 (with MaxFacts = 10), best with NamesakeLineJudge on
+```
+
+The scorer checks the tokenizer's pair template when the model loads and refuses one it would read wrongly (RoBERTa and
+XLM-R's `<s> A </s></s> B </s>`); a model directory that fails to load is tried again a minute later. A dynamically
+quantized int8 export (115 MB) chose different facts in 55 of 168 pools, so the measured model is the full export.
+
+Its .NET output was checked against the model in PyTorch on 168 stored recall pools: the same top 10 in every pool and
+the same token ids in all 7,057 question and fact pairs.
+
+Not recommended, measured and kept off: `IdentityResolutionOptions.DecideStoredFactEnds` (on the v6
+conversation it confirmed about one fact end in two runs) and `RecallOptions.NamesakeFilter` (it failed its held-out
+test; `NamesakeLineJudge` replaces it).
 
 ## Example
 

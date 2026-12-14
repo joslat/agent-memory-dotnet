@@ -29,6 +29,30 @@ using Testcontainers.Neo4j;
 //   ... --scenario scenarios/identity-kinds/whos-who-v1.json --identity-validation --identity-writer [--legacy-comparison]
 //   ... --identity-kinds-score --report <report.json> --scenario <scenario.json> [--gold <gold.json>]   (no model: re-score)
 //   ... --identity-kinds-sessions <n>: the first n sessions only and the key's mentions in them (a trial; not comparable)
+//   ... --paired-namesake-filter: each question also recalled twice on the same store, NamesakeFilter off and on, scored alike
+//   ... --recall-line-judge: the identity arms' recall leaves out the lines the reader lists as a namesake's (RECALL-LINE-JUDGE)
+//   ... --recall-line-judge-turns: with --recall-line-judge, the judge also reads the recalled turns (R9-JUDGE-TURNS)
+//   ... --recall-line-judge-preferences-off: the judge does not read the recalled preferences (AREAS-P2-JUDGE-PREFS; on by default since 12 Dec)
+//   ... --rerank-model <dir> [--recall-fact-rerank-pool <n>]: the identity arms register a local cross-encoder (model.onnx and
+//       tokenizer.json in dir); their fact search fetches the measured pool (50), or n (0: off), and it keeps MaxFacts (AREAS-P3-RERANK)
+//   ... --recall-relationships-by-id: recall finds the connections of facts identity has placed by id, not name (R9-REL-BY-ID)
+//   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
+//   ... --measure: a measurement run on a test set: the identity acceptance checks are reported as a count, not a gate,
+//       and never print question ids or mentions; an incomplete run still exits 1
+//   ... --ask-variants [areas]: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
+//       switches, the answer judge on (R9-ASK-ONLY), or with "areas" under the sealed run's six arms (AREAS-SEALED-RUN);
+//       reported as variants, each prompt scored like the run's own
+//   ... --recall-resolve-contested: recall resolves a name two people hold by the question's relation or title (R9-QUESTION-RESOLVE)
+//   ... --memory-writer-unresolved-mentions: the identity-writer arms keep unresolved-mention records (R9-RECORD option 1, no
+//       model call); the identity kinds line then says how many are usable (records; labelled; usable; covered; by origin)
+//   ... --paired-line-judge: each question also recalled twice on the same store, the line judge off and on, scored alike
+//   ... --identity-kinds-other <scenario.json>: a second owner's conversation (its key beside it), written into the same store after
+//       the first and scored with its own key; an identity holding both owners' things is an isolation failure (ER-KIT)
+//   ... --ask-other: with --identity-kinds-other, the second owner's questions are also asked of the second owner's store
+//       (the same recall, and the paired judge readings with --paired-line-judge); reported as askedOther
+//   ... --identity-profile coverage|strict: the measured identity profiles by name (R9-PROFILE-COVERAGE). Coverage, the
+//       recommended one: --identity-offer-refused-references --identity-join-exact-names --writer-full-name-mentions
+//       --identity-gated-candidates. Strict: the same without --identity-gated-candidates. Other flags still add to it.
 //
 // Models come from the environment, as AgentMemory.Inference resolves them (docs/configuration/inference-providers.md).
 // The Recommended arm's judge is JEV and needs TYPESAFE_API_KEY.
@@ -40,7 +64,121 @@ CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 var root = RepositoryRoot();
 var identityValidation = args.Contains("--identity-validation");
 var identityWriter = args.Contains("--identity-writer");
+// R9-PROFILE-COVERAGE: the measured profiles by name; Coverage is the recommended one (owner, 10 Dec 2026).
+var profileAt = Array.IndexOf(args, "--identity-profile");
+if (profileAt >= 0)
+{
+    var profile = profileAt + 1 < args.Length ? args[profileAt + 1] : "";
+    if (profile is not ("coverage" or "strict"))
+    {
+        Console.Error.WriteLine("--identity-profile takes coverage or strict.");
+        return 2;
+    }
+    Arms.OfferRefusedWriterReferences = true;
+    Arms.JoinExactNameThings = true;
+    Arms.FullNameMentions = true;
+    Arms.GatedCandidates = profile == "coverage";
+    Console.WriteLine($"Identity profile: {profile} (--identity-profile).");
+}
+if (args.Contains("--identity-confirm-places-things")) Arms.ConfirmPlacesAndThings = true;
+if (args.Contains("--identity-review-places-things")) Arms.ConfirmPlacesAndThings = false;
+if (identityValidation) Console.WriteLine(Arms.ConfirmPlacesAndThings
+    ? "IBP-2: places and things may be confirmed by the adjudicator (--identity-confirm-places-things)."
+    : "IBP-2: places and things are kept for review (the library's default).");
+// ER-REFUSE-TO-ASK: the identity-writer arms offer a reference the writer contract turned away for its name to the adjudicator.
+if (args.Contains("--identity-offer-refused-references")) Arms.OfferRefusedWriterReferences = true;
+if (identityValidation && Arms.OfferRefusedWriterReferences)
+    Console.WriteLine("ER-REFUSE-TO-ASK: a writer's reference turned away for its name is offered to the adjudicator (--identity-offer-refused-references).");
+if (args.Contains("--identity-join-exact-names")) Arms.JoinExactNameThings = true;
+if (identityValidation && Arms.JoinExactNameThings)
+    Console.WriteLine("ER-JOIN-EXACT: a thing whose only candidate has its exact proper name and type joins it (--identity-join-exact-names).");
+// ER-FULL-NAME: the identity-writer arms' writer makes a shown person's full name said in the turn an implied reference.
+if (args.Contains("--writer-full-name-mentions")) Arms.FullNameMentions = true;
+if (identityValidation && Arms.FullNameMentions)
+    Console.WriteLine("ER-FULL-NAME: a shown person's full name said in the turn is an implied reference (--writer-full-name-mentions).");
+// LINK-SLICE: the writer proposes gated candidates that identity's reader decides on what the store bound to the entity.
+if (args.Contains("--identity-gated-candidates")) Arms.GatedCandidates = true;
+if (identityValidation && Arms.GatedCandidates)
+    Console.WriteLine("LINK-SLICE: refused links and stored names the reply is silent about are gated candidates a reader decides (--identity-gated-candidates).");
+// R9-RECORD option 1: the writer lists the turn's names and identity keeps records of the mentions no kept path confirms.
+if (args.Contains("--memory-writer-unresolved-mentions")) Arms.UnresolvedMentions = true;
+if (identityValidation && Arms.UnresolvedMentions)
+    Console.WriteLine("R9-RECORD: mentions no kept identity path confirms are kept as unresolved-mention records, no model call (--memory-writer-unresolved-mentions).");
+// LINK-FACT-ENDS (round 7): fact ends naming one live stored entity the writer was not shown are gated candidates too.
+if (args.Contains("--identity-fact-ends")) Arms.DecideStoredFactEnds = true;
+// AREAS-P1-FILE: facts filed under their turn's decision by the name they say (store only; IdentityResolutionOptions.FileFactsByNameWord).
+if (args.Contains("--identity-file-by-name")) Arms.FileFactsByNameWord = true;
+if (Arms.FileFactsByNameWord)
+    Console.WriteLine("AREAS-P1-FILE: facts are filed under their turn's decision by the name they say (--identity-file-by-name; store only).");
+if (identityValidation && Arms.DecideStoredFactEnds)
+    Console.WriteLine("LINK-FACT-ENDS: fact ends naming one live stored entity the writer was not shown are looked up for the gated reader (--identity-fact-ends).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
+// NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
+// and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.
+var pairedNamesakeFilter = args.Contains("--paired-namesake-filter");
+// RECALL-LINE-JUDGE (round 7): the identity arms' recall leaves out the lines the identity reader lists as about a namesake of
+// the one the question asks about; --paired-line-judge also recalls every question twice on the same store, judge off and
+// on, rendered alike (profile lines included) and scored for needs and namesake mentions.
+if (args.Contains("--recall-line-judge")) Arms.LineJudge = true;
+if (args.Contains("--recall-line-judge-turns")) Arms.LineJudgeTurns = true;
+if (args.Contains("--recall-line-judge-preferences")) Arms.LineJudgePreferences = true;
+if (args.Contains("--recall-line-judge-preferences-off")) Arms.LineJudgePreferences = false;
+var rerankPoolAt = Array.IndexOf(args, "--recall-fact-rerank-pool");
+var rerankModelAt = Array.IndexOf(args, "--rerank-model");
+if (rerankPoolAt >= 0 || rerankModelAt >= 0)
+{
+    // --rerank-model registers the local cross-encoder for the identity arms; the pool is then the library's default
+    // (RecallOptions.DefaultFactRerankPool) unless --recall-fact-rerank-pool names one (0: off).
+    int? pool = null;
+    var modelOk = rerankModelAt >= 0 && rerankModelAt + 1 < args.Length && File.Exists(Path.Combine(args[rerankModelAt + 1], "model.onnx"));
+    var poolOk = rerankPoolAt < 0;
+    if (!poolOk && rerankPoolAt + 1 < args.Length
+        && int.TryParse(args[rerankPoolAt + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var named))
+    {
+        pool = named;
+        poolOk = true;
+    }
+    if (!modelOk || !poolOk)
+    {
+        Console.Error.WriteLine("--rerank-model <dir> needs model.onnx and tokenizer.json in dir; --recall-fact-rerank-pool <n> needs --rerank-model.");
+        return 2;
+    }
+    // The library's reranking is opt-in (since the 12 Dec sealed run): --rerank-model alone sets the measured pool.
+    Arms.FactRerankPool = pool ?? AgentMemory.Abstractions.Options.RecallOptions.DefaultFactRerankPool;
+    Arms.RerankModel = args[rerankModelAt + 1];
+    Console.WriteLine($"AREAS-P3-RERANK: the identity arms' fact search fetches {Arms.FactRerankPool} and the local cross-encoder keeps MaxFacts (--rerank-model, --recall-fact-rerank-pool).");
+}
+if (Arms.LineJudgePreferences)
+    Console.WriteLine("AREAS-P2-JUDGE-PREFS: the line judge also reads the recalled preferences (the default; --recall-line-judge-preferences-off; nothing without --recall-line-judge).");
+if (args.Contains("--recall-relationships-by-id")) Arms.RelationshipsById = true;
+// R9-EXACT-VECTOR-SCORES: exact cosine on the index's candidates (Neo4jOptions.ExactVectorScores), for exact replays.
+if (args.Contains("--exact-vector-scores")) Arms.ExactVectorScores = true;
+if (Arms.ExactVectorScores)
+    Console.WriteLine("R9-EXACT-VECTOR-SCORES: vector searches score the index's candidates with the exact cosine (--exact-vector-scores).");
+if (args.Contains("--recall-line-judge-identity")) Arms.LineJudgeIdentity = true;
+if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;
+if (Arms.ResolveContested)
+    Console.WriteLine("R9-QUESTION-RESOLVE: recall resolves contested names by the question's own words (--recall-resolve-contested).");
+if (Arms.LineJudgeIdentity)
+    Console.WriteLine("R9-JUDGE-IDENTITY: the line judge sees identity's records on its lines (--recall-line-judge-identity; nothing without --recall-line-judge).");
+if (Arms.RelationshipsById)
+    Console.WriteLine("R9-REL-BY-ID: recall finds the connections of placed facts by identity (--recall-relationships-by-id).");
+if (Arms.LineJudgeTurns)
+    Console.WriteLine("R9-JUDGE-TURNS: the line judge also reads the recalled turns (--recall-line-judge-turns; nothing without --recall-line-judge).");
+if (Arms.LineJudge)
+    Console.WriteLine("RECALL-LINE-JUDGE: recall asks the identity reader to leave out a namesake's lines (--recall-line-judge).");
+var pairedLineJudge = args.Contains("--paired-line-judge");
+var askOther = args.Contains("--ask-other");
+// R9-ASK-ONLY: after the asking, the identity arms' stores are asked again under every subset of the wave-59 recall
+// switches (RecallVariants), the answer judge on, through the prompt path; counts only on the console.
+var askVariants = args.Contains("--ask-variants");
+// 12 Dec: a measurement run on a test set; the identity acceptance checks are counted, not a gate (see the run's end).
+var measureRun = args.Contains("--measure");
+// AREAS-SEALED-RUN: "--ask-variants areas" asks the six arms of the sealed run's register instead of the wave-59 subsets.
+var askVariantsAt = Array.IndexOf(args, "--ask-variants");
+var areasVariants = askVariantsAt >= 0 && askVariantsAt + 1 < args.Length && args[askVariantsAt + 1] == "areas";
+RecallOverride.Enabled = askVariants;
+var variants = new List<object>();
 if(identityFullScenario && (!identityValidation || !identityWriter))
 {
     Console.Error.WriteLine("--identity-full-scenario requires --identity-validation --identity-writer.");
@@ -160,6 +298,20 @@ if (kindsSessions is { } keep)
     };
     kindsGold.CheckAgainst(scenario);
 }
+// ER-KIT isolation pair: a second owner's conversation, with its own key, written into the same store after the first.
+Scenario? otherScenario = null;
+IdentityKindsGold? otherGold = null;
+if (Argument("--identity-kinds-other") is { } otherPath)
+{
+    otherScenario = Scenario.Load(otherPath);
+    otherGold = IdentityKindsGold.BesideScenario(otherPath) is { } otherKey ? IdentityKindsGold.Load(otherKey) : null;
+    if (kindsGold is null || otherGold is null || kindsSessions is not null || otherScenario.Owner == scenario.Owner)
+    {
+        Console.Error.WriteLine("--identity-kinds-other needs an Identity Kinds scenario (no --identity-kinds-sessions), and another owner's scenario with its key beside it.");
+        return 2;
+    }
+    otherGold.CheckAgainst(otherScenario);
+}
 if (kindsGold is not null && !identityWriter)
 {
     Console.Error.WriteLine("An Identity Kinds scenario runs with the store-aware writer: add --identity-writer (and --legacy-comparison for the old resolver).");
@@ -187,7 +339,7 @@ if (identityValidation && !(armNames.Length == 1 && armNames[0] == validationArm
     return 2;
 }
 
-var maxCalls = int.Parse(Argument("--max-calls") ?? (gold is not null || kindsGold is not null ? (scenario.Turns().Count() * 5 / 2 + 20).ToString(CultureInfo.InvariantCulture) : identityFullScenario ? (scenario.Turns().Count() > 49 ? "320" : "120") : identityValidation ? "60" : "400"), CultureInfo.InvariantCulture);
+var maxCalls = int.Parse(Argument("--max-calls") ?? (gold is not null || kindsGold is not null ? ((scenario.Turns().Count() + (otherScenario?.Turns().Count() ?? 0)) * 5 / 2 + 20).ToString(CultureInfo.InvariantCulture) : identityFullScenario ? (scenario.Turns().Count() > 49 ? "320" : "120") : identityValidation ? "60" : "400"), CultureInfo.InvariantCulture);
 var answers = !args.Contains("--no-answers");
 // ILC-21 ablation: one identity component off, same arm otherwise; recorded in the report fingerprint.
 var ablation = Argument("--identity-ablation");
@@ -197,6 +349,9 @@ if (ablation is not null && !(identityValidation && identityWriter && !legacyCom
     return 2;
 }
 var graphArms = Arms.Graph.Where(arm => armNames.Contains(arm.Name)).Select(arm => Arms.Ablate(arm, ablation)).ToList();
+// WRITER-QUOTES-REQUIRED's arm B: every graph arm's writer requires its quotes (LlmExtractionOptions.MemoryWriterRequireQuotes).
+if (args.Contains("--writer-require-quotes"))
+    graphArms = [.. graphArms.Select(arm => arm with { Extraction = o => { arm.Extraction(o); o.MemoryWriterRequireQuotes = true; } })];
 var budgetFrom = Argument("--budget-from") ?? graphArms.FirstOrDefault()?.Name;
 var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
 var output = Path.GetFullPath(Argument("--output") ?? Path.Combine(root, "artifacts", "evaluation", "scenarios", $"{scenario.Name}-{stamp}"));
@@ -216,6 +371,7 @@ if (gold is not null) Console.WriteLine($"  gold      {gold.Version}: {gold.Grou
 if (args.Contains("--dry-run")) return 0;
 
 Directory.CreateDirectory(output);
+if (Arms.RerankModel is not null) RerankTrace.Path = Path.Combine(output, "rerank.jsonl");
 var resolution = InferenceProviderEnvironment.Resolve();
 if (resolution.Settings is not { } settings)
 {
@@ -241,10 +397,36 @@ if (graphArms.Any(arm => arm.Judge) && string.IsNullOrWhiteSpace(Environment.Get
     return 2;
 }
 
+// R9-REPLAY (wave 59, M1 table n): --replay-from <run dir>[;<run dir>...] serves the model replies those runs recorded
+// (their inference-http.jsonl) for byte-identical requests. --replay-misses fail (the default: a dry replay, nothing is sent)
+// or live (only the misses go to the provider, metered and paced). Identity validation only.
+var replay = Argument("--replay-from") is { } replayFrom
+    ? new RecordedReplies(replayFrom.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(dir => Path.Combine(dir, "inference-http.jsonl")),
+        Argument("--replay-misses") switch
+        {
+            null or "fail" => ReplayMisses.Fail,
+            "live" => ReplayMisses.Live,
+            var other => throw new ArgumentException($"--replay-misses takes fail or live, not {other}."),
+        })
+    : null;
+if (replay is not null && !identityValidation)
+{
+    Console.Error.WriteLine("--replay-from requires --identity-validation (the metered clients).");
+    return 2;
+}
+if (replay is not null)
+    Console.WriteLine($"  replay    {replay.Recorded} recorded replies; misses {(replay.Misses == ReplayMisses.Fail ? "refused (dry: nothing is sent)" : "sent live, metered")}");
 using var bounded = identityValidation ? new IdentityValidationClients(settings,
     Argument("--campaign-budget") ?? Path.Combine(root,"artifacts/evaluation/identity-validation/campaign.jsonl"),
-    Path.Combine(output,"inference-http.jsonl"),writerMode:identityWriter,fullScenario:identityFullScenario || gold is not null || kindsGold is not null) : null;
-if (bounded is not null) { chat=bounded.Writer; embeddings=bounded.Embeddings; }
+    Path.Combine(output,"inference-http.jsonl"),writerMode:identityWriter,fullScenario:identityFullScenario || gold is not null || kindsGold is not null,
+    pace:new ProviderPace("scenarios",ProviderPace.Limits.FromEnvironment()),replay:replay) : null;
+if (bounded is not null)
+{
+    chat=bounded.Writer; embeddings=bounded.Embeddings;
+    var pace=ProviderPace.Limits.FromEnvironment();
+    Console.WriteLine($"  pace      at most {pace.PerMinute} calls a minute, {pace.InFlight} in flight, {pace.PerHour} an hour, {pace.PerDay} a UTC day, machine-wide ({ProviderPace.DefaultFolder()})");
+}
 Console.WriteLine($"  models    {settings.Summary}");
 using var ledger = new CallLedger(Path.Combine(output, "calls.jsonl"), maxCalls);
 using var spans = new SpanRecorder(Path.Combine(output, "spans.jsonl"));
@@ -291,9 +473,14 @@ var took = new Dictionary<string, TimeSpan>();
 var stores = new Dictionary<string, object>();
 var eventDetailProbes = new Dictionary<string, object>();
 var asked = new List<object>();
+var askedOther = new List<object>();
 var scoreboard = new Dictionary<string, List<string>>();
 var goldScores = new Dictionary<string, IdentityGoldScore>();
 var kindsScores = new Dictionary<string, IdentityKindsScore>();
+var otherMemories = new List<GraphMemory>();
+var otherKindsScores = new Dictionary<string, IdentityKindsScore>();
+var otherStores = new Dictionary<string, object>();
+var isolation = new Dictionary<string, object>();
 try
 {
     // ── The memories ───────────────────────────────────────────────────────
@@ -305,6 +492,8 @@ try
     {
         var owner = $"{scenario.Owner}-{arm.Writes}-{run}";
         memories.Add(await GraphMemory.CreateAsync(arm, memoryChat, embeddings, clock, neo4j, owner, writers.Contains(arm.Name), log, ledger, identityChat: bounded?.Adjudicator));
+        if (otherScenario is not null && writers.Contains(arm.Name))
+            otherMemories.Add(await GraphMemory.CreateAsync(arm, memoryChat, embeddings, clock, neo4j, $"{otherScenario.Owner}-{arm.Writes}-{run}", true, log, ledger, identityChat: bounded?.Adjudicator));
     }
 
     // ── Writing: every memory hears the same statements, each at its moment ─
@@ -336,8 +525,35 @@ try
         // is read from the ledger, not from an exception: past it, nothing more is written or asked.
         if (ledger.Exhausted || bounded?.Exhausted == true)
         {
-            failures.Add($"the run reached its cap of {maxCalls} model calls at statement {i + 1} of {turns.Count}, and stopped");
+            failures.Add(bounded?.ProviderStop is { } stop ? $"{stop} at statement {i + 1} of {turns.Count}, and stopped"
+                : $"the run reached its cap of {maxCalls} model calls at statement {i + 1} of {turns.Count}, and stopped");
             break;
+        }
+    }
+
+    if (otherScenario is not null && !ledger.Exhausted && bounded?.Exhausted != true)
+    {
+        var otherTurns = otherScenario.Turns().ToList();
+        Console.WriteLine();
+        for (var i = 0; i < otherTurns.Count; i++)
+        {
+            clock.UtcNow = otherTurns[i].At;
+            foreach (var memory in otherMemories)
+            {
+                spans.Scope = log.Scope = $"write {memory.Name} other owner {i + 1}";
+                try { await memory.RememberAsync(otherTurns[i]); }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failures.Add($"write {memory.Name} (other owner) turn {i + 1}: {exception.Message}");
+                }
+            }
+            Console.Write($"\r  other owner {i + 1}/{otherTurns.Count}  {otherTurns[i].At:yyyy-MM-dd}  model calls so far: {ledger.Calls}   ");
+            if (ledger.Exhausted || bounded?.Exhausted == true)
+            {
+                failures.Add(bounded?.ProviderStop is { } stop ? $"{stop} at the other owner's statement {i + 1} of {otherTurns.Count}, and stopped"
+                    : $"the run reached its cap of {maxCalls} model calls at the other owner's statement {i + 1} of {otherTurns.Count}, and stopped");
+                break;
+            }
         }
     }
 
@@ -375,19 +591,57 @@ try
             {
                 // IKB-2: each stored thing mapped to real things through the statements its mentions came from.
                 var view = graph.Arm.Identity is null ? IdentityGoldScorer.EntitiesView : IdentityGoldScorer.DecisionsView;
+                // ER-KIT: the snapshot too, so its facts' source statements score fact attribution.
                 var kinds = IdentityKindsScorer.Score(kindsGold, scenario,
-                    JsonSerializer.SerializeToElement(new { identity = identitySnapshot, entities = entitySnapshot }), view);
+                    JsonSerializer.SerializeToElement(new { identity = identitySnapshot, entities = entitySnapshot, snapshot }), view);
                 kindsScores[graph.Arm.Writes] = kinds;
                 if (kinds.WrongMerges > 0) acceptanceFailures.Add($"identity-kinds: {kinds.WrongMerges} wrong merge(s)");
                 Console.WriteLine($"  identity kinds ({view}): {kinds.Right}/{kinds.Things} real things right, {kinds.WrongMerges} wrong merges, " +
                                   $"{kinds.Splits} splits ({string.Join(", ", kinds.ByKind.Where(k => k.Value.Splits > 0).Select(k => $"{k.Key} {k.Value.Splits}"))}), " +
-                                  $"{kinds.Missed} never stored, {kinds.PendingDecisions} open proposals; {kinds.LabelledMentions} labelled / {kinds.UnlabelledMentions} unlabelled mentions");
+                                  $"{kinds.Missed} never stored, {kinds.PendingDecisions} open proposals; {kinds.LabelledMentions} labelled / {kinds.UnlabelledMentions} unlabelled mentions; " +
+                                  $"covers {kinds.Coverage.Linked}/{kinds.Coverage.KeyMentions} of the key's mentions ({kinds.Coverage.OnlyFromBoundFacts} only through bound facts)");
+                if (kinds.Yardstick is { } yard && kinds.NameYardstick is { } named)
+                    Console.WriteLine("  " + YardLine(yard, named));
+                // R9-RECORD: the unresolved-mention records, kept apart from the mentions above (the yardstick does not move).
+                if (kinds.Records is { } records)
+                    Console.WriteLine($"  unresolved mentions: records {records.Records}; labelled {records.Labelled}; usable {records.Usable} " +
+                                      $"(rank 1 {records.UsableAtRankOne}); covered {records.Covered}; by origin " +
+                                      (records.ByOrigin.Count == 0 ? "none" : string.Join(", ", records.ByOrigin.Select(o => $"{o.Key} {o.Value}"))));
+                // ER-EXPLAIN: which rule made the joins, and which of them were wrong.
+                if (kinds.JoinsByMatchKey.Count > 0)
+                    Console.WriteLine("  joins by match key: " + string.Join("; ",
+                        kinds.JoinsByMatchKey.Select(j => $"{j.Key} {j.Value.Right} right, {j.Value.Wrong} wrong")));
             }
         }
         Console.WriteLine($"  {graph.Arm.Writes} store: {snapshot.Facts.Count} live facts, {snapshot.Closed.Count} closed, {snapshot.Entities.Count} entities; " +
                           $"holds {held.Count(h => h.Held)}/{held.Count} checked facts; {firstPerson} facts with 'user' as subject");
         foreach (var miss in held.Where(h => !h.Held))
             Console.WriteLine($"      ✗ {miss.Fact}{(miss.SameWords.Count > 0 ? $"  (same words, other dates: {string.Join(" | ", miss.SameWords.Take(2))})" : "")}");
+    }
+
+    // ER-KIT isolation pair: the second owner's store against its own key, and any identity that holds labelled mentions of
+    // both owners (two owners' namesakes merged across owners: Neo4j agent-memory's global MERGE failure).
+    foreach (var other in otherMemories)
+    {
+        var otherSnapshot = await other.SnapshotAsync();
+        var otherIdentity = await other.IdentitySnapshotAsync();
+        var otherEntities = await other.EntitySnapshotAsync();
+        var view = other.Arm.Identity is null ? IdentityGoldScorer.EntitiesView : IdentityGoldScorer.DecisionsView;
+        var otherKinds = IdentityKindsScorer.Score(otherGold!, otherScenario!,
+            JsonSerializer.SerializeToElement(new { identity = otherIdentity, entities = otherEntities, snapshot = otherSnapshot }), view);
+        otherKindsScores[other.Arm.Writes] = otherKinds;
+        otherStores[other.Arm.Writes] = new { owner = other.Owner, snapshot = otherSnapshot, identity = otherIdentity, entities = otherEntities };
+        var first = kindsScores.TryGetValue(other.Arm.Writes, out var firstKinds)
+            ? firstKinds.Mentions.Where(m => m.Thing is not null).Select(m => m.Identity).ToHashSet(StringComparer.Ordinal) : [];
+        var shared = otherKinds.Mentions.Where(m => m.Thing is not null && first.Contains(m.Identity)).Select(m => m.Identity)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        isolation[other.Arm.Writes] = new { otherOwner = other.Owner, sharedIdentities = shared.Count, identities = shared };
+        if (otherKinds.WrongMerges > 0) acceptanceFailures.Add($"identity-kinds (other owner): {otherKinds.WrongMerges} wrong merge(s)");
+        if (shared.Count > 0) acceptanceFailures.Add($"identity-kinds isolation: {shared.Count} identity(ies) hold both owners' things");
+        Console.WriteLine($"  other owner ({view}): {otherKinds.Right}/{otherKinds.Things} real things right, {otherKinds.WrongMerges} wrong merges, " +
+                          $"{otherKinds.Splits} splits, {otherKinds.Missed} never stored; {shared.Count} identities hold both owners' things");
+        if (otherKinds.Yardstick is { } otherYard && otherKinds.NameYardstick is { } otherNamed)
+            Console.WriteLine("  other owner " + YardLine(otherYard, otherNamed));
     }
 
     // ── Asking: a new conversation on the scenario's day ───────────────────
@@ -423,8 +677,9 @@ try
     {
         if (ledger.Exhausted || bounded?.Exhausted == true)
         {
-            if (!failures.Any(f => f.Contains("cap of", StringComparison.Ordinal)))
-                failures.Add($"the run reached its cap of {maxCalls} model calls before question {question.Id}, and stopped");
+            if (!failures.Any(f => f.EndsWith(", and stopped", StringComparison.Ordinal)))
+                failures.Add(bounded?.ProviderStop is { } stop ? $"{stop} before question {question.Id}, and stopped"
+                    : $"the run reached its cap of {maxCalls} model calls before question {question.Id}, and stopped");
             break;
         }
 
@@ -444,6 +699,54 @@ try
                 prompts[graph.Name] = "";
             }
         }
+
+        var paired = new Dictionary<string, object>();
+        if (pairedNamesakeFilter)
+            foreach (var graph in memories.OfType<GraphMemory>())
+            {
+                spans.Scope = log.Scope = $"ask {question.Id} {graph.Name} paired";
+                try
+                {
+                    var off = await graph.RecallItemsAsync(question.Text, namesakeFilter: false);
+                    var on = await graph.RecallItemsAsync(question.Text, namesakeFilter: true);
+                    paired[graph.Name] = new
+                    {
+                        off = new { needs = Checks.Needs(question, off), forbidden = Checks.Forbidden(question, off), tokens = Checks.Tokens(off) },
+                        on = new { needs = Checks.Needs(question, on), forbidden = Checks.Forbidden(question, on), tokens = Checks.Tokens(on) },
+                    };
+                    var lost = Checks.Needs(question, off).Count(n => n.Found) - Checks.Needs(question, on).Count(n => n.Found);
+                    var kept = Checks.Forbidden(question, off).Count(f => f.Found) - Checks.Forbidden(question, on).Count(f => f.Found);
+                    Console.WriteLine($"    paired {graph.Name}: the namesake filter drops {kept} namesake mention(s) and loses {lost} needed fact(s)");
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failures.Add($"paired {question.Id} {graph.Name}: {exception.Message}");
+                }
+            }
+
+        var pairedJudge = new Dictionary<string, object>();
+        if (pairedLineJudge)
+            foreach (var graph in memories.OfType<GraphMemory>().Where(graph => graph.Arm.Identity is not null))
+            {
+                spans.Scope = log.Scope = $"ask {question.Id} {graph.Name} paired-judge";
+                try
+                {
+                    var off = await graph.RecallItemsAsync(question.Text, namesakeFilter: false, lineJudge: false, profile: true);
+                    var on = await graph.RecallItemsAsync(question.Text, namesakeFilter: false, lineJudge: true, profile: true);
+                    pairedJudge[graph.Name] = new
+                    {
+                        off = new { needs = Checks.Needs(question, off), forbidden = Checks.Forbidden(question, off), tokens = Checks.Tokens(off) },
+                        on = new { needs = Checks.Needs(question, on), forbidden = Checks.Forbidden(question, on), tokens = Checks.Tokens(on) },
+                    };
+                    var lost = Checks.Needs(question, off).Count(n => n.Found) - Checks.Needs(question, on).Count(n => n.Found);
+                    var kept = Checks.Forbidden(question, off).Count(f => f.Found) - Checks.Forbidden(question, on).Count(f => f.Found);
+                    Console.WriteLine($"    paired-judge {graph.Name}: the line judge drops {kept} namesake mention(s) and loses {lost} needed fact(s)");
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failures.Add($"paired-judge {question.Id} {graph.Name}: {exception.Message}");
+                }
+            }
 
         // The line memories get exactly the room the budget arm's prompt took, so nobody wins by a bigger prompt.
         var budget = budgetFrom is not null && prompts.TryGetValue(budgetFrom, out var budgetPrompt) && budgetPrompt.Length > 0
@@ -492,10 +795,142 @@ try
                 prompt,
                 explained = explained.GetValueOrDefault(memory.Name),
                 answer,
+                pairedNamesakeFilter = paired.GetValueOrDefault(memory.Name),
+                pairedLineJudge = pairedJudge.GetValueOrDefault(memory.Name),
             });
         }
 
         asked.Add(new { question = question.Id, question.Kind, question.Text, question.RightAnswer, budget, attempts });
+    }
+
+    // LINK-V9-EXAM: the second owner's questions, asked of the second owner's store, so answers are read on both owners.
+    // Off unless --ask-other. The same recall as the main questions (the prompt, and the paired judge readings with
+    // --paired-line-judge); no answers, no line memories; the console gets counts only.
+    if (askOther && otherScenario is not null)
+    {
+        clock.UtcNow = otherScenario.AskedAt;
+        Console.WriteLine();
+        Console.WriteLine($"ASKING  the other owner: {otherScenario.Questions.Count} questions");
+        foreach (var question in otherScenario.Questions)
+        {
+            if (ledger.Exhausted || bounded?.Exhausted == true)
+            {
+                if (!failures.Any(f => f.EndsWith(", and stopped", StringComparison.Ordinal)))
+                    failures.Add(bounded?.ProviderStop is { } stop ? $"{stop} before the other owner's question {question.Id}, and stopped"
+                        : $"the run reached its cap of {maxCalls} model calls before the other owner's question {question.Id}, and stopped");
+                break;
+            }
+
+            var attempts = new List<object>();
+            foreach (var graph in otherMemories)
+            {
+                spans.Scope = log.Scope = $"ask other {question.Id} {graph.Name}";
+                var prompt = "";
+                try { prompt = await graph.RecallAsync(question.Text, null); }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failures.Add($"ask other {question.Id} {graph.Name}: {exception.Message}");
+                }
+
+                object? judged = null;
+                if (pairedLineJudge && graph.Arm.Identity is not null)
+                {
+                    spans.Scope = log.Scope = $"ask other {question.Id} {graph.Name} paired-judge";
+                    try
+                    {
+                        var off = await graph.RecallItemsAsync(question.Text, namesakeFilter: false, lineJudge: false, profile: true);
+                        var on = await graph.RecallItemsAsync(question.Text, namesakeFilter: false, lineJudge: true, profile: true);
+                        judged = new
+                        {
+                            off = new { needs = Checks.Needs(question, off), forbidden = Checks.Forbidden(question, off), tokens = Checks.Tokens(off) },
+                            on = new { needs = Checks.Needs(question, on), forbidden = Checks.Forbidden(question, on), tokens = Checks.Tokens(on) },
+                        };
+                        var lost = Checks.Needs(question, off).Count(n => n.Found) - Checks.Needs(question, on).Count(n => n.Found);
+                        var kept = Checks.Forbidden(question, off).Count(f => f.Found) - Checks.Forbidden(question, on).Count(f => f.Found);
+                        Console.WriteLine($"    paired-judge (other owner) {graph.Name}: the line judge drops {kept} namesake mention(s) and loses {lost} needed fact(s)");
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        failures.Add($"paired-judge other {question.Id} {graph.Name}: {exception.Message}");
+                    }
+                }
+
+                var needs = Checks.Needs(question, prompt);
+                var forbidden = Checks.Forbidden(question, prompt);
+                attempts.Add(new
+                {
+                    memory = graph.Name,
+                    tokens = Checks.Tokens(prompt),
+                    needs,
+                    forbidden = forbidden.Count > 0 ? forbidden : null,
+                    prompt,
+                    pairedLineJudge = judged,
+                });
+            }
+
+            askedOther.Add(new { question = question.Id, question.Kind, question.Text, question.RightAnswer, attempts });
+        }
+        Console.WriteLine($"  other owner: {askedOther.Count} of {otherScenario.Questions.Count} questions asked");
+    }
+
+    // R9-ASK-ONLY: the finished stores asked again under each variant of the recall switches. A pass is scored as the
+    // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
+    if (askVariants)
+    {
+        var plan = areasVariants ? RecallVariants.Areas() : RecallVariants.All();
+        Console.WriteLine();
+        Console.WriteLine($"VARIANTS  {plan.Count} askings of every question: {string.Join(", ", plan.Select(v => v.Asking == 1 ? v.Name : v.Name + " again"))}");
+        var sets = new List<(string Owner, IReadOnlyList<Question> Questions, IReadOnlyList<GraphMemory> Arms)>
+        {
+            ("main", scenario.Questions, memories.OfType<GraphMemory>().Where(g => g.Arm.Identity is not null).ToList()),
+        };
+        if (askOther && otherScenario is not null)
+            sets.Add(("other", otherScenario.Questions, otherMemories.Where(g => g.Arm.Identity is not null).ToList()));
+        var totals = new Dictionary<string, (int Passed, int Needed, int Namesake, int Changed, int Asked)>(StringComparer.Ordinal);
+        foreach (var (owner, questions, arms) in sets)
+        {
+            clock.UtcNow = owner == "main" ? scenario.AskedAt : otherScenario!.AskedAt;
+            foreach (var question in questions)
+                foreach (var graph in arms)
+                {
+                    if (ledger.Exhausted || bounded?.Exhausted == true)
+                    {
+                        if (!failures.Any(f => f.StartsWith("variants stopped", StringComparison.Ordinal)))
+                            failures.Add($"variants stopped at the call cap before {owner} {question.Id}");
+                        break;
+                    }
+                    string? baseline = null;
+                    foreach (var variant in plan)
+                    {
+                        spans.Scope = log.Scope = $"variants {owner} {question.Id} {graph.Name} {variant.Name} {variant.Asking}";
+                        string prompt;
+                        RecallOverride.Current.Value = RecallVariants.Options(variant);
+                        try { prompt = await graph.RecallAsync(question.Text, null); }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            failures.Add($"variants {owner} {question.Id} {graph.Name} {variant.Name}: {exception.Message}");
+                            continue;
+                        }
+                        finally { RecallOverride.Current.Value = null; }
+                        if (variant.Asking == 1 && variant.On.Count == 0) baseline = prompt;
+                        var needs = Checks.Needs(question, prompt);
+                        var forbidden = Checks.Forbidden(question, prompt);
+                        var passed = needs.All(n => n.Found) && !forbidden.Any(f => f.Found);
+                        var key = $"{graph.Name} {variant.Name}{(variant.Asking == 2 ? " again" : "")}";
+                        var t = totals.GetValueOrDefault(key);
+                        totals[key] = (t.Passed + (passed ? 1 : 0), t.Needed + needs.Count(n => n.Found),
+                            t.Namesake + forbidden.Count(f => f.Found), t.Changed + (prompt != baseline ? 1 : 0), t.Asked + 1);
+                        variants.Add(new
+                        {
+                            owner, question = question.Id, memory = graph.Name, variant = variant.Name, asking = variant.Asking, on = variant.On,
+                            same = prompt == baseline, passed, tokens = Checks.Tokens(prompt), needs,
+                            forbidden = forbidden.Count > 0 ? forbidden : null, prompt,
+                        });
+                    }
+                }
+        }
+        foreach (var (key, t) in totals)
+            Console.WriteLine($"  {key,-48} asked {t.Asked}, passed {t.Passed}, needed facts found {t.Needed}, namesake facts shown {t.Namesake}, prompts unlike all-off {t.Changed}");
     }
 
     // ── The report ─────────────────────────────────────────────────────────
@@ -512,8 +947,17 @@ try
     Console.WriteLine($"  every model call: calls.jsonl · every span: spans.jsonl · the library's log: agentmemory.log");
     if (identityValidation && acceptanceFailures.Count > 0)
     {
-        Console.WriteLine("  VALIDATION FAILED: "+string.Join("; ",acceptanceFailures));
-        return 1;
+        // 12 Dec: on a measurement run (a test set, where wrong merges and namesake facts are what is measured) the
+        // acceptance checks are reported as a count only: no question id or mention text reaches the console, and the run
+        // fails only if it is incomplete. Without --measure, the gate stands as before, and an incomplete run says so too.
+        if (measureRun)
+            Console.WriteLine($"  VALIDATION (measured, not a gate): {acceptanceFailures.Count} acceptance check(s) did not hold");
+        else
+        {
+            Console.WriteLine("  VALIDATION FAILED: "+string.Join("; ",acceptanceFailures));
+            if (failures.Count > 0) Console.WriteLine($"  INCOMPLETE: {failures.Count} failure(s)");
+            return 1;
+        }
     }
     if (failures.Count > 0)
     {
@@ -560,8 +1004,11 @@ async Task WriteReportAsync()
         warnings = log.Warnings,
         arms = memories.Select(m => new { m.Name, m.How, seconds = Math.Round(took.GetValueOrDefault(m.Name).TotalSeconds, 1), writes = m is not GraphMemory g || g.Writes }),
         stores,
+        otherOwnerStores = otherScenario is null ? null : otherStores,
         eventDetailProbes,
         asked,
+        askedOther = askOther ? askedOther : null,
+        variants = askVariants ? variants : null,
         scoreboard,
     };
     if (identityValidation) await File.WriteAllTextAsync(Path.Combine(output,"identity-validation.json"),
@@ -587,9 +1034,11 @@ async Task WriteReportAsync()
         scenario = scenario.Name, scenarioSha256 = scenario.Sha256, arms = armNames, sessions = kindsSessions, comparable = kindsSessions is null,
         rule = "Wrong merges must stay 0; splits are reported per kind and must not rise; right is a real thing held by exactly one identity that holds nothing else; no model judges.",
         scores = kindsScores,
+        otherOwner = otherScenario is null ? null : new { scenario = otherScenario.Name, scenarioSha256 = otherScenario.Sha256, key = otherGold!.Name, scores = otherKindsScores, isolation },
     }, IdentityGold.Json));
     if (bounded is not null) await File.WriteAllTextAsync(Path.Combine(output,"identity-budget.json"),
-        JsonSerializer.Serialize(new { plan=identityPlan,summary=bounded.Summary },new JsonSerializerOptions { WriteIndented=true }));
+        JsonSerializer.Serialize(new { plan=identityPlan,summary=bounded.Summary,replay=replay?.Summary },new JsonSerializerOptions { WriteIndented=true }));
+    if (replay is not null) Console.WriteLine($"replay: {JsonSerializer.Serialize(replay.Summary)}");
     await File.WriteAllTextAsync(Path.Combine(output, "report.json"),
         JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 }
@@ -649,6 +1098,19 @@ static string? GitCommit(string root)
     {
         return null;
     }
+}
+
+/// <summary>
+/// ER-YARD-TRACE: the identity win analysis's yardstick as one line: right mentions by the scorer's rule (every label, then
+/// the labels that rest on a name), linked, mentions in a wrong merge, stray turns and whole-key B-cubed.
+/// </summary>
+static string YardLine(IdentityKindsYardstick all, IdentityKindsYardstick named)
+{
+    static string Share(int part, int whole) => whole == 0 ? "0.0%" : (100.0 * part / whole).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+    return $"yardstick: {all.Right}/{all.KeyMentions} mentions right ({Share(all.Right, all.KeyMentions)}; on name-based labels " +
+           $"{named.Right}, {Share(named.Right, named.KeyMentions)}), {all.Linked} linked ({Share(all.Linked, all.KeyMentions)}), " +
+           $"{all.InMerge} in a wrong merge, {all.StrayTurns} stray turns, whole-key B-cubed F1 " +
+           all.BCubedF1.ToString("0.000", CultureInfo.InvariantCulture);
 }
 
 /// <summary>The script's clock: three months are replayed in minutes, so "now" is wherever the script has reached.</summary>

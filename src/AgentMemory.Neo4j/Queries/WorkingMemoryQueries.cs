@@ -42,12 +42,12 @@ internal static class WorkingMemoryQueries
               AND (f.valid_until IS NULL OR f.valid_until >  datetime($now))
               AND coalesce(f.mention_count, 1) >= $minMentions
             WITH f
-            ORDER BY coalesce(f.mention_count, 1) DESC, coalesce(f.updated_at, f.created_at) DESC, f.id ASC
+            ORDER BY coalesce(f.mention_count, 1) DESC, coalesce(f.updated_at, f.created_at) DESC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id ASC
             WITH collect(f) AS ranked
             WITH ranked[0..$byMentions] AS top, ranked[$byMentions..] AS rest
             UNWIND (CASE WHEN size(rest) = 0 THEN [null] ELSE rest END) AS r
             WITH top, r
-            ORDER BY r.created_at DESC, r.id ASC
+            ORDER BY r.created_at DESC, toLower(r.subject), toLower(r.predicate), toLower(r.object), r.id ASC
             WITH top, [x IN collect(r) WHERE x IS NOT NULL][0..$recent] AS recent
             UNWIND top + recent AS f
             RETURN f.id AS id, f.created_at AS createdAt,
@@ -55,7 +55,7 @@ internal static class WorkingMemoryQueries
                    f.valid_from AS validFrom, f.valid_from_precision AS validFromPrecision,
                    f.valid_until AS validUntil, f.valid_until_precision AS validUntilPrecision,
                    f.occurred_on AS occurredOn, f.occurred_on_precision AS occurredOnPrecision
-            ORDER BY f.created_at ASC, f.id ASC";
+            ORDER BY f.created_at ASC, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id ASC";
 
     /// <summary>
     /// 37.5. What the person talked about most since <c>$since</c>: entities of the owner named by live facts, counted
@@ -88,7 +88,7 @@ internal static class WorkingMemoryQueries
             WHERE p.invalidated_at IS NULL
               AND coalesce(p.confidence, 0.0) >= $minConfidence
             RETURN p.category AS category, p.preference AS preference
-            ORDER BY p.category ASC, coalesce(p.confidence, 0.0) DESC, p.id ASC
+            ORDER BY p.category ASC, coalesce(p.confidence, 0.0) DESC, toLower(p.preference) ASC, p.id ASC
             LIMIT $limit";
 
     /// <summary>Top entities by salience.</summary>

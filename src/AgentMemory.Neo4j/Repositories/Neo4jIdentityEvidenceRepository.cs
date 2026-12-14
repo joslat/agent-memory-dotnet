@@ -14,7 +14,7 @@ using Neo4j.Driver;
 namespace AgentMemory.Neo4j.Repositories;
 
 /// <summary>Explicit host assertions and bounded reads; constructors never contact the database.</summary>
-internal sealed class Neo4jIdentityEvidenceRepository : IIdentityEvidenceRepository, IIdentityCandidateProvider, IIdentitySourceProvider
+internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenceRepository, IIdentityCandidateProvider, IIdentitySourceProvider
 {
     /// <summary>The most source messages one identity source read may request.</summary>
     internal const int MaxSourceReads = 32;
@@ -28,7 +28,11 @@ internal sealed class Neo4jIdentityEvidenceRepository : IIdentityEvidenceReposit
 
     public bool IsEnabled => _options.Value.Extensions.Contains("identity-evidence");
     public IdentityCandidateCapabilities Capabilities => new()
-    { BoundedReads = IsEnabled, VerifiedKeyLookup = IsEnabled, CalendarValueLookup = IsEnabled, ContextRootedLookup = IsEnabled };
+    { BoundedReads = IsEnabled, VerifiedKeyLookup = IsEnabled, CalendarValueLookup = IsEnabled, ContextRootedLookup = IsEnabled,
+      WriterOfferedLookup = IsEnabled };
+
+    /// <summary>ER-REFUSE-TO-ASK: the most offered entity ids one approximate read looks up.</summary>
+    internal const int MaxOfferedIds = 4;
 
     public Task AssertKeyAsync(string entityId, VerifiedIdentityKey key, IReadOnlyList<string> identityProperties,
         string? ownerId = null, CancellationToken cancellationToken = default)
@@ -200,17 +204,40 @@ internal sealed class Neo4jIdentityEvidenceRepository : IIdentityEvidenceReposit
         if (embedding is not null && (embedding.Length == 0 || embedding.Length > 65536 ||
             embedding.Any(value => !float.IsFinite(value)) || !embedding.Any(value => value != 0)))
             throw new ArgumentException("The embedding must be a finite, nonzero vector.", nameof(embedding));
-        if (!query.UseFuzzyCandidates && embedding is null && query.ContextSourceMessageIds.Count == 0) return new();
+        // ER-REFUSE-TO-ASK: at most four ids, each a non-empty one.
+        var offeredIds = query.OfferedEntityIds.Where(id => !string.IsNullOrWhiteSpace(id) && id.Length <= 4096)
+            .Distinct(StringComparer.Ordinal).Take(MaxOfferedIds).ToArray();
+        if (!query.UseFuzzyCandidates && embedding is null && query.ContextSourceMessageIds.Count == 0 && offeredIds.Length == 0) return new();
         var parameters = Parameters(query);
         parameters["lucene"] = LuceneQueryEscaper.Escape(query.Name);
         parameters["poolLimit"] = Math.Min(1024, query.Limit * 8);
         parameters["embedding"] = embedding;
         parameters["contextIds"] = query.ContextSourceMessageIds.Take(32).ToArray();
+        if (offeredIds.Length > 0) parameters["offeredIds"] = offeredIds;
+        parameters["namePatterns"] = NamePatterns(query.Name);
+        var (owned, shared) = (query.OwnerId is not null, query.OwnerId is null || query.IncludeShared);
         return await _tx.ReadAsync(async runner =>
         {
             var rank = new Dictionary<string, double>(StringComparer.Ordinal);
+            var seen = new Dictionary<string, int>(StringComparer.Ordinal);
             var cosine = new Dictionary<string, double>(StringComparer.Ordinal);
             var rooted = new HashSet<string>(StringComparer.Ordinal);
+            var offered = new HashSet<string>(StringComparer.Ordinal);
+            if (offeredIds.Length > 0)
+            {
+                // ER-REFUSE-TO-ASK: ranked ahead of every route's hits, so a full candidate budget cannot cut the entity the
+                // writer named; the policy holds it for review only.
+                var cursor = await runner.RunAsync(IdentityEvidenceQueries.OfferedIds, parameters).ConfigureAwait(false);
+                var rows = await cursor.ToListAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                foreach (var row in rows)
+                {
+                    var id = row["id"].As<string>();
+                    offered.Add(id);
+                    seen.TryAdd(id, seen.Count);
+                    rank[id] = rank.GetValueOrDefault(id) + 1.0;
+                }
+            }
             if (query.ContextSourceMessageIds.Count > 0)
             {
                 var cursor = await runner.RunAsync(IdentityEvidenceQueries.ContextRootedIds, parameters).ConfigureAwait(false);
@@ -220,28 +247,35 @@ internal sealed class Neo4jIdentityEvidenceRepository : IIdentityEvidenceReposit
                 {
                     var id = rows[i]["id"].As<string>();
                     rooted.Add(id);
+                    seen.TryAdd(id, seen.Count);
                     rank[id] = rank.GetValueOrDefault(id) + 1.0 / (60 + i + 1);
                 }
             }
-            foreach (var route in new[] { (query.UseFuzzyCandidates, IdentityEvidenceQueries.LexicalIds, false),
-                (embedding is not null, IdentityEvidenceQueries.VectorIds, true) })
+            foreach (var route in new[] { (query.UseFuzzyCandidates, IdentityEvidenceQueries.LexicalIds(owned, shared), false),
+                (embedding is not null, IdentityEvidenceQueries.VectorIds(owned, shared, _options.Value.ExactVectorScores), true) })
             {
                 if (!route.Item1) continue;
                 var cursor = await runner.RunAsync(route.Item2, parameters).ConfigureAwait(false);
-                var rows = await cursor.ToListAsync().ConfigureAwait(false);
+                var record = (await cursor.ToListAsync().ConfigureAwait(false)).Single();
                 cancellationToken.ThrowIfCancellationRequested();
+                var rows = RouteHits(record, query.Limit);
                 for (var i = 0; i < rows.Count; i++)
                 {
-                    var id = rows[i]["id"].As<string>();
+                    var (id, score) = rows[i];
+                    seen.TryAdd(id, seen.Count);
                     rank[id] = rank.GetValueOrDefault(id) + 1.0 / (60 + i + 1);
-                    if (route.Item3) cosine[id] = Math.Clamp(2 * rows[i]["score"].As<double>() - 1, -1, 1);
+                    if (route.Item3) cosine[id] = Math.Clamp(2 * score - 1, -1, 1);
                 }
             }
-            var ids = rank.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal)
+            // R9-DETERMINISTIC-ORDER: equal ranks (a lexical hit and a vector hit at one position) fall to the order the
+            // reads first found them (offered, context-rooted, then each route), not to the entity's id, which a run makes up.
+            var ids = rank.OrderByDescending(pair => pair.Value).ThenBy(pair => seen[pair.Key])
                 .Take(query.Limit).Select(pair => pair.Key).ToArray();
             var candidates = await Hydrate(runner, query, ids, cosine, cancellationToken).ConfigureAwait(false);
             return new IdentityCandidateSet { Candidates = [.. candidates.Select(candidate => rooted.Contains(candidate.Entity.EntityId)
-                ? candidate with { Signals = candidate.Signals with { ContextRooted = true } } : candidate)] };
+                ? candidate with { Signals = candidate.Signals with { ContextRooted = true } } : candidate)
+                .Select(candidate => offered.Contains(candidate.Entity.EntityId)
+                    ? candidate with { Signals = candidate.Signals with { WriterOffered = true } } : candidate)] };
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -262,11 +296,18 @@ internal sealed class Neo4jIdentityEvidenceRepository : IIdentityEvidenceReposit
             var namespaces = bounded.Where(item => item["assertion_kind"].As<string>() == "namespace" &&
                 item["surface"].As<string>() == entity.Name).Select(item => item["namespace"].As<string>()).Distinct(StringComparer.Ordinal).ToArray();
             var known = row["known"].As<List<Dictionary<string, object>>>()
-                .Select(fact => ((string?)fact["subject"].As<string>(), (string?)fact["predicate"].As<string>(), (string?)fact["object"].As<string>()));
+                .Select(fact => ((string?)fact["subject"].As<string>(), (string?)fact["predicate"].As<string>(), (string?)fact["object"].As<string>()))
+                .ToList();
             var texts = row["texts"].As<List<string>>();
+            var boundSources = row["boundSources"].As<List<string>>();
             return new IdentityCandidate
             {
-                Entity = entity, KnownAs = AgentMemory.Core.Resolution.IdentityRelationCue.FromFactsAndSources(entity, known, texts), EvidenceComplete = evidence.Count <= MaxEvidence && kinds.Select(item => item["subject_kind"].As<string>()).Distinct().Count() <= 1,
+                Entity = entity, KnownAs = AgentMemory.Core.Resolution.IdentityRelationCue.FromFactsAndSources(entity, known, texts),
+                // LINK-PROFILE: the same facts and source messages, as they are, for the gated candidates' reader.
+                KnownFacts = known.Select(fact => string.Join(" | ", new[] { fact.Item1, fact.Item2, fact.Item3 }.Where(part => !string.IsNullOrWhiteSpace(part))))
+                    .Where(text => text.Length > 0).ToArray(),
+                SourceTexts = texts,
+                BoundSourceIds = boundSources, EvidenceComplete = evidence.Count <= MaxEvidence && kinds.Select(item => item["subject_kind"].As<string>()).Distinct().Count() <= 1,
                 EvidenceVersion = row["version"].As<long>(),
                 NameNamespace = namespaces.Contains(query.NameNamespace, StringComparer.Ordinal) ? query.NameNamespace : null,
                 VerifiedKind = kinds.Length == 0 ? null : new VerifiedIdentityKind
@@ -307,6 +348,33 @@ internal sealed class Neo4jIdentityEvidenceRepository : IIdentityEvidenceReposit
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsEnabled) throw new InvalidOperationException("Enable and migrate the identity-evidence schema extension before using identity evidence.");
     }
+
+    /// <summary>
+    /// ER-OWNER-CROWDING: a route's candidates, best first. The scope's own scan (non-empty only when the store's index came
+    /// back full and short of visible hits) leads, and the index's visible hits it missed follow, up to the limit.
+    /// </summary>
+    internal static IReadOnlyList<(string Id, double Score)> RouteHits(IRecord record, int limit)
+    {
+        static List<(string, double)> Read(object value) =>
+            [.. value.As<List<Dictionary<string, object>>>().Select(hit => (hit["id"].As<string>(), hit["score"].As<double>()))];
+        var pooled = Read(record["pooled"]);
+        var scanned = Read(record["scanned"]);
+        if (scanned.Count == 0) return pooled;
+        var seen = scanned.Select(hit => hit.Item1).ToHashSet(StringComparer.Ordinal);
+        return [.. scanned.Concat(pooled.Where(hit => !seen.Contains(hit.Item1))).Take(limit)];
+    }
+
+    /// <summary>
+    /// The name's words as the fulltext index splits them (runs of letters, marks and digits, lowercased: Lucene's standard
+    /// tokenizer, which keeps an inner apostrophe that this splits on), each as a whole-word, case-insensitive Java pattern
+    /// over a whole property, for the scope's own scan. At most sixteen words.
+    /// </summary>
+    internal static string[] NamePatterns(string name) =>
+        [.. WordPattern().Matches(name).Select(match => match.Value.ToLowerInvariant()).Distinct(StringComparer.Ordinal).Take(16)
+            .Select(word => @"(?isu).*(?<![\p{L}\p{M}\p{N}])\Q" + word + @"\E(?![\p{L}\p{M}\p{N}]).*")];
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"[\p{L}\p{M}\p{N}]+")]
+    private static partial System.Text.RegularExpressions.Regex WordPattern();
 
     private static Dictionary<string, object?> Parameters(IdentityCandidateQuery query) => new()
     {

@@ -123,4 +123,69 @@ public sealed class PersonMentionsTests
     [Fact]
     public void A_one_letter_surface_names_nobody() =>
         PersonMentions.Named("I owe J a call.", [P("j", "J")]).Should().BeEmpty();
+
+    // PEOPLE-READ-FEWER: the candidates are who the question names before anyone's confirmation is known, so only they need
+    // the confirmation read.
+
+    [Fact]
+    public void Candidates_are_the_people_who_alone_hold_a_name_it_says_in_its_order_confirmed_or_not()
+    {
+        var people = new PersonMentions.Person[] { P("v", "Valentina"), new("pending", ["AK"], Confirmed: false), P("cousin", "Alex Kim"), P("colleague", "Alex Kim") };
+        PersonMentions.Candidates("Ping AK, then Valentina, about Alex Kim.", people).Should().Equal("pending", "v");
+        PersonMentions.Named("Ping AK, then Valentina, about Alex Kim.", people).Should().Equal("v");
+    }
+
+    [Fact]
+    public void Named_is_the_first_three_confirmed_candidates()
+    {
+        var people = new PersonMentions.Person[]
+        {
+            P("c", "Carolina"), P("m", "Martín"), new("v", ["Valentina"], Confirmed: false), P("t", "Tomás"), P("d", "Diego"),
+        };
+        const string question = "Diego, Valentina, Tomás, Martín and Carolina";
+        PersonMentions.Candidates(question, people).Should().Equal("d", "v", "t", "m", "c");
+        PersonMentions.Named(question, people).Should().Equal("d", "t", "m");
+    }
+
+    [Fact]
+    public void Candidates_are_bounded()
+    {
+        var people = Enumerable.Range(0, 40).Select(i => P($"p{i:D2}", $"Name{i:D2}")).ToArray();
+        var question = string.Join(", ", people.Select(person => person.Surfaces[0]));
+        PersonMentions.Candidates(question, people).Should().HaveCount(PersonMentions.MaxCandidates)
+            .And.Equal(people.Take(PersonMentions.MaxCandidates).Select(person => person.Id));
+    }
+
+    // R9-QUESTION-RESOLVE: the names today's rule names nobody by.
+    [Fact]
+    public void A_name_two_people_hold_is_contested_and_still_names_neither()
+    {
+        var people = new[] { P("ruiz", "Ana Ruiz", "Ana"), P("gomez", "Ana Gómez", "Ana") };
+
+        PersonMentions.Named("Where does my sister Ana live?", people).Should().BeEmpty();
+        var contested = PersonMentions.Contested("Where does my sister Ana live?", people);
+
+        contested.Should().ContainSingle();
+        (contested[0].Name, contested[0].Title).Should().Be(("ana", (string?)null));
+        contested[0].HolderIds.Should().Equal("gomez", "ruiz");
+    }
+
+    [Fact]
+    public void A_role_title_before_a_name_makes_it_contested_with_that_title()
+    {
+        PersonMentions.Named("What does Auntie Ana cook?", [P("ana", "Ana")]).Should().BeEmpty("a capitalised word before a name may be a longer name");
+        PersonMentions.Contested("What does Auntie Ana cook?", [P("ana", "Ana")]).Should().ContainSingle().Which.Title.Should().Be("auntie");
+        PersonMentions.Contested("What does my auntie Ana cook?", [P("ana", "Ana")]).Should().BeEmpty("today's rule already names her");
+        PersonMentions.Contested("What does Father Tomás say?", [P("t", "Tomás")]).Should().ContainSingle().Which.Title.Should().Be("father");
+    }
+
+    [Fact]
+    public void A_name_inside_a_longer_name_the_question_says_is_not_contested() =>
+        PersonMentions.Contested("What does Ana García do?", [P("g", "Ana García"), P("r", "Ana Ruiz", "Ana"), P("x", "Ana")])
+            .Should().BeEmpty();
+
+    [Fact]
+    public void Many_holders_are_listed_for_the_resolver_to_refuse() =>
+        PersonMentions.Contested("Did Ana call?", [.. Enumerable.Range(0, 5).Select(i => P($"a{i}", "Ana"))])
+            .Should().ContainSingle().Which.HolderIds.Should().HaveCount(5);
 }

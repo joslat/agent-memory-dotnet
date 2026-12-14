@@ -75,6 +75,7 @@ internal sealed class ConflictProjectionFeature : IProjectionFeature
                 " / ",
                 distinct
                     .OrderByDescending(fact => fact.Confidence)
+                    .ThenBy(fact => fact.Object, StringComparer.OrdinalIgnoreCase) // R9-DETERMINISTIC-ORDER: not by a made-up id
                     .ThenBy(fact => fact.FactId, StringComparer.Ordinal)
                     .Select(Describe));
 

@@ -87,7 +87,9 @@ internal sealed class ChatIdentityAdjudicator : IIdentityAdjudicator, IAsyncDisp
         linked.Token.ThrowIfCancellationRequested();
         var response = await _client.GetResponseAsync(
             [new ChatMessage(ChatRole.System, request.SystemInstructions), new ChatMessage(ChatRole.User, request.DataJson)],
-            new ChatOptions { MaxOutputTokens = request.MaxOutputTokens, Temperature = 0, ResponseFormat = DecisionResponseFormat },
+            new ChatOptions { MaxOutputTokens = request.MaxOutputTokens, Temperature = 0,
+                // LINK-SLICE: a verdict is plain JSON, as it was measured (a strict schema is not kept by every model).
+                ResponseFormat = request.VerdictReply ? ChatResponseFormat.Json : DecisionResponseFormat },
             linked.Token).ConfigureAwait(false);
         linked.Token.ThrowIfCancellationRequested();
         return response.Text;

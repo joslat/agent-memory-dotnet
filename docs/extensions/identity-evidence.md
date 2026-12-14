@@ -269,13 +269,14 @@ details. See [current evidence and limits](../evidence-based-identity-implementa
 People are the entities typed `PERSON`, `Person` or `person` (the spellings the people read seeks through its index).
 `RecallOptions.PersonDetails` (off unless `true`: a person named only inside facts gets no identity decision of
 their own yet, so a namesake can hide there; see People named only in facts) adds the facts about a confirmed person the
-question names. Recall first reads every spelling people are known by (names, aliases and the names bound facts used,
-found from the owner's people and never by reading every binding in the store), distinct and at most 10,000, with no
-per-person grouping or decision checks; when none of them is in the question, it
-reads nothing more. A full page goes on to the full read, so this step skips work, never a person. Otherwise every live
-PERSON entity of the owner is read with the names it is known by (its name, its aliases and
-the names facts bound to it used, up to 32 per person, spellings that differ only in case counted once), at most 1,000
-people, each scope read through its owner index; one is confirmed when facts are bound to it through a decided identity.
+question names, in two reads at most (PEOPLE-READ-FEWER). The first reads every live PERSON entity of the owner with
+the names it is known by (its name, its aliases and the names facts bound to it used, found from the owner's people and
+never by reading every binding in the store; up to 32 per person, spellings that differ only in case counted once), at
+most 1,000 people, each scope read through its owner index, with no decision checks. The people are counted to the
+bound first: an owner with 1,000 people or more names nobody, so that read returns nobody and recall reads nothing
+more. When the question could name nobody, recall reads nothing more either. Otherwise the candidates (each person who
+alone holds a name the question says, in its order, at most 16) go to the second read, which decides who of them is
+confirmed (facts are bound to it through a decided identity) and reads the facts of the first 3 confirmed.
 A person with more names than that may carry any name, so recall then names nobody. A name inside a longer name the
 question says ("Ana" in "Ana García") is part of that name; a known name joined by a space (or an apostrophe or hyphen)
 to another capitalised word that is not a title ("Ana Torres" when only Ana is known) is part of a longer name the store
@@ -288,8 +289,8 @@ A name appears in the question as whole words, case and accents aside; a name tw
 one-letter name or a pronoun names nobody, and at most 3 people are taken in the order the question names them. Only a
 confirmed person is expanded, but every person's name counts: an open proposal's observation (a decision that still has
 `POSSIBLE_SAME_AS` candidates), a person with no bound facts and a person written outside identity all make a namesake
-ambiguous. The observation of a decision confirmed as another person is that person, not a second one. When the read
-comes back full (1,000 people), a namesake may lie past the bound, so nobody is expanded. Expanded people's live facts
+ambiguous. The observation of a decision confirmed as another person is that person, not a second one. With 1,000
+people or more a namesake may lie past the bound, so nobody is expanded. Expanded people's live facts
 come through decision-owned fact bindings, newest first and taken in turn from each person, at most
 `MaxPersonDetailFacts` (8; 0..64), excluding facts already in the context. Recall then hands over to current values
 again, every time, with the dated sections' facts as competitors, so a value a begun plan replaced does not come back
@@ -478,3 +479,42 @@ Enable this option alongside the existing identity writer configuration and `Rec
 It is explicitly enabled in the synthetic `graph-identity-writer` arm and is not a new global
 Recommended default. Unit controls for the unchanged default prompt and event-shaped writer output
 pass in the current .NET8/9/10 matrix. The real physical-event hop passes; a remote identity remains Pending, so automatic expansion is not guaranteed.
+
+### Version 6: unresolved-mention records (R9-RECORD, opt-in)
+
+`LlmExtractionOptions.MemoryWriterUnresolvedMentions` (default false; event-identity mode, identity on, owned writes)
+keeps a record of each mention no kept identity path confirms: an implied reference identity refused, or a name of the
+last message the writer listed (its capitalised runs and the shown stored names it says whole) that no decision of the
+turn covers. The extension declares the label `UnresolvedMention` and the link `HAS_UNRESOLVED_MENTION`
+(`(:Fact)-[:HAS_UNRESOLVED_MENTION]->(:UnresolvedMention)`, from each fact of the same turn whose subject or object is the
+said words). Record properties: `id` (`unresolved-mention-` and the SHA-256 of the owner, the message and the canonical
+words, so a retried turn writes the same node), `owner_id`, `owner_scope`, `said` (at most 120 characters),
+`said_canonical`, `said_type`, `quote_start`, `quote_end`, `said_at`, `created_at`, `identity_source_ids` (the message),
+`identity_candidate_ids` (at most five live entities of the owner the words fit, best first), `identity_pointer_id` (the
+entity a refused reference pointed at), `origin` (`refused`, `scan` or `listed`) and `refusal_code`. A record is no
+entity: it has no name, vector or decision, name lookups and candidate reads never see it, and it never creates or
+changes an entity, a decision, a binding or an alias. No model is called.
+
+Migration `0006_unresolved_mentions.cypher` owns the `unresolved_mention_id` unique constraint and the
+`unresolved_mention_owner` index on `(owner_scope, said_canonical)`; it backfills nothing. The fitting read is
+`EntityQueries.FindFitting` (the pointer, the exact name, an alias or seen name, a shared name word, a person's name the
+words start), ordered by tier and then content, the id deciding only between entities of identical content. Records go
+with the owner's export and import (each gets a new id; a candidate or pointer that is neither imported nor shared here is
+left off), are removed by the owner erase (they carry `owner_id`) and by deleting the message they were said in, and their
+names are reserved from module declarations. Parity delta: NET-only label `UnresolvedMention`, NET-only relationship
+`HAS_UNRESOLVED_MENTION`, superset properties `said`, `said_canonical`, `said_type`, `quote_start`, `quote_end`,
+`said_at`, `identity_candidate_ids`, `identity_pointer_id`, `origin`, `refusal_code`.
+
+### Name filings (AREAS-P1-FILE, opt-in, no migration)
+
+`IdentityResolutionOptions.FileFactsByNameWord` (default false) files each fact of a turn under the turn's identity
+decision whose name it says: a word of three letters or more of the decision's name, without a possessive's owner or the
+place it is in, that the fact holds and no other identity decided in the turn holds. The extension declares the property
+`identity_name_filings` on `Fact`: the ids of the decisions the fact is filed under, each once, written in the turn's
+identity transaction after its bindings and only on the owner's facts. Filings are kept apart from the bindings: no
+decision, binding, entity, alias or relationship changes, and nothing recall, the writer or the reader reads returns them.
+A filing names a decision, so the identity is whatever that decision resolves to after reviews. It needs no index, so no
+migration and no version change. It is removed with its fact and left pointing at nothing when its decision is erased
+(readers skip it). The owner export does not carry it yet: export and import rebuild facts from their records, so an
+imported copy starts without filings. Parity delta: superset property
+`identity_name_filings`.

@@ -34,7 +34,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     public Task DisposeAsync() => Task.CompletedTask;
 
     private ServiceProvider Host(bool enabled = true, bool extension = true, IIdentityContextProvider? hostContext = null, EntityIdentityPolicy? identityPolicy = null, IIdentityAdjudicator? adjudicator = null,
-        bool conversationalPolicies = false)
+        bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -42,11 +42,20 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         embeddings.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new float[] { 1, 0, 0, 0 });
         services.AddSingleton(embeddings);
         services.AddAgentMemoryCore(_ => { });
-        services.Configure<MemoryOptions>(options => options.WorkingMemory.Enabled = false);
-        services.Configure<ExtractionOptions>(options => { options.CanonicalFactSubjects = true; options.LinkFactsToEntities = true; options.DeduplicateWithinExtraction = true; });
+        services.Configure<MemoryOptions>(options =>
+        {
+            options.WorkingMemory.Enabled = false;
+            // Core builds the extraction stage's options from MemoryOptions.Extraction (RVW-TEST-IDENTITY-HOST-OPTIONS: these three
+            // were set on a separate Configure<ExtractionOptions>, which nothing reads, so the class ran with all of them off).
+            options.Extraction.CanonicalFactSubjects = true;
+            options.Extraction.LinkFactsToEntities = true;
+            options.Extraction.DeduplicateWithinExtraction = true;
+            if (!extractedItemCaps) options.Extraction.ItemValidation.MaxFactObjectLength = 0;
+        });
         services.Configure<IdentityResolutionOptions>(options =>
         { options.Enabled = enabled; options.MaxAdjudicationsPerIngestion = adjudicator is null ? 0 : 2; if (identityPolicy is not null) options.Policies["EVENT"] = identityPolicy;
-          if (conversationalPolicies) options.ApplyConversationalPolicies(); });
+          if (conversationalPolicies) options.ApplyConversationalPolicies();
+          options.OfferRefusedWriterReferences = offerRefusedReferences; });
         if (hostContext is not null) services.AddSingleton(hostContext);
         if (adjudicator is not null) services.AddSingleton(adjudicator);
         services.AddNeo4jAgentMemory(options =>
@@ -70,6 +79,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     { var cursor = await runner.RunAsync("MATCH " + pattern + " RETURN count(*) AS n"); return ValueExtensions.As<long>((await cursor.SingleAsync())["n"]); });
     private static Task<Entity> Seed(IServiceProvider services, string name, string type = "EVENT") => services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
     { EntityId = "existing", Name = name, Type = type, OwnerId = "pablito", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch });
+
+    // RVW-TEST-IDENTITY-HOST-OPTIONS: the host meant these three on, but set them on a Configure<ExtractionOptions> that nothing
+    // reads (Core builds the stage's options from MemoryOptions.Extraction), so the class ran with all of them off.
+    [Fact]
+    public void The_host_s_extraction_options_reach_the_extraction_stage()
+    {
+        using var host = Host();
+        var options = host.GetRequiredService<IOptions<ExtractionOptions>>().Value;
+        options.CanonicalFactSubjects.Should().BeTrue();
+        options.LinkFactsToEntities.Should().BeTrue();
+        options.DeduplicateWithinExtraction.Should().BeTrue();
+    }
 
     [Fact]
     public async Task Similarity_preserves_original_fact_and_existing_identity_and_stores_pending_support()
@@ -125,7 +146,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [Fact]
     public async Task Failed_later_fact_rolls_back_original_observation_decision_and_earlier_fact()
     {
-        using var host = Host(); using var scope = host.CreateScope();
+        // The oversized object makes the later fact fail in persistence; TT-05's length cap would skip it before, so it is off here.
+        using var host = Host(extractedItemCaps: false); using var scope = host.CreateScope();
         var input = Input();
         var action = () => Ingest(scope.ServiceProvider, input with { Facts = [input.Facts[0], input.Facts[0] with { Object = new string('x', 40000) }] });
         var failure = await action.Should().ThrowAsync<MemoryIngestionException>();
@@ -481,6 +503,51 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await facts.GetPersonDetailsAsync([valentina.EntityId], [], 8, Scope)).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task The_names_page_and_the_named_read_agree_with_the_identities_and_details_reads()
+    {
+        // PEOPLE-READ-FEWER: recall's two reads give the people, names, named people and facts the three earlier reads gave.
+        using var host = Host(); using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        await Seed(services, "Tomás Pérez", "PERSON");
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Valentina", Type = "PERSON", Confidence = 1 }, new() { Name = "Tomás Pérez", Type = "PERSON", Confidence = 1 }],
+            Facts = [
+                new() { Subject = "Valentina", Predicate = "will monitor", Object = "the invoice queue remotely", Confidence = 1 },
+                new() { Subject = "Valentina", Predicate = "will prepare", Object = "a video tutorial for the clerks", Confidence = 1 },
+                new() { Subject = "Tomás Pérez", Predicate = "runs", Object = "the regression suite", Confidence = 1 }]
+        });
+        var facts = services.GetRequiredService<IFactRepository>();
+        var people = await facts.GetPersonIdentitiesAsync(1000, Scope);
+        people.Should().HaveCount(3, "precondition: Valentina, the open proposal and the person it may be");
+
+        var page = await facts.GetPersonNamesPageAsync(1000, Scope);
+        page.BoundReached.Should().BeFalse();
+        page.People.Select(p => (p.EntityId, string.Join("|", p.Surfaces), p.Complete))
+            .Should().Equal(people.Select(p => (p.EntityId, string.Join("|", p.Surfaces), p.Complete)), "the same people and names, without the confirmation");
+        var valentina = people.Single(p => p.Confirmed).EntityId;
+        var proposal = people.Single(p => !p.Confirmed && p.EntityId != "existing").EntityId;
+
+        // The open proposal and the person it may be are candidates the named read passes over.
+        var named = await facts.GetNamedPersonDetailsAsync([proposal, "existing", valentina], [], 8, Scope);
+        named.NamedIds.Should().Equal(valentina);
+        named.Facts.Select(f => f.FactId).Should().Equal((await facts.GetPersonDetailsAsync([valentina], [], 8, Scope)).Select(f => f.FactId));
+        named.Facts.Should().HaveCount(2).And.OnlyContain(f => f.Embedding == null, "traversal does not fabricate vector evidence");
+        var nobody = await facts.GetNamedPersonDetailsAsync([proposal], [], 8, Scope);
+        (nobody.NamedIds.Count, nobody.Facts.Count).Should().Be((0, 0), "nobody confirmed: one row, nobody named");
+        (await facts.GetNamedPersonDetailsAsync([valentina], [named.Facts[0].FactId], 8, Scope)).Facts
+            .Should().ContainSingle().Which.FactId.Should().Be(named.Facts[1].FactId);
+        (await facts.GetNamedPersonDetailsAsync([valentina], [], 1, Scope)).Facts.Should().ContainSingle();
+
+        var other = MemoryScope.For("other-owner", false);
+        (await facts.GetPersonNamesPageAsync(1000, other)).People.Should().BeEmpty();
+        (await facts.GetNamedPersonDetailsAsync([valentina], [], 8, other)).NamedIds.Should().BeEmpty();
+        // With the bound reached nobody is listed: three people against a bound of three, then of four.
+        var full = await facts.GetPersonNamesPageAsync(3, Scope);
+        (full.BoundReached, full.People.Count).Should().Be((true, 0));
+        (await facts.GetPersonNamesPageAsync(4, Scope)).People.Should().HaveCount(3);
+    }
+
     /// <summary>
     /// IDENTITY-CONFIRMED-ALIAS (the fourth paid check, statement 53 in 4 of 4 runs): the writer referred "Vale" to the
     /// stored designer, identity confirmed it, and the short form stayed on the decision's observation only, which is not
@@ -558,6 +625,42 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
 
         (await facts.GetPersonIdentitiesAsync(1000, Scope)).Where(p => p.Surfaces.Contains("Alex Kim"))
             .Should().ContainSingle("a confirmed proposal's observation is the person it was confirmed as").Which.EntityId.Should().Be(cousin.EntityId);
+    }
+
+    [Fact]
+    public async Task A_review_that_would_hide_an_observation_later_mentions_were_confirmed_into_is_refused_and_names_them()
+    {
+        // RVW-REVIEW-STRANDS: the first "Acme go live" stays an open proposal, so its observation is stored as an entity
+        // of its own; the next mention is confirmed into that observation. Confirming the first into another entity
+        // hides the observation from every identity lookup, and the later mention's facts would go with it, silently.
+        // Until such a review can move them, it is refused and names the decisions confirmed into the observation.
+        string? observationId = null;
+        var model = Substitute.For<IIdentityAdjudicator>();
+        model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            return observationId is not null
+                ? "{\"decision\":\"same\",\"candidateId\":\"" + observationId + "\",\"evidence\":[{\"sourceId\":\"source-2\",\"quote\":\"Acme go live\"}]}"
+                : "{\"decision\":\"uncertain\"}";
+        });
+        using var host = Host(identityPolicy: new() { AllowContextualConfirmation = true }, adjudicator: model);
+        using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        await Seed(services, "Acme go-live");
+        await Ingest(services, Input());
+        var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
+        var first = await StoredDecision();
+        first.Status.Should().Be(IdentityDecisionKind.Pending, "precondition: the first mention is an open proposal");
+        observationId = first.Observation.EntityId;
+        await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync("MATCH (c:Conversation {id:'conversation'}) CREATE (m:Message {id:'source-2', conversation_id:'conversation', content:'The Acme go live is on December 12, 2026', session_id:'scenario'}), (c)-[:HAS_MESSAGE]->(m)"); });
+        await Ingest(services, Input(), messageId: "source-2");
+        (await Count($"(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {{id:'{observationId}'}})")).Should().BeGreaterThan(1,
+            "precondition: the later mention was confirmed into the first mention's observation");
+
+        var review = () => decisions.ReviewAsync(new() { DecisionId = first.DecisionId, OperationId = "confirm-acme", ExpectedVersion = first.Version,
+            Action = IdentityReviewAction.Confirm, CandidateEntityId = "existing", Actor = "fixture:owner", Reason = "the same go-live" }, "pablito");
+
+        (await review.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("confirmed into");
+        (await decisions.GetAsync(first.DecisionId, "pablito"))!.Status.Should().Be(IdentityDecisionKind.Pending, "nothing of the refused review is applied");
+        (await Count($"(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {{id:'{observationId}'}})")).Should().BeGreaterThan(1);
     }
 
     [Fact]
@@ -2054,6 +2157,69 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Count("(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {id:'existing'})")).Should().Be(allow ? 1 : 0);
     }
 
+    /// <summary>
+    /// ER-REFUSE-TO-ASK, end to end on Neo4j: a writer's reference the contract turned away for its name offers the stored
+    /// entity, which no name or vector lookup finds, to the adjudicator; its quoted "same" confirms it and the decision
+    /// write's revalidation keeps the confirmation. With the option off the same mention is a new identity and nothing is asked.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_reference_turned_away_for_its_name_is_offered_to_the_adjudicator_only_with_the_option_on(bool offer)
+    {
+        var calls = 0;
+        var model = Substitute.For<IIdentityAdjudicator>();
+        model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            calls++;
+            return "{\"decision\":\"same\",\"candidateId\":\"existing\",\"evidence\":[{\"sourceId\":\"source\",\"quote\":\"Acme go live\"}]}";
+        });
+        using var host = Host(identityPolicy: new() { AllowContextualConfirmation = true }, adjudicator: model, offerRefusedReferences: offer);
+        using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        await Seed(services, "Billing launch");
+        var input = Input();
+        await Ingest(services, input with { Entities = [input.Entities[0] with
+            { Reference = new() { EntityId = "existing", Quote = "Acme go live", Offered = true } }] });
+
+        var decision = await StoredDecision();
+        decision.Status.Should().Be(offer ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.New);
+        decision.ConfirmedEntityId.Should().Be(offer ? "existing" : null);
+        calls.Should().Be(offer ? 1 : 0);
+        if (offer) decision.Diagnostics.Should().Contain(["writer_offered_candidate", "writer_reference_offered", "contextual_confirmed"]);
+        else decision.Diagnostics.Should().NotContain(diagnostic => diagnostic.StartsWith("writer_", StringComparison.Ordinal));
+        (await Count("(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {id:'existing'})")).Should().Be(offer ? 1 : 0);
+    }
+
+    /// <summary>
+    /// ER-JOIN-EXACT, end to end on Neo4j: a mention whose type's policy sets the rule (an event here, set on the policy by
+    /// the host; the option sets it for things only) and whose only candidate has its exact name and type joins it with no
+    /// model call, and the decision write's revalidation, which re-runs the policy, keeps the join. Without the rule the same
+    /// mention stays a proposal for review. A second stored event of the same name stops it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task A_mention_whose_only_candidate_has_its_exact_name_joins_it_only_with_the_rule_on(bool join, bool namesake)
+    {
+        using var host = Host(identityPolicy: new() { JoinSoleExactNameCandidate = join });
+        using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        await Seed(services, "Acme go live");
+        if (namesake)
+            await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+            { EntityId = "namesake", Name = "Acme go live", Type = "EVENT", OwnerId = "pablito", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch });
+        await Ingest(services, Input());
+
+        var decision = await StoredDecision();
+        var joined = join && !namesake;
+        decision.Status.Should().Be(joined ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
+        decision.ConfirmedEntityId.Should().Be(joined ? "existing" : null);
+        decision.ContextualEvidence.Should().BeNull();
+        if (joined) decision.Diagnostics.Should().Contain("exact_name_sole_candidate").And.NotContain("identity_revalidated_without_confirmation");
+        else decision.Diagnostics.Should().NotContain("exact_name_sole_candidate");
+        (await Count("(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {id:'existing'})")).Should().Be(joined ? 1 : 0);
+    }
+
     [Fact]
     public async Task Relationship_claims_keep_their_original_record_and_decision_owned_endpoint_support()
     {
@@ -2144,6 +2310,87 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             live.Should().BeEmpty("without a mention of Tomás in this turn the connections stay unresolved claims");
         (await Count("(:IdentityRelationshipObservation)")).Should().Be(2, "the claims are kept either way");
         (await facts.GetPersonIdentitiesAsync(1000, Scope)).Should().HaveCount(3, "the reference adds no second Tomás");
+    }
+
+    // ── ER-BIND-REMENTIONS: an implied reference (a fact that names a stored person by the stored name) ──
+
+    private async Task<(IServiceProvider Services, string Tomas)> TomasMetBefore(IServiceScope scope, string later)
+    {
+        var services = scope.ServiceProvider;
+        const string first = "My son Tomás starts school in September.";
+        // The turns are stored before they are read, as in the product: identity checks a reference's words against them.
+        await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
+            "MATCH (c:Conversation {id:'conversation'}) " +
+            "CREATE (a:Message {id:'turn-1', conversation_id:'conversation', content:$a, session_id:'scenario'}), (c)-[:HAS_MESSAGE]->(a) " +
+            "CREATE (b:Message {id:'turn-2', conversation_id:'conversation', content:$b, session_id:'scenario'}), (c)-[:HAS_MESSAGE]->(b)",
+            new { a = first, b = later }); });
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Tomás", Type = "PERSON", Confidence = 1 }],
+            Facts = [new() { Subject = "Tomás", Predicate = "starts school in", Object = "September", Confidence = 1 }]
+        }, messageId: "turn-1", content: first);
+        var tomas = (await services.GetRequiredService<IFactRepository>().GetPersonIdentitiesAsync(1000, Scope)).Should().ContainSingle().Subject.EntityId;
+        return (services, tomas);
+    }
+
+    private async Task<IReadOnlyList<IdentityDecision>> StoredDecisions() => await fixture.TransactionRunner.ReadAsync(async runner =>
+    {
+        var cursor = await runner.RunAsync("MATCH (d:IdentityDecision {owner_id:$owner}) RETURN d.identity_record_json AS value", new { owner = "pablito" });
+        return (IReadOnlyList<IdentityDecision>)(await cursor.ToListAsync()).Select(row => JsonSerializer.Deserialize<IdentityDecision>(ValueExtensions.As<string>(row["value"]))!).ToList();
+    });
+
+    /// <summary>
+    /// ER-BIND-REMENTIONS: on the sealed v4, 116 to 129 of the key's 217 mentions were facts naming a stored person as text,
+    /// bound to nobody, because the writer is told a stored entity needs no new mention. The writer now gives such a fact's
+    /// end an implied reference (LlmMemoryWriter.FactEnds); identity checks it like the writer's own, and a confirmed one
+    /// binds the turn's fact to the person met before.
+    /// </summary>
+    [Fact]
+    public async Task An_implied_reference_its_checks_confirm_binds_the_turns_fact_to_the_person_met_before()
+    {
+        using var host = Host(conversationalPolicies: true); using var scope = host.CreateScope();
+        const string later = "Tomás scored his first goal on Saturday.";
+        var (services, tomas) = await TomasMetBefore(scope, later);
+
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Tomás", Type = "PERSON", Confidence = 1, Reference = new() { EntityId = tomas, Quote = "Tomás", Implied = true } }],
+            Facts = [new() { Subject = "Tomás", Predicate = "scored", Object = "his first goal on Saturday", Confidence = 1 }]
+        }, messageId: "turn-2", content: later);
+
+        (await Count($"(:Fact {{object:'his first goal on Saturday'}})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {{id:'{tomas}'}})"))
+            .Should().Be(1, "the fact said of Tomás again is bound to the Tomás met before");
+        var implied = (await StoredDecisions()).Should().ContainSingle(d => d.Diagnostics.Contains("writer_reference_implied")).Which;
+        implied.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        implied.ConfirmedEntityId.Should().Be(tomas);
+        (await services.GetRequiredService<IFactRepository>().GetPersonIdentitiesAsync(1000, Scope)).Should().ContainSingle("the reference adds no second Tomás");
+    }
+
+    /// <summary>
+    /// ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is not kept as a mention
+    /// of its own: no decision, no proposal for review and no adjudicator call. The fact stays as it was before.
+    /// </summary>
+    [Fact]
+    public async Task An_implied_reference_its_checks_refuse_leaves_no_decision_no_proposal_and_no_adjudication()
+    {
+        var model = Substitute.For<IIdentityAdjudicator>();
+        model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns("{\"decision\":\"uncertain\"}");
+        using var host = Host(conversationalPolicies: true, adjudicator: model); using var scope = host.CreateScope();
+        const string later = "Tomás scored his first goal on Saturday.";
+        var (services, tomas) = await TomasMetBefore(scope, later);
+        model.ClearReceivedCalls();
+
+        // The quote is not in the turn: the reference check refuses it ("writer_reference_unsupported_quote").
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Tomás", Type = "PERSON", Confidence = 1, Reference = new() { EntityId = tomas, Quote = "Tomasito", Implied = true } }],
+            Facts = [new() { Subject = "Tomás", Predicate = "scored", Object = "his first goal on Saturday", Confidence = 1 }]
+        }, messageId: "turn-2", content: later);
+
+        (await StoredDecisions()).Should().ContainSingle("only the first turn's decision: the refused implied mention is dropped");
+        (await Count("(:Fact {object:'his first goal on Saturday'})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)")).Should().Be(0);
+        await model.DidNotReceiveWithAnyArgs().GetDecisionAsync(default!, default);
+        (await services.GetRequiredService<IFactRepository>().GetPersonIdentitiesAsync(1000, Scope)).Should().ContainSingle();
     }
 
     // ── P231-A part 2 (17-P231A-KEPT-NAMES-RIPPLES.md): other paths and identity data ──
@@ -2482,6 +2729,58 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         with.Should().Contain(kept).And.NotContain(leak1).And.NotContain(leak2);
     }
 
+    /// <summary>
+    /// RECALL-LINE-JUDGE's stand-in reader: it lists a line as another one only when the sentence it was said in is about
+    /// the sister's cat, so it can only be right if the stored source sentences reach it. Identity's own questions get no
+    /// answer (left undecided, as a failed call is).
+    /// </summary>
+    private sealed class CatLineReader : IIdentityAdjudicator
+    {
+        public List<string> Shown { get; } = [];
+
+        public Task<string?> GetDecisionAsync(IdentityAdjudicationRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request.SystemInstructions != AgentMemory.Core.Resolution.NamesakeLineJudge.Instructions)
+                return Task.FromResult<string?>(null);
+            using var data = JsonDocument.Parse(request.DataJson);
+            var different = new List<int>();
+            foreach (var line in data.RootElement.GetProperty("lines").EnumerateArray())
+            {
+                var said = line.TryGetProperty("said", out var s) ? s.GetString() ?? "" : "";
+                Shown.Add($"{line.GetProperty("line").GetString()} | {said}");
+                if (said.Contains("sister's cat", StringComparison.Ordinal)) different.Add(line.GetProperty("n").GetInt32());
+            }
+            return Task.FromResult<string?>(JsonSerializer.Serialize(new { different }));
+        }
+    }
+
+    [Fact]
+    public async Task RECALL_LINE_JUDGE_the_lines_the_reader_lists_as_a_namesakes_leave_recall_and_it_sees_their_sentences()
+    {
+        var reader = new CatLineReader();
+        using var host = Host(conversationalPolicies: true, adjudicator: reader); using var scope = host.CreateScope();
+        var services = await NamesakesStored(scope);
+        const string question = "What happened to my dog Luna's knee?";
+
+        async Task<IReadOnlyList<string>> Recalled(bool judge) =>
+            (await services.GetRequiredService<IMemoryContextAssembler>().AssembleContextAsync(new RecallRequest
+            {
+                SessionId = "recall", UserId = "pablito", Query = question, Question = question,
+                Options = RecallOptions.Default with { MaxFacts = 20, NamesakeLineJudge = judge },
+            })).RelevantFacts.Items.Select(f => f.Object).ToList();
+
+        var without = await Recalled(judge: false);
+        without.Should().Contain(["knee surgery in May", "a grey Persian", "the sofa"], "off, recall takes both Lunas' facts");
+        reader.Shown.Should().BeEmpty("off, nothing is asked");
+
+        var with = await Recalled(judge: true);
+        with.Should().Contain(["knee surgery in May", "a border collie"]).And.NotContain("a grey Persian").And.NotContain("the sofa");
+        reader.Shown.Should().Contain(line => line.EndsWith("My sister's cat is also called Luna, a grey Persian.", StringComparison.Ordinal),
+            "the reader is shown the sentence each line was said in, read from the stored messages");
+        with.Should().Contain(without.Where(o => o is not ("a grey Persian" or "the sofa")),
+            "only the lines the reader listed leave; every other recalled fact stays");
+    }
+
     [Fact]
     public async Task P231A_F1_after_a_merge_a_shared_nickname_still_names_two_people()
     {
@@ -2586,7 +2885,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var after = await PeopleReadHitsAsync(withShared);
 
         using var all = new FluentAssertions.Execution.AssertionScope();
-        foreach (var (read, (hits, costliest)) in after)
+        foreach (var (read, (hits, costliest, _)) in after)
             hits.Should().BeLessThan(before[read].Hits * 2 + 50,
                 $"the {read} read of an owner's 12 people took {before[read].Hits} database hits, and {hits} once other owners held " +
                 $"about 20,000 people (costliest steps: {costliest})");
@@ -2608,9 +2907,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             CREATE (f2)-[:HAS_IDENTITY_BINDING]->(b2), (b2)-[:DECIDED_BY]->(d2), (b2)-[:RESOLVES_TO]->(p2)
             """); });
         var large = await PeopleReadHitsAsync(withShared);
-        large["identities"].Hits.Should().BeLessThan(100 * 1000,
-            $"the identities read of a large owner reads 1,000 people, and took {large["identities"].Hits} database hits " +
-            $"(costliest steps: {large["identities"].Costliest})");
+        // FLAKY-PEOPLE-READ-PLAN: whether the read stops after its 1,000 people depends on index samples the store takes in
+        // the background (35,000 hits, or about 14 a person over every person: 280,000). Both start from each person; the
+        // regression guarded here scanned identity records per person (160 million). So: no such scan, and hits linear in
+        // the owner's people.
+        var largePeople = await Count("(p:Entity {owner_id: 'pablito'})");
+        using (new FluentAssertions.Execution.AssertionScope())
+        {
+            large["identities"].IdentityScans.Should().BeEmpty("each check starts from the person, never from a scan of identity records");
+            large["identities"].Hits.Should().BeLessThan(40 * largePeople,
+                $"the identities read of a large owner is linear in its {largePeople} people, and took {large["identities"].Hits} database hits " +
+                $"(costliest steps: {large["identities"].Costliest})");
+        }
     }
 
     /// <summary>
@@ -2655,15 +2963,72 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Count("(p:Entity {owner_id: 'pablito'})")).Should().BeGreaterThan(19_000, "precondition: one large owner");
 
         var hits = await PeopleReadHitsAsync(MemoryScope.For("pablito", true));
+        var people = await Count("(p:Entity {owner_id: 'pablito'})");
         using var all = new FluentAssertions.Execution.AssertionScope();
-        hits["identities"].Hits.Should().BeLessThan(100 * 1000,
-            $"the identities read takes 1,000 people, and took {hits["identities"].Hits} database hits " +
+        // FLAKY-PEOPLE-READ-PLAN: see the test above; no scan of identity records, and hits linear in the owner's people.
+        hits["identities"].IdentityScans.Should().BeEmpty("each check starts from the person, never from a scan of identity records");
+        hits["identities"].Hits.Should().BeLessThan(40 * people,
+            $"the identities read is linear in the owner's {people} people, and took {hits["identities"].Hits} database hits " +
             $"(costliest steps: {hits["identities"].Costliest})");
         hits["names"].Hits.Should().BeLessThan(100 * 1000,
             $"the names read takes 1,000 people, and took {hits["names"].Hits} database hits (costliest steps: {hits["names"].Costliest})");
         hits["details"].Hits.Should().BeLessThan(1000,
             $"the details read takes one person's facts, and took {hits["details"].Hits} database hits " +
             $"(costliest steps: {hits["details"].Costliest})");
+    }
+
+    // RVW-IDENTITY-SHARED-LOCK: an owner ingestion that included shared memory held the one shared scope lock to commit, so every
+    // owner's ingestion waited on every other's. The shared scope is now taken only by a step that reads or writes a shared
+    // entity: an owner whose ingestion touches none goes on while another owner's ingestion is open.
+    [Fact]
+    public async Task An_owner_ingestion_that_touches_no_shared_entity_does_not_wait_on_another_owner()
+    {
+        using var host = Host();
+        var decisions = host.GetRequiredService<IIdentityDecisionRepository>();
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holding = Task.Run(() => decisions.ExecuteScopedAsync("other-owner", true, [], async _ =>
+        { opened.TrySetResult(); await release.Task.WaitAsync(TimeSpan.FromSeconds(60)); return 0; }));
+        await opened.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        try
+        {
+            using var scope = host.CreateScope();
+            var ingesting = Task.Run(() => Ingest(scope.ServiceProvider, Input(), MemoryScope.For("pablito", true)));
+            (await Task.WhenAny(ingesting, Task.Delay(TimeSpan.FromSeconds(20)))).Should().BeSameAs(ingesting,
+                "pablito's ingestion involves no shared entity, so it does not wait for other-owner's to commit");
+            await ingesting;
+        }
+        finally { release.TrySetResult(); }
+        await holding;
+        (await Count("(:IdentityDecision {owner_id:'pablito'})")).Should().Be(1);
+    }
+
+    // The other side: a decision that involves a shared entity still runs under the shared scope, so it waits for a shared
+    // writer (an ownerless ingestion) to commit, and then sees the shared entity as it was left.
+    [Fact]
+    public async Task An_owner_ingestion_with_a_shared_candidate_still_waits_for_a_shared_writer()
+    {
+        await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
+            "CREATE (:Entity {id:'shared-acme', name:'Acme go live', type:'EVENT', owner_key:'*', confidence:1.0})"); });
+        using var host = Host();
+        var decisions = host.GetRequiredService<IIdentityDecisionRepository>();
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holding = Task.Run(() => decisions.ExecuteScopedAsync(null, true, [], async _ =>
+        { opened.TrySetResult(); await release.Task.WaitAsync(TimeSpan.FromSeconds(60)); return 0; }));
+        await opened.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Task<PersistenceResult> ingesting;
+        using var scope = host.CreateScope();
+        try
+        {
+            ingesting = Task.Run(() => Ingest(scope.ServiceProvider, Input(), MemoryScope.For("pablito", true)));
+            (await Task.WhenAny(ingesting, Task.Delay(TimeSpan.FromSeconds(3)))).Should().NotBeSameAs(ingesting,
+                "pablito's mention has a shared candidate, so its decision waits for the shared writer");
+        }
+        finally { release.TrySetResult(); }
+        await holding;
+        await ingesting.WaitAsync(TimeSpan.FromSeconds(30));
+        (await Count("(:IdentityDecision {owner_id:'pablito'})")).Should().Be(1);
     }
 
     private static UnifiedExtractionResult People(string prefix, int count) => new()
@@ -2674,7 +3039,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     };
 
     // The database hits of the three people reads, as the repository sends them (PersonDetailQueries, its parameters).
-    private async Task<Dictionary<string, (long Hits, string Costliest)>> PeopleReadHitsAsync(MemoryScope scope)
+    private async Task<Dictionary<string, (long Hits, string Costliest, IReadOnlyList<string> IdentityScans)>> PeopleReadHitsAsync(MemoryScope scope)
     {
         var owner = new Dictionary<string, object?> { ["hasOwner"] = true, ["ownerId"] = scope.OwnerId, ["includeShared"] = scope.IncludeShared };
         var person = await fixture.TransactionRunner.ReadAsync(async runner =>
@@ -2695,18 +3060,26 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         };
     }
 
-    private async Task<(long Hits, string Costliest)> HitsAsync(string query, Dictionary<string, object?> parameters)
+    private async Task<(long Hits, string Costliest, IReadOnlyList<string> IdentityScans)> HitsAsync(string query, Dictionary<string, object?> parameters)
     {
         await using var session = fixture.Driver.AsyncSession();
         var cursor = await session.RunAsync("PROFILE " + query, parameters);
         var summary = await cursor.ConsumeAsync();
-        static IEnumerable<IProfiledPlan> All(IProfiledPlan plan) => plan.Children.SelectMany(All).Prepend(plan);
-        var steps = All(summary.Profile).ToArray();
+        static IEnumerable<IQueryProfile> All(IQueryProfile plan) => plan.Children.SelectMany(All).Prepend(plan);
+        var steps = All(summary.QueryProfile).ToArray();
         // The three costliest steps and where the plan started (its leaves), to say where the hits went when a bound fails.
-        static string Show(IProfiledPlan step) =>
+        static string Show(IQueryProfile step) =>
             $"{step.OperatorType} {(step.Arguments.TryGetValue("Details", out var details) ? details : "")} = {step.DbHits}";
         var costliest = string.Join("; ", steps.OrderByDescending(step => step.DbHits).Take(3).Select(Show))
             + " | started from: " + string.Join("; ", steps.Where(step => step.Children.Count == 0).Select(Show));
-        return (steps.Sum(step => step.DbHits), costliest);
+        // FLAKY-PEOPLE-READ-PLAN: the regression these bounds guard is a scan of identity records per person (160 million
+        // hits); any scan or index scan of decisions or bindings is listed, whatever the planner's samples were.
+        var identityScans = steps
+            .Where(step => step.OperatorType.Contains("Scan", StringComparison.Ordinal)
+                && step.Arguments.TryGetValue("Details", out var details)
+                && (details?.ToString() is { } text && (text.Contains(":IdentityDecision", StringComparison.Ordinal)
+                    || text.Contains(":IdentityFactBinding", StringComparison.Ordinal))))
+            .Select(Show).ToArray();
+        return (steps.Sum(step => step.DbHits ?? 0), costliest, identityScans);
     }
 }

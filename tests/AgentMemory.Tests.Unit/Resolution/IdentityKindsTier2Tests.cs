@@ -125,6 +125,240 @@ public sealed class IdentityKindsTier2Tests
         score.Mentions.Single(m => m.Identity == "e-ines").Thing.Should().BeNull();
         score.WrongMerges.Should().Be(0);
         score.Right.Should().Be(27);
+        score.IdentitiesOutsideTheKey.Should().Equal(new Dictionary<string, string> { ["e-ines"] = "Inés" });
+    }
+
+    // ER-KIT: the measurement kit's scores beside ours: B-cubed and pairwise (the field's), types, identities outside the
+    // key, and why repeats were split (h2h/split_causes.py, now in the scorer).
+
+    /// <summary>Unordered pairs among n items.</summary>
+    private static long Pairs(int n) => (long)n * (n - 1) / 2;
+
+    /// <summary>Pairs of the key's mentions of one thing, summed over the things: pairwise recall's denominator here.</summary>
+    private static long KeyPairs() => Key.Mentions.GroupBy(m => m.Thing).Sum(g => Pairs(g.Count()));
+
+    private static object Decision(string entity, string name, string type, int statement, int status, string? confirmed = null)
+    {
+        var id = "m" + statement.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return new
+        {
+            Observation = new { EntityId = entity, Name = name, Type = type },
+            Context = new { SourceMessageIds = new[] { id }, Sources = new[] { new { SourceId = id, Text = WhosWho.Turns().Select(t => t.Text).ToList()[statement - 1] } } },
+            Status = status,
+            ConfirmedEntityId = confirmed,
+        };
+    }
+
+    private static JsonElement Decisions(params object[] decisions) =>
+        JsonSerializer.SerializeToElement(new { identity = new { decisions }, entities = new { entities = Array.Empty<object>(), sameAs = Array.Empty<object>() } });
+
+    [Fact]
+    public void A_perfect_store_scores_one_on_b_cubed_and_pairwise_types_every_thing_right_and_holds_nothing_outside_the_key()
+    {
+        var score = IdentityKindsScorer.Score(Key, WhosWho, Store(PerfectEntities()), IdentityGoldScorer.EntitiesView);
+
+        score.Clustering.Should().Be(new IdentityKindsClustering(1, 1, 1, 1, 1, 1, 70));
+        score.TypeByKind.Values.Sum(t => t.Stored).Should().Be(27);
+        score.TypeByKind.Values.Should().OnlyContain(t => t.Typed == t.Stored);
+        score.IdentitiesOutsideTheKey.Should().BeEmpty();
+        score.SplitCauses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_wrong_merge_lowers_precision_and_leaves_recall_whole()
+    {
+        var entities = PerfectEntities().Where(e => ((dynamic)e).id is not ("e-T05" or "e-T06")).Append(
+            Entity("e-luna", "Luna", "OBJECT", StatementsOf("T05").Concat(StatementsOf("T06")).Distinct().Order())).ToArray();
+
+        var clustering = IdentityKindsScorer.Score(Key, WhosWho, Store(entities), IdentityGoldScorer.EntitiesView).Clustering;
+
+        clustering.BCubedPrecision.Should().BeLessThan(1);
+        clustering.PairwisePrecision.Should().BeLessThan(1);
+        clustering.BCubedRecall.Should().Be(1);
+        clustering.PairwiseRecall.Should().Be(1);
+        clustering.BCubedF1.Should().BeInRange(clustering.BCubedPrecision, 1);
+    }
+
+    [Fact]
+    public void A_split_lowers_recall_by_exactly_the_pairs_it_separates_and_is_another_name_when_no_name_word_is_shared()
+    {
+        var statements = StatementsOf("T01");
+        var entities = PerfectEntities().Where(e => ((dynamic)e).id != "e-T01").Concat(
+        [
+            Entity("e-vale-1", "Valentina Ríos", "PERSON", statements.Take(1)),
+            Entity("e-vale-2", "Vale", "PERSON", statements.Skip(1)),
+        ]).ToArray();
+
+        var score = IdentityKindsScorer.Score(Key, WhosWho, Store(entities), IdentityGoldScorer.EntitiesView);
+
+        score.Clustering.BCubedPrecision.Should().Be(1);
+        score.Clustering.PairwisePrecision.Should().Be(1);
+        // The first mention is apart from the other n - 1: those n - 1 pairs are the ones lost.
+        score.Clustering.PairwiseRecall.Should().BeApproximately(1 - (double)(statements.Length - 1) / KeyPairs(), 0.0001);
+        score.Clustering.BCubedRecall.Should().BeLessThan(1);
+        score.SplitCauses.Should().Equal(new Dictionary<string, int> { [IdentityKindsScorer.SplitCause.OtherName] = 1 });
+        score.SplitCausesByKind["person"].Should().Equal(new Dictionary<string, int> { [IdentityKindsScorer.SplitCause.OtherName] = 1 });
+    }
+
+    [Fact]
+    public void A_thing_stored_under_another_type_is_not_typed_right_and_a_split_across_types_is_a_type_change()
+    {
+        var statements = StatementsOf("T05");
+        var perfect = IdentityKindsScorer.Score(Key, WhosWho, Store(PerfectEntities()), IdentityGoldScorer.EntitiesView);
+        var retyped = PerfectEntities().Where(e => ((dynamic)e).id != "e-T05").Append(Entity("e-T05", "Luna", "PERSON", statements)).ToArray();
+        var split = PerfectEntities().Where(e => ((dynamic)e).id != "e-T05").Concat(
+        [
+            Entity("e-luna-1", "Luna", "OBJECT", statements.Take(1)),
+            Entity("e-luna-2", "Luna", "PERSON", statements.Skip(1)),
+        ]).ToArray();
+
+        var typed = IdentityKindsScorer.Score(Key, WhosWho, Store(retyped), IdentityGoldScorer.EntitiesView);
+        var across = IdentityKindsScorer.Score(Key, WhosWho, Store(split), IdentityGoldScorer.EntitiesView);
+
+        typed.TypeByKind["animal"].Should().Be(perfect.TypeByKind["animal"] with { Typed = perfect.TypeByKind["animal"].Typed - 1 });
+        across.SplitCauses.Should().Equal(new Dictionary<string, int> { [IdentityKindsScorer.SplitCause.TypeChanged] = 1 });
+    }
+
+    [Fact]
+    public void A_fact_bound_to_the_identity_of_a_thing_its_statement_does_not_mention_is_misattributed()
+    {
+        var texts = WhosWho.Turns().Select(t => t.Text).ToList();
+        var vale = StatementsOf("T01");
+        var elsewhere = Key.Mentions.Select(m => m.Statement).Distinct().First(n => !Key.Mentions.Any(m => m.Statement == n && m.Thing == "T01"));
+        object Decided(string id, string entity, int statement, int status, string? confirmed = null) => new
+        {
+            DecisionId = id,
+            Observation = new { EntityId = entity, Name = "Valentina Ríos", Type = "PERSON" },
+            Context = new { SourceMessageIds = new[] { "m" + id }, Sources = new[] { new { SourceId = "m" + id, Text = texts[statement - 1] } } },
+            Status = status,
+            ConfirmedEntityId = confirmed,
+        };
+        object Fact(string id, params int[] statements) => new { FactId = id, Sources = statements.Select(n => texts[n - 1]).ToArray() };
+        object Binding(string fact, string decision) => new { factId = fact, role = "Subject", decisionId = decision };
+        var store = JsonSerializer.SerializeToElement(new
+        {
+            identity = new
+            {
+                decisions = new[] { Decided("d1", "p1", vale[0], status: 2), Decided("d2", "o2", vale[1], status: 0, confirmed: "p1") },
+                bindings = new[] { Binding("said-of-vale", "d2"), Binding("said-elsewhere", "d1"), Binding("no-source", "d1"), Binding("no-decision", "d9") },
+            },
+            snapshot = new { Facts = new[] { Fact("said-of-vale", vale[1]), Fact("said-elsewhere", elsewhere), Fact("no-source") } },
+            entities = new { entities = Array.Empty<object>(), sameAs = Array.Empty<object>() },
+        });
+
+        var attribution = IdentityKindsScorer.Score(Key, WhosWho, store, IdentityGoldScorer.DecisionsView).FactAttribution;
+
+        attribution.Should().Be(new IdentityKindsFactAttribution(Bindings: 4, Right: 1, Wrong: 1, ToAMergedIdentity: 0, Unscored: 2));
+    }
+
+    /// <summary>
+    /// IKB-SCORER-COVERAGE: a re-mention the store keeps only as a fact bound to an identity is a mention of that identity
+    /// (on v4 most repeats had no decision of their own, so the score covered a third of the key). Bound facts in a
+    /// statement a decision already places the identity in are not counted twice.
+    /// </summary>
+    [Fact]
+    public void A_mention_kept_only_as_a_fact_bound_to_an_identity_is_covered_once_under_that_identity()
+    {
+        var texts = WhosWho.Turns().Select(t => t.Text).ToList();
+        var vale = StatementsOf("T01");
+        object Decided(string id, string entity, int statement) => new
+        {
+            DecisionId = id,
+            Observation = new { EntityId = entity, Name = "Valentina Ríos", Type = "PERSON" },
+            Context = new { SourceMessageIds = new[] { "m" + id }, Sources = new[] { new { SourceId = "m" + id, Text = texts[statement - 1] } } },
+            Status = 2,
+        };
+        object Fact(string id, params int[] statements) => new { FactId = id, Sources = statements.Select(n => texts[n - 1]).ToArray() };
+        object Binding(string fact, string decision) => new { factId = fact, role = "Subject", surface = "Valentina Ríos", decisionId = decision };
+        var store = JsonSerializer.SerializeToElement(new
+        {
+            identity = new
+            {
+                decisions = new[] { Decided("d1", "p1", vale[0]) },
+                bindings = new[] { Binding("first", "d1"), Binding("again", "d1"), Binding("again-too", "d1") },
+            },
+            snapshot = new { Facts = new[] { Fact("first", vale[0]), Fact("again", vale[1]), Fact("again-too", vale[1]) } },
+            entities = new { entities = Array.Empty<object>(), sameAs = Array.Empty<object>() },
+        });
+
+        var score = IdentityKindsScorer.Score(Key, WhosWho, store, IdentityGoldScorer.DecisionsView);
+
+        score.Coverage.Should().Be(new IdentityKindsCoverage(KeyMentions: Key.Mentions.Count, Linked: 2, OnlyFromBoundFacts: 1));
+        score.ByLevel.Values.Sum(level => level.Found).Should().Be(2);
+        score.Clustering.Mentions.Should().Be(2);
+        score.SplitThings.Should().NotContainKey("T01");
+        score.WrongMerges.Should().Be(0);
+    }
+
+    private static object Decided(string entity, string name, int statement, int status, string? confirmed, params string[] diagnostics)
+    {
+        var id = "m" + statement.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return new
+        {
+            Observation = new { EntityId = entity, Name = name, Type = "PERSON" },
+            Context = new { SourceMessageIds = new[] { id }, Sources = new[] { new { SourceId = id, Text = WhosWho.Turns().Select(t => t.Text).ToList()[statement - 1] } } },
+            Status = status,
+            ConfirmedEntityId = confirmed,
+            Diagnostics = diagnostics,
+        };
+    }
+
+    /// <summary>
+    /// ER-EXPLAIN: the report counts every decision by its match key, and scores each confirmation that joins a mention to an
+    /// identity already holding a real thing (right when it is that thing), so "which rule gives our wrong merges?" is read
+    /// from every run. whos-who-v1: T01 is Valentina Ríos (alone at 11 and 42), T02 the niece Valentina (alone at 13).
+    /// </summary>
+    [Fact]
+    public void Every_decision_is_counted_by_its_match_key_and_each_join_to_a_held_identity_is_scored_by_it()
+    {
+        var store = Decisions(
+            Decided("p1", "Valentina Ríos", 11, status: 2, confirmed: null),
+            Decided("o42", "Valentina Ríos", 42, status: 0, confirmed: "p1", "writer_reference_confirmed"),
+            Decided("o13", "Valentina", 13, status: 0, confirmed: "p1", "contextual_candidate_sources_hydrated", "contextual_confirmed"),
+            Decided("p16", "Dr. Sosa", 16, status: 1, confirmed: null, "contextual_uncertain"));
+
+        var score = IdentityKindsScorer.Score(Key, WhosWho, store, IdentityGoldScorer.DecisionsView);
+
+        score.MatchKeys.Should().Equal(new Dictionary<string, int>
+        {
+            ["new: no-candidate"] = 1, ["possibly-same: uncertain"] = 1, ["same by adjudicator"] = 1, ["same by writer-reference"] = 1,
+        });
+        score.JoinsByMatchKey.Should().Equal(new Dictionary<string, IdentityKindsJoins>
+        {
+            ["same by adjudicator"] = new(Right: 0, Wrong: 1), ["same by writer-reference"] = new(Right: 1, Wrong: 0),
+        });
+    }
+
+    [Fact]
+    public void The_old_resolvers_entities_have_no_match_keys()
+    {
+        var score = IdentityKindsScorer.Score(Key, WhosWho, Store(PerfectEntities()), IdentityGoldScorer.EntitiesView);
+
+        score.MatchKeys.Should().BeEmpty();
+        score.JoinsByMatchKey.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void With_identity_decisions_a_same_name_repeat_is_pending_or_new_by_its_first_decision()
+    {
+        var at = StatementsOf("T01");
+        at.Length.Should().BeGreaterThanOrEqualTo(4);
+        var store = Decisions(
+        [
+            Decision("p1", "Valentina Ríos", "PERSON", at[0], status: 2),
+            Decision("p2", "Valentina Ríos", "PERSON", at[1], status: 1),
+            Decision("p3", "Valentina", "PERSON", at[2], status: 2),
+            .. at.Skip(3).Select(n => Decision("o" + n, "Valentina Ríos", "PERSON", n, status: 0, confirmed: "p1")),
+        ]);
+
+        var score = IdentityKindsScorer.Score(Key, WhosWho, store, IdentityGoldScorer.DecisionsView);
+
+        score.SplitThings["T01"].Should().Be(3);
+        score.SplitCauses.Should().Equal(new Dictionary<string, int>
+        {
+            [IdentityKindsScorer.SplitCause.NewRepeat] = 1,
+            [IdentityKindsScorer.SplitCause.PendingRepeat] = 1,
+        });
     }
 
     /// <summary>

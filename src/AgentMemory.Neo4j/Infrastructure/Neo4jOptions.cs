@@ -110,6 +110,20 @@ public class Neo4jOptions
     public bool FilteredVectorIndexes { get; set; }
 
     /// <summary>
+    /// R9-EXACT-VECTOR-SCORES (default false). A vector index on Neo4j 5.23 and later quantizes its vectors by default,
+    /// so the score it returns is approximate: measured on neo4j:5.26, up to 0.011 off the exact cosine, and different
+    /// between two builds of the same index. Two near-equal memories can then swap places from one run to the next.
+    /// On: the live vector searches of facts, entities and preferences and identity's candidate search score the index's
+    /// candidates again with the exact cosine of their stored vectors (<c>vector.similarity.cosine</c>, as the owner-first
+    /// scan already does), so equal stores rank equally and recorded runs replay exactly. The index still picks the
+    /// candidates; only their scores and order change. Also on: whether a small owner's facts are scanned or searched
+    /// through the index (<c>MemoryOptions.OwnerFirstVectorThreshold</c>) follows a fresh count at each search, not a count
+    /// cached for 30 seconds, so the choice depends on the store alone and never on timing. Off, every query is
+    /// byte-for-byte what it was.
+    /// </summary>
+    public bool ExactVectorScores { get; set; }
+
+    /// <summary>
     /// When <see langword="true"/> (the default), schema bootstrap also applies the migration scripts: the base sequence,
     /// then the scripts of every active schema extension (<see cref="Extensions"/>, identity's among them where
     /// evidence-based identity runs). Each script runs once per database and is recorded in a <c>(:Migration)</c> node,

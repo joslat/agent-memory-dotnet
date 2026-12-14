@@ -90,14 +90,15 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
         // that is not is a claim the message does not make, and is dropped (and recorded, #250). A located quote's offsets
         // go to the stored memory's provenance. An operation without a quote is kept as it was, without offsets.
         var message = said[^1].Content;
-        var (ops, drops) = Locate(answered, dropped, message);
+        var (ops, drops) = Locate(answered, dropped, message, _options.MemoryWriterRequireQuotes);
         IReadOnlyList<IngestionItemOutcome> rejected = [];
+        // The window's earlier user turns, latest first: a person named in the last message may have been given a relation
+        // in the turn before ("My niece Valentina ..." then "Valentina lost her first tooth").
+        var earlierTurns = request.Window.Context.Where(m => MemoryWriterPrompt.IsUser(m.Role) && !string.IsNullOrWhiteSpace(m.Content))
+            .Reverse().ToList();
+        var earlier = earlierTurns.Select(m => m.Content!).ToList();
         if (_operationFormat is not null)
         {
-            // The window's earlier user turns, latest first: a person named in the last message may have been given a relation
-            // in the turn before ("My niece Valentina ..." then "Valentina lost her first tooth").
-            var earlier = request.Window.Context.Where(m => MemoryWriterPrompt.IsUser(m.Role) && !string.IsNullOrWhiteSpace(m.Content))
-                .Select(m => m.Content!).Reverse().ToList();
             (ops, drops, rejected) = await EnforceAsync(system, context, reply, ops, drops, stored, owner, message, earlier, activity, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -111,7 +112,17 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                     string.Join(" ; ", drops.Select(d => $"#{d.Index} {d.Reason}{(d.Text is null ? "" : ": " + d.Text)}")));
         }
 
-        var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message);
+        // writer-6: a replacement whose target cannot be found is written as an addition; say so instead of nothing.
+        var unresolved = MemoryWriterOps.UnresolvedReplacements(ops, stored);
+        if (unresolved.Count > 0)
+        {
+            activity?.SetTag("memory.write.replacement_unresolved", unresolved.Count);
+            _logger.LogWarning(
+                "Memory writer: {Count} replacement(s) name no memory of their kind shown in this call and are written as additions; the memory each meant stays live: {Ops}.",
+                unresolved.Count, string.Join(" ; ", unresolved.Select(o => $"{o.Action} {o.Id} {o.Kind}: {o.Text}")));
+        }
+        var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message, earlierTurns,
+            _options.MemoryWriterFullNameMentions, _options.MemoryWriterGatedCandidates);
         if (_options.DatesFromText)
         {
             // The dates the facts' own words state, as date fields too (the words stay as written). A yearless date is
@@ -120,6 +131,14 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
             result = result with { Facts = [.. result.Facts.Select(fact => AgentMemory.Core.Memory.FactDateReader.Apply(fact, saidAt))] };
         }
         if (rejected.Count > 0) result = result with { Outcomes = rejected };
+        // R9-RECORD (opt-in, event-identity mode, owned writes): the free scan of the last message, for identity's
+        // unresolved-mention records. No model call and nothing else changes; off, ListedMentions stays null.
+        if (_options.MemoryWriterUnresolvedMentions && _operationFormat is not null && SharedScopes.WriteOwner(request.Scope) is not null)
+        {
+            var listed = MemoryWriterOps.ScanMentions(message, stored, owner);
+            result = result with { ListedMentions = listed };
+            activity?.SetTag("memory.write.listed_mentions", listed.Count);
+        }
         activity?.SetTag("memory.write.operations", ops.Count);
         if (_logger.IsEnabled(LogLevel.Debug))
             _logger.LogDebug("Memory writer: shown [{Stored}]; answered [{Ops}].",
@@ -160,8 +179,11 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                 ? await _runner.CompleteAsync(messages, room, json: false, cancellationToken).ConfigureAwait(false)
                 : await _runner.CompleteAsync(messages, room, format, cancellationToken).ConfigureAwait(false);
             reply = response.Text;
+            // ER-YARD-TRACE: a reply the model's output limit cut, and one with no JSON (asked again), are counted.
+            if (response.FinishReason == ChatFinishReason.Length) SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.reply_cut_by_length");
             if (MemoryWriterOps.TryParse(reply, _options.MemoryWriterMaxOperations, out var ops, out var dropped))
                 return (ops, dropped, reply);
+            SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.reply_without_json");
             _logger.LogWarning("Memory writer: the reply held no JSON (attempt {Attempt} of {Attempts}, {Room} tokens of room).", attempt, Attempts, room);
             // The default writer doubles its room once; the identity writer's retries drop the schema and keep the room.
             if (attempt == 1)
@@ -174,8 +196,8 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
     }
 
     /// <summary>Locates each quote in the message (#249); an operation whose quote is not there is dropped and recorded.</summary>
-    private static (List<MemoryWriterOps.Op> Ops, List<MemoryWriterOps.DroppedOp> Drops) Locate(
-        IReadOnlyList<MemoryWriterOps.Op> answered, IReadOnlyList<MemoryWriterOps.DroppedOp> dropped, string message)
+    internal static (List<MemoryWriterOps.Op> Ops, List<MemoryWriterOps.DroppedOp> Drops) Locate(
+        IReadOnlyList<MemoryWriterOps.Op> answered, IReadOnlyList<MemoryWriterOps.DroppedOp> dropped, string message, bool requireQuotes = false)
     {
         var ops = new List<MemoryWriterOps.Op>(answered.Count);
         var drops = new List<MemoryWriterOps.DroppedOp>(dropped);
@@ -188,8 +210,34 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                 drops.Add(new MemoryWriterOps.DroppedOp(op.Index, MemoryWriterOps.DropReason.ConnectionEndEmpty, op.Text) { Kind = op.Kind });
                 continue;
             }
-            if (op.Action == "confirm" || op.Quote is null) { ops.Add(op); continue; }
-            if (MemoryWriterQuotes.Locate(message, op.Quote) is { } span) ops.Add(op with { QuoteStart = span.Start, QuoteEnd = span.End });
+            // writer-4: a connection that is not "A -[RELATION]-> B" was thrown away at the end with no trace. Kept as the
+            // fact it states when it is one, else dropped and recorded (and, under the identity contract, sent back).
+            var shaped = op;
+            if (op.Action != "confirm" && op.Kind == "relationship" && !MemoryWriterOps.IsConnection(op.Text))
+            {
+                if (!MemoryWriterOps.IsFactText(op.Text))
+                {
+                    drops.Add(new MemoryWriterOps.DroppedOp(op.Index, MemoryWriterOps.DropReason.RelationshipFormatInvalid, op.Text) { Kind = op.Kind });
+                    continue;
+                }
+                shaped = op with { Kind = "fact" };
+            }
+            // WRITER-QUOTES-REQUIRED (off by default): a confirm's quote is checked when it gives one, and a write without a
+            // quote is unsupported by the message.
+            if (shaped.Action == "confirm")
+            {
+                if (requireQuotes && shaped.Quote is not null && MemoryWriterQuotes.Locate(message, shaped.Quote) is null)
+                    drops.Add(new MemoryWriterOps.DroppedOp(op.Index, MemoryWriterOps.DropReason.QuoteNotFound, op.Text) { Kind = op.Kind });
+                else ops.Add(shaped);
+                continue;
+            }
+            if (shaped.Quote is null)
+            {
+                if (requireQuotes) drops.Add(new MemoryWriterOps.DroppedOp(op.Index, MemoryWriterOps.DropReason.QuoteMissing, op.Text) { Kind = op.Kind });
+                else ops.Add(shaped);
+                continue;
+            }
+            if (MemoryWriterQuotes.Locate(message, shaped.Quote) is { } span) ops.Add(shaped with { QuoteStart = span.Start, QuoteEnd = span.End });
             else drops.Add(new MemoryWriterOps.DroppedOp(op.Index, MemoryWriterOps.DropReason.QuoteNotFound, op.Text) { Kind = op.Kind });
         }
         return (ops, drops);
@@ -206,7 +254,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
         System.Diagnostics.Activity? activity, CancellationToken cancellationToken)
     {
         var persons = await PersonsAsync(ops, stored, message, earlier, cancellationToken).ConfigureAwait(false);
-        var issues = MemoryWriterContract.Check(ops, drops, stored, owner, persons);
+        var issues = MemoryWriterContract.Check(ops, drops, stored, owner, persons, message);
         if (issues.Count == 0) return (ops, [], []);
         var correctable = issues.Where(issue => !MemoryWriterContract.ReportedOnly(issue.Reason)).ToList();
         IReadOnlyList<MemoryWriterOps.Op> corrected = [];
@@ -220,7 +268,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                      new ChatMessage(ChatRole.Assistant, reply), new ChatMessage(ChatRole.User, MemoryWriterContract.Request(correctable))],
                     _options.MemoryWriterMaxOutputTokens, _operationFormat!, cancellationToken).ConfigureAwait(false);
                 if (MemoryWriterOps.TryParse(response.Text, _options.MemoryWriterMaxOperations, out var fixes, out _))
-                    corrected = Locate(fixes, [], message).Ops;
+                    corrected = Locate(fixes, [], message, _options.MemoryWriterRequireQuotes).Ops;
                 else _logger.LogWarning("Memory writer: the correction reply held no JSON; {Count} problem(s) stay rejected.", correctable.Count);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -229,7 +277,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                 _logger.LogWarning(ex, "Memory writer: the correction call failed; {Count} problem(s) stay rejected.", correctable.Count);
             }
         }
-        var (merged, unfixed) = MemoryWriterContract.Merge(ops, issues, corrected, stored, _options.MemoryWriterMaxOperations);
+        var (merged, unfixed) = MemoryWriterContract.Merge(ops, issues, corrected, stored, _options.MemoryWriterMaxOperations, message);
         if (unfixed.Count > 0)
         {
             activity?.SetTag("memory.write.rejected", unfixed.Count);
@@ -395,7 +443,8 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
             if (preference.InvalidatedAtUtc is null) similar.Add((score, MemoryWriterOps.Stored.Of(preference)));
         foreach (var (entity, score) in await entities.SearchByVectorAsync(vector, limit, 0.0, scope, cancellationToken).ConfigureAwait(false))
             similar.Add((score, OfEntity(entity)));
-        var byMeaning = similar.OrderByDescending(s => s.Score).Select(s => s.Item).DistinctBy(item => item.Id).Take(limit).ToList();
+        // R9-DETERMINISTIC-ORDER: equal scores are ordered by kind and text, never by a made-up id.
+        var byMeaning = similar.OrderByDescending(s => s.Score).ThenBy(s => s.Item.Letter).ThenBy(s => s.Item.Text, StringComparer.Ordinal).Select(s => s.Item).DistinctBy(item => item.Id).Take(limit).ToList();
 
         // 4. The live connections of the people found by meaning, not by their exact name ("Simone and I got married" finds
         // "Simone Gagné"): without them a wedding could not end "Owen -[ENGAGED_TO]-> Simone Gagné" (the scenario suite, H6).
@@ -560,6 +609,11 @@ internal static class MemoryWriterPrompt
           speaker ("user's laptop"), others as the message says ("Ana's flat", "the house on Elm Street"): a home, shop or
           venue is PLACE, a group, club or team ORGANIZATION, anything else THING. Two owners' things are two entities ("my
           car" and "Dad's car"). The same noun said later without its anchor ("the car") gets no new entity.
+        - A document, form, bid or application the message refers to by what it is and what it is for
+          ("our bid for the bridge contract", "my sister's visa application", "the planning permit for the barn")
+          is a THING of its own even with no title. Add its entity named with the words that pin it down ("user's bid
+          for the bridge contract", "user's sister's visa application", "the planning permit for the barn"), beside the
+          facts about it. Two owners' documents are two entities.
         - A thing or place already listed in STORED as an E item needs no new entity: its facts use the stored name. Two
           stored things of one name are shown with the words each was first said in: a qualifier that says which one is
           meant ("the one in the old town") picks that one and adds nothing new. Only a message that brings in another
@@ -699,6 +753,13 @@ internal static class MemoryWriterOps
         /// gave it. Read only in event-identity mode, and kept only after it is checked against the labels shown.
         /// </summary>
         public string? Ref { get; init; }
+
+        /// <summary>
+        /// ER-REFUSE-TO-ASK: the label of a <see cref="Ref"/> the contract turned away because the entity's text does not use
+        /// the stored name (<see cref="DropReason.ReferenceNameMismatch"/>), kept only to be offered to identity, never as a
+        /// reference (<see cref="ExtractedEntityReference.Offered"/>). Null for every other operation.
+        /// </summary>
+        public string? OfferedRef { get; init; }
     }
 
     /// <summary>Why an operation in a reply was not kept (#250).</summary>
@@ -742,6 +803,15 @@ internal static class MemoryWriterOps
 
         /// <summary>A connection with an end that holds no word ("Ana -[LIKES]-> ..."): it names nothing.</summary>
         ConnectionEndEmpty,
+
+        /// <summary>An add, replace or correct with no quote of the message, when quotes are required (WRITER-QUOTES-REQUIRED).</summary>
+        QuoteMissing,
+
+        /// <summary>
+        /// A connection not stated as "A -[RELATION]-> B" and not a fact either (RVW-REST-WRITER, writer-4): it cannot be
+        /// stored as one. A fact-shaped one ("Ana | sister of | user") is kept as the fact it states.
+        /// </summary>
+        RelationshipFormatInvalid,
 
         /// <summary>
         /// An entity add without "ref" named and typed exactly as a shown stored entity that is not an event
@@ -850,6 +920,25 @@ internal static class MemoryWriterOps
     internal static bool TryParse(string? reply, int max, out IReadOnlyList<Op> ops) => TryParse(reply, max, out ops, out _);
 
     /// <summary>
+    /// RVW-REST-WRITER (the review's writer-1): the entries of an answer, or null for a reply that is not one. The answer is
+    /// {"ops": [...]}; a model also answers with a bare list, "Ops" or "operations", or one op object, and those are read as
+    /// what they are. "{}" is an empty answer. Any other shape is not an answer (null), so the writer asks again and can
+    /// fall back; before, it read as a successful empty answer and the turn was lost with no retry, log or outcome.
+    /// </summary>
+    private static IEnumerable<JsonElement>? Entries(JsonElement root)
+    {
+        // A bare list is the answer when it holds ops (objects); a list of anything else is not one.
+        if (root.ValueKind == JsonValueKind.Array)
+            return root.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.Object) ? root.EnumerateArray().ToList() : null;
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        foreach (var property in root.EnumerateObject())
+            if (property.Name.Equals("ops", StringComparison.OrdinalIgnoreCase) || property.Name.Equals("operations", StringComparison.OrdinalIgnoreCase))
+                return property.Value.ValueKind == JsonValueKind.Array ? property.Value.EnumerateArray().ToList() : null;
+        if (root.TryGetProperty("op", out _)) return [root];
+        return root.EnumerateObject().Any() ? null : [];
+    }
+
+    /// <summary>
     /// As <see cref="TryParse(string?, int, out IReadOnlyList{Op})"/>, with the entries it did not keep and why (#250): a
     /// reply whose facts are real but mis-shaped no longer loses them without a trace.
     /// </summary>
@@ -857,17 +946,16 @@ internal static class MemoryWriterOps
     {
         ops = [];
         dropped = [];
-        var json = LlmExtractionRunner.ExtractJson(reply);
+        var json = LlmExtractionRunner.ExtractJson(reply, firstContainer: true);
         if (json is null) return false;
         try
         {
             using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
-            if (!doc.RootElement.TryGetProperty("ops", out var list) || list.ValueKind != JsonValueKind.Array) return true;
+            if (Entries(doc.RootElement) is not { } entries) return false;
             var kept = new List<Op>();
             var lost = new List<DroppedOp>();
             var index = -1;
-            foreach (var o in list.EnumerateArray())
+            foreach (var o in entries)
             {
                 index++;
                 var kind = o.ValueKind == JsonValueKind.Object ? Str(o, "kind")?.Trim().ToLowerInvariant() : null;
@@ -908,6 +996,33 @@ internal static class MemoryWriterOps
     }
 
     private static readonly Regex Connection = new(@"^\s*(?<s>.+?)\s*-\[\s*(?<r>[^\]]+?)\s*\]->\s*(?<t>.+?)\s*$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// RVW-REST-WRITER (the review's writer-6): the replace and correct operations whose id names no memory of their kind
+    /// shown in this call (an id the writer was not shown, a stored id instead of its label, or a memory of another kind).
+    /// Each is written as a plain addition and the memory it meant stays live; this names them so the writer can say so.
+    /// </summary>
+    internal static IReadOnlyList<Op> UnresolvedReplacements(IReadOnlyList<Op> ops, IReadOnlyList<Stored> stored)
+    {
+        var byLabel = stored.ToDictionary(s => s.Label, StringComparer.OrdinalIgnoreCase);
+        return [.. ops.Where(op => op.Action is "replace" or "correct" && op.Id is not null
+            && !(byLabel.TryGetValue(op.Id, out var target) && ReplaceableBy(op.Kind, target.Letter)))];
+    }
+
+    private static bool ReplaceableBy(string kind, char letter) => kind switch
+    {
+        "preference" => letter == 'P',
+        "relationship" => letter == 'R',
+        "entity" => letter == 'E',
+        _ => letter is 'F' or 'R',
+    };
+
+    /// <summary>Whether the text is a connection, "A -[RELATION]-> B" (writer-4).</summary>
+    internal static bool IsConnection(string text) => Connection.IsMatch(text);
+
+    /// <summary>Whether the text is a fact, "subject | predicate | object" with three non-empty parts (writer-4).</summary>
+    internal static bool IsFactText(string text) =>
+        text.Split('|', StringSplitOptions.TrimEntries) is { Length: 3 } parts && parts.All(part => part.Length > 0);
     private static readonly Regex Named = new(@"^\s*(?<n>.+?)\s*\(\s*(?<t>[A-Za-z_ ]+)\s*\)\s*$", RegexOptions.Compiled);
 
     /// <summary>
@@ -918,7 +1033,8 @@ internal static class MemoryWriterOps
     /// preference, a stored connection for a connection; a connection-shaped replacement of a fact remains a fact so its
     /// target is preserved without requiring separately persisted entity endpoints. Anything else is simply added.
     /// </summary>
-    internal static UnifiedExtractionResult ToResult(IReadOnlyList<Op> ops, IReadOnlyList<Stored> stored, string? owner, string? referenceMessage = null)
+    internal static UnifiedExtractionResult ToResult(IReadOnlyList<Op> ops, IReadOnlyList<Stored> stored, string? owner, string? referenceMessage = null,
+        IReadOnlyList<Message>? earlierTurns = null, bool fullNameMentions = false, bool gatedCandidates = false)
     {
         var byLabel = stored.ToDictionary(s => s.Label, StringComparer.OrdinalIgnoreCase);
         var facts = new List<ExtractedFact>();
@@ -928,6 +1044,7 @@ internal static class MemoryWriterOps
         var confirmedFacts = new List<string>();
         var confirmedPreferences = new List<string>();
         var connectionOps = new List<(ExtractedRelationship Connection, Op Op)>();
+        var factOps = new List<(string Subject, string Object, Op Op)>();
         // ILC-34: the entity names this call knows: the stored entities it showed, the ends of the stored connections it
         // showed (an entity may be shown only as one), and the entities this reply declares. The user is never one.
         var known = stored.Where(s => s.Letter == 'E').Select(s => s.Text)
@@ -1021,14 +1138,18 @@ internal static class MemoryWriterOps
                     // IDENTITY-NICKNAME-SPLIT: a stored person referred to under a short form of their name is that person,
                     // also called so: the stored name, which tells namesakes apart, and the short form as an alias.
                     var referred = reference is not null && byLabel.TryGetValue(op.Ref!, out var shown) ? shown : null;
-                    var alsoCalled = referred is null ? null : MemoryWriterContract.AlsoCalled(op, referred);
+                    var alsoCalled = referred is null ? null : MemoryWriterContract.AlsoCalled(op, referred, referenceMessage);
+                    // ER-REFUSE-TO-ASK: a reference the contract turned away for its name comes along only as an offer, which
+                    // evidence-based identity reads when its option is on; the entity keeps the name it was written with.
+                    var offered = reference is null && referenceMessage is not null
+                        ? MemoryWriterContract.Offered(op, byLabel, referenceMessage) : null;
                     entities.Add(new ExtractedEntity
                     {
                         Name = alsoCalled is not null ? MemoryWriterContract.EntityName(referred!.Text)
                             : entity.Success ? entity.Groups["n"].Value : op.Text.Trim(),
                         Type = entity.Success ? EntityType(entity.Groups["t"].Value) : "OBJECT",
                         Aliases = alsoCalled is null ? [] : [alsoCalled],
-                        Reference = reference,
+                        Reference = reference ?? offered,
                     });
                     break;
                 case "relationship":
@@ -1043,17 +1164,57 @@ internal static class MemoryWriterOps
                     };
                     if (subject.Length == 0 || predicate.Length == 0 || @object.Length == 0) break;
                     facts.Add(ClosingPair(CreateFact(op, target, subject, predicate, @object), stored, target));
+                    factOps.Add((subject, @object, op));
                     break;
             }
         }
         if (referenceMessage is not null)
+        {
+            SameTurnAliases(entities, referenceMessage);
             entities.AddRange(ConnectionEnds(connectionOps, stored, entities, referenceMessage));
+            entities.AddRange(FactEnds(factOps, stored, entities, referenceMessage, earlierTurns ?? [], gatedCandidates));
+            if (fullNameMentions) entities.AddRange(FullNameMentions(stored, entities, referenceMessage));
+            if (gatedCandidates) entities.AddRange(StoredNameCandidates(stored, entities, referenceMessage));
+        }
         return new UnifiedExtractionResult
         {
             Facts = facts, Preferences = preferences, Entities = entities, Relationships = relationships,
             ConfirmedFactIds = [.. confirmedFacts.Distinct(StringComparer.Ordinal)],
             ConfirmedPreferenceIds = [.. confirmedPreferences.Distinct(StringComparer.Ordinal)],
         };
+    }
+
+    /// <summary>The cues that give a person or thing a second name in the same turn ("everybody calls him", "known as").</summary>
+    private const string SecondNameCue =
+        @"(?:(?:every(?:body|one)|we|they|people|friends)\s+(?:all\s+)?calls?\s+(?:him|her|them|it)|(?:also\s+)?known\s+as|nicknamed|goes\s+by)\s+";
+
+    /// <summary>
+    /// ER-SAME-TURN-ALIAS (who's-who v4, statement 27, 9 of 12 stored runs): "Our captain is Ebenezer, but everybody calls him
+    /// Ebo" was written as two people, and the captain split from his first turn on. Two entity adds of one type without a
+    /// reference, where the turn gives the second name as the first one's ("A ..., everybody calls him B", "A ..., B for
+    /// short", "A ... known as B"), are one entity: the second is dropped and its name kept as the first one's alias.
+    /// </summary>
+    internal static void SameTurnAliases(List<ExtractedEntity> entities, string message)
+    {
+        static string Whole(string name) => $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(name)}(?![\p{{L}}\p{{M}}])";
+        bool Gives(string first, string second) =>
+            Regex.IsMatch(message, $@"{Whole(first)}[^.!?]*?\b{SecondNameCue}{Whole(second)}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)) ||
+            Regex.IsMatch(message, $@"{Whole(first)}[^.!?]*?{Whole(second)}\s+for\s+short\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+        for (var i = 0; i < entities.Count; i++)
+            for (var j = 0; j < entities.Count; j++)
+            {
+                if (i == j || i >= entities.Count || j >= entities.Count) continue;
+                var (first, second) = (entities[i], entities[j]);
+                // ER-REFUSE-TO-ASK: an offered reference is no reference, so it joins as it did before it was offered; the
+                // joined entity keeps an offer either one carried.
+                if (first.Reference is { Offered: false } || second.Reference is { Offered: false } ||
+                    !string.Equals(first.Type, second.Type, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(first.Name, second.Name, StringComparison.OrdinalIgnoreCase) || !Gives(first.Name, second.Name)) continue;
+                entities[i] = first with { Aliases = [.. first.Aliases, second.Name, .. second.Aliases], Reference = first.Reference ?? second.Reference };
+                entities.RemoveAt(j);
+                if (j < i) i--;
+                j = -1;
+            }
     }
 
     /// <summary>
@@ -1074,39 +1235,311 @@ internal static class MemoryWriterOps
             // "user's landlord Arun -[no relation]-> Arun". A connection that says there is none joins nobody.
             if (Negated.IsMatch(connection.RelationshipType.Replace('_', ' '))) continue;
             foreach (var end in new[] { connection.SourceEntity, connection.TargetEntity })
-            {
-                var name = MemoryWriterContract.Canonical(end);
-                if (name.Length == 0 || MemoryUserNames.IsSelf(end) ||
-                    mentioned.Concat(added).Any(e => MemoryWriterContract.Canonical(e.Name) == name)) continue;
-                // A namesake this reply names apart ("user's landlord Arun" beside a stored "Arun"): which one a bare end
-                // means is not the writer's word.
-                if (mentioned.Any(e => HoldsWord(e.Name, end.Trim()))) continue;
-                var shown = stored.Where(s => s.Letter == 'E' && s.Entity is { } e && MemoryWriterContract.Canonical(e.Name) == name).ToList();
-                if (shown is not [{ Entity: { } entity } only] || op.QuoteStart is not int start || op.QuoteEnd is not int stop ||
-                    start < 0 || stop > message.Length || start >= stop) continue;
-                // The paid check of 24 Nov (ihc1-v1-glm-1, statement 8): a reference cannot confirm a thing or a place, so one
-                // to "Atlas" stayed open beside the stored project, a split. Only a person or an organisation is referred to.
-                if (EntityType(entity.Type) is not ("PERSON" or "ORGANIZATION")) continue;
-                // The blind whos-who-v3 run of 24 Nov: "Finn's best mate Sam slept over" (a second Sam) was referred to the
-                // one stored Sam and confirmed, in all three runs. Only the end a relation is about ("Tomás" in "Tomás's
-                // parents") is referred, never an end the message describes by it, whichever way the arrow was drawn.
-                if (Described(message, end.Trim())) continue;
-                var words = Regex.Match(message[start..stop], $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(end.Trim())}(?![\p{{L}}\p{{M}}])",
-                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-                if (!words.Success) continue;
-                added.Add(new ExtractedEntity
-                {
-                    Name = entity.Name, Type = entity.Type,
-                    Reference = new() { EntityId = only.Id, Quote = words.Value },
-                });
-            }
+                if (StoredEnd(end, op, stored, mentioned, added, message, implied: false) is { } referred) added.Add(referred);
         }
         return added;
+    }
+
+    /// <summary>
+    /// ER-BIND-REMENTIONS (event-identity mode): the writer is told a stored entity "needs no new entity: its facts use the
+    /// stored name", so on the sealed v4 116 to 129 of the key's 217 mentions were facts naming a stored person as text, with
+    /// no identity decision and no binding. A fact's subject or object that is exactly one shown stored entity's name, under
+    /// the guards of <see cref="ConnectionEnds"/>, is that entity, referred to in the fact's own quoted words and marked
+    /// <see cref="ExtractedEntityReference.Implied"/>: identity keeps it only when its checks confirm it, and then binds the
+    /// turn's facts that name it.
+    /// </summary>
+    private static IEnumerable<ExtractedEntity> FactEnds(IReadOnlyList<(string Subject, string Object, Op Op)> facts,
+        IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message, IReadOnlyList<Message> earlier,
+        bool gated = false)
+    {
+        var added = new List<ExtractedEntity>();
+        foreach (var (subject, @object, op) in facts)
+            foreach (var end in new[] { subject, @object })
+                if (StoredEnd(end, op, stored, mentioned, added, message, implied: true, earlier, gated) is { } referred) added.Add(referred);
+        return added;
+    }
+
+    /// <summary>
+    /// LINK-SLICE, the stored-name candidates: a shown stored person, organisation or place whose exact name the message says
+    /// whole, which no other shown entity is called, and which the reply neither mentions nor holds in a mention's name, is
+    /// a gated candidate (<see cref="ExtractedEntityReference.Gated"/>): the writer stored nothing about it this turn, so the
+    /// reference is identity's reader's to confirm. On the stored runs such names were the largest refused group (02 §2).
+    /// </summary>
+    private static IEnumerable<ExtractedEntity> StoredNameCandidates(IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned,
+        string message)
+    {
+        var added = new List<ExtractedEntity>();
+        var shown = stored.Where(s => s.Letter == 'E' && s.Entity is not null).ToList();
+        foreach (var only in shown)
+        {
+            var entity = only.Entity!;
+            if (EntityType(entity.Type) is not ("PERSON" or "ORGANIZATION" or "LOCATION") || MemoryUserNames.IsSelf(entity.Name) ||
+                ProperNameWords(entity.Name).Count == 0) continue;
+            var name = MemoryWriterContract.Canonical(entity.Name);
+            if (shown.Count(s => MemoryWriterContract.Canonical(s.Entity!.Name) == name) != 1) continue;
+            if (mentioned.Concat(added).Any(e => MemoryWriterContract.Canonical(e.Name) == name || SaidIn(e.Name, entity.Name.Trim()) is not null ||
+                string.Equals(e.Reference?.EntityId, only.Id, StringComparison.Ordinal))) continue;
+            if (SaidIn(message, entity.Name.Trim()) is not { } said) continue;
+            SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.gated_candidate.said_in_message");
+            added.Add(new ExtractedEntity
+            {
+                Name = entity.Name, Type = entity.Type,
+                Reference = new() { EntityId = only.Id, Quote = said, Implied = true, Gated = true },
+            });
+        }
+        return added;
+    }
+
+    /// <summary>The words as the text says them, whole and in any case, or null: the quote a gated candidate rests on.</summary>
+    private static string? SaidIn(string text, string words) =>
+        words.Length == 0 ? null : Regex.Match(text, $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(words)}(?![\p{{L}}\p{{M}}])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)) is { Success: true } m ? m.Value : null;
+
+    /// <summary>
+    /// ER-FULL-NAME (the narrowed ER-SHORT-FORM): the writer is told a stored person needs no new entity, so a turn that says a
+    /// shown person's full name and stores nothing about them left no mention. A shown person whose exact name has two or more
+    /// name words and is said whole in the message, where no other shown entity has that name and the reply does not mention
+    /// them, is an implied reference to that person, in the name's own words; identity keeps it only when its checks confirm
+    /// it. Replayed as built on every stored benchmark run before code: 530 right and 0 wrong over 222 owner-runs, where pure
+    /// short forms were wrong in up to six links of ten.
+    /// </summary>
+    private static IEnumerable<ExtractedEntity> FullNameMentions(IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message)
+    {
+        var added = new List<ExtractedEntity>();
+        var shown = stored.Where(s => s.Letter == 'E' && s.Entity is not null).ToList();
+        foreach (var only in shown)
+        {
+            var entity = only.Entity!;
+            if (EntityType(entity.Type) != "PERSON" || ProperNameWords(entity.Name).Count < 2) continue;
+            var name = MemoryWriterContract.Canonical(entity.Name);
+            if (shown.Count(s => MemoryWriterContract.Canonical(s.Entity!.Name) == name) != 1) continue;
+            if (mentioned.Concat(added).Any(e => MemoryWriterContract.Canonical(e.Name) == name ||
+                string.Equals(e.Reference?.EntityId, only.Id, StringComparison.Ordinal))) continue;
+            // Written as a name: the exact name, case kept, whole.
+            var said = Regex.Match(message, $@"(?<![\p{{L}}\p{{M}}\p{{N}}_]){Regex.Escape(entity.Name.Trim())}(?![\p{{L}}\p{{M}}\p{{N}}_])",
+                RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+            if (!said.Success || Described(message, entity.Name.Trim())) continue;
+            SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.implied_full_name");
+            added.Add(new ExtractedEntity
+            {
+                Name = entity.Name, Type = entity.Type,
+                Reference = new() { EntityId = only.Id, Quote = said.Value, Implied = true, FullName = true },
+            });
+        }
+        return added;
+    }
+
+    /// <summary>The most names the free scan lists a turn, as many as the writer's own name lookup reads (<see cref="MemoryWriterPrompt.Names"/>).</summary>
+    internal const int ScannedNamesPerTurn = 12;
+
+    private static readonly Regex NameRun = new(@"\b\p{Lu}[\p{L}\-]+(?:'s)?(?:\s+\p{Lu}[\p{L}\-]+(?:'s)?)*",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex RunWord = new(@"\S+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+
+    /// <summary>
+    /// R9-RECORD, the free scan (<see cref="LlmExtractionOptions.MemoryWriterUnresolvedMentions"/>): the maximal capitalised
+    /// runs of the last message, as <see cref="MemoryWriterPrompt.Names"/> finds them (a closing possessive's "'s" left out),
+    /// and the names and aliases of the shown stored entities the message says whole, with their type. The owner's name words
+    /// are left out of both: a run is cut where one stands. Each is listed with where the message says it, in that order, at
+    /// most <see cref="ScannedNamesPerTurn"/>. Nothing is decided from them: identity keeps a record of one only when it fits
+    /// stored entities and no decision of the turn covers it.
+    /// </summary>
+    internal static IReadOnlyList<ListedMention> ScanMentions(string message, IReadOnlyList<Stored> stored, string? owner)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return [];
+        var ownerWords = (owner ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(word => word.ToLowerInvariant())
+            .ToHashSet(StringComparer.Ordinal);
+        bool OwnerWord(string word) => ownerWords.Contains(word.ToLowerInvariant()) || MemoryUserNames.IsSelf(word);
+        var found = new List<ListedMention>();
+        void Add(int start, int end, string? type)
+        {
+            if (end - start <= 2) return;
+            var at = found.FindIndex(item => item.QuoteStart == start && item.QuoteEnd == end);
+            if (at >= 0)
+            {
+                if (type is not null && found[at].Type is null) found[at] = found[at] with { Type = type };
+                return;
+            }
+            found.Add(new ListedMention { Said = message[start..end], QuoteStart = start, QuoteEnd = end, Type = type });
+        }
+        foreach (Match run in NameRun.Matches(message))
+        {
+            var length = run.Value.EndsWith("'s", StringComparison.Ordinal) ? run.Length - 2 : run.Length;
+            int? from = null;
+            var to = 0;
+            foreach (Match word in RunWord.Matches(run.Value[..length]))
+            {
+                var start = run.Index + word.Index;
+                if (OwnerWord(word.Value.EndsWith("'s", StringComparison.Ordinal) ? word.Value[..^2] : word.Value))
+                {
+                    if (from is { } stretch) Add(stretch, to, null);
+                    from = null;
+                    continue;
+                }
+                from ??= start;
+                to = start + word.Length;
+            }
+            if (from is { } last) Add(last, to, null);
+        }
+        foreach (var item in stored.Where(s => s.Letter == 'E' && s.Entity is not null))
+        {
+            var entity = item.Entity!;
+            foreach (var name in entity.Aliases.Prepend(entity.Name).Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (MemoryUserNames.IsSelf(name) || words.All(OwnerWord)) continue;
+                var said = Regex.Match(message, $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(name)}(?![\p{{L}}\p{{M}}])",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+                if (said.Success) Add(said.Index, said.Index + said.Length, EntityType(entity.Type));
+            }
+        }
+        return [.. found.OrderBy(item => item.QuoteStart).ThenByDescending(item => item.QuoteEnd).Take(ScannedNamesPerTurn)];
+    }
+
+    /// <summary>
+    /// The stored entity an operation's end names, as a reference in the operation's own quoted words, or null: an end that
+    /// is the user, already a mention of this reply, a word a mention of this reply holds, a name two shown entities share,
+    /// a thing or a place, a person the message describes by a relation, or words the quote does not hold.
+    /// </summary>
+    private static ExtractedEntity? StoredEnd(string end, Op op, IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned,
+        IReadOnlyList<ExtractedEntity> added, string message, bool implied, IReadOnlyList<Message>? earlier = null, bool gated = false)
+    {
+        var name = MemoryWriterContract.Canonical(end);
+        if (name.Length == 0 || MemoryUserNames.IsSelf(end) ||
+            mentioned.Concat(added).Any(e => MemoryWriterContract.Canonical(e.Name) == name)) return null;
+        // A namesake this reply names apart ("user's landlord Arun" beside a stored "Arun"): which one a bare end
+        // means is not the writer's word.
+        if (mentioned.Any(e => HoldsWord(e.Name, end.Trim()))) return null;
+        var shown = stored.Where(s => s.Letter == 'E' && s.Entity is { } e && MemoryWriterContract.Canonical(e.Name) == name).ToList();
+        // ER-YARD-TRACE: an implied end that names a shown stored entity and is still refused is counted by its reason.
+        void Refused(string reason)
+        {
+            if (implied) SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.implied_refused." + reason);
+        }
+        if (shown.Count > 1) { Refused("shared_name"); return null; }
+        if (shown is not [{ Entity: { } entity } only]) return null;
+        // LINK-SLICE: with gated candidates on, an implied end naming one shown person, organisation or place, which the
+        // message says by name, is not refused for the reasons below but proposed, for identity's reader to decide.
+        var said = gated && implied && (EntityType(entity.Type) is "PERSON" or "ORGANIZATION" or "LOCATION") &&
+            ProperNameWords(end).Count > 0 ? SaidIn(message, end.Trim()) : null;
+        ExtractedEntity? Refuse(string reason)
+        {
+            if (said is null) { Refused(reason); return null; }
+            SpanCounts.AddToCurrent(MemoryWriterContract.WriterSpan, "memory.write.gated_candidate." + reason);
+            return new ExtractedEntity
+            {
+                Name = entity.Name, Type = entity.Type,
+                Reference = new() { EntityId = only.Id, Quote = said, Implied = true, Gated = true },
+            };
+        }
+        if (op.QuoteStart is not int start || op.QuoteEnd is not int stop || start < 0 || stop > message.Length || start >= stop)
+            return Refuse("no_quote");
+        // The paid check of 24 Nov (ihc1-v1-glm-1, statement 8): a reference cannot confirm a thing or a place, so one
+        // to "Atlas" stayed open beside the stored project, a split. Only a person or an organisation is referred to.
+        if (EntityType(entity.Type) is not ("PERSON" or "ORGANIZATION")) return Refuse("thing_or_place");
+        // ER-BIND-REMENTIONS, second design: the first one's paid after-run (27 Nov) merged exact one-word namesakes through
+        // implied ends (the two Eagles, Auntie Esther and the canoe Esther), each where the other one was not stored under
+        // that name. A bare first name is a mention only earlier facts decide, so an implied end needs two capitalised name
+        // words, and no other shown entity nor any entity of this reply may hold one of them. The writer's own references and
+        // connection ends keep their rules.
+        // ER-BIND-REMENTIONS, third design: the second design's two-word rule alone left 2 or 3 implied ends a run, because most
+        // repeats are one-word names. A one-word name is referred to only when the stored entity was named in the turns the
+        // writer sees, and never after a naming act for that name there: "named it Esther, after her" brought in the canoe
+        // the first design's paid run then merged with the aunt.
+        if (implied)
+        {
+            var proper = ProperNameWords(end);
+            if (proper.Count == 0) { Refused("no_proper_word"); return null; }
+            if (proper.Count >= 2)
+            {
+                if (stored.Any(s => s.Letter == 'E' && s.Entity is { } other && other.EntityId != entity.EntityId && ProperNameWords(other.Name).Overlaps(proper)) ||
+                    mentioned.Concat(added).Any(e => ProperNameWords(e.Name).Overlaps(proper))) return Refuse("name_word_shared");
+            }
+            else
+            {
+                var word = proper.First();
+                var before = earlier ?? [];
+                if (!before.Any(turn => HoldsWord(turn.Content, word))) return Refuse("one_word_not_said_before");
+                if (before.Select(turn => turn.Content).Append(message).Any(turn => NamingAct(turn, word))) return Refuse("naming_act");
+                // ER-IMPLIED-NEW-NAMESAKE (the ER-RENAME-CUE after-run, v4 run 1, statement 64): "We have a new intern,
+                // Akosua" then "Akosua redrew all the clinic elevations" was bound to the stored sister; the intern was
+                // never shown. A turn that introduces the name as someone new makes it a shared one, unless the stored
+                // entity was written from that very turn.
+                if (before.Where(turn => !entity.SourceMessageIds.Contains(turn.MessageId, StringComparer.Ordinal))
+                        .Select(turn => turn.Content).Append(message).Any(turn => IntroducesNew(turn, word))) return Refuse("introduces_new");
+            }
+        }
+        // The blind whos-who-v3 run of 24 Nov: "Finn's best mate Sam slept over" (a second Sam) was referred to the
+        // one stored Sam and confirmed, in all three runs. Only the end a relation is about ("Tomás" in "Tomás's
+        // parents") is referred, never an end the message describes by it, whichever way the arrow was drawn.
+        if (Described(message, end.Trim())) return Refuse("described");
+        var words = Regex.Match(message[start..stop], $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(end.Trim())}(?![\p{{L}}\p{{M}}])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+        if (!words.Success) return Refuse("quote_lacks_name");
+        return new ExtractedEntity
+        {
+            Name = entity.Name, Type = entity.Type,
+            Reference = new() { EntityId = only.Id, Quote = words.Value, Implied = implied },
+        };
 
         static bool HoldsWord(string text, string words) => Regex.IsMatch(text,
             $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(words)}(?![\p{{L}}\p{{M}}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
     }
+
+    /// <summary>
+    /// Whether a turn gives the name to something ("named it Esther", "named the bakery after Tomás", "is called Tomás",
+    /// "called him Tomás", "also called Tomás"): a naming act brings in a namesake whether or not anything was stored for it.
+    /// "I called Tomás" (a phone call) is no naming act.
+    /// </summary>
+    internal static bool NamingAct(string turn, string word)
+    {
+        if (string.IsNullOrWhiteSpace(turn) || string.IsNullOrWhiteSpace(word)) return false;
+        var w = Regex.Escape(word);
+        const string thing = @"(?:it|him|her|them|(?:the|a|an|our|my|his|her|their)\s+[\p{L}\p{M}-]+)";
+        var pattern = $@"\b(?:re)?named\s+(?:{thing}\s+)?(?:after\s+)?['""“]?{w}(?![\p{{L}}\p{{M}}])"
+            + $@"|\b(?:is|was|are|were|be|been|also|it's|he's|she's)\s+called\s+['""“]?{w}(?![\p{{L}}\p{{M}}])"
+            + $@"|\bcalled\s+(?:it|him|her|them)\s+['""“]?{w}(?![\p{{L}}\p{{M}}])";
+        return Regex.IsMatch(turn, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    }
+
+    /// <summary>
+    /// ER-IMPLIED-NEW-NAMESAKE: whether a turn introduces <paramref name="word"/> as someone new: an indefinite
+    /// introduction in apposition ("a new intern, Akosua"), a naming ("a girl called Grace", "a boy named Tomás"),
+    /// "another Tomás" or "a second Tomás", or "new" before a role ("our new goalkeeper Tomás"). "My son Tomás has a new
+    /// bike" and "a present to Tomás" introduce nobody.
+    /// </summary>
+    internal static bool IntroducesNew(string turn, string word)
+    {
+        if (string.IsNullOrWhiteSpace(turn) || string.IsNullOrWhiteSpace(word)) return false;
+        var w = $@"(?i:{Regex.Escape(word)})(?![\p{{L}}\p{{M}}])";
+        // A role noun, never a preposition, a conjunction or a pronoun ("a present to Tomás", "a new dress for Tomás").
+        const string noun = @"(?!(?:for|to|with|from|by|of|at|in|on|and|or|but|that|who|which|about|like|as)\b)[\p{Ll}\p{M}-]+";
+        var pattern = $@"\b(?:[Aa]n?)\s+(?:new\s+)?(?:{noun}\s+){{0,3}}{noun}\s*,\s*{w}"
+            + $@"|\b(?:[Aa]n?)\s+(?:new\s+)?(?:{noun}\s+){{0,3}}?(?:called|named)\s+{w}"
+            + $@"|\b(?:[Aa]nother|[Aa]\s+second|[Oo]ne\s+more)\s+{w}"
+            + $@"|\bnew\s+(?:{noun}\s+){{0,2}}{noun}\s*,?\s*{w}";
+        return Regex.IsMatch(turn, pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    }
+
+    /// <summary>
+    /// The capitalised words of a name, lower-cased, without a possessive's owner ("Tomás's bike" names no Tomás) or the
+    /// place it is in ("the house in Cape Coast"), and without small words ("the Eagles" holds one: "eagles").
+    /// </summary>
+    internal static HashSet<string> ProperNameWords(string name)
+    {
+        var text = PlaceItIsIn.Replace(name ?? "", "");
+        text = PossessiveOwner.Replace(text, " ");
+        return ProperWord.Matches(text).Select(m => m.Value.ToLowerInvariant())
+            .Where(w => !SmallNameWords.Contains(w)).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static readonly Regex PlaceItIsIn = new(@"\s+in\s+\p{Lu}.*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex PossessiveOwner = new(
+        @"(?:\b(?:her|his|my|our|their|your|the)\s+)?(?:\b\p{Lu}[\p{L}\p{M}]*\.?\s+){0,3}[\p{L}\p{M}]+['’]s(?=\s|$)",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex ProperWord = new(@"(?<![\p{L}\p{M}])\p{Lu}[\p{L}\p{M}]*", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly HashSet<string> SmallNameWords = new(["the", "a", "an", "of", "and"], StringComparer.Ordinal);
 
     private static readonly Regex Negated = new(@"\b(?:no|not|none|unrelated|non)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

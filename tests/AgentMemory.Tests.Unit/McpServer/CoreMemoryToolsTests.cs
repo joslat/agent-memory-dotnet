@@ -17,6 +17,7 @@ public sealed class CoreMemoryToolsTests
     private readonly IIdGenerator _idGenerator = Substitute.For<IIdGenerator>();
     private readonly TimeProvider _clock = Substitute.For<TimeProvider>();
     private readonly IOptions<AgentMemoryMcpOptions> _options = Options.Create(new AgentMemoryMcpOptions());
+    private readonly IWritableMemoryOwnerContext _ownerContext = Substitute.For<IWritableMemoryOwnerContext>();
 
     // 25.2. The tool now starts from the host's CONFIGURED recall options rather than the static
     // default, so it needs them injected. Stock values here, so these tests keep asserting the
@@ -45,6 +46,23 @@ public sealed class CoreMemoryToolsTests
     };
 
     // ── memory_search ──
+
+    // RVW-REST-HOSTS (the review's hosts-5): a model-chosen maxResults is held to 1..100 per section.
+    [Theory]
+    [InlineData(int.MaxValue, 100)]
+    [InlineData(2_000_000_000, 100)]
+    [InlineData(0, 1)]
+    public async Task MemorySearch_HoldsMaxResultsToTheSectionCap(int asked, int used)
+    {
+        _memoryService.RecallAsync(Arg.Any<RecallRequest>(), Arg.Any<CancellationToken>()).Returns(CreateRecallResult());
+
+        await CoreMemoryTools.MemorySearch(_memoryService, _options, _memoryOptions, "query", maxResults: asked);
+
+        await _memoryService.Received(1).RecallAsync(
+            Arg.Is<RecallRequest>(r => r.Options!.MaxFacts == used && r.Options.MaxEntities == used && r.Options.MaxPreferences == used
+                && r.Options.MaxRecentMessages == used && r.Options.MaxRelevantMessages == used),
+            Arg.Any<CancellationToken>());
+    }
 
     [Fact]
     public async Task MemorySearch_CallsRecallAsyncWithCorrectParameters()
@@ -122,6 +140,56 @@ public sealed class CoreMemoryToolsTests
 
     // ── memory_store_message ──
 
+    // RVW-ERASE-CONVERSATIONS: the owner a message is stored for is the ambient owner while it is saved, so the store
+    // stamps the conversation with it (the owner erase finds it; no other owner sees it).
+    [Fact]
+    public async Task MemoryStoreMessage_WithAnOwner_SavesInsideThatOwnersScope()
+    {
+        _ownerContext.UserId = null;
+        string? seen = "unset";
+        _memoryService.AddMessageAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                seen = _ownerContext.UserId;
+                return new Message { MessageId = "m", ConversationId = "c", SessionId = "s", Role = "user", Content = "x", TimestampUtc = FixedTime };
+            });
+
+        await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, _ownerContext, "user", "hello", "ses-1", "conv-1", userId: "alice");
+
+        seen.Should().Be("alice");
+        _ownerContext.UserId.Should().BeNull("the scope ends with the call");
+    }
+
+    [Fact]
+    public async Task MemoryStoreMessage_WithAnOwnerAndNoSession_KeepsTheDefaultSessionTheirs()
+    {
+        _memoryService.AddMessageAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(new Message { MessageId = "m", ConversationId = "c", SessionId = "s", Role = "user", Content = "x", TimestampUtc = FixedTime });
+
+        await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, _ownerContext, "user", "hello", userId: "alice");
+
+        await _memoryService.Received(1).AddMessageAsync("default:alice", "default:alice", "user", "hello",
+            Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task MemoryStoreMessage_IntoAConversationAnotherOwnerHolds_IsAnMcpErrorThatSaysWhy()
+    {
+        _memoryService.AddMessageAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns<Task<Message>>(_ => throw new UnauthorizedAccessException("Conversation 'conv-1' belongs to another owner; no message was added to it."));
+
+        var act = () => CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, _ownerContext, "user", "hello", "ses-1", "conv-1", userId: "bob");
+
+        (await act.Should().ThrowAsync<ModelContextProtocol.McpException>()).WithMessage("*belongs to another owner*");
+    }
+
+
     [Fact]
     public async Task MemoryStoreMessage_CallsAddMessageAsyncWithCorrectParameters()
     {
@@ -139,7 +207,7 @@ public sealed class CoreMemoryToolsTests
                 Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>())
             .Returns(msg);
 
-        await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, "user", "hello", "ses-1", "conv-1");
+        await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, _ownerContext, "user", "hello", "ses-1", "conv-1");
 
         await _memoryService.Received(1).AddMessageAsync("ses-1", "conv-1", "user", "hello",
             Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>());
@@ -162,7 +230,7 @@ public sealed class CoreMemoryToolsTests
                 Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>())
             .Returns(msg);
 
-        await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, "system", "hello", "ses-1", "conv-1");
+        await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, _ownerContext, "system", "hello", "ses-1", "conv-1");
 
         await _memoryService.Received(1).AddMessageAsync("ses-1", "conv-1", "system", "hello",
             Arg.Is<IReadOnlyDictionary<string, object>?>(m => m != null && m.GetTrustLevel() == MemoryTrustLevel.ToolDerived),
@@ -186,7 +254,7 @@ public sealed class CoreMemoryToolsTests
                 Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>())
             .Returns(msg);
 
-        await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, "assistant", "hi");
+        await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, _ownerContext, "assistant", "hi");
 
         await _memoryService.Received(1).AddMessageAsync("default", "default", "assistant", "hi",
             Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>());
@@ -209,7 +277,7 @@ public sealed class CoreMemoryToolsTests
                 Arg.Any<IReadOnlyDictionary<string, object>?>(), Arg.Any<CancellationToken>())
             .Returns(msg);
 
-        var result = await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, "user", "hello", "ses-1", "conv-1");
+        var result = await CoreMemoryTools.MemoryStoreMessage(_memoryService, _options, _ownerContext, "user", "hello", "ses-1", "conv-1");
 
         var doc = JsonDocument.Parse(result);
         doc.RootElement.GetProperty("messageId").GetString().Should().Be("msg-1");
@@ -218,6 +286,43 @@ public sealed class CoreMemoryToolsTests
     }
 
     // ── memory_add_entity ──
+
+    // RVW-REST-HOSTS (the review's hosts-6): a per-call confidence outside 0..1 (or not a number) is refused and
+    // nothing is stored; before, 1000000 was stored and ranked first for good.
+    [Theory]
+    [InlineData(1_000_000d)]
+    [InlineData(-0.1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public async Task The_add_tools_refuse_a_confidence_outside_zero_to_one(double confidence)
+    {
+        var results = new[]
+        {
+            await CoreMemoryTools.MemoryAddEntity(_longTermMemory, _idGenerator, _clock, _options, _longTermOptions,
+                "Alice", "Person", "A developer", confidence: confidence),
+            await CoreMemoryTools.MemoryAddFact(_longTermMemory, _idGenerator, _clock, _options, _longTermOptions,
+                "Alice", "works_at", "Microsoft", confidence: confidence),
+            await CoreMemoryTools.MemoryAddPreference(_longTermMemory, _idGenerator, _clock, _options, _longTermOptions,
+                "style", "dark mode", "IDE", confidence: confidence),
+        };
+
+        results.Should().AllSatisfy(json => JsonDocument.Parse(json).RootElement.GetProperty("error").GetString()
+            .Should().StartWith("confidence must be between 0 and 1"));
+        _longTermMemory.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0d)]
+    [InlineData(1d)]
+    public async Task The_add_tools_accept_the_ends_of_the_range(double confidence)
+    {
+        _longTermMemory.AddFactAsync(Arg.Any<Fact>(), Arg.Any<CancellationToken>()).Returns(ci => ci.Arg<Fact>());
+
+        var json = await CoreMemoryTools.MemoryAddFact(_longTermMemory, _idGenerator, _clock, _options, _longTermOptions,
+            "Alice", "works_at", "Microsoft", confidence: confidence);
+
+        JsonDocument.Parse(json).RootElement.TryGetProperty("error", out _).Should().BeFalse();
+    }
 
     [Fact]
     public async Task MemoryAddEntity_CallsAddEntityAsyncWithCorrectProperties()
