@@ -116,8 +116,22 @@ internal sealed partial class IdentityIngestion
         var plan = await _planner!.PlanAsync(mention, initial.Decision.Context, scope, cancellationToken).ConfigureAwait(false);
         // A writer's checked stored-entity reference first: it needs no call; whatever it refuses reaches the adjudicator.
         (mention, plan) = await ResolveReferenceAsync(mention, plan, owner, cancellationToken).ConfigureAwait(false);
+        // Check the whole current source, not just the writer's quote. An
+        // explicit namesake must stay open across all automated review paths.
+        // A confirmed identity backed by a verified key is already settled.
+        if (plan.Result.Decision == IdentityDecisionKind.Pending &&
+            string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
+            plan.Context.Sources.Any(s => roots.Contains(s.SourceId, StringComparer.Ordinal) &&
+                PersonMentions.IntroducesNamesake(s.Text, mention.Name)))
+        {
+            plan = plan with
+            {
+                Result = plan.Result with { CanAdjudicate = false },
+                Diagnostics = [.. plan.Diagnostics, "writer_reference_ambiguous"]
+            };
+        }
         // LINK-SLICE: a gated candidate is never confirmed on the writer's word; the reader decides it (IdentityIngestion.Gated).
-        if (mention.Reference is { Gated: true })
+        else if (mention.Reference is { Gated: true })
         {
             budget ??= CreateAdjudicationBudget();
             plan = await ReadGatedAsync(mention, plan, window, owner, budget, cancellationToken).ConfigureAwait(false);

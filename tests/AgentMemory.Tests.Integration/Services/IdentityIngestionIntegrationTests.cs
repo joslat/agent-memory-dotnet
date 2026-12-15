@@ -39,7 +39,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
 
     private ServiceProvider Host(bool enabled = true, bool extension = true, IIdentityContextProvider? hostContext = null, EntityIdentityPolicy? identityPolicy = null, IIdentityAdjudicator? adjudicator = null,
         bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false,
-        AI.IChatClient? writerClient = null)
+        AI.IChatClient? writerClient = null, bool fullNameMentions = false)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -54,6 +54,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             {
                 options.UseMemoryWriter = true;
                 options.MemoryWriterEventIdentities = true;
+                options.MemoryWriterFullNameMentions = fullNameMentions;
             });
         }
         services.Configure<MemoryOptions>(options =>
@@ -2465,6 +2466,94 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         observations.Should().HaveCount(2);
         observations.Single(p => p.Name == "Priya Noor").Aliases.Should().Contain("Zee");
         observations.Single(p => p.Name == "Maia Bell").Aliases.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("fact", false, false, true)]
+    [InlineData("fact", true, false, true)]
+    [InlineData("fact", false, true, false)]
+    [InlineData("fact", true, true, false)]
+    [InlineData("add", false, false, false)]
+    [InlineData("add", true, false, false)]
+    [InlineData("reference", false, false, true)]
+    [InlineData("reference", false, true, false)]
+    public async Task A_later_full_name_reaches_the_stored_person_only_with_supported_continuity(
+        string operation, bool fullNames, bool distinct, bool joined)
+    {
+        const string first = "Ruth Lima restores furniture.";
+        var later = distinct ? "Another Ruth Lima teaches swimming." : "Ruth Lima teaches swimming.";
+        await StoreTwoTurns(first, later);
+        var client = Substitute.For<AI.IChatClient>();
+        static AI.ChatResponse Reply(params object[] ops) =>
+            new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
+        var person = new { op = "add", kind = "entity", text = "Ruth Lima (PERSON)", quote = "Ruth Lima" };
+        var detail = new { op = "add", kind = "fact", text = "Ruth Lima | teaches | swimming", quote = later };
+        var second = operation switch
+        {
+            "fact" => Reply(detail),
+            "add" => Reply(person, detail),
+            _ => Reply(new { person.op, person.kind, person.text, person.quote, @ref = "E1" }, detail)
+        };
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(Reply(person, new { op = "add", kind = "fact", text = "Ruth Lima | restores | furniture", quote = first }),
+                second, Reply());
+        await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: fullNames);
+        async Task Write(int index, string text)
+        {
+            await using var write = host.CreateAsyncScope();
+            var turn = new Message
+            {
+                MessageId = $"turn-{index}", ConversationId = "conversation", SessionId = "scenario",
+                Role = "user", Content = text, TimestampUtc = DateTimeOffset.UnixEpoch.AddMinutes(index)
+            };
+            var extracted = await write.ServiceProvider.GetRequiredService<IExtractionStage>()
+                .ExtractAsync([turn], ExtractionTypes.All, Scope);
+            await write.ServiceProvider.GetRequiredService<IPersistenceStage>().PersistAsync(extracted, Scope.OwnerId);
+        }
+        await Write(1, first);
+        var original = (await StoredDecisions()).Single().Observation.EntityId;
+        await Write(2, later);
+        await using var reload = host.CreateAsyncScope();
+        var facts = reload.ServiceProvider.GetRequiredService<IFactRepository>();
+        var filed = await facts.GetPersonDetailsAsync([original], [], 8, Scope);
+        filed.Select(f => f.Object).Should().Contain("furniture");
+        filed.Any(f => f.Object == "swimming").Should().Be(joined);
+        (await ExportFile(reload.ServiceProvider)).Facts.Should().HaveCount(2);
+        var follow = (await StoredDecisions()).Where(d => d.Observation.EntityId != original).ToArray();
+        if (joined) follow.Should().ContainSingle().Which.ConfirmedEntityId.Should().Be(original);
+        else if (operation != "fact") follow.Should().ContainSingle().Which.Status.Should().Be(IdentityDecisionKind.Pending);
+        else follow.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_explicitly_distinct_full_name_does_not_file_a_new_fact_on_the_first_person()
+    {
+        const string first = "Nadia Perez runs our choir.";
+        const string later = "Another Nadia Perez teaches sculpture.";
+        await StoreTwoTurns(first, later);
+        await using var host = Host(conversationalPolicies: true);
+        await using var write = host.CreateAsyncScope();
+        var services = write.ServiceProvider;
+        const string name = "Nadia Perez";
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = name, Type = "PERSON", Confidence = 1 }],
+            Facts = [new() { Subject = name, Predicate = "runs", Object = "our choir", Confidence = 1 }]
+        }, messageId: "turn-1", content: first);
+        var person = (await StoredDecisions()).Single().Observation.EntityId;
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = name, Type = "PERSON", Confidence = 1,
+                Reference = new() { EntityId = person, Quote = name } }],
+            Facts = [new() { Subject = name, Predicate = "teaches", Object = "sculpture", Confidence = 1 }]
+        }, messageId: "turn-2", content: later);
+        await using var reload = host.CreateAsyncScope();
+        var facts = reload.ServiceProvider.GetRequiredService<IFactRepository>();
+        (await facts.GetPersonDetailsAsync([person], [], 8, Scope)).Select(f => f.Object).Should().Equal("our choir");
+        var laterDecision = (await StoredDecisions()).Single(d => d.Observation.EntityId != person);
+        laterDecision.Status.Should().Be(IdentityDecisionKind.Pending);
+        laterDecision.PendingEntityIds.Should().Contain(person);
+        (await ExportFile(services)).Facts.Should().HaveCount(2);
     }
 
     [Fact]

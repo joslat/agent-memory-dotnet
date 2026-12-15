@@ -305,6 +305,34 @@ internal static class PersonMentions
         return keys.Count != 0 && competing.Any(surface => Key(surface) is { } key && keys.Contains(key));
     }
 
+    /// <summary>
+    /// A current introduction can explicitly distinguish someone from a stored
+    /// namesake even when the writer quotes just the name. Preserve punctuation
+    /// so a different sentence or a hyphenated surname cannot complete the match.
+    /// </summary>
+    internal static bool IntroducesNamesake(string text, string name)
+    {
+        static string Fold(string value) => MemoryTripleCanonicalizer.CanonicalValue(new string(
+            value.Normalize(NormalizationForm.FormD)
+                .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray()));
+        var full = Fold(name);
+        if (!full.Contains(' ')) return false;
+        var source = Fold(text);
+        foreach (var cue in new[] { "another ", "a second ", "a different ", "one more " })
+        {
+            var phrase = cue + full;
+            for (var start = source.IndexOf(phrase, StringComparison.Ordinal); start >= 0;
+                 start = source.IndexOf(phrase, start + 1, StringComparison.Ordinal))
+            {
+                var end = start + phrase.Length;
+                if ((start == 0 || !char.IsLetterOrDigit(source[start - 1])) &&
+                    (end == source.Length || (!char.IsLetterOrDigit(source[end]) && source[end] is not ('-' or '_'))))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     private static string? Key(string? surface)
     {
         if (string.IsNullOrWhiteSpace(surface)) return null;

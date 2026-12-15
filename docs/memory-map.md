@@ -44,6 +44,9 @@ from the previous target.
 If the writer expands a shared nickname into one candidate's full name, a competing spelling
 in the candidate list keeps the reference open for review. The check is limited to candidates
 already found. A missing candidate can still hide a conflict.
+An explicit introduction such as “another Nadia Perez” in the current source
+prevents automatic confirmation of a pending full-name match. The check covers
+[four English constructions](architecture.md) and can miss other ways of distinguishing people.
 These checks cover specific ingestion and correction cases. General linking and recall gains remain
 unmeasured. See [identity evidence](extensions/identity-evidence.md).
 

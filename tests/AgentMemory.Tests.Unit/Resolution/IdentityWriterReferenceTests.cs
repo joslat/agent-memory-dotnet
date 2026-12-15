@@ -154,6 +154,60 @@ public sealed class IdentityWriterReferenceTests
     }
 
     [Fact]
+    public async Task A_new_full_namesake_is_not_confirmed_even_if_the_writer_only_quotes_the_name()
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        var decision = await Plan(new() { EntityId = "held", Quote = target.Entity.Name }, [target],
+            type: "PERSON", text: "Another Nadia Perez joined the choir.", name: target.Entity.Name);
+        decision.Status.Should().Be(IdentityDecisionKind.Pending);
+        decision.ConfirmedEntityId.Should().BeNull();
+        _modelCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("A second Nadia Perez joined the choir.")]
+    [InlineData("We hired a different Nadia Perez this month.")]
+    [InlineData("Another  Nádia\tPérez joined the choir.")]
+    [InlineData("One more Nadia Perez signed up.")]
+    public async Task An_implied_full_name_cannot_join_a_distinct_person(string text)
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        var decision = await Plan(new() { EntityId = "held", Quote = text, Implied = true }, [target],
+            type: "PERSON", text: text, name: target.Entity.Name);
+        decision.Status.Should().Be(IdentityDecisionKind.Pending);
+        _modelCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_same_distinguishing_words_keep_automated_review_from_rejoining_the_namesakes(bool gated)
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        var decision = await Plan(gated ? new() { EntityId = "held", Quote = target.Entity.Name, Gated = true, Implied = true } : null,
+            [target], type: "PERSON", text: "Another Nadia Perez joined the choir.", name: target.Entity.Name);
+        decision.Status.Should().Be(IdentityDecisionKind.Pending);
+        decision.Diagnostics.Should().Contain("writer_reference_ambiguous");
+        _modelCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("Nadia Perez joined another choir.")]
+    [InlineData("I ordered another. Nadia Perez left early.")]
+    [InlineData("Another Nadia Perez-Smith came by. Nadia Perez left early.")]
+    [InlineData("Another volunteer thanked Nadia Perez.")]
+    [InlineData("A second invitation for Nadia Perez arrived.")]
+    [InlineData("Nadia Perez started a new role.")]
+    [InlineData("Another Nadia Perezman joined. Nadia Perez left.")]
+    public async Task A_new_role_or_a_different_person_elsewhere_keeps_the_supported_reference(string text)
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        var decision = await Plan(new() { EntityId = "held", Quote = target.Entity.Name }, [target],
+            type: "PERSON", text: text, name: target.Entity.Name);
+        decision.ConfirmedEntityId.Should().Be("held");
+    }
+
+    [Fact]
     public async Task The_same_ambiguous_alias_is_not_sent_for_a_second_automatic_guess()
     {
         var first = Candidate("a", "Pris Lane", "PERSON");

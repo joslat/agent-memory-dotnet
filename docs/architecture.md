@@ -2595,6 +2595,15 @@ candidates' complete names, aliases and verified aliases. A collision stays pend
 second automated decision. A name word inside the quoted full name does not count as a separate
 alias. This guard uses the existing candidate list and leaves authoritative key decisions intact.
 
+During identity planning, a pending person decision also checks the current source
+messages for an explicit introduction such as “another Nadia Perez”. A writer can
+quote the name alone and omit that distinction. The check covers a multi-word name
+immediately after “another”, “a second”, “a different” or “one more”. In that case
+the writer reference and automatic adjudication cannot settle the decision. An
+explicit observation stays open for review. A failed implicit reference is dropped
+under the usual extraction rule. The fact survives either way. This uses the
+existing bounded source context and does not change a verified key decision.
+
 It is explicitly enabled in the synthetic `graph-identity-writer` arm and is not a new global
 Recommended default. Unit controls for the unchanged default prompt and event-shaped writer output
 pass in the current .NET8/9/10 matrix. The real physical-event hop passes; a remote identity remains Pending, so automatic expansion is not guaranteed.

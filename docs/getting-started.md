@@ -1094,6 +1094,11 @@ This offers an exact, case-sensitive full name of a stored person shown to the w
 for the usual identity checks. A confirmed mention can support a direct fact binding.
 It makes no extra model call and is off by default. A first name alone is insufficient.
 
+The writer can already propose a reference for a quoted fact endpoint. The full-name
+option covers a name the writer otherwise omitted. It leaves explicit entity operations
+alone. If a message introduces “another” person of the same full name, a pending
+decision needs review before the earlier person can receive that fact.
+
 Host planning, receipt persistence and original-observation assertion indexing are verified for
 the documented cases (511 focused per runtime, 7,899 root and 230 live consumers). Indexing uses the same atomic Neo4j runner and
 scopes as the decision/facts, does not stamp an existing confirmed target or reassert on replay,
