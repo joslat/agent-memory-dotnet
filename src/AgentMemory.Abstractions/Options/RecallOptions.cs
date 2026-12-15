@@ -342,6 +342,14 @@ public sealed record RecallOptions
     public int MaxPersonDetailFacts { get; init; } = 8;
 
     /// <summary>
+    /// When a simple live question asks about a named person's action and the extra
+    /// person details contain a current match, omit unrelated additions. Preserves
+    /// the original retrieval. Requires <see cref="PersonDetails"/>. Off by default,
+    /// with no additional reads, filtering, model calls or changed prompt bytes.
+    /// </summary>
+    public bool FocusPersonDetails { get; init; }
+
+    /// <summary>
     /// With <see cref="PersonDetails"/> enabled, follow a named person's role in a surviving fact
     /// (for example, "Livia's mentor") to the other person's live subject facts. Requires owned,
     /// decision-backed bindings on both ends. Live recall only. Zero (default) does no extra work

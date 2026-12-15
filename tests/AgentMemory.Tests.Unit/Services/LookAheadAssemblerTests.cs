@@ -193,6 +193,93 @@ public sealed class LookAheadAssemblerTests
 
     private static PersonIdentity Person(string id, params string[] names) => new() { EntityId = id, Surfaces = names };
 
+    private Task<MemoryContext> AskAboutPersonAsync(string question, bool focus) =>
+        Sut().AssembleContextAsync(new RecallRequest
+        {
+            SessionId = "s1", UserId = "owner", Query = "a broad embedding query", Question = question,
+            QueryEmbedding = new float[8],
+            Options = RecallOptions.Default with
+            {
+                PersonDetails = true, FocusPersonDetails = focus, Scope = MemoryScope.For("owner", false)
+            }
+        });
+
+    [Theory]
+    [InlineData("What does Nia Young teach?", "teaches")]
+    [InlineData("What does Nia Young study?", "studies")]
+    [InlineData("Where does Nia Young work?", "works at")]
+    public async Task A_clear_person_action_narrows_only_supplemental_details(string question, string predicate)
+    {
+        RecallOptions.Default.FocusPersonDetails.Should().BeFalse();
+        People(Person("nia", "Nia Young"));
+        var hobby = Mate with { Subject = "Nia Young", OwnerId = "owner" };
+        var first = hobby with { FactId = "first", Predicate = predicate, Object = "design" };
+        var baseFact = hobby with { FactId = "base", Predicate = "joined", Object = "the workshop" };
+        _relevant = [baseFact];
+        _personDetails = [hobby, first, baseFact];
+        (await AskAboutPersonAsync(question, false)).RelevantFacts.Items.Should().Equal(baseFact, hobby, first);
+        (await AskAboutPersonAsync(question, true)).RelevantFacts.Items.Should().Equal(baseFact, first);
+    }
+
+    [Theory]
+    [InlineData("What does Nia Young cook?")]
+    [InlineData("What does Nia Young's friend teach?")]
+    [InlineData("What does Nia Young teach and drink?")]
+    [InlineData("What did Nia Young teach?")]
+    [InlineData("Why does Nia Young teach?")]
+    [InlineData("Tell me about Nia Young.")]
+    public async Task An_uncertain_person_action_keeps_the_ordinary_context(string question)
+    {
+        People(Person("nia", "Nia Young"));
+        var hobby = Mate with { Subject = "Nia Young", OwnerId = "owner" };
+        _personDetails = [hobby, hobby with { FactId = "work", Predicate = "teaches", Object = "design" }];
+        var ordinary = await AskAboutPersonAsync(question, false);
+        ordinary.RelevantFacts.Items.Should().HaveCount(2);
+        (await AskAboutPersonAsync(question, true)).RelevantFacts.Items.Should().Equal(ordinary.RelevantFacts.Items);
+    }
+
+    [Fact]
+    public async Task An_action_in_the_other_direction_is_not_the_named_persons_answer()
+    {
+        People(Person("nia", "Nia Young"));
+        var hobby = Mate with { Subject = "Nia Young", OwnerId = "owner" };
+        _personDetails = [hobby, hobby with { FactId = "other", Subject = "Ari Fox", Predicate = "teaches", Object = "Nia Young" }];
+        (await AskAboutPersonAsync("Who does Nia Young teach?", true)).RelevantFacts.Items.Should().Equal(_personDetails);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_time_qualified_or_differently_named_competitor_preserves_the_full_context(bool scheduled)
+    {
+        People(Person("nia", "Nia Young", "Nia"));
+        var hobby = Mate with { Subject = "Nia Young", OwnerId = "owner" };
+        var course = hobby with { FactId = "class", Predicate = "teaches", Object = "design" };
+        var other = course with { FactId = "next", Object = "photography", Subject = scheduled ? "Nia Young" : "Nia",
+            ValidFrom = scheduled ? Now.AddDays(1) : null };
+        _personDetails = [hobby, course, other];
+        const string question = "What does Nia Young teach?";
+        var ordinary = await AskAboutPersonAsync(question, false);
+        ordinary.RelevantFacts.Items.Should().HaveCount(3);
+        (await AskAboutPersonAsync(question, true)).RelevantFacts.Items.Should().Equal(ordinary.RelevantFacts.Items);
+    }
+
+    [Theory]
+    [InlineData("Where does Nia Young teach?", "teaches at")]
+    [InlineData("Who does Nia Young teach?", "teaches at")]
+    [InlineData("What does Nia Young teach?", "also teaches")]
+    [InlineData("What does Nia Young teach?", "does not teach")]
+    [InlineData("What does Nia Young teach?", "no longer teaches")]
+    public async Task Matching_a_bare_verb_cannot_drop_its_qualifiers_or_a_withdrawal(string question, string predicate)
+    {
+        People(Person("nia", "Nia Young"));
+        var hobby = Mate with { Subject = "Nia Young", OwnerId = "owner" };
+        var course = hobby with { FactId = "class", Predicate = "teaches", Object = "design" };
+        var other = course with { FactId = "extra", Predicate = predicate, Object = "the art school" };
+        _personDetails = [hobby, course, other];
+        (await AskAboutPersonAsync(question, true)).RelevantFacts.Items.Should().Equal(_personDetails);
+    }
+
     private async Task NoOldPersonReadsAsync()
     {
         await _longTerm.DidNotReceiveWithAnyArgs().GetPersonNamesAsync(default, default, default);

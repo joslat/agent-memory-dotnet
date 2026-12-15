@@ -1091,14 +1091,19 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (recallOpts.MaxRelatedPersonFacts is < 0 or > 8)
             throw new ArgumentOutOfRangeException(nameof(request), "Related person fact cap must be between 0 and 8.");
         RelatedRequest? route = null;
+        HashSet<string>? personAdditions = null;
         if (period is null && includeMemory && PersonDetailsOn(recallOpts))
         {
             // These fallbacks also cover a name page that could not be completed
             // and a valid route whose direct fact did not survive selection.
             if (recallOpts.MaxRelatedPersonFacts > 0) RelatedOutcome("no_single_source");
+            var originalCount = facts.Count;
             (facts, personSubjects, resolved, route) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
             if (route is not null) RelatedOutcome("route_filtered");
+            else if (recallOpts.FocusPersonDetails && resolved is null && scope.HasOwnerFilter && facts.Count > originalCount &&
+                !recallOpts.NamesakeLineJudge && lookAhead.Ids.Count == 0 && prospective.IsEmpty)
+                personAdditions = facts.Skip(originalCount).Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
         }
 
         // SPEECH-RELATION-RECALL: one hop from a recalled connection to the owner, by a relation the question names, to
@@ -1218,6 +1223,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 ApplyBudget(budget, recentMessages, relevantMessages, entities, preferences, facts, traces, graphRagContext, reserved);
             truncated |= lookAheadTrimmed;
         }
+
+        // Retain every competitor through the handover, namesake check and
+        // budget. A fan-out may have attached its own evidence to a detail.
+        if (personAdditions is not null && fanOutReport is null && !truncated)
+            facts = FocusNamedDetails(request.Question ?? request.Query, facts, personAdditions, personSubjects,
+                scope.OwnerId!, _clock.GetUtcNow());
 
         // R4. SurvivedBudget is MEASURED here, after truncation, rather than predicted before it. The
         // two counts were previously the same variable computed pre-budget -- one number reported as

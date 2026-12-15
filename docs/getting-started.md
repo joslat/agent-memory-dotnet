@@ -985,7 +985,14 @@ stored under the mentor's own name. Enable this on the recall request.
 var options = RecallOptions.Default with { PersonDetails = true, MaxRelatedPersonFacts = 2 };
 ```
 
-The default limit is zero. Choose 1–8 to spend spare context space on related subject facts.
+For a direct question like “What does Jo Patel teach?”, set
+`RecallOptions.Default with { PersonDetails = true, FocusPersonDetails = true }`.
+If the extra person facts include the requested action, recall can leave out
+unrelated additions such as a hobby. Search hits stay in place. Broad requests
+and questions without a clear match keep the usual details. This option defaults
+to false and works independently of the related fact limit.
+
+The default related limit is zero. Choose 1–8 to spend spare context space on related subject facts.
 This needs the `identity-evidence` extension, an owner, a unique person and a live role fact
 with both ends bound. It covers simple English possessive questions. It skips historical
 recall and requests using `NamesakeFilter`. No additional model is needed.

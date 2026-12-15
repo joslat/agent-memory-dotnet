@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The store-aware writer checks quoted fact endpoints in both ordinary and relationship syntax.
   Optional unresolved-mention recording can retain two distinct full names that share a word
   and counts filtered proposals on the resolution trace.
+- **Direct person recall.** The optional `FocusPersonDetails` setting can omit unrelated
+  person details when a simple action question has a matching subject fact. Existing
+  search hits and open-ended questions keep their usual evidence. Off by default.
 - **Related person recall.** With person details enabled, `MaxRelatedPersonFacts` can add
   live subject facts from one person reached through a named role in a recalled fact.
   Requires owned identity bindings in Neo4j. Sampled recall spans report a fixed

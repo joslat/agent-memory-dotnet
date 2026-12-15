@@ -2520,6 +2520,21 @@ records by origin plus `self`, `no_span`, `covered`, `no_fit`, `too_long`, `no_n
 increments `empty`. Exclude failed reads from this reconciliation. The counts describe
 proposals entering the recording step and cannot identify names the writer missed.
 
+**Selecting one person's details.** Live recall can opt into `RecallOptions.FocusPersonDetails`
+when person enrichment is enabled. The assembler records just the IDs appended by
+the person lookup. They remain in the full pool through value handover, namesake
+filtering and budget selection. When a single owned subject has current evidence for
+a simple present action question, the assembler can omit unrelated additions for
+that subject. It preserves the original search hits, other subjects and their scores.
+Action matching uses the same predicate rules as focused related facts below. A
+location question also requires a stored residence or workplace relation.
+
+Ambiguity, another spelling in the pool, a qualified competing predicate, a missing
+match or an open request keeps the usual expansion. The selector skips role routes,
+dated sections, truncation, fan-out reports, the namesake line judge and historical
+recall. External gates can still remove evidence after assembly. The option defaults
+to false and adds no reads or model requests. Off leaves prompt bytes unchanged.
+
 **Current role questions.** The opt-in `RecallOptions.MaxRelatedPersonFacts` (0–8, default 0)
 uses the existing `PersonDetails` name page. A question naming a person and role can follow a
 directed statement such as “Jo Patel | mentor | Lee Roy”. The role fact has to survive direct

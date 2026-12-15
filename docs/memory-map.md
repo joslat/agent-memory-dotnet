@@ -47,6 +47,12 @@ already found. A missing candidate can still hide a conflict.
 These checks cover specific ingestion and correction cases. General linking and recall gains remain
 unmeasured. See [identity evidence](extensions/identity-evidence.md).
 
+**Selecting a named person's details — BUILT and WIRED, opt-in.** With
+`FocusPersonDetails` enabled, a simple present action question can omit unrelated
+details supplied by person enrichment. The original search results stay in place.
+The option deals with a single named subject. Paraphrases and questions with no
+supported answer can still bring back unrelated facts. General impact is unmeasured.
+
 **Following a named person's role — BUILT and WIRED, opt-in.** For a simple question about
 someone's mentor, for example, live recall can use a visible role fact and two verified
 endpoint bindings to reach the mentor's own facts. Set `PersonDetails = true` and

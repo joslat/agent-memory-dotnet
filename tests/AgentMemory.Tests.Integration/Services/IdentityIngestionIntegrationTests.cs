@@ -2468,6 +2468,44 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     }
 
     [Fact]
+    public async Task Focused_person_details_preserve_open_questions_after_reloading_the_owner()
+    {
+        const string text = "Nia Young teaches ceramics and collects buttons.";
+        await StoreTwoTurns(text, "Good to know.");
+        await using var host = Host(conversationalPolicies: true);
+        await using (var write = host.CreateAsyncScope())
+        {
+            await Ingest(write.ServiceProvider, new UnifiedExtractionResult
+            {
+                Entities = [new() { Name = "Nia Young", Type = "PERSON", Confidence = 1 }],
+                Facts = [new() { Subject = "Nia Young", Predicate = "teaches", Object = "ceramics", Confidence = 1 },
+                    new() { Subject = "Nia Young", Predicate = "collects", Object = "buttons", Confidence = 1 }]
+            }, messageId: "turn-1", content: text);
+        }
+        await using var reload = host.CreateAsyncScope();
+        var reader = reload.ServiceProvider.GetRequiredService<IMemoryService>();
+        async Task<string[]> Ask(string question, bool focus)
+        {
+            var result = await reader.RecallAsync(new RecallRequest
+            {
+                UserId = "pablito", SessionId = "scenario", Query = question, QueryEmbedding = [],
+                Options = new RecallOptions
+                {
+                    MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true, FocusPersonDetails = focus
+                }
+            });
+            return result.Context.RelevantFacts.Items.Select(f => f.Object).ToArray();
+        }
+        const string narrow = "What does Nia Young teach?";
+        var baseline = await Ask(narrow, false);
+        baseline.Should().BeEquivalentTo(["ceramics", "buttons"]);
+        (await Ask(narrow, true)).Should().Equal("ceramics");
+        (await Ask("Tell me about Nia Young.", true)).Should().Equal(baseline);
+        (await Ask("What does Nia Young drive?", true)).Should().Equal(baseline);
+    }
+
+    [Fact]
     public async Task Named_role_reaches_the_other_persons_later_statement_only_through_a_current_binding()
     {
         const string first = "Livia Cruz's mentor is Tomás Luna.";

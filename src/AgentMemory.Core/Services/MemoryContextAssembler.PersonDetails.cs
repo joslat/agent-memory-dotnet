@@ -94,6 +94,41 @@ internal sealed partial class MemoryContextAssembler
         return (widened, subjects, resolved, route);
     }
 
+    // Narrow only the extra, unscored subject facts. With an unsupported
+    // question or no positive evidence, retain the original expansion.
+    private static IReadOnlyList<Fact> FocusNamedDetails(string question, IReadOnlyList<Fact> facts,
+        HashSet<string> added, IReadOnlyDictionary<string, string> subjects, string ownerId, DateTimeOffset now)
+    {
+        var words = question.Trim().TrimEnd('?').ToLowerInvariant()
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 4 || words[0] is not ("what" or "where") || words[1] != "does" ||
+            !words[^1].All(char.IsLetter) || subjects.Values.Distinct(StringComparer.Ordinal).Skip(1).Any())
+            return facts;
+        var name = string.Join(' ', words[2..^1]);
+        if (!subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(name))) return facts;
+        bool IsSubject(Fact f) => f.OwnerId == ownerId && string.Equals(f.Subject, name, StringComparison.OrdinalIgnoreCase);
+        if (facts.Any(f => !IsSubject(f) && subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject))))
+            return facts;
+        var extras = facts.Where(f => added.Contains(f.FactId) && IsSubject(f)).ToArray();
+        if (extras.Length < 2 || extras.Any(f => f.InvalidatedAtUtc is not null || f.CreatedAtUtc > now ||
+            (f.ValidFrom ?? f.OccurredOn ?? f.CreatedAtUtc) > now || f.ValidUntil <= now)) return facts;
+        var action = words[^1];
+        var matched = FocusRelated(action, name, extras, facts, now);
+        if (matched.Count == 0 || matched.Count == extras.Length) return facts;
+        // A bare action says nothing about where it happened. Only the two
+        // stored place relations are specific enough for a location question.
+        if (words[0] == "where" && matched.Any(f =>
+            MemoryRelationCardinality.Relation(f.Predicate) is not ("works at" or "lives in"))) return facts;
+        var omit = extras.ExceptBy(matched.Select(f => f.FactId), f => f.FactId, StringComparer.Ordinal).ToArray();
+        var thirdPerson = ThirdPerson(action);
+        // A qualified predicate can supply the answer or withdraw it. Retain the
+        // full context whenever we cannot separate it from the matched verb.
+        if (omit.Any(f => MemoryTripleCanonicalizer.Canonical(f.Predicate).Split(' ')
+            .Any(w => w == action || w == thirdPerson || w is "not" or "no" or "never"))) return facts;
+        var ids = omit.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+        return facts.Where(f => !ids.Contains(f.FactId)).ToArray();
+    }
+
     /// <summary>
     /// R9-QUESTION-RESOLVE: what the question means by each contested name it says, from one read of the holders; and the
     /// facts of a chosen person today's rule did not name, from one more read. A read that fails, or a store that cannot
