@@ -1189,13 +1189,16 @@ the original route.
 
 With the migrated `identity-evidence` extension and the corresponding detail options enabled,
 a unique event named in “at the autumn workshop” can supply a date. Conflicting dates or
-ambiguous event identities supply no period. Person details use explicit role facts.
+ambiguous event identities supply no period. Person details follow explicit subject
+and object bindings (`IdentityFactBinding`) on the role fact. Name filings written by
+`IdentityResolutionOptions.FileFactsByNameWord` are separate and do not authorize a
+historical link. This path does not read `identity_name_filings`.
 A named relationship such as “Pat’s tutor” can also use a decision-owned edge when
 relationship recall is enabled. Multiple holders can be shown without choosing one
 for further details. An observation's creation time records when it was learned.
 An edge without a stated start has an unknown start. Before following it the reader
-checks the owner's known role filings, including those outside the requested period.
-A conflicting filing or incomplete history prevents the hop. Only facts that overlap
+checks the owner's bound role facts, including those outside the requested period.
+A conflicting date or incomplete history prevents the hop. Only facts that overlap
 the requested period can appear as details. This is a current-knowledge read.
 
 Vector retrieval widens at most once to a maximum of 2,000 neighbors. A crowded index
