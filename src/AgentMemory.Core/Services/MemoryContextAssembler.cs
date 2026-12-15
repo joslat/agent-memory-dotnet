@@ -1088,8 +1088,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         IReadOnlyDictionary<string, string> personSubjects = new Dictionary<string, string>(StringComparer.Ordinal);
         QuestionResolution? resolved = null;
+        if (recallOpts.MaxRelatedPersonFacts is < 0 or > 8)
+            throw new ArgumentOutOfRangeException(nameof(request), "Related person fact cap must be between 0 and 8.");
+        RelatedPersonRoute? route = null;
         if (period is null && includeMemory && PersonDetailsOn(recallOpts))
-            (facts, personSubjects, resolved) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
+            (facts, personSubjects, resolved, route) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         // SPEECH-RELATION-RECALL: one hop from a recalled connection to the owner, by a relation the question names, to
@@ -1280,6 +1283,22 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                     static f => f.FactId, cancellationToken).ConfigureAwait(false);
                 if (recallOpts.IncludeDiagnostics)
                     factRanked = BuildRankedItems(facts, factScores, static f => f.FactId);
+            }
+        }
+
+        // The direct evidence must survive reranking and the caller's budget. Only
+        // spare room may be spent on a related person. Never bypass a namesake filter.
+        if (route is not null && !recallOpts.NamesakeFilter && scope.HasOwnerFilter &&
+            facts.Any(f => f.FactId == route.FactId))
+        {
+            var space = ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead);
+            var additions = await ReadRelatedAsync(route, facts, lookAhead, prospective, scope.OwnerId!,
+                recallOpts.MaxRelatedPersonFacts, space, Remaining(recallOpts.LatencyBudget, budgetClock),
+                cancellationToken).ConfigureAwait(false);
+            if (additions.Count > 0)
+            {
+                facts = [.. facts, .. additions];
+                estimatedChars += ContextBudgetEstimator.EstimateChars(additions);
             }
         }
 

@@ -977,6 +977,19 @@ previous resolver exactly as before:
 services.Configure<IdentityResolutionOptions>(o => o.Enabled = false); // the previous resolver
 ```
 
+For current questions about another person's role, an identity-enabled Neo4j store can follow
+one directed fact. For example, “Where does Jo Patel's mentor live?” can reach a location
+stored under the mentor's own name. Enable this on the recall request.
+
+```csharp
+var options = RecallOptions.Default with { PersonDetails = true, MaxRelatedPersonFacts = 2 };
+```
+
+The default limit is zero. Choose 1–8 to spend spare context space on related subject facts.
+This needs the `identity-evidence` extension, an owner, a unique person and a live role fact
+with both ends bound. It covers simple English possessive questions. It skips historical
+recall and requests using `NamesakeFilter`. No additional model is needed.
+
 Where it runs: an ingestion with more than `MaxMentionsPerIngestion` (64) entity mentions fails before persistence;
 ingestion started inside a caller-owned write transaction is rejected. Mentions in one batch are checked at commit against the
 batch's earlier mentions, as if the turns had been written one after another: a host-verified key or alias joins them, while a

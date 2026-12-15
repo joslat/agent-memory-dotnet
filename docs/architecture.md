@@ -2456,6 +2456,15 @@ Human/service confirmation still passes fresh type, value, key, owner and livene
 Similarity cannot authorize calendar equivalence. Revocation returns support to the original
 observation without deleting another decision's support or legacy graph edges. The host is
 responsible for authenticating and authorizing the actor named in the audit receipt.
+
+When a confirmation moves or is revoked, the Neo4j review transaction also checks the previous
+owned target's cached spellings after moving its bindings. It withdraws only the spellings this
+decision contributed that lack support from a remaining binding or another current confirmation.
+An initial confirmation can exist without a fact or a target edge, so this check also consults
+current decision records in the owner's scope. A review can scan that owner's merged entities
+and current confirmations. It follows copied spellings through successive same-owner merges.
+Ordinary reads do no additional work.
+
 The first backend passes129 Neo4j decision/ingestion cases, including subsequent writes,
 rollback and concurrency. Both later stale-proposal regressions now pass with the correction; portability and final relevant consumer qualification remain open.
 
@@ -2495,6 +2504,32 @@ older format. Owner erasure remains supported. This is an explicit compatibility
 identity portability or protection provided by older clients that do not know the extension.
 
 ### Writer event-reference option
+
+In event-identity mode, a relationship expression that becomes a statement fact can supply an
+implied reference for an exact fact endpoint. The writer checks existing explicit references and
+ordinary fact references first. The additional check uses the operation's own quote and existing
+stored-name safeguards. A name must fit inside the quote with word boundaries in the original
+message. It cannot infer an identity from part of a phrase. Separately, optional
+unresolved-mention recording can retain two distinct full names in separate source spans despite
+a shared name word. This creates review evidence only.
+
+On the existing `memory.extract.resolution` activity the optional scan records integer
+counts under `identity.unresolved_mention`. On a successful turn, `inputs` equals kept
+records by origin plus `self`, `no_span`, `covered`, `no_fit`, `too_long`, `no_name_evidence`,
+`duplicate` and `capped`. Zero counts are omitted. An enabled scan with no proposals
+increments `empty`. Exclude failed reads from this reconciliation. The counts describe
+proposals entering the recording step and cannot identify names the writer missed.
+
+**Current role questions.** The opt-in `RecallOptions.MaxRelatedPersonFacts` (0–8, default 0)
+uses the existing `PersonDetails` name page. A question naming a person and role can follow a
+directed statement such as “Jo Patel | mentor | Lee Roy”. The role fact has to survive direct
+selection and budgeting. One additional Neo4j query checks the owner, live people, subject
+and object bindings, conflicting claims and the other person's subject facts. A pending
+proposal cannot support a hop. A full page of more than 64 adjacent subject bindings at
+either end stops the read. The option never follows a second hop. It leaves scoring and
+reranking of direct facts intact and adds only facts that fit the remaining character budget.
+No lookup runs by default, on historical paths, with the namesake filter enabled, or when
+an unambiguous supported role cannot be identified. No extra embedding or model call runs.
 
 `LlmExtractionOptions.MemoryWriterEventIdentities` defaults to null: on where evidence-based identity runs, off
 elsewhere (an explicit `true` or `false` wins). With the store-aware writer

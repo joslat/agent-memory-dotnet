@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Identity corrections.** Revoking or redirecting a confirmation now removes its unsupported names from
+  the former person's lookup in Neo4j. Independent confirmations and bindings retain their names.
+  The store-aware writer checks quoted fact endpoints in both ordinary and relationship syntax.
+  Optional unresolved-mention recording can retain two distinct full names that share a word
+  and counts filtered proposals on the resolution trace.
+- **Related person recall.** With person details enabled, `MaxRelatedPersonFacts` can add
+  live subject facts from one person reached through a named role in a recalled fact.
+  Requires owned identity bindings in Neo4j. Off by default.
+
 - **Historical fact recall** is available through `MemoryOptions.ResolveHistoricalPeriods`
   with the built-in Neo4j services. A completed calendar period can include successive states,
   dated events and undated evidence. Optional identity details can follow a recorded role or

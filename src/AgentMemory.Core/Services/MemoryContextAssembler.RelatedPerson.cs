@@ -1,0 +1,93 @@
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Core.Memory;
+using AgentMemory.Core.Services.Budgeting;
+using Microsoft.Extensions.Logging;
+
+namespace AgentMemory.Core.Services;
+
+internal sealed partial class MemoryContextAssembler
+{
+    // The complete person page used to name the source also guards the target.
+    // Names narrow the search. Only the stored bindings can authorize the hop.
+    internal static RelatedPersonRoute? FindRelatedPerson(string question, string sourceId,
+        IReadOnlyList<PersonMentions.Person> people, IReadOnlyList<Fact> facts)
+    {
+        // Accept a single possessive subject between the auxiliary and a final
+        // verb. A matching prefix ("mentor program") or a negated aside is unsafe.
+        var words = question.Trim().TrimEnd('?').Replace('’', '\'').ToLowerInvariant()
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 5 || words[0] is not ("what" or "where" or "when" or "how" or "why" or "who") ||
+            words[1] is not ("does" or "can") || !words[^1].All(char.IsLetter)) return null;
+        var phrase = string.Join(' ', words[2..^1]);
+        var sourceNames = PersonMentions.OwnSpellings(people, sourceId);
+        var links = facts.Where(f => sourceNames.Contains(f.Subject, StringComparer.OrdinalIgnoreCase) &&
+            sourceNames.Any(name => string.Equals(phrase, name + "'s " + MemoryTripleCanonicalizer.Canonical(f.Predicate),
+                StringComparison.OrdinalIgnoreCase))).Take(2).ToArray();
+        if (links.Length != 1) return null;
+        var link = links[0];
+        var targets = people.Where(p => p.Surfaces.Contains(link.Object, StringComparer.OrdinalIgnoreCase))
+            .Take(2).ToArray();
+        if (targets.Length != 1 || targets[0].Id == sourceId ||
+            !PersonMentions.OwnSpellings(people, targets[0].Id).Contains(link.Object, StringComparer.OrdinalIgnoreCase))
+            return null;
+        return new RelatedPersonRoute(link.FactId, sourceId, targets[0].Id);
+    }
+
+    private async Task<IReadOnlyList<Fact>> ReadRelatedAsync(RelatedPersonRoute route,
+        IReadOnlyList<Fact> direct, LookAheadResult lookAhead, ProspectiveDueResult due, string ownerId,
+        int limit, int space, TimeSpan? remaining, CancellationToken cancellationToken = default)
+    {
+        if (space <= 0 || remaining <= TimeSpan.Zero ||
+            _longTerm is not LongTermMemoryService { RelatedPeople: { } repository }) return [];
+        using var timeout = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (remaining is { } time) timeout!.CancelAfter(time);
+        var token = timeout?.Token ?? cancellationToken;
+        var now = _clock.GetUtcNow();
+        IReadOnlyList<Fact> found;
+        try
+        {
+            found = await TimedAsync("memory.recall.related-person", () =>
+                repository.ReadRelatedPersonAsync(route, ownerId, now, token)).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        {
+            return [];
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _logger.LogWarning(error, "Reading a related person's details failed. Keeping direct results.");
+            return [];
+        }
+
+        var dated = lookAhead.Upcoming.Concat(lookAhead.Overlapping).Concat(lookAhead.Window)
+            .Concat(due.Expiring).Concat(due.Due);
+        return SelectRelated(direct.First(f => f.FactId == route.FactId).Object, direct, dated, found, now, limit, space);
+    }
+
+    internal static IReadOnlyList<Fact> SelectRelated(string targetName, IReadOnlyList<Fact> direct, IEnumerable<Fact> dated,
+        IReadOnlyList<Fact> found, DateTimeOffset now, int limit, int space)
+    {
+        var existing = direct.Concat(dated).ToArray();
+        var seen = existing.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+        // All returned subjects are bound to this one ID. Compare every spelling
+        // before selecting what can be shown under the name in the direct fact.
+        var competitors = found.Select(f => f with { Subject = targetName });
+        var live = ValueHandOver.Current([.. existing, .. competitors], now).Select(f => f.FactId)
+            .ToHashSet(StringComparer.Ordinal);
+        if (direct.Any(f => !live.Contains(f.FactId))) return [];
+        var added = new List<Fact>();
+        foreach (var fact in found)
+        {
+            if (!string.Equals(fact.Subject, targetName, StringComparison.OrdinalIgnoreCase) ||
+                !live.Contains(fact.FactId) || !seen.Add(fact.FactId)) continue;
+            var cost = ContextBudgetEstimator.EstimateItemChars(fact);
+            if (cost > space) continue;
+            space -= cost;
+            added.Add(fact);
+            if (added.Count == limit) break;
+        }
+        return added;
+    }
+}

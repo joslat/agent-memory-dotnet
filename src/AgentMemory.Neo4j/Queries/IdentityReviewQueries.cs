@@ -62,6 +62,38 @@ internal static class IdentityReviewQueries
         RETURN d.id AS id
         """;
 
+    // Merge copies seen names to the survivor and leaves the original names and a
+    // forwarding ID on each predecessor. A decision's immutable evidence still
+    // names its original target, including after several successive merges.
+    internal const string SeenNameMerges = """
+        MATCH (e:Entity {owner_id: $ownerId})
+        WHERE e.merged_into IS NOT NULL AND any(s IN e.identity_surfaces WHERE s IN $names)
+        RETURN e.id AS id, e.merged_into AS survivor
+        """;
+
+    // Initial confirmations can have neither a fact binding nor a decision target edge.
+    // Restrict the search to this owner's current records. The repository checks the
+    // actual target on the decoded decision before accepting any spelling as evidence.
+    internal const string OtherConfirmationRecords = """
+        MATCH (t:Entity {id: $targetId, owner_id: $ownerId})
+        WHERE t.merged_into IS NULL AND any(s IN t.identity_surfaces WHERE s IN $names)
+        MATCH (d:IdentityDecision {owner_scope: $ownerScope, owner_id: $ownerId})
+        WHERE d.id <> $decisionId AND d.identity_target_snapshot IS NOT NULL
+          AND any(literal IN $targetLiterals WHERE d.identity_record_json CONTAINS literal)
+        RETURN d.identity_record_json AS recordJson
+        """;
+
+    // Consult bindings after rewiring. The former target can still have a direct
+    // binding of its own even if no other decision confirms that spelling.
+    internal const string WithdrawSeenNames = """
+        MATCH (t:Entity {id: $targetId, owner_id: $ownerId})
+        WHERE t.merged_into IS NULL AND any(s IN t.identity_surfaces WHERE s IN $names)
+        OPTIONAL MATCH (b:IdentityFactBinding {owner_id: $ownerId, owner_scope: $ownerScope})-[:RESOLVES_TO]->(t)
+        WHERE b.identity_observed_surface IN $names
+        WITH t, collect(DISTINCT b.identity_observed_surface) AS supported
+        SET t.identity_surfaces = [s IN t.identity_surfaces WHERE NOT s IN $names OR s IN supported]
+        """;
+
     internal const string ClearProposals = """
         MATCH (d:IdentityDecision {id:$decisionId,owner_scope:$ownerScope})-[r:POSSIBLE_SAME_AS]->()
         DELETE r

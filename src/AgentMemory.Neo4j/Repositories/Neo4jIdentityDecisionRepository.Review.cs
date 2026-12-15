@@ -105,6 +105,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             if((await targetCursor.ToListAsync().ConfigureAwait(false)).Count!=1)
                 throw new InvalidOperationException("The reviewed target cannot be linked safely in the requested scope.");
             await RewireReviewBindings(runner,next,targetId,ownerId,includeShared,cancellationToken).ConfigureAwait(false);
+            if (ownerId is not null && current.ConfirmedEntityId is { } former && former != targetId)
+                await WithdrawSeenNamesAsync(runner, current, former, ownerId, cancellationToken).ConfigureAwait(false);
             await KeepSeenNames(runner,next,ownerId).ConfigureAwait(false);
             var proposals=await runner.RunAsync(IdentityReviewQueries.ClearProposals,
                 new { decisionId=next.DecisionId,ownerScope=Scope(ownerId) }).ConfigureAwait(false);
@@ -126,6 +128,56 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             cancellationToken.ThrowIfCancellationRequested();
             return new IdentityReviewResult { CurrentDecision=next,AppliedRevision=next,AlreadyApplied=false };
         },cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task WithdrawSeenNamesAsync(IAsyncQueryRunner runner, IdentityDecision previous,
+        string targetId, string ownerId, CancellationToken cancellationToken = default)
+    {
+        var withdrawn = SeenNames(previous).ToHashSet(StringComparer.Ordinal);
+        var ownerScope = Scope(ownerId);
+        var merges = await runner.RunAsync(IdentityReviewQueries.SeenNameMerges,
+            new { ownerId, names = withdrawn.ToArray() }).ConfigureAwait(false);
+        var successors = new Dictionary<string, string>(StringComparer.Ordinal);
+        while (await merges.FetchAsync().ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            successors.Add(merges.Current["id"].As<string>(), merges.Current["survivor"].As<string>());
+        }
+
+        // Resolve the old target, then include other confirmations made before a
+        // merge into that same survivor. Never let a malformed chain loop.
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (successors.TryGetValue(targetId, out var survivor))
+        {
+            if (!visited.Add(targetId))
+                throw new InvalidOperationException("Cannot review a target with a cyclic merge history.");
+            targetId = survivor;
+        }
+        var predecessors = successors.ToLookup(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal);
+        var targets = new HashSet<string>(StringComparer.Ordinal) { targetId };
+        var pending = new Queue<string>();
+        pending.Enqueue(targetId);
+        while (pending.TryDequeue(out var id))
+            foreach (var predecessor in predecessors[id])
+                if (targets.Add(predecessor)) pending.Enqueue(predecessor);
+
+        var cursor = await runner.RunAsync(IdentityReviewQueries.OtherConfirmationRecords, new
+        {
+            ownerId, ownerScope, targetId, decisionId = previous.DecisionId, names = withdrawn.ToArray(),
+            targetLiterals = targets.Select(id => System.Text.Json.JsonSerializer.Serialize(id)).ToArray()
+        }).ConfigureAwait(false);
+        while (await cursor.FetchAsync().ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var other = IdentityDecisionPayload.Decode(cursor.Current["recordJson"].As<string>());
+            if (other.Status == IdentityDecisionKind.Confirmed && other.ConfirmedEntityId is { } confirmed &&
+                targets.Contains(confirmed) && other.Observation.OwnerId == ownerId)
+                withdrawn.ExceptWith(SeenNames(other));
+        }
+        if (withdrawn.Count == 0) return;
+        var update = await runner.RunAsync(IdentityReviewQueries.WithdrawSeenNames,
+            new { ownerId, ownerScope, targetId, names = withdrawn.ToArray() }).ConfigureAwait(false);
+        await update.ConsumeAsync().ConfigureAwait(false);
     }
 
     private static async Task<IdentityCandidate> ValidateReviewTarget(IAsyncQueryRunner runner,IdentityDecision decision,

@@ -716,6 +716,101 @@ public sealed class IdentityDecisionIntegrationTests : IAsyncLifetime
         ((AgentMemory.Abstractions.Repositories.IIdentityDecisionRepository)_decisions).GetHistoryAsync(id,owner,limit,before);
 
     [Fact]
+    public async Task Revoke_withdraws_the_seen_name_from_the_former_person_even_after_retry()
+    {
+        var input = await PendingReviewInput();
+        var scope = MemoryScope.For("pablito", false);
+        var confirm = ReviewRequest(input.Decision, "accept", IdentityReviewAction.Confirm, input.Target);
+        var confirmed = await ApplyReview(confirm);
+        (await _entities.FindLiveBySeenNameAsync("pepe", scope)).Should().ContainSingle()
+            .Which.EntityId.Should().Be(input.Target);
+
+        await ApplyReview(ReviewRequest(confirmed.CurrentDecision, "withdraw", IdentityReviewAction.Revoke));
+        (await ApplyReview(confirm)).AlreadyApplied.Should().BeTrue();
+        var reader = new Neo4jEntityRepository(_fixture.TransactionRunner, NullLogger<Neo4jEntityRepository>.Instance);
+        (await reader.FindLiveBySeenNameAsync("pepe", scope)).Select(e => e.EntityId)
+            .Should().Equal(input.Decision.Observation.EntityId);
+    }
+
+    [Fact]
+    public async Task Revoke_removes_only_the_short_forms_without_independent_confirmation()
+    {
+        var scope = MemoryScope.For("pablito", false);
+        var original = await Confirmed(source: "first");
+        var first = await _decisions.SaveAsync(original with
+        {
+            Decision = original.Decision with { Observation = original.Decision.Observation with { Aliases = ["Pip"] } }
+        }, "pablito");
+        var secondInput = Input("Joey", source: "second");
+        var second = await _decisions.SaveAsync(secondInput with
+        {
+            Decision = secondInput.Decision with { Observation = secondInput.Decision.Observation with { Aliases = ["Pip", "Jay"] } }
+        }, "pablito");
+        var accepted = await ApplyReview(ReviewRequest(second, "share", IdentityReviewAction.Confirm, first.ConfirmedEntityId));
+        (await _entities.FindLiveBySeenNameAsync("jay", scope)).Should().ContainSingle();
+
+        await ApplyReview(ReviewRequest(accepted.CurrentDecision, "withdraw-one", IdentityReviewAction.Revoke));
+        (await _entities.FindLiveBySeenNameAsync("pip", scope)).Should().ContainSingle()
+            .Which.EntityId.Should().Be(first.ConfirmedEntityId);
+        (await _entities.FindLiveBySeenNameAsync("jay", scope)).Should().BeEmpty();
+        (await _entities.FindLiveBySeenNameAsync("joey", scope)).Should().BeEmpty();
+        await ApplyReview(ReviewRequest(first, "withdraw-last", IdentityReviewAction.Revoke));
+        (await _entities.FindLiveBySeenNameAsync("pip", scope)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Redirecting_a_confirmation_moves_the_seen_name_and_keeps_other_bindings_on_the_former_target()
+    {
+        var scope = MemoryScope.For("pablito", false);
+        var unrelated = await Fact("Dana", "painting");
+        var original = await _decisions.SaveAsync(Input("Dana") with
+        {
+            Bindings = [new() { FactId = unrelated.FactId, Role = IdentityFactRole.Subject }]
+        }, "pablito");
+        var former = original.Observation.EntityId;
+        var other = await Seed("Danielle");
+        var alias = Input("Dee", source: "elsewhere");
+        var decision = await _decisions.SaveAsync(alias with
+        {
+            Decision = alias.Decision with { Observation = alias.Decision.Observation with { Aliases = ["Dana"] } }
+        }, "pablito");
+        var accepted = await ApplyReview(ReviewRequest(decision, "first", IdentityReviewAction.Confirm, former));
+        (await _entities.FindLiveBySeenNameAsync("dee", scope)).Should().ContainSingle().Which.EntityId.Should().Be(former);
+        await ApplyReview(ReviewRequest(accepted.CurrentDecision, "correct", IdentityReviewAction.Confirm, other.EntityId));
+        (await _entities.FindLiveBySeenNameAsync("dee", scope)).Should().ContainSingle().Which.EntityId.Should().Be(other.EntityId);
+        (await _entities.FindLiveBySeenNameAsync("dana", scope)).Select(e => e.EntityId)
+            .Should().BeEquivalentTo([former, other.EntityId]);
+    }
+
+    [Fact]
+    public async Task Revoke_follows_a_merged_target_and_preserves_a_separate_confirmation_until_its_own_revoke()
+    {
+        var scope = MemoryScope.For("pablito", false);
+        var original = await Confirmed(source: "first");
+        var first = await _decisions.SaveAsync(original with
+        {
+            Decision = original.Decision with { Observation = original.Decision.Observation with { Aliases = ["Pip"] } }
+        }, "pablito");
+        var intermediate = await Seed("Joseph");
+        var survivor = await Seed("Joe Carter");
+        var other = Input("Joey", source: "second");
+        var second = await _decisions.SaveAsync(other with
+        {
+            Decision = other.Decision with { Observation = other.Decision.Observation with { Aliases = ["Pip"] } }
+        }, "pablito");
+        var confirmed = await ApplyReview(ReviewRequest(second, "share", IdentityReviewAction.Confirm, survivor.EntityId));
+        (await _entities.MergeEntitiesAsync(first.ConfirmedEntityId!, intermediate.EntityId, scope)).Should().BeTrue();
+        (await _entities.MergeEntitiesAsync(intermediate.EntityId, survivor.EntityId, scope)).Should().BeTrue();
+        (await _entities.FindLiveBySeenNameAsync("pip", scope)).Should().ContainSingle().Which.EntityId.Should().Be(survivor.EntityId);
+
+        await ApplyReview(ReviewRequest(confirmed.CurrentDecision, "withdraw-second", IdentityReviewAction.Revoke));
+        (await _entities.FindLiveBySeenNameAsync("pip", scope)).Should().ContainSingle()
+            .Which.EntityId.Should().Be(survivor.EntityId);
+        await ApplyReview(ReviewRequest(first, "withdraw-first", IdentityReviewAction.Revoke));
+        (await _entities.FindLiveBySeenNameAsync("pip", scope)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Explicit_review_confirm_and_revoke_move_only_owned_support_and_preserve_original_history()
     {
         var input=await PendingReviewInput();

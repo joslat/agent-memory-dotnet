@@ -1783,6 +1783,103 @@ public sealed class MemoryWriterContractTests : IDisposable
         result.Facts.Should().ContainSingle().Which.Subject.Should().Be("Tomás Etxeberria");
     }
 
+    [Theory]
+    [InlineData("Tomás Etxeberria -[RECOMMENDS]-> taking the morning train", "Tomás Etxeberria recommends taking the morning train", true, true)]
+    [InlineData("taking the morning train -[WAS_RECOMMENDED_BY]-> Tomás Etxeberria", "Taking the morning train was recommended by Tomás Etxeberria", false, true)]
+    [InlineData("Tomás Etxeberria -[RECOMMENDS]-> taking the morning train", "Tomás Etxeberria recommends taking the morning train", true, false)]
+    public async Task A_connection_form_fact_implies_a_reference_for_its_exact_named_end(
+        string operation, string turn, bool subject, bool eventIdentities)
+    {
+        const string name = "Tomás Etxeberria";
+        ShowStoredEntities(StoredPerson(SonId, name));
+        ReplyWithFact(operation, turn);
+
+        var result = await Write(turn + ".", eventIdentities);
+
+        _calls.Should().ContainSingle();
+        result.Relationships.Should().BeEmpty();
+        var fact = result.Facts.Should().ContainSingle().Which;
+        (subject ? fact.Subject : fact.Object).Should().Be(name);
+        (subject ? fact.Object : fact.Subject).Should().Be("taking the morning train");
+        fact.SourceQuoteStart.Should().Be(0);
+        fact.SourceQuoteEnd.Should().Be(turn.Length);
+        if (eventIdentities)
+        {
+            var person = result.Entities.Should().ContainSingle().Which;
+            person.Name.Should().Be(name);
+            person.Reference.Should().Be(new ExtractedEntityReference { EntityId = SonId, Quote = name, Implied = true });
+        }
+        else
+        {
+            result.Entities.Should().BeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData("Tomás Etxeberria -[RECOMMENDS]-> taking the morning train", "taking the morning train", false)]
+    [InlineData("Tomás Etxeberria -[RECOMMENDS]-> taking the morning train", "Tomás Etxeberria recommends taking the morning train", true)]
+    [InlineData("taking the morning train -[REQUIRES]-> asking Tomás Etxeberria first", "Taking the morning train requires asking Tomás Etxeberria first", false)]
+    public async Task A_connection_form_fact_preserves_the_fact_without_an_unsupported_reference(string operation, string quote, bool namesake)
+    {
+        var person = StoredPerson(SonId, "Tomás Etxeberria");
+        ShowStoredEntities(namesake ? [person, person with { EntityId = "other-tomas" }] : [person]);
+        ReplyWithFact(operation, quote);
+
+        var result = await Write($"{quote}. Tomás Etxeberria is here.");
+
+        _calls.Should().ContainSingle();
+        result.Facts.Should().ContainSingle();
+        result.Relationships.Should().BeEmpty();
+        result.Entities.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Tomás Lunales recommends taking the morning train.", "Tomás Luna", false)]
+    [InlineData("SuperTomás Luna recommends taking the morning train.", "Tomás Luna", false)]
+    [InlineData("Tomás Lunales recommends taking the morning train. Tomás Luna is elsewhere.", "Tomás Luna", false)]
+    [InlineData("Tomás Luna is here. Someone recommends taking the morning train.", "taking the morning train", false)]
+    [InlineData("Earlier, Tomás Luna recommends taking the morning train.", "Tomás Luna", true)]
+    public async Task A_connection_form_fact_reference_requires_the_whole_name_inside_its_quote(string turn, string quote, bool expectedReference)
+    {
+        const string name = "Tomás Luna";
+        ShowStoredEntities(StoredPerson(SonId, name));
+        ReplyWithFact("Tomás Luna -[RECOMMENDS]-> taking the morning train", quote);
+
+        var result = await Write(turn);
+
+        _calls.Should().ContainSingle();
+        result.Facts.Should().ContainSingle().Which.Subject.Should().Be(name);
+        if (expectedReference)
+        {
+            result.Entities.Should().ContainSingle().Which.Reference.Should().Be(
+                new ExtractedEntityReference { EntityId = SonId, Quote = name, Implied = true });
+        }
+        else
+        {
+            result.Entities.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task A_connection_form_fact_reference_is_reused_when_another_fact_names_the_same_person()
+    {
+        const string name = "Tomás Etxeberria";
+        ShowStoredEntities(StoredPerson(SonId, name));
+        _replies.Enqueue("""
+            {"ops":[
+              {"op":"add","kind":"fact","text":"Tomás Etxeberria -[RECOMMENDS]-> taking the morning train","quote":"Tomás Etxeberria recommends taking the morning train"},
+              {"op":"add","kind":"fact","text":"Tomás Etxeberria -[SUGGESTS]-> packing a light bag","quote":"Tomás Etxeberria suggests packing a light bag"}
+            ]}
+            """);
+
+        var result = await Write("Tomás Etxeberria recommends taking the morning train. Tomás Etxeberria suggests packing a light bag.");
+
+        _calls.Should().ContainSingle();
+        result.Facts.Should().HaveCount(2);
+        result.Entities.Should().ContainSingle().Which.Reference.Should().Be(
+            new ExtractedEntityReference { EntityId = SonId, Quote = name, Implied = true });
+    }
+
     [Fact]
     public async Task A_fact_naming_a_name_two_stored_people_share_implies_no_reference()
     {

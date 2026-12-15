@@ -57,32 +57,69 @@ internal sealed partial class IdentityIngestion
             .Concat(listed.Select(item => (Said: item.Said, At: (int?)item.QuoteStart, Type: item.Type, Pointer: item.EntityId,
                 Origin: item.Origin == ListedMention.ListedOrigin ? ListedMention.ListedOrigin : ListedMention.ScanOrigin, Code: (string?)null)));
         var drafts = new Dictionary<string, Draft>(StringComparer.Ordinal);
+        // Successful turns reconcile the offered mentions with one outcome each.
+        // Never put source words, identifiers or free-form refusal text in a tag.
+        const string operation = "memory.extract.resolution";
+        const string prefix = "identity.unresolved_mention.";
+        var offered = 0;
         foreach (var input in inputs)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            offered++;
             // 1. Not the owner (the write is owned, above). 2. Said whole in the message.
-            if (string.IsNullOrWhiteSpace(input.Said) || MemoryUserNames.IsSelf(input.Said) ||
-                WholeIn(text, input.Said.Trim(), input.At) is not { } at) continue;
-            // 3. Uncovered: no decision of the turn holds it, shares a proper word with it in its kind group, or has the
-            // entity it pointed at as its target, a candidate or its reference.
-            if (Covered(text[at.Start..at.End], input.Type, input.Pointer, plans, references)) continue;
+            if (!string.IsNullOrWhiteSpace(input.Said) && MemoryUserNames.IsSelf(input.Said))
+            {
+                SpanCounts.AddToCurrent(operation, prefix + "self");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(input.Said) || WholeIn(text, input.Said.Trim(), input.At) is not { } at)
+            {
+                SpanCounts.AddToCurrent(operation, prefix + "no_span");
+                continue;
+            }
+            // 3. Coverage uses the source span when two different names share a proper word.
+            if (Covered(text, at, input.Type, input.Pointer, plans, references))
+            {
+                SpanCounts.AddToCurrent(operation, prefix + "covered");
+                continue;
+            }
             // 4. Fits: a first naming records nothing.
             var fits = await FitAsync(text[at.Start..at.End], input.Type, input.Pointer, owned, cancellationToken).ConfigureAwait(false);
-            if (fits.Count == 0) continue;
+            if (fits.Count == 0)
+            {
+                SpanCounts.AddToCurrent(operation, prefix + "no_fit");
+                continue;
+            }
             // 6. Trimmed to the words that fit ("Yesterday Ana" is "Ana"), and fitted again as trimmed.
             var trimmed = TrimToFit(text, at, fits);
             if (trimmed != at)
             {
                 at = trimmed;
-                if (Covered(text[at.Start..at.End], input.Type, input.Pointer, plans, references)) continue;
+                if (Covered(text, at, input.Type, input.Pointer, plans, references))
+                {
+                    SpanCounts.AddToCurrent(operation, prefix + "covered");
+                    continue;
+                }
                 fits = await FitAsync(text[at.Start..at.End], input.Type, input.Pointer, owned, cancellationToken).ConfigureAwait(false);
-                if (fits.Count == 0) continue;
+                if (fits.Count == 0)
+                {
+                    SpanCounts.AddToCurrent(operation, prefix + "no_fit");
+                    continue;
+                }
             }
             var said = text[at.Start..at.End];
-            if (said.Length > UnresolvedSaidChars) continue;
+            if (said.Length > UnresolvedSaidChars)
+            {
+                SpanCounts.AddToCurrent(operation, prefix + "too_long");
+                continue;
+            }
             // 5. A proper word, or a candidate's very name ("my sister" alone records nothing).
             if (RecordProperWords(said).Count == 0 &&
-                !fits.Any(entity => string.Equals(entity.Name.Trim(), said, StringComparison.OrdinalIgnoreCase))) continue;
+                !fits.Any(entity => string.Equals(entity.Name.Trim(), said, StringComparison.OrdinalIgnoreCase)))
+            {
+                SpanCounts.AddToCurrent(operation, prefix + "no_name_evidence");
+                continue;
+            }
             var canonical = MemoryTripleCanonicalizer.CanonicalValue(said);
             var candidates = fits.Select(entity => entity.EntityId).Distinct(StringComparer.Ordinal).ToList();
             // The pointer is kept only as the owner's live entity (the fitting read puts it first then): a record never names
@@ -91,6 +128,7 @@ internal sealed partial class IdentityIngestion
             // 6. One record per message and canonical said; the first input wins and the candidate lists merge.
             if (drafts.TryGetValue(canonical, out var first))
             {
+                SpanCounts.AddToCurrent(operation, prefix + "duplicate");
                 drafts[canonical] = first with
                 {
                     Candidates = [.. first.Candidates.Concat(candidates).Distinct(StringComparer.Ordinal).Take(UnresolvedCandidates)],
@@ -113,8 +151,11 @@ internal sealed partial class IdentityIngestion
                 SourceMessageIds = [message.MessageId], CandidateIds = draft.Candidates, PointerId = draft.Pointer,
                 Origin = draft.Origin, RefusalCode = draft.Code,
             }).ToList();
+        if (offered == 0) SpanCounts.AddToCurrent(operation, prefix + "empty");
+        SpanCounts.AddToCurrent(operation, prefix + "inputs", offered);
+        SpanCounts.AddToCurrent(operation, prefix + "capped", drafts.Count - records.Count);
         foreach (var origin in records.GroupBy(record => record.Origin, StringComparer.Ordinal))
-            SpanCounts.AddToCurrent("memory.extract.resolution", "identity.unresolved_mention." + origin.Key, origin.Count());
+            SpanCounts.AddToCurrent(operation, prefix + origin.Key, origin.Count());
         return records;
     }
 
@@ -157,10 +198,11 @@ internal sealed partial class IdentityIngestion
         _ => null,
     };
 
-    private static bool Covered(string said, string? type, string? pointer, IReadOnlyList<IdentityDecisionWrite> plans,
+    private static bool Covered(string text, (int Start, int End) span, string? type, string? pointer, IReadOnlyList<IdentityDecisionWrite> plans,
         IReadOnlySet<string> references)
     {
         if (pointer is not null && references.Contains(pointer)) return true;
+        var said = text[span.Start..span.End];
         var proper = RecordProperWords(said);
         foreach (var decision in plans.Select(plan => plan.Decision))
         {
@@ -168,11 +210,32 @@ internal sealed partial class IdentityIngestion
                 decision.PendingEntityIds.Contains(pointer, StringComparer.Ordinal))) return true;
             var sameGroup = type is null || KindGroup(type) == KindGroup(decision.Observation.Type);
             foreach (var name in decision.Observation.Aliases.Prepend(decision.Observation.Name))
-                if (SaidWhole(name, said.Trim()) is not null || sameGroup && proper.Count > 0 && RecordProperWords(name).Overlaps(proper))
-                    return true;
+            {
+                if (SaidWhole(name, said) is not null) return true;
+                if (!sameGroup || proper.Count == 0) continue;
+                var nameWords = RecordProperWords(name);
+                if (!nameWords.Overlaps(proper)) continue;
+                if (proper.IsSubsetOf(nameWords) || nameWords.IsSubsetOf(proper) || !OccursApart(text, name.Trim(), span)) return true;
+            }
         }
         return false;
     }
+
+    /// <summary>A decision name occurs in the source and none of its occurrences overlap the listed mention.</summary>
+    private static bool OccursApart(string text, string name, (int Start, int End) span)
+    {
+        var found = false;
+        // The lookahead allows overlapping hits, so a separate first hit cannot hide a later hit inside the mention.
+        foreach (var occurrence in Regex.EnumerateMatches(text, $"(?={WholeNamePattern(name)})",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)))
+        {
+            if (occurrence.Index < span.End && occurrence.Index + name.Length > span.Start) return false;
+            found = true;
+        }
+        return found;
+    }
+
+    private static string WholeNamePattern(string said) => $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(said)}(?![\p{{L}}\p{{M}}])";
 
     /// <summary>Where the words stand whole in the text, in any case: at <paramref name="at"/> when they are there, else the first.</summary>
     private static (int Start, int End)? WholeIn(string text, string said, int? at)
@@ -185,7 +248,7 @@ internal sealed partial class IdentityIngestion
             string.Compare(text, start, said, 0, said.Length, StringComparison.OrdinalIgnoreCase) == 0 &&
             !Letter(text, start - 1) && !Letter(text, start + said.Length))
             return (start, start + said.Length);
-        var match = Regex.Match(text, $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(said)}(?![\p{{L}}\p{{M}}])",
+        var match = Regex.Match(text, WholeNamePattern(said),
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
         return match.Success ? (match.Index, match.Index + match.Length) : null;
     }

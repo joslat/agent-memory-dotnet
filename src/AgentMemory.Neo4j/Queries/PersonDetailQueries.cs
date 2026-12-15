@@ -7,6 +7,79 @@ namespace AgentMemory.Neo4j.Queries;
 /// </summary>
 internal static class PersonDetailQueries
 {
+    // The question names X. Only the fact already in context can establish X -> Y.
+    // Inspect bounded adjacency lists, including competing claims outside the recalled
+    // page. Refuse an incomplete list. No similarity or owner-wide name lookup here.
+    internal const string Related = """
+        MATCH (x:Entity {id:$sourceId, owner_id:$ownerId}), (link:Fact {id:$factId, owner_id:$ownerId})
+        WHERE toUpper(x.type) = 'PERSON' AND x.invalidated_at IS NULL AND x.merged_into IS NULL
+          AND link.derivation_key IS NULL AND link.predicate_key IS NOT NULL AND link.owner_key IS NOT NULL
+        // A second current role can veto this route even if extraction did not
+        // bind its holder. Text alone never authorizes a route.
+        CALL (link) {
+            MATCH (other:Fact)
+            USING INDEX other:Fact(subject_key, object_key, predicate_key, owner_key)
+            WHERE other.subject_key = link.subject_key AND other.object_key IS NOT NULL
+              AND other.predicate_key = link.predicate_key AND other.owner_key = link.owner_key
+              AND other.owner_id = $ownerId
+            WITH other LIMIT 65
+            RETURN collect(other) AS literalClaims
+        }
+        WITH link, x, literalClaims
+        WHERE size(literalClaims) <= 64 AND link IN literalClaims
+          AND none(other IN literalClaims WHERE other <> link AND other.invalidated_at IS NULL
+              AND other.created_at <= datetime($now)
+              AND coalesce(other.valid_from, other.occurred_on, other.created_at) <= datetime($now)
+              AND (other.valid_until IS NULL OR other.valid_until > datetime($now)))
+        CALL (x) {
+            MATCH (x)<-[:RESOLVES_TO]-(b:IdentityFactBinding {identity_fact_role:'Subject'})
+                  <-[:HAS_IDENTITY_BINDING]-(claim:Fact)
+            WITH b, claim LIMIT 65
+            RETURN collect({binding:b, fact:claim}) AS claims
+        }
+        WITH link, claims WHERE size(claims) <= 64
+        UNWIND claims AS item
+        WITH link, item.binding AS a, item.fact AS claim
+        WHERE claim.owner_id = $ownerId AND claim.predicate_key = link.predicate_key
+          AND claim.invalidated_at IS NULL AND claim.created_at <= datetime($now)
+          AND coalesce(claim.valid_from, claim.occurred_on, claim.created_at) <= datetime($now)
+          AND (claim.valid_until IS NULL OR claim.valid_until > datetime($now))
+        WITH link, collect(claim) AS matches, collect(a) AS bindings
+        WHERE size(matches) = 1 AND matches[0] = link
+          AND COUNT { (link)-[:HAS_IDENTITY_BINDING]->() } = 2
+        WITH link, bindings[0] AS a
+        MATCH (a)-[:DECIDED_BY]->(sd:IdentityDecision),
+              (link)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Object'}),
+              (b)-[:DECIDED_BY]->(td:IdentityDecision),
+              (b)-[:RESOLVES_TO]->(y:Entity {id:$targetId, owner_id:$ownerId})
+        WHERE toUpper(y.type) = 'PERSON' AND y.invalidated_at IS NULL AND y.merged_into IS NULL
+          AND a.identity_decision_id = sd.id AND b.identity_decision_id = td.id
+          AND all(n IN [a,b,sd,td] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
+          AND NOT EXISTS { (sd)-[:POSSIBLE_SAME_AS]->() }
+          AND NOT EXISTS { (td)-[:POSSIBLE_SAME_AS]->() }
+          AND COUNT { (a)-[:RESOLVES_TO]->() } = 1 AND COUNT { (b)-[:RESOLVES_TO]->() } = 1
+        CALL (y) {
+            MATCH (y)<-[:RESOLVES_TO]-(c:IdentityFactBinding {identity_fact_role:'Subject'})
+                  <-[:HAS_IDENTITY_BINDING]-(f:Fact)
+            WITH c, f LIMIT 65
+            RETURN collect({binding:c, fact:f}) AS details
+        }
+        WITH link, details WHERE size(details) <= 64
+        UNWIND details AS item
+        WITH link, item.binding AS c, item.fact AS f
+        MATCH (c)-[:DECIDED_BY]->(d:IdentityDecision)
+        WHERE c.identity_decision_id = d.id AND c.owner_id = $ownerId AND d.owner_id = $ownerId
+          AND c.owner_scope = $ownerScope AND d.owner_scope = $ownerScope
+          AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+          AND COUNT { (c)-[:RESOLVES_TO]->() } = 1
+          AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_fact_role:'Subject'}) } = 1
+          AND f.owner_id = $ownerId AND f.derivation_key IS NULL
+          AND f.invalidated_at IS NULL AND f.created_at <= datetime($now)
+          AND coalesce(f.valid_from, f.occurred_on, f.created_at) <= datetime($now)
+          AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
+        RETURN f {.*,embedding:null} AS f ORDER BY f.created_at DESC, f.predicate, f.object, f.id
+        """;
+
     /// <summary>
     /// REV5-4: the people both reads see, defined once, so the light read never stops at a different person than the
     /// full read would: every live person in scope, without the observation of a decision confirmed as another person.

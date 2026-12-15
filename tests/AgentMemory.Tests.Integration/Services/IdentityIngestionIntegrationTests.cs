@@ -6,6 +6,7 @@ using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.Core;
 using AgentMemory.Core.Extraction;
+using AgentMemory.Extraction.Llm;
 using AgentMemory.Neo4j.Infrastructure;
 using AgentMemory.Neo4j.Repositories;
 using AgentMemory.Neo4j.Services;
@@ -15,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Neo4j.Driver;
 using NSubstitute;
+using AI = Microsoft.Extensions.AI;
 
 namespace AgentMemory.Tests.Integration.Services;
 
@@ -34,7 +36,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     public Task DisposeAsync() => Task.CompletedTask;
 
     private ServiceProvider Host(bool enabled = true, bool extension = true, IIdentityContextProvider? hostContext = null, EntityIdentityPolicy? identityPolicy = null, IIdentityAdjudicator? adjudicator = null,
-        bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false)
+        bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false,
+        AI.IChatClient? writerClient = null)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -42,6 +45,15 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         embeddings.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new float[] { 1, 0, 0, 0 });
         services.AddSingleton(embeddings);
         services.AddAgentMemoryCore(_ => { });
+        if (writerClient is not null)
+        {
+            services.AddSingleton(writerClient);
+            services.AddLlmExtraction(options =>
+            {
+                options.UseMemoryWriter = true;
+                options.MemoryWriterEventIdentities = true;
+            });
+        }
         services.Configure<MemoryOptions>(options =>
         {
             options.WorkingMemory.Enabled = false;
@@ -2314,23 +2326,147 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
 
     // ── ER-BIND-REMENTIONS: an implied reference (a fact that names a stored person by the stored name) ──
 
-    private async Task<(IServiceProvider Services, string Tomas)> TomasMetBefore(IServiceScope scope, string later)
+    private static AI.IChatClient StatementWriter(string statement, string quote)
+    {
+        var client = Substitute.For<AI.IChatClient>();
+        var reply = JsonSerializer.Serialize(new { ops = new[] { new { op = "add", kind = "fact", text = statement, quote } } });
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant, reply)));
+        return client;
+    }
+
+    [Theory]
+    [InlineData("Tomás Luna | recommends | taking the morning train")]
+    [InlineData("Tomás Luna -[RECOMMENDS]-> taking the morning train")]
+    public async Task Quoted_statement_about_a_known_person_keeps_its_subject_binding_in_either_writer_format(string statement)
+    {
+        const string text = "Tomás Luna recommends taking the morning train.";
+        var client = StatementWriter(statement, text);
+        await using var host = Host(conversationalPolicies: true, writerClient: client);
+        await using var scope = host.CreateAsyncScope();
+        var (services, person) = await TomasMetBefore(scope, text, "Tomás Luna");
+        var turn = new Message
+        {
+            MessageId = "turn-2", ConversationId = "conversation", SessionId = "scenario",
+            Role = "user", Content = text, TimestampUtc = DateTimeOffset.Parse("2026-11-09T12:00:00Z")
+        };
+        var result = await services.GetRequiredService<IMemoryWriter>().WriteAsync(new(ExtractionWindow.ForTargets([turn]), Scope));
+        result.Facts.Should().ContainSingle().Which.Subject.Should().Be("Tomás Luna");
+        result.Relationships.Should().BeEmpty();
+        await Ingest(services, result, messageId: turn.MessageId, content: text);
+
+        (await Count($"(:Fact {{object:'taking the morning train'}})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {{identity_fact_role:'Subject'}})-[:RESOLVES_TO]->(:Entity {{id:'{person}'}})"))
+            .Should().Be(1);
+        (await StoredDecisions()).Should().ContainSingle(d => d.ConfirmedEntityId == person);
+        await client.Received(1).GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(),
+            Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Named_role_reaches_the_other_persons_later_statement_only_through_a_current_binding()
+    {
+        const string first = "Livia Cruz's mentor is Tomás Luna.";
+        const string later = "Tomás Luna recommends taking the morning train.";
+        var client = Substitute.For<AI.IChatClient>();
+        static AI.ChatResponse Reply(object[] ops) =>
+            new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(Reply([
+                new { op = "add", kind = "entity", text = "Livia Cruz (PERSON)", quote = "Livia Cruz" },
+                new { op = "add", kind = "entity", text = "Tomás Luna (PERSON)", quote = "Tomás Luna" },
+                new { op = "add", kind = "fact", text = "Livia Cruz | mentor | Tomás Luna", quote = first }
+            ]), Reply([new { op = "add", kind = "fact", text = "Tomás Luna -[RECOMMENDS]-> taking the morning train", quote = later }]));
+        await using var host = Host(conversationalPolicies: true, writerClient: client);
+        await using var scope = host.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        async Task WriteTurn(int index, string text)
+        {
+            var turn = new Message
+            {
+                MessageId = $"turn-{index}", ConversationId = "conversation", SessionId = "scenario",
+                Role = "user", Content = text, TimestampUtc = DateTimeOffset.Parse("2026-11-09T12:00:00Z").AddMinutes(index)
+            };
+            await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
+                "MATCH (c:Conversation {id:'conversation'}) " +
+                "CREATE (c)-[:HAS_MESSAGE]->(:Message {id:$id, conversation_id:'conversation', content:$text, session_id:'scenario'})",
+                new { id = turn.MessageId, text }); });
+            var extracted = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
+            await services.GetRequiredService<IPersistenceStage>().PersistAsync(extracted, Scope.OwnerId);
+        }
+
+        await WriteTurn(1, first);
+        await WriteTurn(2, later);
+        await client.Received(2).GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(),
+            Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>());
+        (await Count("(:Fact {predicate:'mentor'})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)")).Should().Be(2);
+        var second = (await StoredDecisions()).Should().ContainSingle(d => d.ConfirmedEntityId != null).Which;
+
+        await using var reload = host.CreateAsyncScope();
+        var reader = reload.ServiceProvider.GetRequiredService<IMemoryContextAssembler>();
+        async Task<string[]> Ask(int limit, string question = "What does Livia Cruz's mentor recommend?")
+        {
+            var context = await reader.AssembleContextAsync(new RecallRequest
+            {
+                UserId = "pablito", SessionId = "scenario", Query = question, Question = question,
+                QueryEmbedding = [], // Isolate the graph route. No semantic hits or message excerpts.
+                Options = new RecallOptions
+                {
+                    MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true,
+                    MaxRelatedPersonFacts = limit
+                }
+            });
+            context.RelevantMessages.Items.Should().BeEmpty();
+            context.RecentMessages.Items.Should().BeEmpty();
+            return context.RelevantFacts.Items.Select(f => f.Object).ToArray();
+        }
+
+        (await Ask(0)).Should().Equal("Tomás Luna");
+        (await Ask(1, "What does Livia Cruz's coach recommend?")).Should().Equal("Tomás Luna");
+        (await Ask(1)).Should().Equal("Tomás Luna", "taking the morning train");
+
+        var store = services.GetRequiredService<IFactRepository>();
+        var another = new Fact
+        {
+            FactId = "second-mentor", Subject = "Livia Cruz", Predicate = "mentor", Object = "Bea Sol",
+            OwnerId = "pablito", CreatedAtUtc = DateTimeOffset.UnixEpoch, Confidence = 1
+        };
+        await store.UpsertAsync(another with { FactId = "unrelated-mentor", OwnerId = "elsewhere" });
+        (await Ask(1)).Should().Equal("Tomás Luna", "taking the morning train");
+        var conflict = await store.UpsertAsync(another);
+        (await Ask(1)).Should().Equal(["Tomás Luna"], "an unbound second mentor can veto a role, never establish it");
+        (await store.InvalidateAsync(conflict.FactId, Scope)).Should().BeTrue();
+        (await Ask(1)).Should().Equal("Tomás Luna", "taking the morning train");
+        await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
+        {
+            DecisionId = second.DecisionId, OperationId = "withdraw-mentor-statement", ExpectedVersion = second.Version,
+            Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "The later turn described a namesake"
+        }, "pablito");
+        (await Ask(1)).Should().Equal("Tomás Luna");
+    }
+
+    private async Task<(IServiceProvider Services, string Tomas)> TomasMetBefore(IServiceScope scope, string later, string name = "Tomás")
     {
         var services = scope.ServiceProvider;
-        const string first = "My son Tomás starts school in September.";
+        var first = $"My son {name} starts school in September.";
+        await StoreTwoTurns(first, later);
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = name, Type = "PERSON", Confidence = 1 }],
+            Facts = [new() { Subject = name, Predicate = "starts school in", Object = "September", Confidence = 1 }]
+        }, messageId: "turn-1", content: first);
+        var tomas = (await services.GetRequiredService<IFactRepository>().GetPersonIdentitiesAsync(1000, Scope)).Should().ContainSingle().Subject.EntityId;
+        return (services, tomas);
+    }
+
+    private async Task StoreTwoTurns(string first, string later)
+    {
         // The turns are stored before they are read, as in the product: identity checks a reference's words against them.
         await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
             "MATCH (c:Conversation {id:'conversation'}) " +
             "CREATE (a:Message {id:'turn-1', conversation_id:'conversation', content:$a, session_id:'scenario'}), (c)-[:HAS_MESSAGE]->(a) " +
             "CREATE (b:Message {id:'turn-2', conversation_id:'conversation', content:$b, session_id:'scenario'}), (c)-[:HAS_MESSAGE]->(b)",
             new { a = first, b = later }); });
-        await Ingest(services, new UnifiedExtractionResult
-        {
-            Entities = [new() { Name = "Tomás", Type = "PERSON", Confidence = 1 }],
-            Facts = [new() { Subject = "Tomás", Predicate = "starts school in", Object = "September", Confidence = 1 }]
-        }, messageId: "turn-1", content: first);
-        var tomas = (await services.GetRequiredService<IFactRepository>().GetPersonIdentitiesAsync(1000, Scope)).Should().ContainSingle().Subject.EntityId;
-        return (services, tomas);
     }
 
     private async Task<IReadOnlyList<IdentityDecision>> StoredDecisions() => await fixture.TransactionRunner.ReadAsync(async runner =>

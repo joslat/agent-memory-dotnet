@@ -35,6 +35,22 @@ removed pack id's schema names, closed records and tombstones move to a pack's n
 plan; history is kept. No host offers the transfer yet, and its concurrency with a running import is the operator's
 to avoid. [Contract](extensions/modules.md#pack-operation-telemetry-and-failures).
 
+**Identity evidence on later turns — BUILT and WIRED.** When identity is enabled, a quoted statement
+converted from a relationship to a fact can use the same guarded subject or object reference as a
+plain fact. The optional unresolved-mention record preserves separately stated full names even when
+they share a word. Its resolution trace counts why candidates did not produce new records
+without recording names or message text. Explicit Neo4j review withdraws unsupported names
+from the previous target.
+These checks cover specific ingestion and correction cases. General linking and recall gains remain
+unmeasured. See [identity evidence](extensions/identity-evidence.md).
+
+**Following a named person's role — BUILT and WIRED, opt-in.** For a simple question about
+someone's mentor, for example, live recall can use a visible role fact and two verified
+endpoint bindings to reach the mentor's own facts. Set `PersonDetails = true` and
+`MaxRelatedPersonFacts` from 1 to 8. This route needs the role recorded as a directed fact.
+An edge alone, a shared name or an unconfirmed suggestion cannot supply the answer.
+The controlled integration test covers a correction. General recall impact is unmeasured.
+
 **Calendar identity integrity — BUILT; focused verification passed.** Recognised calendar literals
 are kept out of approximate name matching. Complete supported dates compare by calendar components;
 incomplete or invalid values remain separate, and canonical entity names cannot replace their fact

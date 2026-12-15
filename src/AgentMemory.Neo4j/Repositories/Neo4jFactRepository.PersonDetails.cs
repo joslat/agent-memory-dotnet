@@ -1,13 +1,33 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Neo4j.Infrastructure;
 using AgentMemory.Neo4j.Queries;
 using Neo4j.Driver;
 
 namespace AgentMemory.Neo4j.Repositories;
 
-internal sealed partial class Neo4jFactRepository
+internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
 {
+    public async Task<IReadOnlyList<Fact>> ReadRelatedPersonAsync(RelatedPersonRoute route, string ownerId,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) || route.SourceId == route.TargetId)
+            return [];
+        return await _tx.ReadSingleAsync<IReadOnlyList<Fact>>(async runner =>
+        {
+            var cursor = await runner.RunAsync(PersonDetailQueries.Related, new
+            {
+                ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId,
+                targetId = route.TargetId, factId = route.FactId, now = nowUtc.ToString("O")
+            }).ConfigureAwait(false);
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return rows.Select(row => MapToFact(row["f"].As<Dictionary<string, object>>(), null)).ToArray();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<PersonIdentity>> GetPersonIdentitiesAsync(int limit, MemoryScope? scope,
         CancellationToken cancellationToken = default)
     {

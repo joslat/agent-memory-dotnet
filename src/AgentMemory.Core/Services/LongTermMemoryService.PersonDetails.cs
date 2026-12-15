@@ -1,10 +1,13 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
 
 namespace AgentMemory.Core.Services;
 
 internal sealed partial class LongTermMemoryService
 {
+    internal IRelatedPersonRepository? RelatedPeople => _factRepo as IRelatedPersonRepository;
+
     public Task<IReadOnlyList<PersonIdentity>> GetPersonIdentitiesAsync(int limit, MemoryScope? scope,
         CancellationToken cancellationToken = default)
     {

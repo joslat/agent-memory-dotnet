@@ -129,7 +129,7 @@ internal static class IdentityDecisionQueries
     /// IDENTITY-CONFIRMED-ALIAS: a decision confirmed as a person keeps the names its observation was seen under (its name
     /// and the short forms the writer's reference gave it) among that person's kept names (identity_surfaces), as Bind keeps
     /// a bound fact's: only on a target the decision's owner owns, starting, when none are kept yet, from the person's own
-    /// bindings, and append-only. The observation of a confirmed decision is not stored as an entity, so without this a
+    /// bindings. Review withdraws names that lose their last support. A confirmed observation may have no entity, so without this a
     /// later turn that says the short form alone finds nobody. Kept names are no aliases: identity does not match on them.
     /// </summary>
     internal const string KeepSeenNames = """
@@ -183,7 +183,7 @@ internal static class IdentityDecisionQueries
         MERGE (b)-[:RESOLVES_TO]->(t)
         // REV2-2b: the name this binding saw is kept on its person, so recall for people reads a person's names without
         // walking every binding. Only on a target the binding's owner owns: one owner's spelling never sits on a shared
-        // node another owner reads. Append-only, so a name a review moved elsewhere stays and errs towards ambiguity. A
+        // node another owner reads. A review of a confirmation checks surviving support after rewiring. A
         // person with no names kept yet (bound before 2.3.1 and not bound since) starts from all of its own bindings, this
         // one included, so the first new binding never hides the names bound before it.
         WITH b, t, CASE WHEN t.identity_surfaces IS NULL AND t.owner_id IS NOT NULL AND t.owner_id = b.owner_id

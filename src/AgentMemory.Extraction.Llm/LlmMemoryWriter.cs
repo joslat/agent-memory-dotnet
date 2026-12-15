@@ -1045,6 +1045,15 @@ internal static class MemoryWriterOps
         var confirmedPreferences = new List<string>();
         var connectionOps = new List<(ExtractedRelationship Connection, Op Op)>();
         var factOps = new List<(string Subject, string Object, Op Op)>();
+        List<(string Subject, string Object, Op Op)>? connectionFactOps = null;
+
+        void AddConnectionFact(ExtractedFact fact, Op op)
+        {
+            facts.Add(fact);
+            if (referenceMessage is not null)
+                (connectionFactOps ??= []).Add((fact.Subject, fact.Object, op));
+        }
+
         // ILC-34: the entity names this call knows: the stored entities it showed, the ends of the stored connections it
         // showed (an entity may be shown only as one), and the entities this reply declares. The user is never one.
         var known = stored.Where(s => s.Letter == 'E').Select(s => s.Text)
@@ -1069,8 +1078,8 @@ internal static class MemoryWriterOps
             {
                 if (target?.Letter == 'F')
                 {
-                    facts.Add(ClosingPair(CreateFact(op, target, link.Groups["s"].Value,
-                        link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' '), link.Groups["t"].Value), stored, target));
+                    AddConnectionFact(ClosingPair(CreateFact(op, target, link.Groups["s"].Value,
+                        link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' '), link.Groups["t"].Value), stored, target), op);
                     continue;
                 }
                 // ILC-34: a connection joins entities. An end holding more than a name ("Valentina on system design.") is a
@@ -1087,8 +1096,8 @@ internal static class MemoryWriterOps
                 if (owner is null && (fromSelf || toSelf) && from.Kind == EndKind.Name && to.Kind == EndKind.Name)
                 {
                     if (!(fromSelf && toSelf))
-                        facts.Add(CreateFact(op, null, from.Said,
-                            link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' '), to.Said));
+                        AddConnectionFact(CreateFact(op, null, from.Said,
+                            link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' '), to.Said), op);
                     continue;
                 }
                 if (from.Kind != EndKind.Name || to.Kind != EndKind.Name)
@@ -1098,17 +1107,17 @@ internal static class MemoryWriterOps
                     // the old connection was written with.
                     var phrase = from.Kind == EndKind.Phrase || to.Kind == EndKind.Phrase;
                     var predicate = link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' ');
-                    facts.Add(phrase
+                    AddConnectionFact(phrase
                         ? ClosingPair(CreateFact(op, target, from.Said, predicate, to.Said), stored, target)
-                        : CreateFact(op, target?.Letter == 'R' ? PairedFact(stored, target) : null, from.Said, predicate, to.Said));
+                        : CreateFact(op, target?.Letter == 'R' ? PairedFact(stored, target) : null, from.Said, predicate, to.Said), op);
                     if (phrase) continue;
                 }
                 else if (target?.Letter == 'R' && PairedFact(stored, target) is { } paired)
                 {
                     // A connection between names replacing one that was written beside a statement fact: the statement
                     // is replaced too ("mentor Lucía" after "mentor Valentina on system design"), or both stay live.
-                    facts.Add(CreateFact(op, paired, from.Said,
-                        link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' '), to.Said));
+                    AddConnectionFact(CreateFact(op, paired, from.Said,
+                        link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' '), to.Said), op);
                 }
                 var connection = new ExtractedRelationship
                 {
@@ -1173,6 +1182,10 @@ internal static class MemoryWriterOps
             SameTurnAliases(entities, referenceMessage);
             entities.AddRange(ConnectionEnds(connectionOps, stored, entities, referenceMessage));
             entities.AddRange(FactEnds(factOps, stored, entities, referenceMessage, earlierTurns ?? [], gatedCandidates));
+            // Connection syntax can write a fact with its own exact endpoints and quote. Check those endpoints after the
+            // established references, using the quoted implied-reference checks without proposing gated candidates.
+            if (connectionFactOps is not null)
+                entities.AddRange(FactEnds(connectionFactOps, stored, entities, referenceMessage, earlierTurns ?? []));
             if (fullNameMentions) entities.AddRange(FullNameMentions(stored, entities, referenceMessage));
             if (gatedCandidates) entities.AddRange(StoredNameCandidates(stored, entities, referenceMessage));
         }
@@ -1473,9 +1486,11 @@ internal static class MemoryWriterOps
         // one stored Sam and confirmed, in all three runs. Only the end a relation is about ("Tomás" in "Tomás's
         // parents") is referred, never an end the message describes by it, whichever way the arrow was drawn.
         if (Described(message, end.Trim())) return Refuse("described");
-        var words = Regex.Match(message[start..stop], $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(end.Trim())}(?![\p{{L}}\p{{M}}])",
+        // The original message's neighbors determine whether the quote contains a whole name.
+        var wholeName = new Regex($@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(end.Trim())}(?![\p{{L}}\p{{M}}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-        if (!words.Success) return Refuse("quote_lacks_name");
+        var words = wholeName.Match(message, start);
+        if (!words.Success || words.Index + words.Length > stop) return Refuse("quote_lacks_name");
         return new ExtractedEntity
         {
             Name = entity.Name, Type = entity.Type,

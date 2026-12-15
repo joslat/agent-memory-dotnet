@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
@@ -96,7 +97,8 @@ public sealed class UnresolvedMentionTests
     private const string Reply = """{"ops":[{"op":"add","kind":"fact","text":"user | had lunch with | Ana","quote":"Lunch with Ana today","ref":null}]}""";
 
     private static async Task<(UnifiedExtractionResult Result, List<string> Requests)> Write(bool unresolved, MemoryScope scope,
-        bool eventIdentities = true)
+        bool eventIdentities = true, string reply = Reply, string text = "Lunch with Ana today, she loved the paella.",
+        Entity? shownEntity = null)
     {
         var chat = Substitute.For<IChatClient>();
         var requests = new List<string>();
@@ -105,7 +107,7 @@ public sealed class UnresolvedMentionTests
             var options = call.Arg<ChatOptions?>();
             requests.Add(string.Join("\n--\n", call.Arg<IEnumerable<ChatMessage>>().Select(message => $"{message.Role}: {message.Text}")) +
                 $"\n|{options?.MaxOutputTokens}|{options?.ResponseFormat?.GetType().Name}");
-            return new ChatResponse(new ChatMessage(ChatRole.Assistant, Reply));
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, reply));
         });
         var facts = Substitute.For<IFactRepository>();
         facts.FindLatestObjectAsync(default!, default!, default!, default).ReturnsForAnyArgs((string?)null);
@@ -117,7 +119,7 @@ public sealed class UnresolvedMentionTests
         var entities = Substitute.For<IEntityRepository>();
         entities.FindLiveByNameAsync(default!, default, default!, default).ReturnsForAnyArgs((Entity?)null);
         entities.FindLiveBySeenNameAsync(default!, default!, default, default).ReturnsForAnyArgs([]);
-        entities.SearchByVectorAsync(default!, default, default, default, default).ReturnsForAnyArgs([(AnaRuiz, 0.9)]);
+        entities.SearchByVectorAsync(default!, default, default, default, default).ReturnsForAnyArgs([(shownEntity ?? AnaRuiz, 0.9)]);
         var relationships = Substitute.For<IRelationshipRepository>();
         relationships.GetLiveAroundAsync(default!, default!, default, default, default, default).ReturnsForAnyArgs([]);
         var embeddings = Substitute.For<IEmbeddingOrchestrator>();
@@ -128,7 +130,7 @@ public sealed class UnresolvedMentionTests
         {
             UseMemoryWriter = true, MemoryWriterEventIdentities = eventIdentities, MemoryWriterUnresolvedMentions = unresolved,
         }), services, NullLogger<LlmMemoryWriter>.Instance);
-        var result = await writer.WriteAsync(new(ExtractionWindow.ForTargets([Turn("Lunch with Ana today, she loved the paella.")]), scope));
+        var result = await writer.WriteAsync(new(ExtractionWindow.ForTargets([Turn(text)]), scope));
         await entities.DidNotReceiveWithAnyArgs().FindFittingAsync(default!, default!, default, default, default!, default, default);
         return (result, requests);
     }
@@ -236,6 +238,39 @@ public sealed class UnresolvedMentionTests
         Identity().UnresolvedAsync(refused ?? [], listed ?? [], plans ?? [], references ?? new HashSet<string>(), Turn(text), scope ?? Owned, default);
 
     [Fact]
+    public async Task Every_offered_mention_has_a_counted_outcome_without_recording_its_words()
+    {
+        const string text = "Ana met Dana and Robin.";
+        _fits["Ana"] = [AnaRuiz];
+        using var span = new Activity("memory.extract.resolution").Start();
+        var records = await Records(text, listed: [Listed(text, "Ana"), Listed(text, "Ana"),
+            Listed(text, "Dana"), Listed(text, "Robin"), Listed(text, "missing")],
+            plans: [Plan("Robin", IdentityDecisionKind.New)]);
+        records.Should().ContainSingle().Which.Said.Should().Be("Ana");
+        span.GetTagItem("identity.unresolved_mention.inputs").Should().Be(5);
+        span.GetTagItem("identity.unresolved_mention.duplicate").Should().Be(1);
+        span.GetTagItem("identity.unresolved_mention.no_fit").Should().Be(1);
+        span.GetTagItem("identity.unresolved_mention.covered").Should().Be(1);
+        span.GetTagItem("identity.unresolved_mention.no_span").Should().Be(1);
+        span.TagObjects.Should().OnlyContain(entry => entry.Value is int && !entry.Key.Contains("Ana"));
+        _fitted.Should().Equal("Ana", "Ana", "Dana");
+    }
+
+    [Fact]
+    public async Task An_empty_scan_and_a_full_record_page_are_distinguishable()
+    {
+        using var span = new Activity("memory.extract.resolution").Start();
+        (await Records("nothing to report")).Should().BeEmpty();
+        span.GetTagItem("identity.unresolved_mention.empty").Should().Be(1);
+        var names = Enumerable.Range(0, 10).Select(i => "Person" + (char)('A' + i)).ToArray();
+        var text = string.Join(" and ", names);
+        foreach (var name in names) _fits[name] = [Stored(name, name)];
+        (await Records(text, listed: names.Select(name => Listed(text, name)).ToArray())).Should().HaveCount(8);
+        span.GetTagItem("identity.unresolved_mention.inputs").Should().Be(10);
+        span.GetTagItem("identity.unresolved_mention.capped").Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_reference_identity_refused_is_recorded_with_its_pointer_and_its_code()
     {
         const string text = "Lunch with Ana today.";
@@ -265,6 +300,33 @@ public sealed class UnresolvedMentionTests
 
         (await Records(text, listed: [Listed(text, "Ana")], plans: [plan])).Should().BeEmpty("a decision of the turn covers it");
         _fitted.Should().BeEmpty("a covered mention is not looked up");
+    }
+
+    [Theory]
+    [InlineData("Ana Ruiz brought bread; Ana Ortega called.", "Ana Ruiz", "Ana")]
+    [InlineData("Ana Ruiz Ortega called.", "Ana Ruiz", "Ruiz Ortega")]
+    [InlineData("Ana Ruiz brought bread; Ana Ruiz Ortega called.", "Ana Ruiz", "Ruiz Ortega")]
+    [InlineData("Ana Ortega called.", "Ana Ruiz", "Ana Ortega")]
+    public async Task Shared_words_still_cover_a_short_form_an_overlap_or_an_unanchored_decision(string text, string name, string said)
+    {
+        _fits[said] = [AnaOrtega];
+        var start = text.LastIndexOf(said, StringComparison.Ordinal);
+        var listed = new ListedMention { Said = said, QuoteStart = start, QuoteEnd = start + said.Length };
+
+        (await Records(text, listed: [listed], plans: [Plan(name, IdentityDecisionKind.New)])).Should().BeEmpty();
+        _fitted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_exact_alias_still_covers_a_separately_said_name()
+    {
+        const string text = "Ana Ruiz brought bread; Ana Ortega called.";
+        _fits["Ana Ortega"] = [AnaOrtega];
+        var plan = Plan("Ana Ruiz", IdentityDecisionKind.New);
+        plan = plan with { Decision = plan.Decision with { Observation = plan.Decision.Observation with { Aliases = ["Ana Ortega"] } } };
+
+        (await Records(text, listed: [Listed(text, "Ana Ortega")], plans: [plan])).Should().BeEmpty();
+        _fitted.Should().BeEmpty();
     }
 
     [Fact]
@@ -373,6 +435,53 @@ public sealed class UnresolvedMentionTests
     }
 
     // ---- On against off (section 8.7): identical decisions; the records are all that is added ----
+
+    [Fact]
+    public async Task A_separately_said_namesake_survives_the_writer_and_links_to_its_fact()
+    {
+        const string text = "Ana Ruiz brought bread; Ana Ortega called me.";
+        const string reply = """
+            {"ops":[
+              {"op":"add","kind":"entity","text":"Ana Ruiz (PERSON)","quote":"Ana Ruiz brought bread"},
+              {"op":"add","kind":"fact","text":"Ana Ortega | called | user","quote":"Ana Ortega called me"}
+            ]}
+            """;
+        var (input, requests) = await Write(unresolved: true, Owned, reply: reply, text: text, shownEntity: AnaOrtega);
+        requests.Should().ContainSingle();
+        input.Entities.Should().ContainSingle().Which.Name.Should().Be("Ana Ruiz");
+        input.ListedMentions!.Select(item => item.Said).Should().Equal("Ana Ruiz", "Ana Ortega");
+
+        _fits["Ana Ortega"] = [AnaOrtega];
+        var identity = Identity();
+        var stage = new ExtractionStage([], [], [], [], [], Substitute.For<IEntityResolver>(), Options.Create(new ExtractionOptions()),
+            NullLogger<ExtractionStage>.Instance, identity: identity);
+        var extraction = await stage.ProcessUnifiedAsync([Turn(text)], input, ExtractionTypes.All, Owned);
+        extraction.IdentityPlans.Should().ContainSingle().Which.Decision.Observation.Name.Should().Be("Ana Ruiz");
+        var mention = extraction.UnresolvedMentions.Should().ContainSingle().Subject;
+        mention.Said.Should().Be("Ana Ortega");
+        text[mention.QuoteStart..mention.QuoteEnd].Should().Be(mention.Said);
+        mention.CandidateIds.Should().Equal("ortega");
+
+        var fact = extraction.FilteredFacts.Should().ContainSingle().Subject;
+        var persisted = new FactPersistenceResult
+        {
+            BySourceKey = new Dictionary<string, Fact>(), CreatedIds = new HashSet<string>(), Count = 1, Replacements = FactReplacementResult.Empty,
+            WrittenFacts =
+            [
+                new Fact
+                {
+                    FactId = "called", Subject = fact.Subject, Predicate = fact.Predicate, Object = fact.Object, Confidence = fact.Confidence,
+                    OwnerId = Owner, SourceMessageIds = ["current"], CreatedAtUtc = SaidAt,
+                },
+            ],
+        };
+        IReadOnlyList<UnresolvedMention>? saved = null;
+        _store.SaveUnresolvedMentionsAsync(Arg.Do<IReadOnlyList<UnresolvedMention>>(list => saved = list), Owner, Arg.Any<CancellationToken>()).Returns(1);
+
+        await identity.SaveUnresolvedAsync(extraction.UnresolvedMentions, persisted, Owner, default);
+
+        saved.Should().ContainSingle().Which.FactIds.Should().Equal("called");
+    }
 
     [Fact]
     public async Task On_and_off_plan_the_same_decisions_and_only_on_has_records()

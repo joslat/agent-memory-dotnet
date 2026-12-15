@@ -305,6 +305,13 @@ owner, so that read grows with the bindings to that person; a shared node never 
 invented similarity score and share the context budget and the latency allowance. Choosing between two people with the
 same name from the question's context, and questions that name nobody ("what does she like?"), are out of scope.
 
+On a revocation or a changed confirmation, the review transaction updates `identity_surfaces` on
+the former owned target after moving the decision's bindings. It preserves any affected spelling
+that still has an owned binding or another current confirmation, including a confirmation without
+a bound fact. If a merge copied the spelling, the check follows same-owner predecessors to
+the survivor. Review history remains intact. This is a forward correction on review. Existing
+stores receive no automatic backfill for reviews already committed.
+
 ### Identity portability boundary
 
 With `identity-evidence` enabled, export writes format `agentmemory-export/2`: the memories as in format 1, plus
@@ -494,6 +501,11 @@ words, so a retried turn writes the same node), `owner_id`, `owner_scope`, `said
 entity a refused reference pointed at), `origin` (`refused`, `scan` or `listed`) and `refusal_code`. A record is no
 entity: it has no name, vector or decision, name lookups and candidate reads never see it, and it never creates or
 changes an entity, a decision, a binding or an alias. No model is called.
+
+Two full names may share a word and still be separate occurrences. To retain the second for
+review, each name must have a distinct proper word, the decided name must occur in the message,
+and none of its occurrences may overlap the proposed span. Existing pointer, exact name, alias
+and short-form coverage checks still apply. The normal live-candidate and scope checks follow.
 
 Migration `0006_unresolved_mentions.cypher` owns the `unresolved_mention_id` unique constraint and the
 `unresolved_mention_owner` index on `(owner_scope, said_canonical)`; it backfills nothing. The fitting read is

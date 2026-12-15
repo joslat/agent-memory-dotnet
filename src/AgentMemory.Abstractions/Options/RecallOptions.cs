@@ -342,6 +342,14 @@ public sealed record RecallOptions
     public int MaxPersonDetailFacts { get; init; } = 8;
 
     /// <summary>
+    /// With <see cref="PersonDetails"/> enabled, follow a named person's role in a surviving fact
+    /// (for example, "Livia's mentor") to the other person's live subject facts. Requires owned,
+    /// decision-backed bindings on both ends. Live recall only. Zero (default) does no extra work
+    /// and changes no prompt bytes. Supported range 0..8.
+    /// </summary>
+    public int MaxRelatedPersonFacts { get; init; }
+
+    /// <summary>
     /// Follows a recalled fact that connects the owner to someone or something, by a relation the question names, one hop
     /// to that one's own live facts: "Where does my sister live?" recalls "Anna | sister of | user" by similarity, and
     /// with this on also "Anna | lives in | Madrid", which shares no word with the question (SPEECH-RELATION-RECALL, found

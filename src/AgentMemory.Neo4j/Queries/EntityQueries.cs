@@ -427,7 +427,7 @@ internal static class EntityQueries
                 DELETE r
                 RETURN count(r) AS resolvedMoved
             }
-            // P231-A F1. Every name the merged person was known by stays a name of the survivor (kept names only grow), or a
+            // P231-A F1. Every name the merged person was known by becomes a name of the survivor, or a
             // namesake could hide behind a name nobody live has. As Bind keeps them: only on a survivor owned by the merged
             // person's owner, starting, when it kept none, from its own bindings (the moved ones now among them).
             FOREACH (_ IN CASE WHEN target.owner_id IS NOT NULL AND source.owner_id = target.owner_id

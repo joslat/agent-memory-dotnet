@@ -521,12 +521,15 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     internal static async Task KeepSeenNames(IAsyncQueryRunner runner, IdentityDecision decision, string? ownerId)
     {
         if (decision.Status != IdentityDecisionKind.Confirmed || decision.ConfirmedEntityId is not { } target || ownerId is null) return;
-        string[] names = [.. new[] { decision.Observation.Name }.Concat(decision.Observation.Aliases)
-            .Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim()).Distinct(StringComparer.Ordinal)];
+        var names = SeenNames(decision);
         if (names.Length == 0) return;
         var cursor = await runner.RunAsync(IdentityDecisionQueries.KeepSeenNames, new { targetId = target, ownerId, names }).ConfigureAwait(false);
         await cursor.ConsumeAsync().ConfigureAwait(false);
     }
+
+    private static string[] SeenNames(IdentityDecision decision) =>
+        [.. new[] { decision.Observation.Name }.Concat(decision.Observation.Aliases)
+            .Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim()).Distinct(StringComparer.Ordinal)];
 
     private static string[] Roots(IdentityDecision decision)
     {
