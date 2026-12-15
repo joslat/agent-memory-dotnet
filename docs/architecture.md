@@ -2573,6 +2573,13 @@ holder directly. A denial, intervening person or description breaks the match.
 The writer checks every proposed holder before combining operations, so a shared
 nickname or chain of aliases cannot be resolved by list order. This step grants
 no authority to join a later mention by spelling alone.
+
+On later references, the writer may return the full stored name when it quoted a nickname.
+Before accepting that reference, identity checks the quoted alias against the other person
+candidates' complete names, aliases and verified aliases. A collision stays pending without a
+second automated decision. A name word inside the quoted full name does not count as a separate
+alias. This guard uses the existing candidate list and leaves authoritative key decisions intact.
+
 It is explicitly enabled in the synthetic `graph-identity-writer` arm and is not a new global
 Recommended default. Unit controls for the unchanged default prompt and event-shaped writer output
 pass in the current .NET8/9/10 matrix. The real physical-event hop passes; a remote identity remains Pending, so automatic expansion is not guaranteed.

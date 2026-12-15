@@ -112,6 +112,76 @@ public sealed class IdentityWriterReferenceTests
         _modelCalls.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("alias", "Pip locked up", false)]
+    [InlineData("alias", "Pip locked up", true)]
+    [InlineData("name", "Pip locked up", false)]
+    [InlineData("verified", "Pip locked up", false)]
+    [InlineData("alias", "Píp locked up", false)]
+    [InlineData("alias", "PIP locked up", false)]
+    [InlineData("alias", "Pip met Pris Lane", false)]
+    public async Task A_full_name_supplied_by_the_writer_cannot_settle_a_shared_quoted_nickname(
+        string competing, string quote, bool reversed)
+    {
+        var first = Candidate("a", "Pris Lane", "PERSON");
+        first = first with { Entity = first.Entity with { Aliases = ["Pip"] } };
+        var second = Candidate("b", competing == "name" ? "Pip" : "Pierre Lee", "PERSON");
+        if (competing == "alias") second = second with { Entity = second.Entity with { Aliases = ["Pip"] } };
+        if (competing == "verified") second = second with
+        {
+            VerifiedAliases = [new() { Surface = "Pip", Namespace = "team", SourceId = "directory" }]
+        };
+        var decision = await Plan(new() { EntityId = "a", Quote = quote }, reversed ? [second, first] : [first, second],
+            withModel: false, type: "PERSON", text: quote + ".", name: first.Entity.Name, aliases: ["Pip"]);
+        decision.Status.Should().Be(IdentityDecisionKind.Pending);
+        decision.ConfirmedEntityId.Should().BeNull();
+        decision.Diagnostics.Should().Contain("writer_reference_ambiguous");
+    }
+
+    [Theory]
+    [InlineData("Pris Lane locked up", "Pip")]
+    [InlineData("Pip locked up", "Pippa")]
+    [InlineData("Pip locked up", "Chip")]
+    [InlineData("Pris Lane helped Pippa", "Pip")]
+    public async Task A_distinct_nickname_or_a_quoted_full_name_keeps_the_supported_reference(string quote, string other)
+    {
+        var first = Candidate("a", "Pris Lane", "PERSON");
+        var second = Candidate("b", "Pierre Lee", "PERSON");
+        second = second with { Entity = second.Entity with { Aliases = [other] } };
+        var decision = await Plan(new() { EntityId = "a", Quote = quote }, [first, second],
+            withModel: false, type: "PERSON", text: quote + ".", name: first.Entity.Name, aliases: ["Pip"]);
+        decision.ConfirmedEntityId.Should().Be("a");
+    }
+
+    [Fact]
+    public async Task The_same_ambiguous_alias_is_not_sent_for_a_second_automatic_guess()
+    {
+        var first = Candidate("a", "Pris Lane", "PERSON");
+        var second = Candidate("b", "Pierre Lee", "PERSON");
+        second = second with { Entity = second.Entity with { Aliases = ["Pip"] } };
+        var decision = await Plan(new() { EntityId = "a", Quote = "Pip" }, [first, second],
+            withModel: true, type: "PERSON", text: "Pip locked up.", name: first.Entity.Name, aliases: ["Pip"]);
+        decision.Status.Should().Be(IdentityDecisionKind.Pending);
+        _modelCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_stored_candidates_can_disclose_a_shared_quoted_alias_even_if_the_writer_only_returned_a_full_name(bool verified)
+    {
+        var first = Candidate("a", "Pris Lane", "PERSON");
+        first = verified
+            ? first with { VerifiedAliases = [new() { Surface = "Pip", Namespace = "team", SourceId = "directory" }] }
+            : first with { Entity = first.Entity with { Aliases = ["Pip"] } };
+        var second = Candidate("b", "Pierre Lee", "PERSON");
+        second = second with { Entity = second.Entity with { Aliases = ["Pip"] } };
+        var decision = await Plan(new() { EntityId = "a", Quote = "Pip" }, [first, second],
+            withModel: false, type: "PERSON", text: "Pip locked up.", name: first.Entity.Name);
+        decision.Status.Should().Be(IdentityDecisionKind.Pending);
+        decision.Diagnostics.Should().Contain("writer_reference_ambiguous");
+    }
+
     [Fact]
     public async Task Two_identically_named_candidates_make_the_reference_ambiguous()
     {

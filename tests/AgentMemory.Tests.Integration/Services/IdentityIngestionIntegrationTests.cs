@@ -2364,6 +2364,59 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_quoted_nickname_shared_by_two_candidates_needs_review_before_the_fact_can_reach_either(bool shared, bool accepted)
+    {
+        const string text = "Rae took the late train.";
+        await StoreTwoTurns("The station was busy.", text);
+        await using var host = Host(conversationalPolicies: true);
+        await using var scope = host.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var entities = services.GetRequiredService<IEntityRepository>();
+        var first = await entities.UpsertAsync(new()
+        {
+            EntityId = "a", Name = "Raina Blair", Type = "PERSON", Aliases = ["Rae"],
+            OwnerId = "pablito", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch
+        });
+        var other = await entities.UpsertAsync(new()
+        {
+            EntityId = "b", Name = "Raina Blaire", Type = "PERSON", Aliases = [shared ? "Rae" : "Rain"],
+            OwnerId = "pablito", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch
+        });
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = first.Name, Type = "PERSON", Aliases = ["Rae"], Confidence = 1,
+                Reference = new() { EntityId = first.EntityId, Quote = "Rae" } }],
+            Facts = [new() { Subject = first.Name, Predicate = "took", Object = "the late train", Confidence = 1 }]
+        }, messageId: "turn-2", content: text);
+        var saved = (await StoredDecisions()).Should().ContainSingle().Subject;
+        saved.Status.Should().Be(accepted ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
+        await using var reload = host.CreateAsyncScope();
+        var facts = reload.ServiceProvider.GetRequiredService<IFactRepository>();
+        (await facts.GetPersonDetailsAsync([first.EntityId], [], 8, Scope)).Should().HaveCount(accepted ? 1 : 0);
+        (await facts.GetPersonDetailsAsync([other.EntityId], [], 8, Scope)).Should().BeEmpty();
+        if (shared)
+        {
+            var decisions = reload.ServiceProvider.GetRequiredService<IIdentityDecisionRepository>();
+            var review = await decisions.ReviewAsync(new()
+            {
+                DecisionId = saved.DecisionId, OperationId = "identify-traveler", ExpectedVersion = saved.Version,
+                Action = IdentityReviewAction.Confirm, CandidateEntityId = first.EntityId,
+                Actor = "fixture:owner", Reason = "Checked the ticket"
+            }, "pablito");
+            (await facts.GetPersonDetailsAsync([first.EntityId], [], 8, Scope)).Should().ContainSingle();
+            (await facts.GetPersonDetailsAsync([other.EntityId], [], 8, Scope)).Should().BeEmpty();
+            await decisions.ReviewAsync(new()
+            {
+                DecisionId = saved.DecisionId, OperationId = "withdraw-traveler", ExpectedVersion = review.CurrentDecision.Version,
+                Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "Ticket was for another journey"
+            }, "pablito");
+            (await facts.GetPersonDetailsAsync([first.EntityId], [], 8, Scope)).Should().BeEmpty();
+        }
+    }
+
     [Fact]
     public async Task A_nickname_in_a_shared_introduction_recalls_only_its_actual_holders_fact()
     {

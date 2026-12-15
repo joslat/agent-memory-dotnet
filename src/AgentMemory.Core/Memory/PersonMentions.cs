@@ -292,6 +292,19 @@ internal static class PersonMentions
         if (word.Length > 0) yield return (word.ToString(), capitalized, sentenceStart, joined);
     }
 
+    /// <summary>A complete alias independently quoted outside the proposed full name.</summary>
+    internal static bool QuotesSharedAlias(string text, string name, IEnumerable<string> aliases, IEnumerable<string> competing)
+    {
+        var keys = aliases.Select(Key).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (keys.Count == 0) return false;
+        // The reference has already passed its quote length and source checks. Match
+        // whole words across the entire quote, using recall's accent and case folding.
+        var quote = " " + string.Join(' ', Words(text)) + " ";
+        if (Key(name) is { } full) quote = quote.Replace(" " + full + " ", " ", StringComparison.Ordinal);
+        keys.RemoveWhere(key => !quote.Contains(" " + key + " ", StringComparison.Ordinal));
+        return keys.Count != 0 && competing.Any(surface => Key(surface) is { } key && keys.Contains(key));
+    }
+
     private static string? Key(string? surface)
     {
         if (string.IsNullOrWhiteSpace(surface)) return null;

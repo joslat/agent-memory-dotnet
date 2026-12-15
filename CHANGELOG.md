@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the former person's lookup in Neo4j. Independent confirmations and bindings retain their names.
   The writer now checks who was given a nickname in a shared introduction and leaves
   competing or negated declarations separate.
+  A later reference based on a nickname shared by two person candidates now stays
+  open for review even if the writer supplied one candidate's full name.
   The store-aware writer checks quoted fact endpoints in both ordinary and relationship syntax.
   Optional unresolved-mention recording can retain two distinct full names that share a word
   and counts filtered proposals on the resolution trace.

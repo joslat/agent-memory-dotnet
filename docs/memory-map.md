@@ -41,6 +41,9 @@ plain fact. The optional unresolved-mention record preserves separately stated f
 they share a word. Its resolution trace counts why candidates did not produce new records
 without recording names or message text. Explicit Neo4j review withdraws unsupported names
 from the previous target.
+If the writer expands a shared nickname into one candidate's full name, a competing spelling
+in the candidate list keeps the reference open for review. The check is limited to candidates
+already found. A missing candidate can still hide a conflict.
 These checks cover specific ingestion and correction cases. General linking and recall gains remain
 unmeasured. See [identity evidence](extensions/identity-evidence.md).
 

@@ -50,6 +50,21 @@ internal static class IdentityWriterReference
             plan.Context.Sources.FirstOrDefault(fragment => roots.Contains(fragment.SourceId) &&
                 fragment.Text.Contains(reference.Quote, StringComparison.Ordinal));
         if (source is null) return Note("writer_reference_unsupported_quote");
+        // The writer can expand a nickname to a stored full name. Check what it actually
+        // quoted before letting that expansion settle the identity. Only a competing complete
+        // spelling counts. Two people sharing a first name is a different case.
+        static IEnumerable<string> Aliases(IdentityCandidate candidate) =>
+            candidate.Entity.Aliases.Concat(candidate.VerifiedAliases.Select(a => a.Surface));
+        if (string.Equals(target.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
+            plan.Candidates.Count > 1 &&
+            PersonMentions.QuotesSharedAlias(reference.Quote, target.Name, mention.Aliases.Concat(Aliases(targetCandidate!)),
+                plan.Candidates.Where(c => c.Entity.EntityId != target.EntityId &&
+                    string.Equals(c.Entity.Type, target.Type, StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(c => Aliases(c).Prepend(c.Entity.Name))))
+        {
+            // Asking again with the same ambiguous evidence cannot establish which person was meant.
+            return Note("writer_reference_ambiguous") with { Result = result with { CanAdjudicate = false } };
+        }
         // IDENTITY-NAMESAKE-WRITER-MERGE (IKB-3): the writer referred "my niece Valentina" to the stored designer Valentina
         // Ríos. The quote was there and she was the only Valentina, yet the turn's own words describe someone else. A relation
         // the turn gives that the stored person is not known by, when they are known by another, is no agreement: refused
