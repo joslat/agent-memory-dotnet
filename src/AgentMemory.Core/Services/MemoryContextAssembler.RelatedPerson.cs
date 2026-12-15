@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using AgentMemory.Abstractions.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Memory;
@@ -8,6 +10,15 @@ namespace AgentMemory.Core.Services;
 
 internal sealed partial class MemoryContextAssembler
 {
+    // Record a bounded outcome on this library's recall span only. No subject,
+    // source identifier, question, predicate or exception text belongs here.
+    private static void RelatedOutcome(string code)
+    {
+        if (Activity.Current is { IsAllDataRequested: true, OperationName: "memory.recall.total" } span &&
+            span.Source == AgentMemoryDiagnostics.Source)
+            span.SetTag("memory.recall.related_person.outcome", code);
+    }
+
     // The complete person page used to name the source also guards the target.
     // Names narrow the search. Only the stored bindings can authorize the hop.
     internal static RelatedPersonRoute? FindRelatedPerson(string question, string sourceId,
@@ -18,19 +29,30 @@ internal sealed partial class MemoryContextAssembler
         var words = question.Trim().TrimEnd('?').Replace('’', '\'').ToLowerInvariant()
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length < 5 || words[0] is not ("what" or "where" or "when" or "how" or "why" or "who") ||
-            words[1] is not ("does" or "can") || !words[^1].All(char.IsLetter)) return null;
+            words[1] is not ("does" or "can") || !words[^1].All(char.IsLetter))
+        {
+            RelatedOutcome("unsupported_question");
+            return null;
+        }
         var phrase = string.Join(' ', words[2..^1]);
         var sourceNames = PersonMentions.OwnSpellings(people, sourceId);
         var links = facts.Where(f => sourceNames.Contains(f.Subject, StringComparer.OrdinalIgnoreCase) &&
             sourceNames.Any(name => string.Equals(phrase, name + "'s " + MemoryTripleCanonicalizer.Canonical(f.Predicate),
                 StringComparison.OrdinalIgnoreCase))).Take(2).ToArray();
-        if (links.Length != 1) return null;
+        if (links.Length != 1)
+        {
+            RelatedOutcome("no_single_role");
+            return null;
+        }
         var link = links[0];
         var targets = people.Where(p => p.Surfaces.Contains(link.Object, StringComparer.OrdinalIgnoreCase))
             .Take(2).ToArray();
         if (targets.Length != 1 || targets[0].Id == sourceId ||
             !PersonMentions.OwnSpellings(people, targets[0].Id).Contains(link.Object, StringComparer.OrdinalIgnoreCase))
+        {
+            RelatedOutcome("no_single_target");
             return null;
+        }
         return new RelatedPersonRoute(link.FactId, sourceId, targets[0].Id);
     }
 
@@ -38,8 +60,16 @@ internal sealed partial class MemoryContextAssembler
         IReadOnlyList<Fact> direct, LookAheadResult lookAhead, ProspectiveDueResult due, string ownerId,
         int limit, int space, TimeSpan? remaining, CancellationToken cancellationToken = default)
     {
-        if (space <= 0 || remaining <= TimeSpan.Zero ||
-            _longTerm is not LongTermMemoryService { RelatedPeople: { } repository }) return [];
+        if (space <= 0 || remaining <= TimeSpan.Zero)
+        {
+            RelatedOutcome("no_budget");
+            return [];
+        }
+        if (_longTerm is not LongTermMemoryService { RelatedPeople: { } repository })
+        {
+            RelatedOutcome("store_unavailable");
+            return [];
+        }
         using var timeout = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (remaining is { } time) timeout!.CancelAfter(time);
         var token = timeout?.Token ?? cancellationToken;
@@ -53,17 +83,21 @@ internal sealed partial class MemoryContextAssembler
         }
         catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
         {
+            RelatedOutcome("read_timeout");
             return [];
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
+            RelatedOutcome("read_error");
             _logger.LogWarning(error, "Reading a related person's details failed. Keeping direct results.");
             return [];
         }
 
         var dated = lookAhead.Upcoming.Concat(lookAhead.Overlapping).Concat(lookAhead.Window)
             .Concat(due.Expiring).Concat(due.Due);
-        return SelectRelated(direct.First(f => f.FactId == route.FactId).Object, direct, dated, found, now, limit, space);
+        var selected = SelectRelated(direct.First(f => f.FactId == route.FactId).Object, direct, dated, found, now, limit, space);
+        RelatedOutcome(found.Count == 0 ? "no_verified_details" : selected.Count == 0 ? "none_selected" : "added");
+        return selected;
     }
 
     internal static IReadOnlyList<Fact> SelectRelated(string targetName, IReadOnlyList<Fact> direct, IEnumerable<Fact> dated,

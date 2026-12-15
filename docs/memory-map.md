@@ -49,7 +49,9 @@ someone's mentor, for example, live recall can use a visible role fact and two v
 endpoint bindings to reach the mentor's own facts. Set `PersonDetails = true` and
 `MaxRelatedPersonFacts` from 1 to 8. This route needs the role recorded as a directed fact.
 An edge alone, a shared name or an unconfirmed suggestion cannot supply the answer.
-The controlled integration test covers a correction. General recall impact is unmeasured.
+The controlled integration test covers a correction. Sampled recall spans expose a
+[route outcome](architecture.md) without names or question text. An added detail still
+needs a separate relevance check. General recall impact is unmeasured.
 
 **Calendar identity integrity — BUILT; focused verification passed.** Recognised calendar literals
 are kept out of approximate name matching. Complete supported dates compare by calendar components;

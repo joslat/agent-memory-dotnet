@@ -1092,8 +1092,14 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             throw new ArgumentOutOfRangeException(nameof(request), "Related person fact cap must be between 0 and 8.");
         RelatedPersonRoute? route = null;
         if (period is null && includeMemory && PersonDetailsOn(recallOpts))
+        {
+            // These fallbacks also cover a name page that could not be completed
+            // and a valid route whose direct fact did not survive selection.
+            if (recallOpts.MaxRelatedPersonFacts > 0) RelatedOutcome("no_single_source");
             (facts, personSubjects, resolved, route) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+            if (route is not null) RelatedOutcome("route_filtered");
+        }
 
         // SPEECH-RELATION-RECALL: one hop from a recalled connection to the owner, by a relation the question names, to
         // that one's live facts. Off (0) by default, and then nothing is read.

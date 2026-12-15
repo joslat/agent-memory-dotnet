@@ -990,6 +990,11 @@ This needs the `identity-evidence` extension, an owner, a unique person and a li
 with both ends bound. It covers simple English possessive questions. It skips historical
 recall and requests using `NamesakeFilter`. No additional model is needed.
 
+On a sampled `memory.recall.total` activity, inspect
+`memory.recall.related_person.outcome` to distinguish a question the reader cannot parse,
+a missing role, an empty store result and a detail that reached the context.
+The default related limit of zero emits no such tag.
+
 Where it runs: an ingestion with more than `MaxMentionsPerIngestion` (64) entity mentions fails before persistence;
 ingestion started inside a caller-owned write transaction is rejected. Mentions in one batch are checked at commit against the
 batch's earlier mentions, as if the turns had been written one after another: a host-verified key or alias joins them, while a
@@ -1069,6 +1074,12 @@ var waiting = await provider.GetRequiredService<IIdentityDecisionRepository>().C
 foreach (var decision in queue) Console.WriteLine($"{decision.Observation.Name}: {IdentityMatchKey.For(decision)}");
 services.Configure<LlmExtractionOptions>(options => { options.UseMemoryWriter = true; options.MemoryWriterEventIdentities = true; });
 ```
+
+When a later message repeats a full name but the writer returns only a fact, you can
+also enable `LlmExtractionOptions.MemoryWriterFullNameMentions` on that writer.
+This offers an exact, case-sensitive full name of a stored person shown to the writer
+for the usual identity checks. A confirmed mention can support a direct fact binding.
+It makes no extra model call and is off by default. A first name alone is insufficient.
 
 Host planning, receipt persistence and original-observation assertion indexing are verified for
 the documented cases (511 focused per runtime, 7,899 root and 230 live consumers). Indexing uses the same atomic Neo4j runner and

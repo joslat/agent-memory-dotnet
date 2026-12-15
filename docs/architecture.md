@@ -2531,6 +2531,23 @@ reranking of direct facts intact and adds only facts that fit the remaining char
 No lookup runs by default, on historical paths, with the namesake filter enabled, or when
 an unambiguous supported role cannot be identified. No extra embedding or model call runs.
 
+On sampled `memory.recall.total` spans, live person expansion with the related limit
+enabled reports `memory.recall.related_person.outcome`. The value is a fixed code.
+It contains no source text or identifiers and requires no additional query.
+
+| Code | Where the route stopped |
+|---|---|
+| `no_single_source` | No single eligible source reached role matching. This includes an incomplete name page. |
+| `unsupported_question` | The question did not fit the supported form. |
+| `no_single_role`, `no_single_target` | No unique visible role fact or no unique other person. |
+| `route_filtered` | Direct selection, scoped ownership or a namesake filter prevented the read. |
+| `no_budget`, `store_unavailable` | No time or room remained, or the backend lacked this read. |
+| `read_timeout`, `read_error` | The optional read expired or failed. |
+| `no_verified_details` | The store returned nothing. An unsupported route and an empty result are indistinguishable here. |
+| `none_selected`, `added` | The read returned details. Current-value, spelling, duplicate and space checks left zero or at least one addition. |
+
+An addition reports context assembly only. Check the rendered result separately.
+
 `LlmExtractionOptions.MemoryWriterEventIdentities` defaults to null: on where evidence-based identity runs, off
 elsewhere (an explicit `true` or `false` wins). With the store-aware writer
 enabled, it appends instructions to emit source-grounded `EVENT` observations and separate atomic

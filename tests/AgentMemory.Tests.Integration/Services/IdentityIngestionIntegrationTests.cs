@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using AgentMemory.Abstractions.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Exceptions;
 using AgentMemory.Abstractions.Options;
@@ -2402,10 +2404,22 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var second = (await StoredDecisions()).Should().ContainSingle(d => d.ConfirmedEntityId != null).Which;
 
         await using var reload = host.CreateAsyncScope();
-        var reader = reload.ServiceProvider.GetRequiredService<IMemoryContextAssembler>();
-        async Task<string[]> Ask(int limit, string question = "What does Livia Cruz's mentor recommend?")
+        var reader = reload.ServiceProvider.GetRequiredService<IMemoryService>();
+        async Task<string[]> Ask(int limit, string? outcome, string question = "What does Livia Cruz's mentor recommend?")
         {
-            var context = await reader.AssembleContextAsync(new RecallRequest
+            using var parent = new Activity("test.role").Start();
+            var totals = new List<Activity>();
+            using var listener = new ActivityListener
+            {
+                ShouldListenTo = s => s == AgentMemoryDiagnostics.Source,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                ActivityStopped = span =>
+                {
+                    if (span.Parent == parent && span.OperationName == "memory.recall.total") totals.Add(span);
+                }
+            };
+            ActivitySource.AddActivityListener(listener);
+            var result = await reader.RecallAsync(new RecallRequest
             {
                 UserId = "pablito", SessionId = "scenario", Query = question, Question = question,
                 QueryEmbedding = [], // Isolate the graph route. No semantic hits or message excerpts.
@@ -2416,14 +2430,17 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                     MaxRelatedPersonFacts = limit
                 }
             });
+            totals.Should().ContainSingle().Which.GetTagItem("memory.recall.related_person.outcome").Should().Be(outcome);
+            var context = result.Context;
             context.RelevantMessages.Items.Should().BeEmpty();
             context.RecentMessages.Items.Should().BeEmpty();
             return context.RelevantFacts.Items.Select(f => f.Object).ToArray();
         }
 
-        (await Ask(0)).Should().Equal("Tomás Luna");
-        (await Ask(1, "What does Livia Cruz's coach recommend?")).Should().Equal("Tomás Luna");
-        (await Ask(1)).Should().Equal("Tomás Luna", "taking the morning train");
+        (await Ask(0, null)).Should().Equal("Tomás Luna");
+        (await Ask(1, "unsupported_question", "Tell me about Livia Cruz.")).Should().Equal("Tomás Luna");
+        (await Ask(1, "no_single_role", "What does Livia Cruz's coach recommend?")).Should().Equal("Tomás Luna");
+        (await Ask(1, "added")).Should().Equal("Tomás Luna", "taking the morning train");
 
         var store = services.GetRequiredService<IFactRepository>();
         var another = new Fact
@@ -2432,17 +2449,19 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             OwnerId = "pablito", CreatedAtUtc = DateTimeOffset.UnixEpoch, Confidence = 1
         };
         await store.UpsertAsync(another with { FactId = "unrelated-mentor", OwnerId = "elsewhere" });
-        (await Ask(1)).Should().Equal("Tomás Luna", "taking the morning train");
+        (await Ask(1, "added")).Should().Equal("Tomás Luna", "taking the morning train");
         var conflict = await store.UpsertAsync(another);
-        (await Ask(1)).Should().Equal(["Tomás Luna"], "an unbound second mentor can veto a role, never establish it");
+        (await Ask(1, "no_verified_details")).Should().Equal(["Tomás Luna"], "an unbound second mentor can veto a role, never establish it");
         (await store.InvalidateAsync(conflict.FactId, Scope)).Should().BeTrue();
-        (await Ask(1)).Should().Equal("Tomás Luna", "taking the morning train");
+        (await Ask(1, "added")).Should().Equal("Tomás Luna", "taking the morning train");
         await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
         {
             DecisionId = second.DecisionId, OperationId = "withdraw-mentor-statement", ExpectedVersion = second.Version,
             Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "The later turn described a namesake"
         }, "pablito");
-        (await Ask(1)).Should().Equal("Tomás Luna");
+        // Revocation separates the namesake again. The name page now rules out
+        // the target before the repository is asked for any details.
+        (await Ask(1, "no_single_target")).Should().Equal("Tomás Luna");
     }
 
     private async Task<(IServiceProvider Services, string Tomas)> TomasMetBefore(IServiceScope scope, string later, string name = "Tomás")
