@@ -47,6 +47,7 @@ already found. A missing candidate can still hide a conflict.
 An explicit introduction such as “another Nadia Perez” in the current source
 prevents automatic confirmation of a pending full-name match. The check covers
 [four English constructions](architecture.md) and can miss other ways of distinguishing people.
+It also protects a custom exact-name policy for people.
 These checks cover specific ingestion and correction cases. General linking and recall gains remain
 unmeasured. See [identity evidence](extensions/identity-evidence.md).
 

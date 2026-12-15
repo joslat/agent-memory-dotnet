@@ -2603,6 +2603,8 @@ the writer reference and automatic adjudication cannot settle the decision. An
 explicit observation stays open for review. A failed implicit reference is dropped
 under the usual extraction rule. The fact survives either way. This uses the
 existing bounded source context and does not change a verified key decision.
+The same veto runs before a custom person policy can confirm a sole exact-name
+candidate. The built-in option for joining things does not enable that policy for people.
 
 It is explicitly enabled in the synthetic `graph-identity-writer` arm and is not a new global
 Recommended default. Unit controls for the unchanged default prompt and event-shaped writer output

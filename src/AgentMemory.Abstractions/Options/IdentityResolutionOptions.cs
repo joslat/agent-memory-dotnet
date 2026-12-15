@@ -174,7 +174,8 @@ public sealed record EntityIdentityPolicy
     /// mention's exact name (whitespace and case aside), and whose name has a capitalised word other than "The", "A", "An",
     /// "Of" or "And", is that candidate: confirmed with the reason <c>exact_name_sole_candidate</c>, with no model call. Two
     /// candidates of that name, a rival found by any lookup, a compatible but different type, incomplete evidence or a
-    /// veto stop it. Default false. <see cref="IdentityResolutionOptions.JoinExactNameThings"/> sets it for things.
+    /// veto stop it. For people an explicit namesake introduction in the current source also stops it.
+    /// Default false. <see cref="IdentityResolutionOptions.JoinExactNameThings"/> sets it for things.
     /// </summary>
     public bool JoinSoleExactNameCandidate { get; init; }
 }

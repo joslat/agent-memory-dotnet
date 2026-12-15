@@ -1,5 +1,6 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using AgentMemory.Core.Memory;
 using AgentMemory.Core.Services;
 
 namespace AgentMemory.Core.Resolution;
@@ -207,6 +208,8 @@ internal static class IdentityPolicy
                     SameName(mention.Name, candidate.Entity.Name) && CandidateKind(candidate) == IdentitySubjectKind.Reference) &&
                 HasProperNameWord(mention.Name))
             {
+                if (IntroducesNamesake(mention, context))
+                    return new(IdentityDecisionKind.Pending, null, [id], rejectedIds, false, reasons);
                 reasons[id] = ExactNameSoleCandidate;
                 return new(IdentityDecisionKind.Confirmed, id, [], rejectedIds, false, reasons);
             }
@@ -215,6 +218,13 @@ internal static class IdentityPolicy
             ? new(IdentityDecisionKind.Pending, null, review.Order(StringComparer.Ordinal).ToArray(), rejectedIds, !literal, reasons)
             : new(IdentityDecisionKind.New, null, [], rejectedIds, false, reasons);
     }
+
+    // Both the sole-name policy and later writer decisions need the same
+    // current-source check. Earlier context cannot veto a new assertion.
+    internal static bool IntroducesNamesake(ExtractedEntity mention, EntityIdentityResolutionContext context) =>
+        string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
+        context.Sources.Any(s => context.SourceMessageIds.Contains(s.SourceId, StringComparer.Ordinal) &&
+            PersonMentions.IntroducesNamesake(s.Text, mention.Name));
 
     private static bool Complete(VerifiedIdentityKey key, EntityIdentityPolicy policy) =>
         policy.IdentityProperties.Count > 0 && !string.IsNullOrWhiteSpace(key.Namespace) &&

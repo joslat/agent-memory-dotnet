@@ -68,7 +68,7 @@ public sealed class IdentityExactNameJoinTests
     }
 
     private Task<IdentityDecisionWrite> Plan(IIdentityCandidateProvider provider, string name = "Silver Comet", string type = "OBJECT",
-        bool join = true, EntityIdentityPolicy? policy = null)
+        bool join = true, EntityIdentityPolicy? policy = null, string text = CurrentText)
     {
         var store = Substitute.For<IIdentityDecisionRepository>();
         store.IsEnabled.Returns(true); store.SupportsAtomicIngestion.Returns(true);
@@ -80,9 +80,19 @@ public sealed class IdentityExactNameJoinTests
         var ingestion = new IdentityIngestion(IdentityConfiguration.Capture(options), new FixedClock(),
             provider, store, embeddings, ids, adjudicator: _model);
         return ingestion.PlanAsync(new() { Name = name, Type = type, Confidence = 1 },
-            new() { Targets = [new() { MessageId = "current", Content = CurrentText, Role = "user", SessionId = "s",
+            new() { Targets = [new() { MessageId = "current", Content = text, Role = "user", SessionId = "s",
                 ConversationId = "c", TimestampUtc = DateTimeOffset.UnixEpoch }] },
             MemoryScope.For("bruna", false), default);
+    }
+
+    [Theory]
+    [InlineData("Another Erin Reed joined the choir.", IdentityDecisionKind.Pending)]
+    [InlineData("Erin Reed joined another choir.", IdentityDecisionKind.Confirmed)]
+    public async Task A_custom_exact_name_policy_still_respects_a_distinct_person(string text, IdentityDecisionKind expected)
+    {
+        var plan = await Plan(Provider([Stored("Erin Reed", "PERSON")]), "Erin Reed", "PERSON", text: text);
+        plan.Decision.Status.Should().Be(expected);
+        _modelCalls.Should().Be(0);
     }
 
     [Fact]

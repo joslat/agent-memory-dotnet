@@ -119,10 +119,7 @@ internal sealed partial class IdentityIngestion
         // Check the whole current source, not just the writer's quote. An
         // explicit namesake must stay open across all automated review paths.
         // A confirmed identity backed by a verified key is already settled.
-        if (plan.Result.Decision == IdentityDecisionKind.Pending &&
-            string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
-            plan.Context.Sources.Any(s => roots.Contains(s.SourceId, StringComparer.Ordinal) &&
-                PersonMentions.IntroducesNamesake(s.Text, mention.Name)))
+        if (plan.Result.Decision == IdentityDecisionKind.Pending && IdentityPolicy.IntroducesNamesake(mention, plan.Context))
         {
             plan = plan with
             {
