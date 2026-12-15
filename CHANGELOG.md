@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Related person recall.** With person details enabled, `MaxRelatedPersonFacts` can add
   live subject facts from one person reached through a named role in a recalled fact.
   Requires owned identity bindings in Neo4j. Sampled recall spans report a fixed
-  outcome code for this optional lookup. Off by default.
+  outcome code for this optional lookup. Set `FocusRelatedPersonFacts` to match
+  the requested action before spending those slots. Both options are off by default.
 
 - **Historical fact recall** is available through `MemoryOptions.ResolveHistoricalPeriods`
   with the built-in Neo4j services. A completed calendar period can include successive states,

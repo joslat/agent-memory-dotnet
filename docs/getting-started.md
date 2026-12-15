@@ -990,6 +990,12 @@ This needs the `identity-evidence` extension, an owner, a unique person and a li
 with both ends bound. It covers simple English possessive questions. It skips historical
 recall and requests using `NamesakeFilter`. No additional model is needed.
 
+To spend those slots only on the action named in the question, use
+`options with { FocusRelatedPersonFacts = true }`. For “Where does Jo Patel's mentor live?”
+this can keep a current residence and skip an unrelated recommendation. A verb with no
+supported predicate adds no details. This setting defaults to false. It leaves the direct
+facts in place and has no effect when the related limit is zero.
+
 On a sampled `memory.recall.total` activity, inspect
 `memory.recall.related_person.outcome` to distinguish a question the reader cannot parse,
 a missing role, an empty store result and a detail that reached the context.

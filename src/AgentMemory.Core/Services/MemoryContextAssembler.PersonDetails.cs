@@ -21,12 +21,12 @@ internal sealed partial class MemoryContextAssembler
     /// values treats them as one subject (REV2-5).
     /// </summary>
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyDictionary<string, string> Subjects,
-        QuestionResolution? Resolved, RelatedPersonRoute? Route)> ExpandPersonDetailsAsync(
+        QuestionResolution? Resolved, RelatedRequest? Route)> ExpandPersonDetailsAsync(
         IReadOnlyList<Fact> facts, LookAheadResult lookAhead, ProspectiveDueResult due, string question, RecallOptions options,
         MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining)
     {
         var none = (facts, (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(StringComparer.Ordinal),
-            (QuestionResolution?)null, (RelatedPersonRoute?)null);
+            (QuestionResolution?)null, (RelatedRequest?)null);
         if (!PersonDetailsOn(options) || options.MaxFacts <= 0 || options.MaxPersonDetailFacts == 0 || string.IsNullOrWhiteSpace(question))
             return none;
         if (options.MaxPersonDetailFacts is < 0 or > 64)

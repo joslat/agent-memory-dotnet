@@ -2531,6 +2531,15 @@ reranking of direct facts intact and adds only facts that fit the remaining char
 No lookup runs by default, on historical paths, with the namesake filter enabled, or when
 an unambiguous supported role cannot be identified. No extra embedding or model call runs.
 
+With `FocusRelatedPersonFacts`, the existing role parser keeps the final verb inside
+Core. After the store verifies the route, current values are reconciled across bound
+spellings. Conflicting current values for a single-valued relation veto that addition.
+Before spending the related fact allowance, Core matches the complete predicate against
+the verb, a regular English third-person form or a present scalar relation from the read
+vocabulary. A historical surface cannot match solely by belonging to the same family.
+A missing match adds nothing. The direct result is untouched. This live-only filter
+defaults to false and adds no store read, model request or change to prompt bytes when off.
+
 On sampled `memory.recall.total` spans, live person expansion with the related limit
 enabled reports `memory.recall.related_person.outcome`. The value is a fixed code.
 It contains no source text or identifiers and requires no additional query.

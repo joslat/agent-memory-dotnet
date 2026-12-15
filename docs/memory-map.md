@@ -50,8 +50,10 @@ endpoint bindings to reach the mentor's own facts. Set `PersonDetails = true` an
 `MaxRelatedPersonFacts` from 1 to 8. This route needs the role recorded as a directed fact.
 An edge alone, a shared name or an unconfirmed suggestion cannot supply the answer.
 The controlled integration test covers a correction. Sampled recall spans expose a
-[route outcome](architecture.md) without names or question text. An added detail still
-needs a separate relevance check. General recall impact is unmeasured.
+[route outcome](architecture.md) without names or question text. With
+`FocusRelatedPersonFacts` enabled, a question's verb narrows the related facts before
+the limit applies. A vocabulary match alone cannot authorize a hop. The filter can miss
+paraphrases, and direct items can still include unrelated facts. General recall impact is unmeasured.
 
 **Calendar identity integrity — BUILT; focused verification passed.** Recognised calendar literals
 are kept out of approximate name matching. Complete supported dates compare by calendar components;

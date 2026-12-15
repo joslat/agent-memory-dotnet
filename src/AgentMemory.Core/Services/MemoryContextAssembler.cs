@@ -1090,7 +1090,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         QuestionResolution? resolved = null;
         if (recallOpts.MaxRelatedPersonFacts is < 0 or > 8)
             throw new ArgumentOutOfRangeException(nameof(request), "Related person fact cap must be between 0 and 8.");
-        RelatedPersonRoute? route = null;
+        RelatedRequest? route = null;
         if (period is null && includeMemory && PersonDetailsOn(recallOpts))
         {
             // These fallbacks also cover a name page that could not be completed
@@ -1299,7 +1299,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         {
             var space = ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead);
             var additions = await ReadRelatedAsync(route, facts, lookAhead, prospective, scope.OwnerId!,
-                recallOpts.MaxRelatedPersonFacts, space, Remaining(recallOpts.LatencyBudget, budgetClock),
+                recallOpts.MaxRelatedPersonFacts, space, recallOpts.FocusRelatedPersonFacts,
+                Remaining(recallOpts.LatencyBudget, budgetClock),
                 cancellationToken).ConfigureAwait(false);
             if (additions.Count > 0)
             {

@@ -19,9 +19,12 @@ internal sealed partial class MemoryContextAssembler
             span.SetTag("memory.recall.related_person.outcome", code);
     }
 
+    // Keep the requested action local. The store verifies the route using only the three IDs.
+    internal sealed record RelatedRequest(string FactId, string SourceId, string TargetId, string Action);
+
     // The complete person page used to name the source also guards the target.
     // Names narrow the search. Only the stored bindings can authorize the hop.
-    internal static RelatedPersonRoute? FindRelatedPerson(string question, string sourceId,
+    internal static RelatedRequest? FindRelatedPerson(string question, string sourceId,
         IReadOnlyList<PersonMentions.Person> people, IReadOnlyList<Fact> facts)
     {
         // Accept a single possessive subject between the auxiliary and a final
@@ -53,12 +56,12 @@ internal sealed partial class MemoryContextAssembler
             RelatedOutcome("no_single_target");
             return null;
         }
-        return new RelatedPersonRoute(link.FactId, sourceId, targets[0].Id);
+        return new RelatedRequest(link.FactId, sourceId, targets[0].Id, words[^1]);
     }
 
-    private async Task<IReadOnlyList<Fact>> ReadRelatedAsync(RelatedPersonRoute route,
+    private async Task<IReadOnlyList<Fact>> ReadRelatedAsync(RelatedRequest route,
         IReadOnlyList<Fact> direct, LookAheadResult lookAhead, ProspectiveDueResult due, string ownerId,
-        int limit, int space, TimeSpan? remaining, CancellationToken cancellationToken = default)
+        int limit, int space, bool focus, TimeSpan? remaining, CancellationToken cancellationToken = default)
     {
         if (space <= 0 || remaining <= TimeSpan.Zero)
         {
@@ -78,7 +81,8 @@ internal sealed partial class MemoryContextAssembler
         try
         {
             found = await TimedAsync("memory.recall.related-person", () =>
-                repository.ReadRelatedPersonAsync(route, ownerId, now, token)).ConfigureAwait(false);
+                repository.ReadRelatedPersonAsync(new RelatedPersonRoute(route.FactId, route.SourceId, route.TargetId),
+                    ownerId, now, token)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
@@ -95,22 +99,25 @@ internal sealed partial class MemoryContextAssembler
 
         var dated = lookAhead.Upcoming.Concat(lookAhead.Overlapping).Concat(lookAhead.Window)
             .Concat(due.Expiring).Concat(due.Due);
-        var selected = SelectRelated(direct.First(f => f.FactId == route.FactId).Object, direct, dated, found, now, limit, space);
+        var selected = SelectRelated(direct.First(f => f.FactId == route.FactId).Object, direct, dated, found, now, limit, space,
+            focus ? route.Action : null);
         RelatedOutcome(found.Count == 0 ? "no_verified_details" : selected.Count == 0 ? "none_selected" : "added");
         return selected;
     }
 
     internal static IReadOnlyList<Fact> SelectRelated(string targetName, IReadOnlyList<Fact> direct, IEnumerable<Fact> dated,
-        IReadOnlyList<Fact> found, DateTimeOffset now, int limit, int space)
+        IReadOnlyList<Fact> found, DateTimeOffset now, int limit, int space, string? action = null)
     {
         var existing = direct.Concat(dated).ToArray();
         var seen = existing.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
         // All returned subjects are bound to this one ID. Compare every spelling
         // before selecting what can be shown under the name in the direct fact.
         var competitors = found.Select(f => f with { Subject = targetName });
-        var live = ValueHandOver.Current([.. existing, .. competitors], now).Select(f => f.FactId)
-            .ToHashSet(StringComparer.Ordinal);
+        var current = ValueHandOver.Current([.. existing, .. competitors], now);
+        var live = current.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
         if (direct.Any(f => !live.Contains(f.FactId))) return [];
+        if (action is not null)
+            found = FocusRelated(action, targetName, found, current, now);
         var added = new List<Fact>();
         foreach (var fact in found)
         {
@@ -123,5 +130,48 @@ internal sealed partial class MemoryContextAssembler
             if (added.Count == limit) break;
         }
         return added;
+    }
+
+    // Run after comparing all spellings, before spending any slots. Matching a verb
+    // cannot establish a relationship or break a tie between current scalar values.
+    private static IReadOnlyList<Fact> FocusRelated(string action, string target, IReadOnlyList<Fact> found,
+        IReadOnlyList<Fact> current, DateTimeOffset now)
+    {
+        var targetKey = MemoryTripleCanonicalizer.CanonicalValue(target);
+        var conflicts = current.Where(f => f.InvalidatedAtUtc is null && (f.ValidUntil is null || f.ValidUntil > now) &&
+                f.CreatedAtUtc <= now && (f.ValidFrom ?? f.OccurredOn ?? f.CreatedAtUtc) <= now &&
+                MemoryTripleCanonicalizer.CanonicalValue(f.Subject) == targetKey)
+            .GroupBy(f => (f.OwnerId, Relation: MemoryRelationCardinality.Relation(f.Predicate)))
+            .Where(g => g.Key.Relation is not null && g.Select(f => MemoryTripleCanonicalizer.CanonicalValue(f.Object))
+                .Distinct(StringComparer.Ordinal).Skip(1).Any())
+            .Select(g => g.Key).ToHashSet();
+        var thirdPerson = ThirdPerson(action);
+        var relation = MemoryRelationLexicon.Default.Resolve(action);
+        return found.Where(f =>
+        {
+            var predicate = MemoryTripleCanonicalizer.Canonical(f.Predicate);
+            var scalar = MemoryRelationCardinality.Relation(predicate);
+            if (conflicts.Contains((f.OwnerId, scalar))) return false;
+            if (predicate == action || predicate == thirdPerson) return true;
+            // Only a declared present state can extend a verb to a phrase. In
+            // particular, a later mention of a previous home is still history.
+            if (scalar is null) return false;
+            if (relation is not null) return relation == scalar;
+            // Bare query stop forms cannot expand to synonyms. A literal present
+            // predicate such as "works at" still names the requested action.
+            return (predicate.StartsWith(action + " ", StringComparison.Ordinal) ||
+                    predicate.StartsWith(thirdPerson + " ", StringComparison.Ordinal)) &&
+                MemoryRelationLexicon.Default.ResolveStored(action) == scalar;
+        }).ToArray();
+    }
+
+    private static string ThirdPerson(string action)
+    {
+        if (action.Length > 1 && action.EndsWith('y') && !"aeiou".Contains(action[^2]))
+            return action[..^1] + "ies";
+        if (action.EndsWith('s') || action.EndsWith('x') || action.EndsWith('z') ||
+            action.EndsWith("ch", StringComparison.Ordinal) || action.EndsWith("sh", StringComparison.Ordinal))
+            return action + "es";
+        return action + "s";
     }
 }

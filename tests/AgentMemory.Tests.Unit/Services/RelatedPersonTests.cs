@@ -36,6 +36,75 @@ public sealed class RelatedPersonTests
     }
 
     [Fact]
+    public void Focusing_is_off_by_default()
+    {
+        RecallOptions.Default.FocusRelatedPersonFacts.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("live", "lived in", "lives in")]
+    [InlineData("work", "used to work in", "works at")]
+    [InlineData("recommend", "recommended", "recommends")]
+    public void A_historical_action_mentioned_later_cannot_take_a_present_actions_slot(
+        string action, string prior, string current)
+    {
+        var then = Link with { FactId = "then", Subject = Link.Object, Predicate = prior, Object = "A",
+            CreatedAtUtc = Link.CreatedAtUtc.AddDays(1) };
+        var now = Link with { FactId = "now", Subject = Link.Object, Predicate = current, Object = "B" };
+        MemoryContextAssembler.SelectRelated(Link.Object, [Link], [], [then, now],
+            Link.CreatedAtUtc.AddDays(2), 1, 256, action).Should().Equal(now);
+    }
+
+    [Fact]
+    public void A_requested_action_selects_evidence_before_spending_the_last_slot()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        var other = Link with { FactId = "other", Subject = Link.Object, Predicate = "lives in", Object = "Lima", CreatedAtUtc = now };
+        var relevant = other with { FactId = "match", Predicate = "recommends", Object = "early booking", CreatedAtUtc = Link.CreatedAtUtc };
+        Fact[] candidates = [other, relevant];
+
+        MemoryContextAssembler.SelectRelated(Link.Object, [Link], [], candidates, now, 1, 256).Should().Equal(other);
+        MemoryContextAssembler.SelectRelated(Link.Object, [Link], [], candidates, now, 1, 256, "recommend").Should().Equal(relevant);
+        MemoryContextAssembler.SelectRelated(Link.Object, [Link], [], candidates, now, 2, 256, "live").Should().Equal(other);
+        MemoryContextAssembler.SelectRelated(Link.Object, [Link], [], candidates, now, 2, 256, "propose").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("etch", "etches")]
+    [InlineData("carry", "carries")]
+    [InlineData("play", "plays")]
+    [InlineData("sculpt", "sculpts")]
+    public void A_regular_action_matches_the_whole_predicate_only(string action, string predicate)
+    {
+        var detail = Link with { FactId = "detail", Subject = Link.Object, Predicate = predicate, Object = "items" };
+        var negation = detail with { FactId = "negative", Predicate = "never " + predicate };
+        var longer = detail with { FactId = "different", Predicate = predicate + " with" };
+        MemoryContextAssembler.SelectRelated(Link.Object, [Link], [], [negation, longer, detail],
+            Link.CreatedAtUtc, 3, 512, action).Should().Equal(detail);
+    }
+
+    [Fact]
+    public void Expired_dated_evidence_does_not_veto_the_verified_current_subject()
+    {
+        var now = Link.CreatedAtUtc.AddDays(1);
+        var current = Link with { FactId = "current", Subject = Link.Object, Predicate = "lives in", Object = "Lima" };
+        var expired = current with { FactId = "past", Object = "Cadiz", ValidUntil = now };
+        MemoryContextAssembler.SelectRelated(Link.Object, [Link], [expired], [current], now, 1, 256, "live")
+            .Should().Equal(current);
+    }
+
+    [Fact]
+    public void A_requested_action_cannot_break_a_tie_or_resurrect_a_hidden_prior_value()
+    {
+        var old = Link with { FactId = "old", Subject = Link.Object, Predicate = "lives in", Object = "Oslo" };
+        var alternative = old with { FactId = "other", Subject = "Tomás", Object = "Rabat" };
+        var now = Link.CreatedAtUtc.AddDays(1);
+        MemoryContextAssembler.SelectRelated(Link.Object, [Link], [], [old, alternative], now, 1, 256, "live").Should().BeEmpty();
+        MemoryContextAssembler.SelectRelated(Link.Object, [Link], [], [old, alternative with { CreatedAtUtc = now }],
+            now, 1, 256, "live").Should().BeEmpty();
+    }
+
+    [Fact]
     public void The_same_targets_newer_value_under_another_spelling_suppresses_the_old_answer()
     {
         var old = Link with { FactId = "old", Subject = Link.Object, Predicate = "lives in", Object = "Madrid" };

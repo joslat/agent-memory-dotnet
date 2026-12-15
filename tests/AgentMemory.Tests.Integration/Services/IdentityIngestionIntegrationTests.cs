@@ -2405,7 +2405,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
 
         await using var reload = host.CreateAsyncScope();
         var reader = reload.ServiceProvider.GetRequiredService<IMemoryService>();
-        async Task<string[]> Ask(int limit, string? outcome, string question = "What does Livia Cruz's mentor recommend?")
+        async Task<string[]> Ask(int limit, string? outcome, string question = "What does Livia Cruz's mentor recommend?",
+            bool focus = false)
         {
             using var parent = new Activity("test.role").Start();
             var totals = new List<Activity>();
@@ -2427,7 +2428,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 {
                     MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
                     MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true,
-                    MaxRelatedPersonFacts = limit
+                    MaxRelatedPersonFacts = limit, FocusRelatedPersonFacts = focus
                 }
             });
             totals.Should().ContainSingle().Which.GetTagItem("memory.recall.related_person.outcome").Should().Be(outcome);
@@ -2438,6 +2439,9 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         }
 
         (await Ask(0, null)).Should().Equal("Tomás Luna");
+        (await Ask(0, null, focus: true)).Should().Equal("Tomás Luna");
+        (await Ask(1, "added", focus: true)).Should().Equal("Tomás Luna", "taking the morning train");
+        (await Ask(1, "none_selected", "What does Livia Cruz's mentor collect?", focus: true)).Should().Equal("Tomás Luna");
         (await Ask(1, "unsupported_question", "Tell me about Livia Cruz.")).Should().Equal("Tomás Luna");
         (await Ask(1, "no_single_role", "What does Livia Cruz's coach recommend?")).Should().Equal("Tomás Luna");
         (await Ask(1, "added")).Should().Equal("Tomás Luna", "taking the morning train");
@@ -2462,6 +2466,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         // Revocation separates the namesake again. The name page now rules out
         // the target before the repository is asked for any details.
         (await Ask(1, "no_single_target")).Should().Equal("Tomás Luna");
+        (await Ask(1, "no_single_target", focus: true)).Should().Equal("Tomás Luna");
     }
 
     private async Task<(IServiceProvider Services, string Tomas)> TomasMetBefore(IServiceScope scope, string later, string name = "Tomás")

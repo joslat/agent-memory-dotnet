@@ -350,6 +350,14 @@ public sealed record RecallOptions
     public int MaxRelatedPersonFacts { get; init; }
 
     /// <summary>
+    /// Restrict additional related-person facts to the action in the question before applying the
+    /// related fact cap. Uses the read-side relation vocabulary and regular English present forms.
+    /// Unmatched actions add nothing. Requires <see cref="MaxRelatedPersonFacts"/> above zero.
+    /// Off by default, with no extra reads, model calls, filtering or prompt changes.
+    /// </summary>
+    public bool FocusRelatedPersonFacts { get; init; }
+
+    /// <summary>
     /// Follows a recalled fact that connects the owner to someone or something, by a relation the question names, one hop
     /// to that one's own live facts: "Where does my sister live?" recalls "Anna | sister of | user" by similarity, and
     /// with this on also "Anna | lives in | Madrid", which shares no word with the question (SPEECH-RELATION-RECALL, found
