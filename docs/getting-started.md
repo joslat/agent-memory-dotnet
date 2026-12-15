@@ -1194,12 +1194,18 @@ and object bindings (`IdentityFactBinding`) on the role fact. Name filings writt
 `IdentityResolutionOptions.FileFactsByNameWord` are separate and do not authorize a
 historical link. This path does not read `identity_name_filings`.
 A named relationship such as “Pat’s tutor” can also use a decision-owned edge when
-relationship recall is enabled. Multiple holders can be shown without choosing one
-for further details. An observation's creation time records when it was learned.
-An edge without a stated start has an unknown start. Before following it the reader
-checks the owner's bound role facts, including those outside the requested period.
-A conflicting date or incomplete history prevents the hop. Only facts that overlap
-the requested period can appear as details. This is a current-knowledge read.
+relationship recall is enabled. Before adding details, the reader compares bound role
+facts and requested relationships for the same owner. It checks all candidates before
+applying display limits. If Pat had two tutors during the period, a single observed
+relationship cannot choose one tutor's teaching subject. A pending role binding can
+also prevent that choice. Retrieving the role fact by vector search gives it no extra
+authority. Independently retrieved facts remain available.
+
+An observation's creation time records when it was learned. Its start can be unknown.
+A bound role outside the requested period can rule out an undated edge. Spaces, hyphens
+and underscores separate role words, so `lead tutor` and `LEAD_TUTOR` share a date check.
+A detail must overlap the period and the applicable role and relationship dates.
+An incomplete evidence page prevents expansion. This is a current-knowledge read.
 
 Vector retrieval widens at most once to a maximum of 2,000 neighbors. A crowded index
 can still miss matches. Identity expansion is private to one owner and declines incomplete

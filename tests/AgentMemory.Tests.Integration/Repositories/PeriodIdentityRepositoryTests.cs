@@ -62,10 +62,14 @@ public sealed class PeriodIdentityRepositoryTests : IAsyncLifetime
 
     private async Task<IdentityDecision> BindAsync(Fact? fact, string name, string kind = "PERSON",
         IdentityFactRole role = IdentityFactRole.Subject, string? alias = null, DateTimeOffset? at = null,
-        IdentityDecision? proposal = null)
+        IdentityDecision? proposal = null, Fact? additionalSubject = null)
     {
         var owner = fact is null ? "amy" : fact.OwnerId;
         var created = at ?? Start;
+        var bindings = new List<IdentityFactBinding>();
+        if (fact is not null) bindings.Add(new() { FactId = fact.FactId, Role = role });
+        if (additionalSubject is not null)
+            bindings.Add(new() { FactId = additionalSubject.FactId, Role = IdentityFactRole.Subject });
         var candidates = proposal is null ? [] : (await _evidence.FindExactCandidatesAsync(new()
             { Name = name, Type = kind, OwnerId = owner, Limit = 12 })).Candidates;
         var saved = await _decisions.SaveAsync(new()
@@ -82,7 +86,7 @@ public sealed class PeriodIdentityRepositoryTests : IAsyncLifetime
                 },
                 Policy = new(), CreatedAtUtc = created, UpdatedAtUtc = created
             },
-            Bindings = fact is null ? [] : [new() { FactId = fact.FactId, Role = role }],
+            Bindings = bindings,
             ExpectedCandidates = candidates
         }, owner);
         if (proposal is not null) saved.Status.Should().Be(IdentityDecisionKind.Pending);
@@ -104,14 +108,7 @@ public sealed class PeriodIdentityRepositoryTests : IAsyncLifetime
         {
             Predicate = "tutor", ValidFrom = new DateTimeOffset(roleYear, 1, 1, 0, 0, 0, TimeSpan.Zero)
         });
-        var sam = await BindAsync(role, "Sam");
-        var jules = await BindAsync(role, "Jules", role: IdentityFactRole.Object);
-        await _decisions.SaveRelationshipObservationAsync(new()
-        {
-            ObservationId = "teaching", OwnerId = "amy", SourceDecisionId = sam.DecisionId, TargetDecisionId = jules.DecisionId,
-            SourceMessageIds = ["source"], CreatedAtUtc = Start,
-            Observation = new() { SourceEntity = "Sam", TargetEntity = "Jules", RelationshipType = "TUTOR" }
-        }, "amy");
+        await BindTutorAsync(role, "TUTOR");
         if (incomplete)
         {
             var unrelated = await BindAsync(null, "Pat");
@@ -120,6 +117,93 @@ public sealed class PeriodIdentityRepositoryTests : IAsyncLifetime
                 new { id = unrelated.DecisionId })).ConsumeAsync());
         }
 
+        var context = await RecallTutorAsync("Who was Sam's tutor in 2022?");
+        context.RelevantRelationships.Items.Any().Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OneSettledEdgeCannotChooseBetweenTwoBoundTutors(bool secondTutor)
+    {
+        var role = await _facts.UpsertAsync(Make("Sam", "Jules") with
+        {
+            Predicate = "tutor", ValidFrom = new DateTimeOffset(2022, 1, 1, 0, 0, 0, TimeSpan.Zero)
+        });
+        var other = secondTutor ? await _facts.UpsertAsync(Make("Sam", "Kim") with
+        {
+            Predicate = role.Predicate, ValidFrom = role.ValidFrom
+        }) : null;
+        var job = await _facts.UpsertAsync(Make("Jules", "maths") with { Predicate = "teaches" });
+        await BindTutorAsync(role, "TUTOR", job, other);
+
+        var context = await RecallTutorAsync("What did Sam's tutor teach in 2022?", personDetails: true);
+        var ids = context.RelevantFacts.Items.Select(f => f.FactId);
+        if (other is not null)
+            ids.Should().BeEquivalentTo(role.FactId, other.FactId);
+        else
+        {
+            ids.Should().BeEquivalentTo(role.FactId, job.FactId);
+            context.RelevantRelationships.Items.Should().ContainSingle().Which.TargetName.Should().Be("Jules");
+        }
+    }
+
+    [Theory]
+    [InlineData(2022)]
+    [InlineData(2023)]
+    public async Task AnUndatedEdgeRespectsTheStartOfItsSpaceSeparatedRole(int year)
+    {
+        var role = await _facts.UpsertAsync(Make("Sam", "Jules") with
+        {
+            Predicate = "lead tutor", ValidFrom = new DateTimeOffset(2023, 1, 1, 0, 0, 0, TimeSpan.Zero)
+        });
+        var job = await _facts.UpsertAsync(Make("Jules", "maths") with { Predicate = "teaches" });
+        await BindTutorAsync(role, "LEAD_TUTOR", job);
+
+        var context = await RecallTutorAsync($"What did Sam's lead tutor teach in {year}?", personDetails: true);
+        if (year == 2022)
+        {
+            context.RelevantRelationships.Items.Should().BeEmpty();
+            context.RelevantFacts.Items.Should().BeEmpty();
+        }
+        else
+        {
+            context.RelevantRelationships.Items.Should().ContainSingle().Which.TargetName.Should().Be("Jules");
+            context.RelevantFacts.Items.Select(f => f.FactId).Should().BeEquivalentTo(role.FactId, job.FactId);
+        }
+    }
+
+    [Fact]
+    public async Task AnIncompleteRelationshipPageCannotAuthorizeDetailsFromARoleFact()
+    {
+        var role = await _facts.UpsertAsync(Make("Sam", "Jules") with { Predicate = "tutor" });
+        var job = await _facts.UpsertAsync(Make("Jules", "maths") with { Predicate = "teaches" });
+        await BindTutorAsync(role, "TUTOR", job);
+        await _fixture.TransactionRunner.WriteAsync(async runner => await (await runner.RunAsync("""
+            UNWIND range(1, 1024) AS i
+            CREATE (:IdentityRelationshipObservation {id: 'extra-' + toString(i), owner_scope: 'owned:amy'})
+            """)).ConsumeAsync());
+
+        var context = await RecallTutorAsync("What did Sam's tutor teach in 2022?", personDetails: true);
+        context.RelevantRelationships.Items.Should().BeEmpty();
+        context.RelevantFacts.Items.Should().NotContain(f => f.FactId == job.FactId);
+    }
+
+    private async Task BindTutorAsync(Fact role, string relationshipType, Fact? job = null, Fact? other = null)
+    {
+        var sam = await BindAsync(role, "Sam", additionalSubject: other);
+        var jules = await BindAsync(role, "Jules", role: IdentityFactRole.Object, additionalSubject: job);
+        if (other is not null) await BindAsync(other, "Kim", role: IdentityFactRole.Object);
+        await _decisions.SaveRelationshipObservationAsync(new()
+        {
+            ObservationId = "teaching", OwnerId = "amy", SourceDecisionId = sam.DecisionId, TargetDecisionId = jules.DecisionId,
+            SourceMessageIds = ["source"], CreatedAtUtc = Start,
+            Observation = new() { SourceEntity = "Sam", TargetEntity = "Jules", RelationshipType = relationshipType }
+        }, "amy");
+    }
+
+    private async Task<MemoryContext> RecallTutorAsync(string query, bool? personDetails = null)
+    {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<TimeProvider>(new ReviewClock());
@@ -137,13 +221,14 @@ public sealed class PeriodIdentityRepositoryTests : IAsyncLifetime
         await using var scope = provider.CreateAsyncScope();
         var result = await scope.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new()
         {
-            SessionId = "test", UserId = "amy", Query = "Who was Sam's tutor in 2022?",
+            SessionId = "test", UserId = "amy", Query = query,
             QueryEmbedding = [0.2f, 0.4f, 0.4f, 0.2f],
-            Options = new RecallOptions { MaxFacts = 4, MaxRelationships = 4, MaxRelevantMessages = 0,
+            Options = new RecallOptions { PersonDetails = personDetails, MaxPersonDetailFacts = 8,
+                MaxFacts = 4, MaxRelationships = 4, MaxRelevantMessages = 0,
                 MaxRecentMessages = 0, MaxPreferences = 0, MaxEntities = 0, MaxTraces = 0 }
         });
         result.Context.ResolvedTimeWindow.Should().NotBeNull();
-        result.Context.RelevantRelationships.Items.Any().Should().Be(expected);
+        return result.Context;
     }
 
     [Fact]

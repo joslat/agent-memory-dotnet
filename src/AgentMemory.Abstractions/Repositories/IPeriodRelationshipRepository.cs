@@ -9,9 +9,9 @@ internal interface IPeriodRelationshipRepository
     /// <summary>
     /// Returns visible relationships that overlap the inclusive period. An observation can have an
     /// unknown validity start. Its creation time is the knowledge clock, separate from validity.
-    /// An implementation may return no evidence if the bounded candidate set is incomplete.
+    /// Returns null if a safety bound prevented a complete read, and an empty list for no matches.
     /// </summary>
-    Task<IReadOnlyList<RecalledRelationship>> ReadPeriodRelationshipsAsync(
+    Task<IReadOnlyList<RecalledRelationship>?> ReadPeriodRelationshipsAsync(
         DateTimeOffset start, DateTimeOffset end, DateTimeOffset knownAt, int limit,
         MemoryScope scope, CancellationToken cancellationToken = default);
 }

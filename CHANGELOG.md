@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Historical fact recall** is available through `MemoryOptions.ResolveHistoricalPeriods`
   with the built-in Neo4j services. A completed calendar period can include successive states,
   dated events and undated evidence. Optional identity details can follow a recorded role or
-  anchor a question to a unique event. Defaults and explicit `RecallAsOfAsync` stay unchanged.
+  anchor a question to a unique event. Role facts and requested relationships must agree on
+  a single holder with compatible dates before recall follows that role to personal details.
+  Defaults and explicit `RecallAsOfAsync` stay unchanged.
 
 - **Current fact validity.** Asking for `ValidTimeMode.Current` now excludes facts that have
   expired or have yet to begin from live relevant facts through the Neo4j repository interface.

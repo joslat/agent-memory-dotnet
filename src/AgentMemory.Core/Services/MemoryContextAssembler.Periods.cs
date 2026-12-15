@@ -78,22 +78,25 @@ internal sealed partial class MemoryContextAssembler
         var rows = history.Where(r => (!readLinks || WithinPeriod(r.Fact, period, knownAt))
             && (options.MaxDerivedFacts is null || !r.Fact.Metadata.IsDerived())).ToArray();
 
-        var expanded = PeriodEvidence.Expand(question, period, facts, rows, people, events, identity);
-        if (!readLinks || _longTerm is not LongTermMemoryService { PeriodRelationships: { } source })
-            return (expanded, [], false);
-        var left = Remaining(remaining, timer);
-        if (left <= TimeSpan.Zero) return (expanded, [], true);
-        var read = TimedAsync("memory.recall.period-relationships", () => source.ReadPeriodRelationshipsAsync(
-            period.StartUtc, period.EndUtc, knownAt, PeriodEvidence.PageSize, scope, cancellationToken));
-        if (left is { } time && await WaitWithinBudgetAsync([read], time, cancellationToken).ConfigureAwait(false))
+        IReadOnlyList<RecalledRelationship> edges = [];
+        if (readLinks && _longTerm is LongTermMemoryService { PeriodRelationships: { } source })
         {
+            var left = Remaining(remaining, timer);
+            if (left <= TimeSpan.Zero) return (facts, [], true);
+            var read = TimedAsync("memory.recall.period-relationships", () => source.ReadPeriodRelationshipsAsync(
+                period.StartUtc, period.EndUtc, knownAt, PeriodEvidence.PageSize, scope, cancellationToken));
+            if (left is { } time && await WaitWithinBudgetAsync([read], time, cancellationToken).ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return (facts, [], true);
+            }
+            var page = await read.ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return (expanded, [], true);
+            if (page is null) return (facts, [], false);
+            edges = page;
         }
-        var edges = await read.ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        var available = Math.Max(options.MaxConnectionFacts, people - (expanded.Count - facts.Count));
-        var result = PeriodEvidence.Follow(question, period, expanded, rows, edges, available, options.MaxRelationships, history);
+        var result = PeriodEvidence.Resolve(question, period, facts, rows, people, events, identity,
+            edges, options.MaxConnectionFacts, options.MaxRelationships, history);
         return (result.Facts, result.Links, false);
     }
 

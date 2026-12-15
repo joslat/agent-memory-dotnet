@@ -11,7 +11,7 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jFactRepository : IPeriodRelationshipRepository
 {
-    public async Task<IReadOnlyList<RecalledRelationship>> ReadPeriodRelationshipsAsync(
+    public async Task<IReadOnlyList<RecalledRelationship>?> ReadPeriodRelationshipsAsync(
         DateTimeOffset start, DateTimeOffset end, DateTimeOffset knownAt, int limit,
         MemoryScope scope, CancellationToken cancellationToken = default)
     {
@@ -22,7 +22,7 @@ internal sealed partial class Neo4jFactRepository : IPeriodRelationshipRepositor
         if (!_identityEventDetailsEnabled || scope?.HasOwnerFilter != true || limit == 0) return [];
 
         var owner = scope.OwnerId!;
-        return await _tx.ReadSingleAsync<IReadOnlyList<RecalledRelationship>>(async runner =>
+        return await _tx.ReadSingleAsync<IReadOnlyList<RecalledRelationship>?>(async runner =>
         {
             var cursor = await runner.RunAsync(PeriodRelationshipQueries.Read, new
             {
@@ -34,6 +34,7 @@ internal sealed partial class Neo4jFactRepository : IPeriodRelationshipRepositor
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var row = cursor.Current;
+                if (row["id"] is null) return null;
                 var observation = IdentityRelationshipPayload.Decode(row["recordJson"].As<string>());
                 var sourceId = row["sourceId"].As<string>();
                 var targetId = row["targetId"].As<string>();

@@ -91,7 +91,7 @@ public sealed class PeriodRelationshipRepositoryTests : IAsyncLifetime
         }, Owner);
 
         (await ReadAsync(knownAt: Reviewed.AddTicks(-1))).Should().NotContain(edge => edge.Relationship.RelationshipId == "pending");
-        var reviewed = await ReadAsync();
+        var reviewed = (await ReadAsync())!;
         reviewed.Select(edge => edge.Relationship.RelationshipId).Should().BeEquivalentTo("pending", "contested");
         reviewed.Single(edge => edge.Relationship.RelationshipId == "pending").Relationship.TargetEntityId
             .Should().Be(pending.Observation.EntityId);
@@ -120,7 +120,37 @@ public sealed class PeriodRelationshipRepositoryTests : IAsyncLifetime
         (await ReadAsync(limit: 0)).Should().BeEmpty();
     }
 
-    private Task<IReadOnlyList<RecalledRelationship>> ReadAsync(
+    [Fact]
+    public async Task AnOverflowingOwnerPageIsDistinctFromACompletePageWithNoMatches()
+    {
+        await _fixture.TransactionRunner.WriteAsync(async runner => await (await runner.RunAsync("""
+            UNWIND range(1, 1024) AS i
+            CREATE (:IdentityRelationshipObservation {id: 'unresolved:' + toString(i),
+                owner_scope: $scope, owner_id: $owner, created_at: datetime($created)})
+            """, new { scope = "owned:" + Owner, owner = Owner, created = Start.ToString("O") })).ConsumeAsync());
+        (await ReadAsync()).Should().BeEmpty();
+
+        await EdgeAsync("visible", await PersonAsync("Ana"), await PersonAsync("Ed"), Start);
+        (await ReadAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnOversizedRelationshipPayloadSignalsAnIncompletePage()
+    {
+        var source = await PersonAsync("Ana");
+        var target = await PersonAsync("Ed");
+        for (var i = 0; i < 16; i++)
+            await EdgeAsync($"edge:{i}", source, target, Start);
+
+        // The source decision counts once per edge, even when the caller requests a single result.
+        await _fixture.TransactionRunner.WriteAsync(async runner => await (await runner.RunAsync("""
+            MATCH (d:IdentityDecision {id: $id})
+            SET d.identity_record_json = d.identity_record_json + $padding
+            """, new { id = source.DecisionId, padding = new string(' ', 1024 * 1024) })).ConsumeAsync());
+        (await ReadAsync(limit: 1)).Should().BeNull();
+    }
+
+    private Task<IReadOnlyList<RecalledRelationship>?> ReadAsync(
         DateTimeOffset? knownAt = null, MemoryScope? scope = null, int limit = 10) =>
         _relationships.ReadPeriodRelationshipsAsync(Start, End, knownAt ?? Reviewed, limit, scope ?? MemoryScope.For(Owner));
 
