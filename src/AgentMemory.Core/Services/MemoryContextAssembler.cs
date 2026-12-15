@@ -543,6 +543,38 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         var scope = _isolationPolicy.ResolveReadScope(
             recallOpts.Scope, request.UserId, nameof(AssembleContextAsync), MemoryOperationAccess.Tenant);
 
+        var usePeriods = _options.ResolveHistoricalPeriods && blendMode != RetrievalBlendMode.GraphRagOnly
+            && _longTerm is LongTermMemoryService { SupportsHistoricalPeriods: true }
+            && _options.TemporalQueryClocks == TemporalQueryClocks.ValidTimeOnly;
+        TimeWindow? period = null;
+        if (usePeriods)
+        {
+            var text = request.Question ?? request.Query;
+            period = request.HistoricalResolution is { } parsed && parsed.Question == text
+                && parsed.Reference == request.TemporalReferenceTime
+                ? parsed.Window
+                : HistoricalPeriodParser.ResolveWindow(text, request.TemporalReferenceTime ?? _clock.GetUtcNow());
+        }
+
+        // Resolve an explicit event before starting other work. A timed-out anchor cannot
+        // safely fall back to live facts or spend the same budget a second time.
+        Stopwatch? budgetClock = null;
+        var knownAt = period is null ? default : _clock.GetUtcNow();
+        if (usePeriods && period is null
+            && recallOpts.MaxFacts > 0 && EventDetailsOn(recallOpts) && recallOpts.MaxEventDetailFacts > 0
+            && PeriodEvidence.EventName(request.Question ?? request.Query) is { } eventName)
+        {
+            knownAt = _clock.GetUtcNow();
+            budgetClock = recallOpts.LatencyBudget is null ? null : Stopwatch.StartNew();
+            var anchors = await ReadPeriodEvidenceAsync(null, knownAt, scope, recallOpts.LatencyBudget, cancellationToken)
+                .ConfigureAwait(false);
+            if (anchors.Expired || Remaining(recallOpts.LatencyBudget, budgetClock) <= TimeSpan.Zero)
+                return ExpiredPeriod(request, recallOpts, knownAt, null, cancellationToken);
+            period = PeriodEvidence.Anchor(eventName, anchors.Rows ?? [], request.TemporalReferenceTime ?? knownAt);
+        }
+        if (period is not null && recallOpts.LatencyBudget <= TimeSpan.Zero)
+            return ExpiredPeriod(request, recallOpts, knownAt, period, cancellationToken);
+
         // DRT-3 (C-02): the profile block's point-read starts here, beside the searches, instead of after them; it reads
         // the owner's block and nothing the searches write. Awaited where it was before. A recall that fails or returns
         // before then still observes its failure. The AppContext switch AgentMemory.Recall.ProfileBlockAfterSearches
@@ -651,8 +683,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // knowing the query was not blank and a vector was needed, can the two be told apart.
         bool queryEmbeddingUnavailable = false;
 
-        var currentAt = recallOpts.ValidTime == ValidTimeMode.Current && includeMemory ? _clock.GetUtcNow() : (DateTimeOffset?)null;
-        Stopwatch? budgetClock = null;
+        var currentAt = period is null && recallOpts.ValidTime == ValidTimeMode.Current && includeMemory
+            ? _clock.GetUtcNow() : (DateTimeOffset?)null;
         if (includeMemory)
         {
             // Generate embedding if not provided, and ONLY if some retrieval will actually consume it.
@@ -778,7 +810,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // Use it for predicate expansion too, so both modes start with the same vector pool.
             var currentSearch = currentAt is not null && (scoredLongTerm is not null || recallOpts.ExpandFactsByPredicate)
                 ? _longTerm as IScoredLongTermSearch : null;
-            var factsScoredTask = searchFacts && currentSearch is not null
+            var factsScoredTask = searchFacts && period is not null && _longTerm is LongTermMemoryService historical
+                ? TimedAsync("memory.recall.facts",
+                    () => historical.SearchPeriodFactsAsync(queryEmbedding, factLimit, minScore, scope,
+                        recallOpts, resolvedQueryRelations, period, knownAt, cancellationToken))
+                : searchFacts && currentSearch is not null
                 ? TimedAsync("memory.recall.facts",
                     () => currentSearch.SearchCurrentFactsWithScoresAsync(
                         queryEmbedding, factLimit, minScore, scope, recallOpts, resolvedQueryRelations, cancellationToken))
@@ -838,7 +874,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // assumed a registered checkpoint store; a host that wants checkpoint-anchored firing has
             // the delta block for exactly that, and firing stays a pure function of the clock.
             fireProspective =
-                recallOpts.ProspectiveFiring && recallOpts.ValidTime == ValidTimeMode.Current;
+                period is null && recallOpts.ProspectiveFiring && recallOpts.ValidTime == ValidTimeMode.Current;
             var dueTask = fireProspective
                 ? TimedAsync("memory.recall.due",
                     () => _longTerm.GetDueFactsAsync(
@@ -886,7 +922,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // cannot be one of the sections raced above -- it does not exist until they return. Left
             // unmeasured it would spend the caller's budget twice over, so the time already spent is
             // measured here and the hop gets only what is left.
-            budgetClock = recallOpts.LatencyBudget is null ? null : Stopwatch.StartNew();
+            // Only an event anchor has spent part of the budget before this point.
+            var searchBudget = budgetClock is null
+                ? recallOpts.LatencyBudget
+                : Remaining(recallOpts.LatencyBudget, budgetClock);
+            if (searchBudget < TimeSpan.Zero) searchBudget = TimeSpan.Zero;
+            budgetClock ??= recallOpts.LatencyBudget is null ? null : Stopwatch.StartNew();
 
             // Without a budget every section is read below, one after another. If an early one failed, the later ones
             // went on running after the recall had already thrown: unobserved database work, and failures nobody saw.
@@ -896,7 +937,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 await SettleAllAsync(sections).ConfigureAwait(false);
 
             // Rank 13. With no budget this is the original unconditional wait, byte for byte.
-            if (recallOpts.LatencyBudget is { } latencyBudget
+            if (searchBudget is { } latencyBudget
                 && await WaitWithinBudgetAsync(sections, latencyBudget, cancellationToken).ConfigureAwait(false))
             {
                 // Each unfinished section is replaced by an empty result AND recorded, because the two
@@ -972,10 +1013,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                     recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
                     Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
 
-            facts = await ExpandByIdentityAsync(
-                facts, recallOpts, scope, cancellationToken,
-                remaining: Remaining(recallOpts.LatencyBudget, budgetClock))
-                .ConfigureAwait(false);
+            if (period is null)
+                facts = await ExpandByIdentityAsync(
+                    facts, recallOpts, scope, cancellationToken,
+                    remaining: Remaining(recallOpts.LatencyBudget, budgetClock))
+                    .ConfigureAwait(false);
 
             if (tracesScoredTask is null)
             {
@@ -1019,12 +1061,15 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             (facts, factScores) = KeepCurrent(facts, factScores, identityTime);
 
         // J-6 (b). A plan that has begun takes over from the value it was planned to replace (now).
-        (facts, factScores) = HandOver(facts, factScores, _clock.GetUtcNow());
+        // Two successive values can both be evidence about a year. A hand-over at today's
+        // instant would incorrectly remove the earlier one.
+        if (period is null)
+            (facts, factScores) = HandOver(facts, factScores, _clock.GetUtcNow());
 
         // Look-ahead recall (RecallOptions.Upcoming, TimeWindows, OverlapExpansion): reads by date, after the scored
         // sections resolve, because overlap starts from what they found. With every flag off nothing below is issued.
         // A fact recalled by date renders in its own section only, never twice.
-        var lookAhead = includeMemory
+        var lookAhead = includeMemory && period is null
             ? await LookAheadAsync(request, recallOpts, facts, prospective, scope, cancellationToken).ConfigureAwait(false)
             : LookAheadResult.None;
         if (lookAhead.Ids.Count > 0 && facts.Count > 0)
@@ -1037,21 +1082,32 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             }
         }
 
-        if (includeMemory && EventDetailsOn(recallOpts))
+        if (period is null && includeMemory && EventDetailsOn(recallOpts))
             facts = await ExpandEventDetailsAsync(facts, lookAhead, prospective, recallOpts, scope,
                 cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         IReadOnlyDictionary<string, string> personSubjects = new Dictionary<string, string>(StringComparer.Ordinal);
         QuestionResolution? resolved = null;
-        if (includeMemory && PersonDetailsOn(recallOpts))
+        if (period is null && includeMemory && PersonDetailsOn(recallOpts))
             (facts, personSubjects, resolved) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         // SPEECH-RELATION-RECALL: one hop from a recalled connection to the owner, by a relation the question names, to
         // that one's live facts. Off (0) by default, and then nothing is read.
-        if (includeMemory && recallOpts.MaxConnectionFacts != 0)
+        if (period is null && includeMemory && recallOpts.MaxConnectionFacts != 0)
             facts = await ExpandConnectionsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+
+        IReadOnlyList<RecalledRelationship> periodRelationships = [];
+        if (period is not null && includeMemory && !droppedFacts)
+        {
+            var details = await AddPeriodDetailsAsync(request.Question ?? request.Query, recallOpts, facts,
+                period, knownAt, scope, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken)
+                .ConfigureAwait(false);
+            facts = details.Facts;
+            periodRelationships = details.Links;
+            budgetExceeded |= details.Expired;
+        }
 
         if (currentAt is { } detailTime)
             (facts, factScores) = KeepCurrent(facts, factScores, detailTime);
@@ -1060,14 +1116,16 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // replaced could come back with them. Hand over again over everything recall now holds, the dated sections'
         // facts included as competitors (a plan found by date still replaces the old value), dropping only from the
         // relevant facts. Run every time, so what is dropped never depends on whether details happened to be added.
-        (facts, factScores) = HandOverWithDated(facts, factScores, lookAhead, prospective, personSubjects, _clock.GetUtcNow());
+        if (period is null)
+            (facts, factScores) = HandOverWithDated(facts, factScores, lookAhead, prospective, personSubjects, _clock.GetUtcNow());
 
         // 30.8. Runs AFTER the fact section resolves, because its trigger is what that section came
         // back with. One extra query, only on a thin recall, only with the flag on -- a well-answered
         // turn pays nothing at all.
-        forgottenTopics = await ProbeForgottenAsync(
-            recallOpts, effectiveQueryEmbedding, facts, scope, minScore, cancellationToken)
-            .ConfigureAwait(false);
+        if (period is null)
+            forgottenTopics = await ProbeForgottenAsync(
+                recallOpts, effectiveQueryEmbedding, facts, scope, minScore, cancellationToken)
+                .ConfigureAwait(false);
 
         if (graphRagTask != null)
             await graphRagTask.ConfigureAwait(false);
@@ -1093,7 +1151,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // through the existing truncation untouched so budgets are never multiplied.
         RecallFanOutReport? fanOutReport = null;
         IReadOnlyList<LegContribution> fanOutLegs = [];
-        if (ShouldConsiderFanOut(request))
+        if (period is null && ShouldConsiderFanOut(request))
         {
             var fanOut = await RunFanOutAsync(
                 request, recallOpts, scope, minScore,
@@ -1116,10 +1174,17 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         // RECALL-NAMESAKE-LEAK: once the fact and message sections are final (fan-out included) and before the budget, the
         // items about a namesake of the one the question means leave. Off by default, and then nothing is read.
-        if (includeMemory && recallOpts.NamesakeFilter)
+        if (period is null && includeMemory && recallOpts.NamesakeFilter)
             (facts, factScores, relevantMessages, relevantMessageScores) = await DropNamesakesAsync(request.Question ?? request.Query,
                 facts, factScores, relevantMessages, relevantMessageScores, scope, cancellationToken,
                 Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+
+        if (period is not null)
+        {
+            facts = facts.Where(f => WithinPeriod(f, period, knownAt)).ToArray();
+            var retained = facts.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+            factScores = factScores.Where(s => retained.Contains(s.Fact.FactId)).ToArray();
+        }
 
         // Apply context budget if configured
         var budget = _options.ContextBudget;
@@ -1247,14 +1312,14 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // 36.7. How the recalled entities relate, from the entities that reach the prompt. Off unless asked for.
         // J-7: and the people and things the recalled facts name ("Daniel | works as | chef" brings "Priya Nair married
         // to Daniel" to "what does my manager's husband do?"), even when those entities were not recalled themselves.
-        IReadOnlyList<string> factNames = recallOpts.MaxRelationships > 0 ? NamesIn(facts) : [];
+        IReadOnlyList<string> factNames = period is null && recallOpts.MaxRelationships > 0 ? NamesIn(facts) : [];
         // R9-REL-BY-ID: a fact identity has placed brings its entity's connections by id instead of its names.
         IReadOnlyList<string> boundIds = [];
-        if (recallOpts.MaxRelationships > 0 && recallOpts.RelationshipsByBoundIdentity && facts.Count > 0)
+        if (period is null && recallOpts.MaxRelationships > 0 && recallOpts.RelationshipsByBoundIdentity && facts.Count > 0)
             (boundIds, factNames) = await BoundRelationshipEndsAsync(facts, scope, cancellationToken).ConfigureAwait(false);
-        var relationships = recallOpts.MaxRelationships > 0 && (entities.Count > 0 || boundIds.Count > 0 || factNames.Count > 0)
+        var relationships = period is null && recallOpts.MaxRelationships > 0 && (entities.Count > 0 || boundIds.Count > 0 || factNames.Count > 0)
             ? await RelationshipsAmongAsync(entities, boundIds, factNames, recallOpts.MaxRelationships, scope, cancellationToken).ConfigureAwait(false)
-            : Array.Empty<RecalledRelationship>();
+            : periodRelationships;
 
         var context = new MemoryContext
         {
@@ -1362,7 +1427,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                     ? Diagnose(lookAhead.FiredOverlap, recallOpts.MaxOverlapItems, lookAhead.Overlapping, [], minScore)
                     : null
             },
-            ResolvedTimeWindow = lookAhead.ResolvedWindow,
+            ResolvedTimeWindow = period ?? lookAhead.ResolvedWindow,
             ForgottenTopics = forgottenTopics,
             GraphRagContext = graphRagContext,
             GraphRagItems = graphRagItems,

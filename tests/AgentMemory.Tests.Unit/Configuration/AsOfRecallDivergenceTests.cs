@@ -48,6 +48,14 @@ public sealed class AsOfRecallDivergenceTests
         "LatencyBudget",
         "ValidTime",
 
+        // The explicit as-of API receives both instants from the caller. It must not
+        // infer a different calendar period or choose clocks from question text.
+        "ResolveHistoricalPeriods",
+        "TemporalQueryClocks",
+        // An event anchor uses present knowledge of its identity and filings.
+        // Explicit belief reads reject the detail switch and never apply its cap.
+        "MaxEventDetailFacts",
+
         // W1c REMOVED three entries from this list: ExpandFactsByPredicate, MaxExpandedFacts and
         // ResolveQueryRelations are now honoured on the as-of path, with both clocks carried into
         // the expanded lookup. This test failing on their removal is the guard working exactly as

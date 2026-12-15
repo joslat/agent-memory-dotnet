@@ -216,12 +216,13 @@ public sealed record MemoryContext
     public DateTimeOffset? ResolvedTemporalAsOf { get; init; }
 
     /// <summary>
-    /// The period the question named, when <c>RecallOptions.TimeWindows</c> resolved one; null otherwise.
+    /// The period the question named, when resolved by <c>RecallOptions.TimeWindows</c> or
+    /// <c>MemoryOptions.ResolveHistoricalPeriods</c>.
     /// </summary>
     /// <remarks>
-    /// The witness for <see cref="WindowFacts"/>, as <see cref="ResolvedTemporalAsOf"/> is for the as-of path: an empty
-    /// window section with a window here means "nothing is dated in that period", and without one it means the
-    /// question named no period the parser recognised.
+    /// With look-ahead, this is the window used for <see cref="WindowFacts"/>. Completed
+    /// historical periods instead constrain <see cref="RelevantFacts"/> and leave the separate
+    /// look-ahead sections empty. Absence of a match does not establish that no event occurred.
     /// </remarks>
     public TimeWindow? ResolvedTimeWindow { get; init; }
 

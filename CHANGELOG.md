@@ -6,9 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Historical fact recall** is available through `MemoryOptions.ResolveHistoricalPeriods`
+  with the built-in Neo4j services. A completed calendar period can include successive states,
+  dated events and undated evidence. Optional identity details can follow a recorded role or
+  anchor a question to a unique event. Defaults and explicit `RecallAsOfAsync` stay unchanged.
+
 - **Current fact validity.** Asking for `ValidTimeMode.Current` now excludes facts that have
   expired or have yet to begin from live relevant facts through the Neo4j repository interface.
   Diagnostics and predicate expansion respect the same dates. The default remains `Ignore`.
+  The store-aware writer and the judge that closes older facts already request `Current`.
+  Their prompts can change when a search previously returned an expired or future fact,
+  even with historical period recall disabled.
 
 - **A local reranker for recall's facts** (AREAS-P3-RERANK, opt-in: `RecallOptions.FactRerankPool`). With an
   `IPassageRelevanceScorer` registered and the pool set above `MaxFacts`, the fact search fetches that many candidates

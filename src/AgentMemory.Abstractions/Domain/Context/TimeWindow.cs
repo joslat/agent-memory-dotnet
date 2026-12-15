@@ -1,6 +1,6 @@
 namespace AgentMemory.Abstractions.Domain;
 
-/// <summary>A period a question asked about, as recall resolved it (<c>RecallOptions.TimeWindows</c>).</summary>
+/// <summary>A period a question asked about, as recall resolved it (look-ahead or historical recall).</summary>
 public sealed record TimeWindow
 {
     /// <summary>The first instant of the period, inclusive.</summary>

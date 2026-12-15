@@ -351,9 +351,16 @@ public sealed record MemoryOptions
     public bool ResolveTemporalQueries { get; set; }
 
     /// <summary>
+    /// Use a completed calendar period for ordinary fact recall, with the evidence known now.
+    /// Explicit belief reads and queries binding both clocks keep their original semantics.
+    /// Off by default. When off, no additional parser, search or expansion runs.
+    /// </summary>
+    public bool ResolveHistoricalPeriods { get; set; }
+
+    /// <summary>
     /// Which clocks a resolved temporal query binds. Defaults to
-    /// <see cref="TemporalQueryClocks.ValidTimeOnly"/>; only consulted when
-    /// <see cref="ResolveTemporalQueries"/> is enabled.
+    /// <see cref="TemporalQueryClocks.ValidTimeOnly"/>. Applies to
+    /// <see cref="ResolveTemporalQueries"/> and <see cref="ResolveHistoricalPeriods"/>.
     /// </summary>
     /// <remarks>
     /// <b>Binding the transaction clock by default was a silent-empty-recall bug on a whole class of

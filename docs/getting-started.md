@@ -1150,6 +1150,60 @@ The first backend passes129 real-Neo4j decision/ingestion cases, including concu
 every-statement rollback, lost acknowledgement/restart and later facts/relations. The stale-alternative follow-up also passes; ownership portability and complete feature acceptance remain open.
 External backends keep default-safe unsupported methods until they implement this capability.
 
+### Historical fact recall
+
+For a question such as “Which offices did I work in during 2022?”, the built-in Neo4j
+services can search across the entire year. Two roles that held at different times can both
+appear. A fact learned in 2024 can still explain what happened in 2022.
+
+```csharp
+var memory = MemoryOptions.CreateRecommended();
+memory.ResolveHistoricalPeriods = true;
+```
+
+The option is off in every preset. With it off there is no extra parsing, lookup or model
+request. The opt-in resolver recognizes completed English calendar periods, including a
+named year or month, yesterday, last week (Monday through Sunday), last month, last year
+and last summer (June through August of the preceding year). It also recognizes some explicit
+days and ranges. A supplied `RecallRequest.TemporalReferenceTime` anchors the question in
+its original offset. Otherwise the service clock supplies the reference. The knowledge
+cutoff remains the service clock. An unrecognized phrase follows the existing routing rules.
+
+States qualify if any part of their validity overlaps the requested period. A state ends
+exclusively. A dated event qualifies at its stated precision, with an unspecified precision
+using the stored instant. Unknown dates alone do not rule out a fact. Corrections can
+withdraw earlier evidence. A genuine change of state preserves the previous interval.
+The question “What did we believe at the end of 2022?” still belongs on
+`RecallAsOfAsync` with explicit clocks. Setting `TemporalQueryClocks.ValidAndTransactionTime`
+also preserves the existing point-in-time route.
+
+For a resolved period, inspect `MemoryContext.ResolvedTimeWindow` and `RelevantFacts`.
+The built-in assembler also recognizes calendar periods when called directly or through
+the memory gate. A custom assembler is responsible for its own time handling.
+The period path uses vector search and any requested predicate expansion. It bypasses
+present-day hand-over, reminders, look-ahead sections, fan-out and the live namesake
+filter. Raw conversation, preferences, profile and GraphRAG text remain separate sources
+and can refer to other dates. This option constrains fact evidence. It does not reconstruct
+a historical copy of the entire context. Custom backends without period support retain
+the original route.
+
+With the migrated `identity-evidence` extension and the corresponding detail options enabled,
+a unique event named in “at the autumn workshop” can supply a date. Conflicting dates or
+ambiguous event identities supply no period. Person details use explicit role facts.
+A named relationship such as “Pat’s tutor” can also use a decision-owned edge when
+relationship recall is enabled. Multiple holders can be shown without choosing one
+for further details. An observation's creation time records when it was learned.
+An edge without a stated start has an unknown start. Before following it the reader
+checks the owner's known role filings, including those outside the requested period.
+A conflicting filing or incomplete history prevents the hop. Only facts that overlap
+the requested period can appear as details. This is a current-knowledge read.
+
+Vector retrieval widens at most once to a maximum of 2,000 neighbors. A crowded index
+can still miss matches. Identity expansion is private to one owner and declines incomplete
+pages. The reader limits the owner to 1,024 decisions, 64 revisions per decision, 16 Mi
+characters of selected revision data and 1,024 bound endpoints. Relationship reads are
+limited to 1,024 observations. These limits can leave a question without a usable anchor.
+
 ### Opt-in event details
 
 Alongside the existing identity configuration and migrated `identity-evidence` extension:

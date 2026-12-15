@@ -41,7 +41,9 @@ public sealed record RecallRequest
 
     /// <summary>
     /// The instant a relative time expression in <see cref="Query"/> should be measured from, when
-    /// <c>MemoryOptions.ResolveTemporalQueries</c> is enabled. Null (the default) means the clock.
+    /// <c>MemoryOptions.ResolveTemporalQueries</c> or <c>MemoryOptions.ResolveHistoricalPeriods</c>
+    /// is enabled. Null (the default) means the clock. For completed periods this anchors the
+    /// question only. Evidence is read with the service's current knowledge.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -60,6 +62,10 @@ public sealed record RecallRequest
     /// </para>
     /// </remarks>
     public DateTimeOffset? TemporalReferenceTime { get; init; }
+
+    // Carry a completed parse (including a negative result) through assembler decorators.
+    // Re-evaluate if a decorator replaces the question or its reference time.
+    internal (string Question, DateTimeOffset? Reference, TimeWindow? Window)? HistoricalResolution { get; init; }
 
     /// <summary>
     /// Per-memory-type legs to retrieve separately and merge (Proposal M, 30.10). Null is today's

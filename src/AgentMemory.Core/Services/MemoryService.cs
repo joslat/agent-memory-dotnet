@@ -126,10 +126,18 @@ internal sealed class MemoryService : IMemoryService
         // wall-clock -- resolving against the wrong now binds the query to a window the corpus cannot
         // contain, which returns nothing and reads as the feature not working.
         var temporalReference = request.TemporalReferenceTime ?? _clock.GetUtcNow();
-        // A question that names a period ("between December 7 and 13", "go-live week") is answered live, with the
-        // period's facts added by RecallOptions.TimeWindows, never as-of one instant inside it. With TimeWindows off
-        // the window is not parsed at all and this branch is exactly as before.
-        var namesAWindow = MemoryContextAssembler.EffectiveRecall(request.Options, _options.Recall).TimeWindows
+        // A completed period takes precedence over a single inferred instant. Other windows
+        // still use the existing look-ahead path. Explicit belief reads bypass both parsers.
+        TimeWindow? historical = null;
+        if (_options.ResolveHistoricalPeriods && _options.TemporalQueryClocks == TemporalQueryClocks.ValidTimeOnly
+            && _factRepository is IPeriodFactRepository
+            && MemoryContextAssembler.EffectiveRecall(request.Options, _options.Recall).BlendMode != RetrievalBlendMode.GraphRagOnly)
+        {
+            var text = request.Question ?? request.Query;
+            historical = HistoricalPeriodParser.ResolveWindow(text, temporalReference);
+            request = request with { HistoricalResolution = (text, request.TemporalReferenceTime, historical) };
+        }
+        var namesAWindow = historical is not null || MemoryContextAssembler.EffectiveRecall(request.Options, _options.Recall).TimeWindows
             && TemporalWindowParser.Resolve(request.Question ?? request.Query, temporalReference) is not null;
         if (_options.ResolveTemporalQueries
             && !namesAWindow
