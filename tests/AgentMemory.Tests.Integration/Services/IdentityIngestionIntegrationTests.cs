@@ -2365,6 +2365,56 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     }
 
     [Fact]
+    public async Task A_nickname_in_a_shared_introduction_recalls_only_its_actual_holders_fact()
+    {
+        const string text = "Maia Bell met Priya Noor, also known as Zee. Maia Bell repairs watches. Priya Noor restores maps.";
+        await StoreTwoTurns(text, "What does Zee restore?");
+        var client = Substitute.For<AI.IChatClient>();
+        var reply = JsonSerializer.Serialize(new
+        {
+            ops = new[]
+            {
+                new { op = "add", kind = "entity", text = "Maia Bell (PERSON)", quote = "Maia Bell" },
+                new { op = "add", kind = "entity", text = "Priya Noor (PERSON)", quote = "Priya Noor" },
+                new { op = "add", kind = "entity", text = "Zee (PERSON)", quote = "Zee" },
+                new { op = "add", kind = "fact", text = "Maia Bell | repairs | watches", quote = "Maia Bell repairs watches." },
+                new { op = "add", kind = "fact", text = "Priya Noor | restores | maps", quote = "Priya Noor restores maps." }
+            }
+        });
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant, reply)));
+        await using var host = Host(conversationalPolicies: true, writerClient: client);
+        await using (var write = host.CreateAsyncScope())
+        {
+            var turn = new Message
+            {
+                MessageId = "turn-1", ConversationId = "conversation", SessionId = "scenario",
+                Role = "user", Content = text, TimestampUtc = DateTimeOffset.Parse("2026-11-09T12:00:00Z")
+            };
+            var services = write.ServiceProvider;
+            var extraction = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
+            await services.GetRequiredService<IPersistenceStage>().PersistAsync(extraction, Scope.OwnerId);
+        }
+
+        await using var reload = host.CreateAsyncScope();
+        var reader = reload.ServiceProvider.GetRequiredService<IMemoryService>();
+        var result = await reader.RecallAsync(new RecallRequest
+        {
+            UserId = "pablito", SessionId = "scenario", Query = "What does Zee restore?", QueryEmbedding = [],
+            Options = new RecallOptions
+            {
+                MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true
+            }
+        });
+        result.Context.RelevantFacts.Items.Select(f => f.Object).Should().Equal("maps");
+        var observations = (await StoredDecisions()).Select(d => d.Observation).ToList();
+        observations.Should().HaveCount(2);
+        observations.Single(p => p.Name == "Priya Noor").Aliases.Should().Contain("Zee");
+        observations.Single(p => p.Name == "Maia Bell").Aliases.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Named_role_reaches_the_other_persons_later_statement_only_through_a_current_binding()
     {
         const string first = "Livia Cruz's mentor is Tomás Luna.";

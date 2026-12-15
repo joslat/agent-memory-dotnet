@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Identity corrections.** Revoking or redirecting a confirmation now removes its unsupported names from
   the former person's lookup in Neo4j. Independent confirmations and bindings retain their names.
+  The writer now checks who was given a nickname in a shared introduction and leaves
+  competing or negated declarations separate.
   The store-aware writer checks quoted fact endpoints in both ordinary and relationship syntax.
   Optional unresolved-mention recording can retain two distinct full names that share a word
   and counts filtered proposals on the resolution trace.

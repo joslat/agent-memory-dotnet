@@ -188,6 +188,50 @@ public sealed class MemoryWriterContractTests : IDisposable
         entity.Aliases.Should().Equal(alias);
     }
 
+    [Theory]
+    [InlineData("Lena is not known as Leni.")]
+    [InlineData("Lena's sister goes by Leni.")]
+    [InlineData("Lena no longer goes by Leni.")]
+    [InlineData("Lena goes by Leni's studio every morning.")]
+    [InlineData("Lena never used Leni for short.")]
+    [InlineData("Lena and my new colleague, Leni for short, joined us.")]
+    public void A_rejected_or_unrelated_name_cannot_absorb_another_observation(string message)
+    {
+        var people = new List<ExtractedEntity>
+        {
+            new() { Name = "Lena", Type = "PERSON", Confidence = 1 },
+            new() { Name = "Leni", Type = "PERSON", Confidence = 1 }
+        };
+        MemoryWriterOps.SameTurnAliases(people, message);
+        people.Should().HaveCount(2);
+        people.Should().OnlyContain(p => p.Aliases.Count == 0);
+    }
+
+    [Theory]
+    [InlineData("Lena", "Carina", "Cari")]
+    [InlineData("Carina", "Cari", "Lena")]
+    [InlineData("Cari", "Lena", "Carina")]
+    public void An_alias_belongs_to_the_person_named_at_the_cue_regardless_of_operation_order(
+        string first, string second, string third)
+    {
+        var people = new[] { first, second, third }
+            .Select(name => new ExtractedEntity { Name = name, Type = "PERSON", Confidence = 1 }).ToList();
+        MemoryWriterOps.SameTurnAliases(people, "Lena met Carina, also known as Cari.");
+        people.Should().HaveCount(2);
+        people.Single(p => p.Name == "Lena").Aliases.Should().BeEmpty();
+        people.Single(p => p.Name == "Carina").Aliases.Should().Equal("Cari");
+    }
+
+    [Fact]
+    public void One_nickname_claimed_by_two_people_cannot_be_assigned_by_extraction_order()
+    {
+        var people = new[] { "Benito", "Benjamin", "Ben" }
+            .Select(name => new ExtractedEntity { Name = name, Type = "PERSON", Confidence = 1 }).ToList();
+        MemoryWriterOps.SameTurnAliases(people, "Benito goes by Ben. Benjamin goes by Ben.");
+        people.Should().HaveCount(3);
+        people.Should().OnlyContain(p => p.Aliases.Count == 0);
+    }
+
     /// <summary>
     /// ER-SAME-TURN-ALIAS: two people named in one turn without a second-name cue, or a cue that names someone else, stay two.
     /// </summary>

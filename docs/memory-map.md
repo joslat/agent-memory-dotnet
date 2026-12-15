@@ -55,6 +55,10 @@ The controlled integration test covers a correction. Sampled recall spans expose
 the limit applies. A vocabulary match alone cannot authorize a hop. The filter can miss
 paraphrases, and direct items can still include unrelated facts. General recall impact is unmeasured.
 
+**Nickname attribution — BUILT.** In the identity-aware writer, two person observations
+can combine when the source explicitly assigns a nickname to one holder. A shared
+nickname stays separate. This does not resolve an unsupported short name in a later turn.
+
 **Calendar identity integrity — BUILT; focused verification passed.** Recognised calendar literals
 are kept out of approximate name matching. Complete supported dates compare by calendar components;
 incomplete or invalid values remain separate, and canonical entity names cannot replace their fact

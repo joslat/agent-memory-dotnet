@@ -1204,30 +1204,55 @@ internal static class MemoryWriterOps
     /// <summary>
     /// ER-SAME-TURN-ALIAS (who's-who v4, statement 27, 9 of 12 stored runs): "Our captain is Ebenezer, but everybody calls him
     /// Ebo" was written as two people, and the captain split from his first turn on. Two entity adds of one type without a
-    /// reference, where the turn gives the second name as the first one's ("A ..., everybody calls him B", "A ..., B for
-    /// short", "A ... known as B"), are one entity: the second is dropped and its name kept as the first one's alias.
+    /// reference, where the turn gives the second name directly to the first, are one entity. A cue separated from
+    /// the first name by a denial, a description or another name cannot establish that connection.
     /// </summary>
     internal static void SameTurnAliases(List<ExtractedEntity> entities, string message)
     {
-        static string Whole(string name) => $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(name)}(?![\p{{L}}\p{{M}}])";
-        bool Gives(string first, string second) =>
-            Regex.IsMatch(message, $@"{Whole(first)}[^.!?]*?\b{SecondNameCue}{Whole(second)}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)) ||
-            Regex.IsMatch(message, $@"{Whole(first)}[^.!?]*?{Whole(second)}\s+for\s+short\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-        for (var i = 0; i < entities.Count; i++)
-            for (var j = 0; j < entities.Count; j++)
+        if (entities.Count < 2) return;
+        bool Gives(string first, string second)
+        {
+            var name = Regex.Escape(first);
+            var alias = Regex.Escape(second);
+            const string separator = @"(?:[ \t]+|[ \t]*[,\(][ \t]*)";
+            var cue = $@"(?:(?:but|though|is)[ \t]+)?{SecondNameCue}";
+            var declaration = $@"(?<![\p{{L}}\p{{M}}\p{{N}}’'-]){name}{separator}(?:{cue}{alias}|{alias}[ \t]+for[ \t]+short)(?=[ \t]*(?:[,.;!)]|$))";
+            return Regex.IsMatch(message, declaration, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                TimeSpan.FromMilliseconds(50));
+        }
+
+        // Check all possible holders before consuming any add. In particular a
+        // shared nickname must not go to whichever operation appeared first.
+        var candidates = new Dictionary<int, int>();
+        var holders = new HashSet<int>();
+        for (var j = 0; j < entities.Count; j++)
+        {
+            var second = entities[j];
+            if (string.IsNullOrWhiteSpace(second.Name)) continue;
+            for (var i = 0; i < entities.Count; i++)
             {
-                if (i == j || i >= entities.Count || j >= entities.Count) continue;
-                var (first, second) = (entities[i], entities[j]);
-                // ER-REFUSE-TO-ASK: an offered reference is no reference, so it joins as it did before it was offered; the
-                // joined entity keeps an offer either one carried.
-                if (first.Reference is { Offered: false } || second.Reference is { Offered: false } ||
+                var first = entities[i];
+                if (i == j || string.IsNullOrWhiteSpace(first.Name) ||
                     !string.Equals(first.Type, second.Type, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(first.Name, second.Name, StringComparison.OrdinalIgnoreCase) || !Gives(first.Name, second.Name)) continue;
-                entities[i] = first with { Aliases = [.. first.Aliases, second.Name, .. second.Aliases], Reference = first.Reference ?? second.Reference };
-                entities.RemoveAt(j);
-                if (j < i) i--;
-                j = -1;
+                holders.Add(i);
+                if (!candidates.TryAdd(j, i)) candidates[j] = -1;
             }
+        }
+        var consumed = new HashSet<int>();
+        foreach (var (j, i) in candidates)
+        {
+            if (i < 0 || holders.Contains(j)) continue;
+            var (first, second) = (entities[i], entities[j]);
+            // A refused offer can follow the combined observation. A real
+            // stored reference must retain its own identity checks.
+            if (first.Reference is { Offered: false } || second.Reference is { Offered: false }) continue;
+            entities[i] = first with { Aliases = [.. first.Aliases, second.Name, .. second.Aliases],
+                Reference = first.Reference ?? second.Reference };
+            consumed.Add(j);
+        }
+        for (var j = entities.Count - 1; j >= 0; j--)
+            if (consumed.Contains(j)) entities.RemoveAt(j);
     }
 
     /// <summary>

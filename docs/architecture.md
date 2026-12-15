@@ -2566,6 +2566,13 @@ if the writer never emits an event reference. It does not confirm identity, inve
 or bypass the resolver's domain vetoes; model compliance still requires the bounded actual runs.
 
 Enable this option alongside the existing identity writer configuration and `Recall.EventDetails`.
+
+When the writer proposes two new people in one message, it can fold an explicitly
+declared nickname into the holder's observation. The naming cue must follow the
+holder directly. A denial, intervening person or description breaks the match.
+The writer checks every proposed holder before combining operations, so a shared
+nickname or chain of aliases cannot be resolved by list order. This step grants
+no authority to join a later mention by spelling alone.
 It is explicitly enabled in the synthetic `graph-identity-writer` arm and is not a new global
 Recommended default. Unit controls for the unchanged default prompt and event-shaped writer output
 pass in the current .NET8/9/10 matrix. The real physical-event hop passes; a remote identity remains Pending, so automatic expansion is not guaranteed.
