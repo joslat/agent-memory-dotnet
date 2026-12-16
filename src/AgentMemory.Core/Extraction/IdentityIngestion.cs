@@ -350,8 +350,13 @@ internal sealed partial class IdentityIngestion
         if (_configuration.PreserveRepeatedRoles && _configuration.ConfirmPeopleByPriorFact &&
             ownerId is not null && _repository is IRepeatedRoleStore store && recorded?.ReplayedActivityId is null &&
             extraction.SourceMessageIds.Count != 0 && prepared.Facts.Count != 0)
-            await store.CheckRoleReplayAsync(ownerId, extraction.SourceMessageIds,
-                recorded is null ? repeat?.Role : null, cancellationToken).ConfigureAwait(false);
+        {
+            var collision = recorded is null && _hostContext is null
+                ? RepeatedRole.Collision(extraction, prepared, saved, ownerId) : null;
+            var competing = await store.CheckRoleReplayAsync(ownerId, extraction.SourceMessageIds,
+                recorded is null ? repeat?.Role : null, collision, cancellationToken).ConfigureAwait(false);
+            recorded ??= competing;
+        }
 
         // A planned confirmation can be downgraded during the write. Use the
         // committed decision inside this transaction before adding its new holder.

@@ -123,12 +123,13 @@ internal static class IdentityDecisionQueries
 
     // A named role can nominate one earlier activity. Confirm both facts,
     // their decisions, the direction and the two messages under lock before use.
-    internal const string PriorRoleActivity = """
+    internal const string PriorRoleActivity = $$"""
         MATCH (r:Fact {owner_id:$ownerId, subject_key:$subjectKey, predicate_key:$predicateKey})
         WHERE r.subject=$source AND r.predicate=$role AND r.object=$name
           AND r.invalidated_at IS NULL AND r.derivation_key IS NULL AND r.created_at <= datetime($now)
           AND coalesce(r.valid_from, r.occurred_on, r.valid_from_inferred, r.created_at) <= datetime($now)
           AND (r.valid_until IS NULL OR r.valid_until > datetime($now))
+          AND NOT {{CompetingRoleGuard.BeforeRole}}r{{CompetingRoleGuard.AfterRole}}
         MATCH (r)-[:EXTRACTED_FROM]->(p:Message)<-[:EXTRACTED_FROM]-(f:Fact {owner_id:$ownerId, subject:$name})
         WHERE f.invalidated_at IS NULL AND f.derivation_key IS NULL AND f.source_message_ids = [p.id]
           AND r.source_message_ids = [p.id] AND f.created_at <= datetime($now)
@@ -160,7 +161,7 @@ internal static class IdentityDecisionQueries
     // A second sentence can identify the subject through a role. Do not
     // infer the introducer from capitalization. Verify both bound endpoints
     // from the same user message as the action, under the owner lock.
-    internal const string LockPriorIntroduction = """
+    internal const string LockPriorIntroduction = $$"""
         MATCH (r:Fact {owner_id:$ownerId, subject_key:$subjectKey, predicate_key:$predicateKey})
         WHERE r.invalidated_at IS NULL AND r.derivation_key IS NULL AND r.created_at <= datetime($now)
           AND coalesce(r.valid_from, r.occurred_on, r.valid_from_inferred, r.created_at) <= datetime($now)
@@ -177,6 +178,7 @@ internal static class IdentityDecisionQueries
           AND COUNT { (r)-[:EXTRACTED_FROM]->() } = 1
           AND EXISTS { (r)-[:EXTRACTED_FROM]->(:Message {id:$sourceId}) }
           AND COUNT { (r)-[:HAS_IDENTITY_BINDING]->() } = 2
+          AND NOT {{CompetingRoleGuard.BeforeRole}}r{{CompetingRoleGuard.AfterRole}}
         MATCH (r)-[:HAS_IDENTITY_BINDING]->(s:IdentityFactBinding {identity_fact_role:'Subject'}),
               (r)-[:HAS_IDENTITY_BINDING]->(o:IdentityFactBinding {identity_fact_role:'Object'}),
               (s)-[:RESOLVES_TO]->(a:Entity {owner_id:$ownerId, name:$source}),
@@ -338,7 +340,7 @@ internal static class IdentityDecisionQueries
                        object_key:$objectKey, period_key:''})
         WITH r LIMIT 2
         SET r.mention_count=r.mention_count
-        RETURN r.owner_id=$ownerId AND r.invalidated_at IS NULL AND r.valid_until IS NULL
+        RETURN r.id AS factId, r.owner_id=$ownerId AND r.invalidated_at IS NULL AND r.valid_until IS NULL
           AND NOT EXISTS { (r)-[:SUPERSEDED_BY]->() } AS active
         """;
 

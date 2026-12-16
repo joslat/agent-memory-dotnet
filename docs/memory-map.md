@@ -89,6 +89,14 @@ increasing the role's confidence. This covers a single, fully quoted
 statement and an independently supported introduction. The repeated role
 cannot establish the original relationship or grant another binding.
 
+With the same options a competing statement can be retained separately
+when the source is confirmed and the new actor is pending or separate.
+The earlier citation remains intact. A live competing assertion blocks a
+verified answer through the original role. It stays out of ordinary and
+period relationship results. This covers two whole-message operations
+and a fresh activity. General search and chat can still show the wording.
+Independent quality after this change is unmeasured.
+
 **Repeat mentions qualified by a prior action — MEASURED on scripted writes, opt-in.**
 `ConfirmPeopleByPriorFact` can link one pending person to an existing identity
 when the user explicitly repeats an independently filed action in a qualifying

@@ -9,6 +9,7 @@ internal static class PeriodRelationshipQueries
         MATCH (o:IdentityRelationshipObservation)
         USING INDEX o:IdentityRelationshipObservation(owner_scope, id)
         WHERE o.owner_scope = $ownerScope AND o.id IS NOT NULL
+          AND o.identity_role_fact_id IS NULL AND o.identity_role_root_id IS NULL
         WITH o LIMIT 1025
         WITH collect(o) AS observations
         WITH CASE WHEN size(observations) <= 1024 THEN observations END AS page

@@ -26,6 +26,12 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("parentheses", false)]
     [InlineData("different-holder", true)]
     [InlineData("different-holder", false)]
+    [InlineData("pending-claim", true)]
+    [InlineData("pending-claim", false)]
+    [InlineData("pending-claim-forgotten", true)]
+    [InlineData("pending-claim-withdrawn", false)]
+    [InlineData("pending-claim-action-conflict", true)]
+    [InlineData("pending-claim-closed", false)]
     [InlineData("disabled", false)]
     [InlineData("no-introduction", true)]
     [InlineData("edited", true)]
@@ -49,6 +55,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             "coordinated" => "Pat Dale is the cousin of Bea Wells and repairs clocks.",
             "parentheses" => "Pat Dale (the cousin of Bea Wells) repairs clocks.",
             "different-holder" => "Another Pat Dale (Bea Wells's cousin) repairs clocks.",
+            _ when mode.StartsWith("pending-claim", StringComparison.Ordinal) => "Another Pat Dale (Bea Wells's cousin) repairs clocks.",
             _ => "Bea Wells's cousin Pat Dale repairs clocks."
         };
         await StoreTwoTurns(first, later);
@@ -71,7 +78,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             vectors: vectors, configure: services => services.Configure<IdentityResolutionOptions>(o =>
             {
                 o.ConfirmPeopleByPriorFact = true;
-                o.PreserveRepeatedRoles = mode != "disabled";
+                o.PreserveRepeatedRoles = mode is not ("disabled" or "different-holder");
             }));
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
@@ -111,7 +118,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         };
         extraction = extraction with { RawFacts = extraction.RawFacts.Select(Change).ToArray(),
             FilteredFacts = extraction.FilteredFacts.Select(Change).ToArray() };
-        if (mode == "withdrawn") (await store.InvalidateAsync(original!.FactId, Scope)).Should().BeTrue();
+        if (mode is "withdrawn" or "pending-claim-closed")
+            (await store.InvalidateAsync(original!.FactId, Scope)).Should().BeTrue();
         if (mode is "foreign" or "edited" or "no-quote")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (m:Message {id:'turn-1'}), (f:Fact {id:$id})
@@ -122,9 +130,9 @@ public sealed partial class IdentityIngestionIntegrationTests
                 """, new { mode, id = original!.FactId }));
 
         var stage = services.GetRequiredService<IPersistenceStage>();
-        if (mode is "withdrawn" or "existing-activity")
+        if (mode is "withdrawn" or "existing-activity" or "pending-claim-closed" or "pending-claim-action-conflict")
         {
-            if (mode == "existing-activity")
+            if (mode is "existing-activity" or "pending-claim-action-conflict")
                 await store.UpsertAsync(original! with { FactId = "earlier", Subject = "Pat Dale", Predicate = "repairs",
                     Object = "clocks", SourceMessageIds = ["source"] });
             Func<Task> unsafeWrite = () => stage.PersistAsync(extraction, Scope.OwnerId);
@@ -132,12 +140,16 @@ public sealed partial class IdentityIngestionIntegrationTests
             (await StoredDecisions()).Should().HaveCount(2);
             var preserved = (await store.GetByIdAsync(original!.FactId))!;
             preserved.SourceMessageIds.Should().Equal("turn-1");
-            if (mode == "withdrawn") preserved.InvalidatedAtUtc.Should().NotBeNull();
+            if (mode is "withdrawn" or "pending-claim-closed") preserved.InvalidatedAtUtc.Should().NotBeNull();
             else (await store.GetByIdAsync("earlier"))!.SourceMessageIds.Should().Equal("source");
+            (await Count("(:IdentityRelationshipObservation)")).Should().Be(0);
             return;
         }
         var result = await stage.PersistAsync(extraction, Scope.OwnerId);
-        result.FactCount.Should().Be(2);
+        await using var read = host.CreateAsyncScope();
+        bool competing = mode is "edited" or "no-quote" or "foreign" || mode.StartsWith("pending-claim", StringComparison.Ordinal);
+        result.FactCount.Should().Be(competing ? 1 : 2);
+        result.RelationshipCount.Should().Be(competing ? 1 : 0);
         var stored = (await StoredDecisions()).Single(d => d.DecisionId == proposed.DecisionId);
         stored.ConfirmedEntityId.Should().Be(eligible ? id : null);
         var current = (await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope))!;
@@ -145,6 +157,111 @@ public sealed partial class IdentityIngestionIntegrationTests
         if (!eligible)
         {
             stored.Status.Should().Be(IdentityDecisionKind.Pending);
+            if (competing)
+            {
+                var preserved = (await store.GetByIdAsync(original!.FactId))!;
+                preserved.SourceMessageIds.Should().Equal("turn-1");
+                preserved.Confidence.Should().Be(original.Confidence);
+                (await Count("(:Fact {predicate:'cousin', mention_count:1})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_source_ids:['turn-1']})"))
+                    .Should().Be(2);
+                var claimId = result.Outcomes.Single(o => o.Kind == MemoryItemKind.Relationship).PersistedId!;
+                var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
+                var claim = await decisions.GetRelationshipObservationAsync(claimId, Scope.OwnerId);
+                claim!.SourceMessageIds.Should().Equal("turn-2");
+                claim.SourceDecisionId.Should().Be(source.DecisionId);
+                claim.TargetDecisionId.Should().Be(stored.DecisionId);
+                claim.Observation.RelationshipType.Should().Be("cousin");
+                (await decisions.GetRelationshipObservationAsync(claimId, "another-owner")).Should().BeNull();
+                var relationships = services.GetRequiredService<IRelationshipRepository>();
+                (await relationships.GetByIdAsync(claimId)).Should().BeNull();
+                var check = (IRelatedPersonRepository)store;
+                (await check.ReadSettledPersonHitsAsync([original.FactId], [current.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow))
+                    .Should().BeEmpty();
+                var replay = await stage.PersistAsync(extraction, Scope.OwnerId);
+                replay.Outcomes.Single(o => o.Kind == MemoryItemKind.Relationship).PersistedId.Should().Be(claimId);
+                (await Count("(:Fact {predicate:'repairs', mention_count:1})-[:EXTRACTED_FROM]->(:Message)")).Should().Be(1);
+                (await Ask("do")).Should().BeEmpty();
+                (await Ask("carve")).Should().BeEmpty();
+                (await Ask("repair")).Should().BeEmpty();
+                if (mode is "pending-claim-forgotten" or "pending-claim-withdrawn")
+                {
+                    if (mode == "pending-claim-forgotten")
+                        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                            "MATCH (m:Message {id:'turn-2'}) SET m.invalidated_at=datetime()"));
+                    else
+                        (await store.InvalidateAsync(current.FactId, Scope)).Should().BeTrue();
+                    var remaining = await check.ReadSettledPersonHitsAsync([original.FactId], [current.FactId],
+                        Scope.OwnerId!, DateTimeOffset.UtcNow);
+                    // Withdrawing the activity alone leaves the independent role in dispute.
+                    if (mode == "pending-claim-forgotten") remaining.Select(f => f.FactId).Should().Equal(original.FactId);
+                    else remaining.Should().BeEmpty();
+                    Func<Task> afterWithdrawal = () => stage.PersistAsync(extraction, Scope.OwnerId);
+                    await afterWithdrawal.Should().ThrowAsync<MemoryIngestionException>();
+                    (await store.GetByIdAsync(original.FactId))!.SourceMessageIds.Should().Equal("turn-1");
+                    return;
+                }
+                // The original introduction is independently defective in
+                // these cases. No role-based answer can use the second quote
+                // in its place or change the first source.
+                if (mode != "pending-claim") return;
+                var onlyAction = extraction.RawFacts.Single(f => f.Predicate == "repairs");
+                Func<Task> shortened = () => stage.PersistAsync(extraction with
+                {
+                    RawFacts = [onlyAction], FilteredFacts = [onlyAction]
+                }, Scope.OwnerId);
+                await shortened.Should().ThrowAsync<MemoryIngestionException>();
+                if (roleFirst)
+                {
+                    var review = await decisions.ReviewAsync(new()
+                    {
+                        DecisionId = stored.DecisionId, OperationId = "different-person", ExpectedVersion = stored.Version,
+                        Action = IdentityReviewAction.Reject, CandidateEntityId = id,
+                        Actor = "fixture:owner", Reason = "These are two different people"
+                    }, Scope.OwnerId);
+                    review.CurrentDecision.Status.Should().Be(IdentityDecisionKind.New);
+                    (await check.ReadSettledPersonHitsAsync([original.FactId], [], Scope.OwnerId!, DateTimeOffset.UtcNow))
+                        .Should().BeEmpty();
+                    (await Ask("carve")).Should().BeEmpty();
+                    (await relationships.GetByIdAsync(claimId)).Should().BeNull();
+                    (await decisions.GetRelationshipObservationAsync(claimId, Scope.OwnerId))!.TargetDecisionId
+                        .Should().Be(stored.DecisionId);
+                }
+                else
+                {
+                    var data = services.GetRequiredService<IMemoryOwnerDataService>();
+                    var exported = JsonSerializer.Deserialize<OwnerMemoryExport>(JsonSerializer.Serialize(await data.ExportAsync("pablito")))!;
+                    var state = exported.IdentityState!;
+                    var missingMarker = exported with { IdentityState = state with
+                    {
+                        Nodes = state.Nodes.Select(n => n.Key != claimId ? n : n with
+                        {
+                            Properties = n.Properties.Where(x => x.Key != "identity_role_fact_id").ToDictionary()
+                        }).ToArray()
+                    } };
+                    Func<Task> tampered = () => data.ImportAsync(missingMarker, "copy-owner");
+                    await tampered.Should().ThrowAsync<ArgumentException>();
+                    var restored = await data.ImportAsync(exported, "copy-owner");
+                    var copyId = restored.Ids[claimId];
+                    var copied = await decisions.GetRelationshipObservationAsync(copyId, "copy-owner");
+                    copied!.CompetingRole!.FactId.Should().Be(restored.Ids[original.FactId]);
+                    copied.SourceMessageIds.Should().NotContain("turn-2");
+                    copied.SourceDecisionId.Should().Be(restored.Ids[source.DecisionId]);
+                    copied.TargetDecisionId.Should().Be(restored.Ids[stored.DecisionId]);
+                    (await relationships.GetByIdAsync(copyId)).Should().BeNull();
+                    (await Ask("carve", "copy-owner")).Should().BeEmpty();
+                    await data.EraseAsync("copy-owner");
+                    (await decisions.GetRelationshipObservationAsync(copyId, "copy-owner")).Should().BeNull();
+                    (await decisions.GetRelationshipObservationAsync(claimId, Scope.OwnerId))!.EndedAtUtc.Should().BeNull();
+                }
+                (await relationships.EndAsync(claimId, DateTimeOffset.UtcNow, MemoryScope.For("another-owner", false))).Should().BeFalse();
+                (await relationships.EndAsync(claimId, DateTimeOffset.UtcNow, Scope)).Should().BeTrue();
+                (await decisions.GetRelationshipObservationAsync(claimId, Scope.OwnerId))!.EndedAtUtc.Should().NotBeNull();
+                (await check.ReadSettledPersonHitsAsync([original.FactId], [], Scope.OwnerId!, DateTimeOffset.UtcNow))
+                    .Select(f => f.FactId).Should().Equal(original.FactId);
+                Func<Task> retry = () => stage.PersistAsync(extraction, Scope.OwnerId);
+                await retry.Should().ThrowAsync<MemoryIngestionException>();
+                return;
+            }
             if (mode == "different-holder")
             {
                 var contested = (await store.FindByTripleAsync("Bea Wells", "cousin", "Pat Dale", Scope))!;
@@ -278,7 +395,6 @@ public sealed partial class IdentityIngestionIntegrationTests
             (await store.FindByTripleAsync("Sky", "has", "clouds", Scope)).Should().BeNull();
             await CheckSupport();
         }
-        await using var read = host.CreateAsyncScope();
         async Task<string[]> Ask(string verb, string owner = "pablito")
         {
             string question = $"What does Bea Wells's cousin {verb}?";

@@ -1305,6 +1305,14 @@ set `IdentityResolutionOptions.PreserveRepeatedRoles = true` alongside
 The original relationship keeps its source. Its write outcome is
 `AlreadyStored` and the new identity decision records the repetition.
 This option leaves the role's mention count and confidence unchanged.
+If the source is confirmed but the holder remains pending or separate,
+an eligible repeat produces a relationship observation and a fresh activity.
+Apply the identity-evidence v7 migration. Keep the relationship outcome's
+`PersistedId` to inspect the separate claim with
+`IIdentityDecisionRepository.GetRelationshipObservationAsync` or to end it
+through `IRelationshipRepository.EndAsync` in the exact owner scope. The
+claim prevents a verified answer through that role while it remains live.
+Use ranked verification for current person recall. Chat text is unchanged.
 This option is off by default. It requires the ordinary atomic identity
 writer. Retry a recorded pair with both original operations. Changed retries,
 closed roles or an existing activity can cause the write to roll back.

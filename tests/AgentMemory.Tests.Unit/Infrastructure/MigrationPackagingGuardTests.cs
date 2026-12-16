@@ -53,17 +53,20 @@ public sealed class MigrationPackagingGuardTests
     public void Without_a_folder_next_to_the_app_the_runner_plans_every_shipped_migration()
     {
         var folder = Path.Combine(RepoRoot(), "src", "AgentMemory.Neo4j", "Schema", "Migrations");
+        var extension = new IdentityEvidenceSchemaExtension();
         var runner = new MigrationRunner(Substitute.For<INeo4jTransactionRunner>(), NullLogger<MigrationRunner>.Instance,
-            EmbeddedMigrationScripts.Shipped, [new IdentityEvidenceSchemaExtension()]);
+            EmbeddedMigrationScripts.Shipped, [extension]);
 
         var plan = runner.DiscoverMigrations();
 
         plan.Where(step => step.ExtensionId is null).Select(step => step.Version).Should().Equal(
             Directory.GetFiles(folder, "*.cypher").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal));
+        extension.Version.Should().Be(7);
         plan.Where(step => step.ExtensionId == "identity-evidence").Select(step => step.Version).Should().Equal(
             "ext/identity-evidence/0001_identity_evidence", "ext/identity-evidence/0002_identity_decisions",
             "ext/identity-evidence/0003_identity_owner_stamps", "ext/identity-evidence/0004_identity_relationship_observations",
-            "ext/identity-evidence/0005_person_surfaces", "ext/identity-evidence/0006_unresolved_mentions");
+            "ext/identity-evidence/0005_person_surfaces", "ext/identity-evidence/0006_unresolved_mentions",
+            "ext/identity-evidence/0007_competing_role_claims");
     }
 
     private static string RepoRoot()

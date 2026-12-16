@@ -540,6 +540,18 @@ names are reserved from module declarations. Parity delta: NET-only label `Unres
 `HAS_UNRESOLVED_MENTION`, superset properties `said`, `said_canonical`, `said_type`, `quote_start`, `quote_end`,
 `said_at`, `identity_candidate_ids`, `identity_pointer_id`, `origin`, `refusal_code`.
 
+### Competing role claims in version 7
+
+An `IdentityRelationshipObservation` can represent a competing claim when a later message repeats
+the directed role and the actor's identity remains unverified. The claim has its own observation ID
+and provenance. The optional `identity_role_fact_id` references the original role fact, and
+`identity_role_root_id` references the single later message that supplied the competing assertion.
+
+Migration `0007_competing_role_claims.cypher` adds the composite indexes `identity_role_claim_fact`
+on `(owner_id, identity_role_fact_id)` for competition checks and `identity_role_claim_root` on
+`(owner_id, identity_role_root_id)` for replay checks. Existing observations require no backfill.
+The parity delta adds the superset properties `identity_role_fact_id` and `identity_role_root_id`.
+
 ### Name filings (AREAS-P1-FILE, opt-in, no migration)
 
 `IdentityResolutionOptions.FileFactsByNameWord` (default false) files each fact of a turn under the turn's identity

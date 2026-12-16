@@ -111,8 +111,8 @@ public sealed class UnresolvedMentionIntegrationTests(Neo4jIntegrationFixture fi
     [Fact]
     public async Task The_migration_owns_the_record_constraint_and_index()
     {
-        new IdentityEvidenceSchemaExtension().Version.Should().Be(6);
-        new IdentityEvidenceSchemaExtension().MigrationScripts.Should().EndWith("0006_unresolved_mentions.cypher");
+        new IdentityEvidenceSchemaExtension().Version.Should().BeGreaterThanOrEqualTo(6);
+        new IdentityEvidenceSchemaExtension().MigrationScripts.Should().Contain("0006_unresolved_mentions.cypher");
         (await Rows("SHOW CONSTRAINTS YIELD name RETURN name")).Select(row => ValueExtensions.As<string>(row["name"]))
             .Should().Contain("unresolved_mention_id");
         (await Rows("SHOW INDEXES YIELD name RETURN name")).Select(row => ValueExtensions.As<string>(row["name"]))

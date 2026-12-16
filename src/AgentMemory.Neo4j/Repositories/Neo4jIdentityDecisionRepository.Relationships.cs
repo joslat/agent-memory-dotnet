@@ -26,11 +26,17 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<IdentityRelationshipObservation> SaveRelationshipObservationAsync(IdentityRelationshipObservation observation,
-        string? ownerId = null, bool includeShared = false, CancellationToken cancellationToken = default)
+    public Task<IdentityRelationshipObservation> SaveRelationshipObservationAsync(IdentityRelationshipObservation observation,
+        string? ownerId = null, bool includeShared = false, CancellationToken cancellationToken = default) =>
+        SaveObservationAsync(observation, ownerId, includeShared, false, cancellationToken);
+
+    private async Task<IdentityRelationshipObservation> SaveObservationAsync(IdentityRelationshipObservation observation,
+        string? ownerId, bool includeShared, bool competing, CancellationToken cancellationToken)
     {
         Check(cancellationToken);
         var frozen = IdentityRelationshipPayload.Capture(observation, ownerId);
+        if (competing != (frozen.CompetingRole is not null))
+            throw new ArgumentException("Only a checked role collision can supply a competing observation.");
         var reuse = IdentityWriteScope.Reuse(tx, Scopes(ownerId, includeShared));
         return await tx.WriteAsync(async runner =>
         {
@@ -51,6 +57,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             if (replay.Count > 1 || replay.Any(row => !row["authorized"].As<bool>()))
                 throw new InvalidOperationException("The relationship observation ID belongs to another owner or is duplicated.");
             var current = replay.Count == 0 ? frozen : DecodeRelationship(replay.Single());
+            if (current.CompetingRole != frozen.CompetingRole || competing && (current.EndedAtUtc is not null ||
+                current.SourceDecisionId != frozen.SourceDecisionId || current.TargetDecisionId != frozen.TargetDecisionId ||
+                current.Observation.Confidence != frozen.Observation.Confidence))
+                throw new InvalidOperationException("The competing claim no longer matches the original write.");
             if (IdentityRelationshipPayload.Fingerprint(current) != IdentityRelationshipPayload.Fingerprint(frozen))
                 throw new InvalidOperationException("A relationship replay cannot replace the original assertion or provenance.");
 
@@ -96,6 +106,14 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                     createdAt = current.CreatedAtUtc.ToString("O"), endedAt = current.EndedAtUtc?.ToString("O")
                 }).ConfigureAwait(false);
                 await created.ConsumeAsync().ConfigureAwait(false);
+                if (current.CompetingRole is { } claim)
+                {
+                    var marked = await runner.RunAsync(CompetingRoleQueries.Mark, new
+                    {
+                        id = current.ObservationId, ownerId, factId = claim.FactId, root = current.SourceMessageIds.Single()
+                    }).ConfigureAwait(false);
+                    await marked.SingleAsync().ConfigureAwait(false);
+                }
             }
             foreach (var (id, decision) in decisions)
             {

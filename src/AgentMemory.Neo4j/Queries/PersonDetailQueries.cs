@@ -21,6 +21,7 @@ internal static class PersonDetailQueries
           AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
           AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() } <= 64
           AND size(f.source_message_ids) <= 64 AND COUNT { (f)-[:EXTRACTED_FROM]->() } <= 64
+          AND (NOT f.id IN $roleIds OR NOT {{CompetingRoleGuard.BeforeRole}}f{{CompetingRoleGuard.AfterRole}})
         MATCH (f)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)
         WHERE {{IdentityDecisionQueries.CurrentBinding}}
           AND (f.id IN $roleIds OR b.identity_fact_role = 'Subject')
@@ -247,6 +248,7 @@ internal static class PersonDetailQueries
         MATCH (x:Entity {id:$sourceId, owner_id:$ownerId}), (link:Fact {id:$factId, owner_id:$ownerId})
         WHERE toUpper(x.type) = 'PERSON' AND x.invalidated_at IS NULL AND x.merged_into IS NULL
           AND link.derivation_key IS NULL AND link.predicate_key IS NOT NULL AND link.owner_key IS NOT NULL
+          AND NOT {{CompetingRoleGuard.BeforeRole}}link{{CompetingRoleGuard.AfterRole}}
         // A second current role can veto this route even if extraction did not
         // bind its holder. Text alone never authorizes a route.
         CALL (link) {

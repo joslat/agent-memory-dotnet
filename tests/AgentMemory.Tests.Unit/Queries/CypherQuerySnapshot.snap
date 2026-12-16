@@ -1509,6 +1509,15 @@ WHERE f.invalidated_at IS NULL AND f.created_at <= datetime($now)
   AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
   AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() } <= 64
   AND size(f.source_message_ids) <= 64 AND COUNT { (f)-[:EXTRACTED_FROM]->() } <= 64
+  AND (NOT f.id IN $roleIds OR NOT EXISTS {
+    MATCH (competition:IdentityRelationshipObservation {owner_id:$ownerId, identity_role_fact_id:f.id})
+    WHERE competition.owner_scope = 'owned:' + $ownerId
+      AND competition.created_at <= datetime($now)
+      AND (competition.valid_until IS NULL OR competition.valid_until > datetime($now))
+    MATCH (root:Message {id:competition.identity_role_root_id})<-[:HAS_MESSAGE]-(conversation:Conversation {user_id:$ownerId})
+    WHERE root.role = 'user' AND root.invalidated_at IS NULL AND root.timestamp <= datetime($now)
+      AND root.conversation_id = conversation.id AND COUNT { ()-[:HAS_MESSAGE]->(root) } = 1
+})
 MATCH (f)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)
 WHERE size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN f.source_message_ids)
   AND (f.id IN $roleIds OR b.identity_fact_role = 'Subject')

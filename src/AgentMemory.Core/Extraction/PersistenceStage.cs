@@ -419,10 +419,21 @@ internal sealed class PersistenceStage : IPersistenceStage
         var persistedEntityMap = persistedEntities.ByName;
         // The confirmation transaction already recorded the exact second
         // statement. Upserting its role here would erase the first citation.
-        if (recorded is not null && repeat is not null)
+        if (recorded?.Competition is { } conflict)
+        {
+            // Return the independent observation ID without introducing a
+            // relationship into the writer's automatic closing inputs.
+            PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Relationship, FactNames.FactSourceKey(conflict.Role),
+                recorded.PersistedId, recorded.ReplayedActivityId is null ? MemoryWriteEffect.Created : MemoryWriteEffect.AlreadyStored);
+            if (recorded.ReplayedActivityId is { } existing)
+                PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Fact, FactNames.FactSourceKey(conflict.Activity.Item),
+                    existing, MemoryWriteEffect.AlreadyStored);
+            prepared = prepared with { Facts = recorded.ReplayedActivityId is null ? [conflict.Activity] : [] };
+        }
+        else if (recorded is not null && repeat is not null)
         {
             PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Fact, FactNames.FactSourceKey(repeat.Role),
-                recorded.FactId, MemoryWriteEffect.AlreadyStored);
+                recorded.PersistedId, MemoryWriteEffect.AlreadyStored);
             if (recorded.ReplayedActivityId is { } existing)
                 PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Fact, FactNames.FactSourceKey(repeat.Activity.Item),
                     existing, MemoryWriteEffect.AlreadyStored);
@@ -520,9 +531,9 @@ internal sealed class PersistenceStage : IPersistenceStage
         {
             DeferredNamedClosings = deferredNamedClosings,
             EntityCount = persistedEntities.Count,
-            FactCount = recorded is null ? persistedFacts.Count : 2,
+            FactCount = recorded is null ? persistedFacts.Count : recorded.Competition is null ? 2 : 1,
             PreferenceCount = persistedPreferences.Count,
-            RelationshipCount = persistedRelationships.Count,
+            RelationshipCount = persistedRelationships.Count + (recorded?.Competition is null ? 0 : 1),
             Outcomes = outcomes
         };
     }

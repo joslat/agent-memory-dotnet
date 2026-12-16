@@ -9,11 +9,11 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleStore
 {
-    public Task CheckRoleReplayAsync(string ownerId, IReadOnlyList<string> sourceIds, ExtractedFact? unconfirmedRole,
-        CancellationToken cancellationToken = default)
+    public Task<RecordedRole?> CheckRoleReplayAsync(string ownerId, IReadOnlyList<string> sourceIds,
+        ExtractedFact? unconfirmedRole, RoleCollision? collision, CancellationToken cancellationToken = default)
     {
         if (!HasActiveWriteTransaction) throw new InvalidOperationException("The repeat check must run inside ingestion.");
-        return tx.WriteAsync(async runner =>
+        return tx.WriteAsync<RecordedRole?>(async runner =>
         {
             var cursor = await runner.RunAsync(IdentityDecisionQueries.RoleReceiptForMessages,
                 new { ownerId, ownerScope = Scope(ownerId), sourceIds }).ConfigureAwait(false);
@@ -27,7 +27,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
                 if (receipt.RootElement.TryGetProperty("repeatedRole", out _))
                     throw new InvalidOperationException("A repeated role requires the original two operations on replay.");
             }
-            if (unconfirmedRole is null) return;
+            var receipts = await runner.RunAsync(CompetingRoleQueries.Receipt,
+                new { ownerId, sourceIds }).ConfigureAwait(false);
+            var existing = await receipts.ToListAsync().ConfigureAwait(false);
+            if (existing.Count > 1 || existing.Count != 0 && collision is null)
+                throw new InvalidOperationException("A competing role requires the original two operations on replay.");
+            unconfirmedRole ??= collision?.Role;
+            if (unconfirmedRole is null) return null;
             cancellationToken.ThrowIfCancellationRequested();
             var roles = await runner.RunAsync(IdentityDecisionQueries.LockRepeatedRoleState, new
             {
@@ -38,6 +44,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
             var rows = await roles.ToListAsync().ConfigureAwait(false);
             if (rows.Count > 1 || rows.Any(row => row["active"] is not true))
                 throw new InvalidOperationException("A repeated role cannot reopen a closed relationship.");
+            if (existing.Count > 0 && rows.Count == 0)
+                throw new InvalidOperationException("The original relationship for this claim is unavailable.");
+            if (collision is null || rows.Count == 0) return null;
+            return await StoreCompetitionAsync(runner, ownerId, collision, existing.SingleOrDefault(),
+                rows[0]["factId"].As<string>(), cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
     }
 

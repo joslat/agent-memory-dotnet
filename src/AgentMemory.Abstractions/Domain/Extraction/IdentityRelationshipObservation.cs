@@ -22,4 +22,13 @@ public sealed record IdentityRelationshipObservation
     public required DateTimeOffset CreatedAtUtc { get; init; }
     /// <summary>First explicit relationship end, independent of later endpoint interpretation.</summary>
     public DateTimeOffset? EndedAtUtc { get; init; }
+
+    // Reserved for a collision with a stored directed role. This is separate
+    // from model-supplied attributes. Ordinary observation bytes stay unchanged.
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal CompetingRoleClaim? CompetingRole { get; init; }
 }
+
+internal sealed record CompetingRoleClaim(int Version, string FactId, int QuoteStart, int QuoteEnd,
+    string ActivityPredicate, string ActivityObject, double ActivityConfidence);

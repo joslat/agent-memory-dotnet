@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   original citation when a writer repeats it alongside a new activity.
   The new decision records the repetition without increasing the
   relationship's mention count or confidence.
+  With a confirmed source and an unresolved or separate holder, a
+  qualifying repeat now yields a separate relationship observation.
+  The original citation survives and the disputed role cannot verify
+  an answer while the competing claim is live. Apply the identity-evidence
+  v7 migration for the two owner-scoped indexes.
 
 - **Namesake protection.** With ranked person verification enabled,
   variations in accents and horizontal spacing in a question about a

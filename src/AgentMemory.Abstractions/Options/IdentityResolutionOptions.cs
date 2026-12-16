@@ -133,8 +133,11 @@ public sealed class IdentityResolutionOptions
     /// <summary>
     /// With <see cref="ConfirmPeopleByPriorFact"/>, preserve a separately verified
     /// introduction when one user statement repeats its exact directed role and
-    /// adds a new activity. Record the repetition on the new decision. The original
-    /// role keeps its source, bindings, confidence and mention count. Off by default.
+    /// adds a new activity. Record a proven repetition on the new decision. With
+    /// a confirmed source and an unresolved or separate holder, retain an eligible
+    /// competing assertion as a separate relationship observation. A live competing
+    /// assertion prevents verification through the original role. The original role
+    /// keeps its source, bindings, confidence and mention count. Off by default.
     /// Disabled adds no query, changes no write or prompt and calls no model.
     /// </summary>
     public bool PreserveRepeatedRoles { get; set; }

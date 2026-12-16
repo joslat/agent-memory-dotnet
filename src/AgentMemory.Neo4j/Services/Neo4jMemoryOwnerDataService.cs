@@ -3,6 +3,7 @@ using System.Text.Json;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
+using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Neo4j.Infrastructure;
 using AgentMemory.Neo4j.Queries;
@@ -24,6 +25,9 @@ internal sealed class Neo4jMemoryOwnerDataService(
     TimeProvider clock,
     Microsoft.Extensions.Options.IOptions<Neo4jOptions>? neo4jOptions = null) : IMemoryOwnerDataService
 {
+    private const string CompetingRoleFact = "identity_role_fact_id";
+    private const string CompetingRoleRoot = "identity_role_root_id";
+
     public async Task<OwnerErasure> EraseAsync(string ownerId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
@@ -424,6 +428,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
             if (state.EntityProperties.Any(node => node.Properties.TryGetValue("identity_surfaces", out var names) &&
                     (names.Kind != OwnerGraphValue.List || (names.Items ?? []).Any(item => item.Kind != OwnerGraphValue.String))))
                 throw new ArgumentException("The export holds a person's kept names that are not a list of text; nothing was imported.", nameof(export));
+            ValidateCompetingRoles(export, state);
         }
         return await ForeignAsync(ends.Select(Resolve).Where(id => !Created(id)).ToHashSet(StringComparer.Ordinal)).ConfigureAwait(false);
 
@@ -450,6 +455,79 @@ internal sealed class Neo4jMemoryOwnerDataService(
             // Returned: what is missing here and what an owner holds; neither is linked or folded into.
             return rows.Where(row => !row["shared"].As<bool>()).Select(row => row["id"].As<string>()).ToHashSet(StringComparer.Ordinal);
         }
+    }
+
+    private static void ValidateCompetingRoles(OwnerMemoryExport export, OwnerIdentityState state)
+    {
+        // A veto must survive the round trip as a typed claim, never as an ordinary relationship.
+        var records = state.Nodes.Where(node => node.Label == "IdentityRelationshipObservation")
+            .Select(node => (Node: node, Claim: IdentityRelationshipPayload.Decode(node.Properties["identity_record_json"].Text!)))
+            .Where(item => item.Claim.CompetingRole is not null || HasCompetingRoleMark(item.Node)).ToArray();
+        if (state.Nodes.Where(node => node.Label != "IdentityRelationshipObservation")
+            .Concat(state.EntityProperties).Concat(state.Retirements).Any(HasCompetingRoleMark))
+            throw InvalidCompetingRole();
+        if (records.Length == 0) return;
+
+        var facts = export.Facts.ToLookup(fact => fact.FactId, StringComparer.Ordinal);
+        var decisions = state.Nodes.Where(node => node.Label == "IdentityDecision")
+            .ToDictionary(node => node.Key, StringComparer.Ordinal);
+        var edges = state.Edges.Where(edge => edge.Type is "SOURCE_IDENTITY" or "TARGET_IDENTITY")
+            .ToLookup(edge => (edge.From, edge.Type));
+        var scope = "owned:" + export.OwnerId;
+        foreach (var (node, claim) in records)
+        {
+            if (claim.CompetingRole is not { Version: 1, QuoteStart: 0, ActivityConfidence: >= 0 and <= 1 } evidence ||
+                string.IsNullOrWhiteSpace(evidence.FactId) || string.IsNullOrWhiteSpace(evidence.ActivityPredicate) ||
+                string.IsNullOrWhiteSpace(evidence.ActivityObject) || claim.ObservationId != node.Key ||
+                Text(node, "id") != node.Key || claim.OwnerId != export.OwnerId ||
+                Text(node, "owner_id") != export.OwnerId || Text(node, "owner_scope") != scope ||
+                Text(node, CompetingRoleFact) != evidence.FactId || claim.SourceMessageIds is not [var root] ||
+                string.IsNullOrWhiteSpace(root) || Text(node, CompetingRoleRoot) != root ||
+                !node.Properties.TryGetValue("identity_source_ids", out var sources) || sources.Kind != OwnerGraphValue.List ||
+                sources.Items is not [{ Kind: OwnerGraphValue.String, Text: var storedRoot }] || storedRoot != root ||
+                claim.SourceDecisionId is not { } sourceId || claim.TargetDecisionId is not { } targetId || sourceId == targetId ||
+                Text(node, "identity_source_decision_id") != sourceId || Text(node, "identity_target_decision_id") != targetId ||
+                claim.Observation is not { } role || Text(node, "relation_type") != role.RelationshipType ||
+                node.Properties.TryGetValue("valid_until", out var ended) && ended.Kind != OwnerGraphValue.DateTime ||
+                facts[evidence.FactId].ToArray() is not [var original] || original.OwnerId != export.OwnerId ||
+                original.Subject != role.SourceEntity || original.Predicate != role.RelationshipType ||
+                original.Object != role.TargetEntity || original.Subject == original.Object)
+                throw InvalidCompetingRole();
+
+            var source = Endpoint(node, "SOURCE_IDENTITY", sourceId, role.SourceEntity, root);
+            var target = Endpoint(node, "TARGET_IDENTITY", targetId, role.TargetEntity, root);
+            if (source is null || source != target || evidence.QuoteEnd != source.Length ||
+                !PersonQualifier.Action(evidence.ActivityPredicate, evidence.ActivityObject) ||
+                !source.Contains(role.SourceEntity, StringComparison.Ordinal) || !source.Contains(role.TargetEntity, StringComparison.Ordinal) ||
+                !source.Contains(role.RelationshipType, StringComparison.OrdinalIgnoreCase) ||
+                !source.Contains(evidence.ActivityPredicate + " " + evidence.ActivityObject, StringComparison.Ordinal))
+                throw InvalidCompetingRole();
+        }
+
+        string? Endpoint(OwnerGraphNode claim, string type, string id, string name, string root)
+        {
+            if (edges[(claim.Key, type)].ToArray() is not [{ FromLabel: "IdentityRelationshipObservation", ToLabel: "IdentityDecision" } edge] ||
+                edge.To != id || !decisions.TryGetValue(id, out var node) || Text(node, "id") != id ||
+                Text(node, "owner_id") != export.OwnerId || Text(node, "owner_scope") != scope ||
+                Text(node, "identity_record_json") is not { } record) return null;
+
+            var decision = IdentityDecisionPayload.Decode(record);
+            return decision.DecisionId == id && decision.Observation.OwnerId == export.OwnerId &&
+                decision.Observation.Name == name && decision.Observation.Type == "PERSON" &&
+                decision.Observation.SourceMessageIds is [var observed] && observed == root &&
+                decision.Context.SourceMessageIds is [var current] && current == root &&
+                decision.Context.Sources.Where(fragment => fragment.SourceId == root).ToArray() is
+                    [{ OriginIds: [var origin], Text.Length: > 0 and <= 2048 } source] && origin == root ? source.Text : null;
+        }
+
+        static bool HasCompetingRoleMark(OwnerGraphNode node) =>
+            node.Properties.ContainsKey(CompetingRoleFact) || node.Properties.ContainsKey(CompetingRoleRoot);
+
+        static string? Text(OwnerGraphNode node, string key) =>
+            node.Properties.TryGetValue(key, out var value) && value.Kind == OwnerGraphValue.String ? value.Text : null;
+
+        ArgumentException InvalidCompetingRole() =>
+            new("The export contains a competing role with inconsistent evidence, endpoints or provenance; nothing was imported.", nameof(export));
     }
 
     private static async Task<OwnerIdentityState> ExportIdentityAsync(IAsyncQueryRunner runner, Func<string, Task<List<IRecord>>> all,
@@ -713,6 +791,14 @@ internal sealed class Neo4jMemoryOwnerDataService(
         var references = new Dictionary<string, string>(map, StringComparer.Ordinal);
         foreach (var (old, renewed) in messages) references.TryAdd(old, renewed);
         var remap = new OwnerIdentityPortability.Remap(oldOwner, ownerId, references, keys);
+        foreach (var node in state.Nodes.Where(node => node.Label == "IdentityRelationshipObservation" &&
+            node.Properties.ContainsKey(CompetingRoleFact)))
+        {
+            var fact = node.Properties[CompetingRoleFact].Text!;
+            var root = node.Properties[CompetingRoleRoot].Text!;
+            if (!map.ContainsKey(fact) || remap.Id(root) != messages.GetValueOrDefault(root, root))
+                throw new ArgumentException("The import cannot map a competing role and its source together.", nameof(export));
+        }
         // PR260-N5: an evidence assertion's id follows its content, as asserting makes it, so the same key or alias asserted
         // again after the import is the same record: no duplicate, and no new evidence version for its entity.
         foreach (var node in state.Nodes.Where(node => node.Label == "IdentityEvidenceAssertion"))

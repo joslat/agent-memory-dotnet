@@ -264,6 +264,11 @@ current anchors. The ordinary RELATED_TO shape is unchanged. The original-record
 and native ingestion/read/review/erasure are qualified; full identity portability remains separate. See the
 [owned extension contract](extensions/identity-evidence.md#version-4-original-relationship-observations-under-implementation).
 
+Version 7 adds two optional properties on `IdentityRelationshipObservation` for competing role
+claims. `identity_role_fact_id` references the original role fact. `identity_role_root_id`
+references the later source message for the competing claim. Each property has a composite index
+with `owner_id` as its first key. See the [competing role claim contract](extensions/identity-evidence.md#competing-role-claims-in-version-7).
+
 ### Event-detail retrieval and portability compatibility
 
 The opt-in event-detail read reuses the identity-evidence v4 fact-binding shapes; it adds no labels,

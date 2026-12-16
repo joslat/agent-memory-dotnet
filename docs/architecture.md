@@ -3088,7 +3088,7 @@ reference must be confirmed independently. The store proves the original
 introduction and action using their own decisions, bindings and quotes
 before admitting the later statement. A new role cannot prove itself.
 
-The original role stays current with its original source. A versioned
+For a verified repeat, the original role stays current with its original source. A versioned
 assertion in the new actor decision's backend receipt records the second
 statement. It has no binding authority. The receipt and the new action
 commit together. The role outcome reports `AlreadyStored`. Its confidence,
@@ -3100,6 +3100,31 @@ a colliding activity or a closed relationship in the recognized pair
 causes the atomic write to fail. Applied-once ingestion, corrections, dated claims, additional
 operations and shared scopes are outside this path. Disabled adds no query
 or change to writes or prompts.
+
+**Competing role assertions.** A second user statement can repeat the
+same directed triple while naming a different person. Under these same
+options the store can keep the earlier fact and create a separate
+`IdentityRelationshipObservation` for the later claim. The ordinary
+writer must supply two whole-message facts, two full names, a confirmed
+source, a pending or new actor, one owned user root and a fresh activity.
+The source must literally include both names, the role and the activity.
+This identifies evidence to retain. It cannot authorize a merge.
+The operation reports one relationship observation and one activity.
+Its observation ID is available on the relationship outcome. The
+observation records the directed decisions and original claim. Only the
+activity receives a new fact binding. Its subject follows the later actor.
+
+The observation stays outside general and period relationship projections
+and cannot authorize automatic closings. Current role verification, related
+traversal and qualification by the original introduction check for a live
+claim with the same owner and original fact ID. Rejecting a proposed
+identity leaves the competing role in force. Ending the observation by ID
+or withdrawing its source releases that veto. This grants no new proof.
+The original must still qualify on its own. A changed retry, a closed claim
+or an activity collision fails atomically. Owner transfer checks the stored
+references and remaps them together. It does not import the conversation.
+The identity-evidence v7 indexes support checks by original fact and by root.
+Plain text search and recent messages can still quote a disputed statement.
 
 The first binding of a prior-fact confirmation is limited to one subject.
 The store reads the fact in the same transaction, checks its owner, exact

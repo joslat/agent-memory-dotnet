@@ -24,6 +24,7 @@ internal static class IdentityRelationshipReadQueries
             MATCH (o:IdentityRelationshipObservation)-[:SOURCE_IDENTITY]->(sd:IdentityDecision)-[:RESOLVES_TO]->(s:Entity),
                   (o)-[:TARGET_IDENTITY]->(td:IdentityDecision)-[:RESOLVES_TO]->(t:Entity)
             WHERE o.owner_scope = sd.owner_scope AND o.owner_scope = td.owner_scope
+                AND o.identity_role_fact_id IS NULL AND o.identity_role_root_id IS NULL
                 AND o.identity_source_decision_id = sd.id AND o.identity_target_decision_id = td.id
                 AND o.owner_scope = CASE WHEN o.owner_id IS NULL THEN 'shared' ELSE 'owned:' + o.owner_id END
                 AND ((o.owner_id IS NULL AND sd.owner_id IS NULL AND td.owner_id IS NULL) OR
