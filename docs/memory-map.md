@@ -167,6 +167,9 @@ is unresolved. This includes a single ranked hit. An adjacent activity
 can trigger verification in a conversational request even when its
 wording cannot trigger an expansion. Messages and the
 review queue are unchanged.
+For a direct request, a separated verb and one matching full name can
+also trigger a check for competing people. This can withhold a disputed
+activity. It cannot establish who performed it.
 
 **Prioritizing a named activity — BUILT and WIRED, opt-in.** With
 `PrioritizeVerifiedPersonAction` and ranked action verification, a current
@@ -175,16 +178,19 @@ This requires a provable introduction through a personal relationship,
 current bindings, original user statements and a specific request. The
 question can use the full name or a relationship already in the ranked
 results. The latter requires space for both the role and the activity.
-Other people's facts and the messages stay in place. It cannot fill a
+If the complete check for a named person fails, the requested hit can
+be withheld even if a subject binding remains. Other people's facts
+and the messages stay in place. It cannot fill a
 missing binding or guarantee that the entire context is relevant.
 
 **Broad activity questions — BUILT and WIRED, opt-in.** For a question about
 what a relative does, `IncludeRelatedActivities` can add a complete group
 of current activities. It requires an unambiguous relationship, exact user
 statements and room for every activity. A later statement needs explicit
-identity confirmation, or a reference to the first activity that the
-store verified at ingestion and can still verify at recall. The latter
-case supports exactly two activities. A role or activity already selected
+identity confirmation, or its own verified reference to the original
+introduction. The automatic path supports up to seven later messages,
+all independently confirmed against the original role and activity.
+One incomplete proof prevents adding the group. A role or activity already selected
 by search can contribute once the whole group is independently verified.
 The reader skips broad expansion if removing “currently” could shorten
 the name after “of”. Unverified writer references, unrelated search hits and unsupported wording can leave the question

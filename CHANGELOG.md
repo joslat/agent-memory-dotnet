@@ -10,14 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ranked action verification to prefer a requested activity over another
   one by the same person. A question can name that person directly or
   through a relationship already found by search. This requires current evidence for the
-  relationship that introduced them and for both activities. Defaults off.
+  relationship that introduced them and for both activities. A failed
+  group check can withhold the requested hit from a direct answer. Defaults off.
 
 - **Connected recall.** Enable `IncludeRelatedActivities` with current
   person-action recall to return a verified relationship and a complete
   group of activities when all fit. Previously ranked facts keep their
-  positions and count only once against the budget. A second activity
-  can use a prior-fact confirmation if its original relationship and
-  supporting evidence still hold. A broad question where “currently”
+  positions and count only once against the budget. Several activities
+  from separate messages can each use a prior-fact confirmation against
+  the same original relationship and activity. A broad question where “currently”
   could be part of the name after “of” no longer adds activities from a
   shorter name. The option defaults off.
 
@@ -26,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and matching action are together in the question.
   A complete request about a named relationship can retrieve a verified
   pair. A ranked role can trigger a check for people sharing the holder's
-  name even if the verb appears elsewhere.
+  name even if the verb appears elsewhere. A direct question with a
+  separated verb can also trigger a namesake check on matching activities.
 
 - **Person recall.** Enable `VerifyRankedPersonActions` with related
   `PersonActionOnly` recall to check an activity against its role even

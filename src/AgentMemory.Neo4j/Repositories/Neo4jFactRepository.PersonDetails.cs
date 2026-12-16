@@ -1,6 +1,7 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Neo4j.Infrastructure;
 using AgentMemory.Neo4j.Queries;
@@ -34,12 +35,14 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
             var statement = route.ActionScope?.CompleteActivities == true ? PersonDetailQueries.RelatedActivities :
                 route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
                 route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
-            object parameters = route.ActionScope is { } check ? new
+            object ActionParameters(PersonActionScope check, DateTimeOffset instant) => new
             {
                 ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId, targetId = route.TargetId,
-                factId = route.FactId, now = nowUtc.ToString("O"), vetoSubjectKeys = check.SubjectKeys,
+                factId = route.FactId, now = instant.ToString("O"), vetoSubjectKeys = check.SubjectKeys,
                 sourceKeys = check.SourceKeys, holderKeys = check.HolderKeys
-            } : route.PossibleTargets is null ? new
+            };
+            object parameters = route.ActionScope is { } action ? ActionParameters(action, nowUtc) :
+                route.PossibleTargets is null ? new
             {
                 ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId,
                 targetId = route.TargetId, factId = route.FactId, now = nowUtc.ToString("O")
@@ -55,18 +58,47 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
             {
                 static bool SameNames(IReadOnlyList<string> keys, List<string> spellings) =>
                     keys.ToHashSet(StringComparer.Ordinal).SetEquals(spellings.Select(MemoryTripleCanonicalizer.CanonicalValue));
-                if (rows.Count != 1 || !SameNames(scope.SourceKeys, rows[0]["sourceNames"].As<List<string>>()) ||
-                    !SameNames(scope.HolderKeys, rows[0]["holderNames"].As<List<string>>()) ||
-                    rows[0]["predicates"].As<List<string>>().Any(PersonActionEvidence.PossibleWithdrawal) ||
-                    rows[0]["unverified"].As<List<string>>().Any(p => PersonActionEvidence.MayAnswer(p, scope.Verb)))
-                    return Array.Empty<Fact>();
+                bool Eligible(IRecord record) =>
+                    SameNames(scope.SourceKeys, record["sourceNames"].As<List<string>>()) &&
+                    SameNames(scope.HolderKeys, record["holderNames"].As<List<string>>()) &&
+                    !record["predicates"].As<List<string>>().Any(PersonActionEvidence.PossibleWithdrawal) &&
+                    !record["unverified"].As<List<string>>().Any(p => PersonActionEvidence.MayAnswer(p, scope.Verb));
+                if (rows.Count != 1 || !Eligible(rows[0])) return Array.Empty<Fact>();
                 var currentRole = MapToFact(rows[0]["role"].As<Dictionary<string, object>>(), null);
                 if (!RelatedPersonRoute.SameEvidence(expected, currentRole)) return Array.Empty<Fact>();
                 var details = rows[0]["details"].As<List<object>>()
                     .Select(item => MapToFact(item.As<Dictionary<string, object>>(), null)).ToArray();
-                if (scope.CompleteActivities && !await SupportedActivitiesAsync(runner, route, ownerId, currentRole, details,
-                        rows[0]["proofs"].As<List<Dictionary<string, object>>>(), nowUtc, cancellationToken).ConfigureAwait(false)) return [];
-                return details;
+                if (!scope.CompleteActivities) return details;
+                var proofs = rows[0]["proofs"].As<List<Dictionary<string, object>>>();
+                return await SupportedActivitiesAsync(runner, route, ownerId, currentRole, details, proofs, nowUtc,
+                    StillCurrentAsync, cancellationToken).ConfigureAwait(false) ? details : [];
+
+                // Read-committed transactions can see a withdrawal, rebind or edit
+                // between receipt checks. Re-read all source and revision evidence
+                // together. The ordered details and the unordered proofs must match.
+                async Task<bool> StillCurrentAsync()
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var now = _clock.GetUtcNow();
+                    var check = await runner.RunAsync(statement, ActionParameters(scope, now < nowUtc ? nowUtc : now))
+                        .ConfigureAwait(false);
+                    var fresh = await check.ToListAsync().ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (fresh is not [var row] || !Eligible(row) ||
+                        !SameClaim(currentRole, MapToFact(row["role"].As<Dictionary<string, object>>(), null))) return false;
+                    var live = row["details"].As<List<object>>();
+                    if (live.Count != details.Length || live.Where((item, index) =>
+                            !SameClaim(details[index], MapToFact(item.As<Dictionary<string, object>>(), null))).Any())
+                        return false;
+                    var claims = row["proofs"].As<List<Dictionary<string, object>>>();
+                    return claims.Count == proofs.Count && proofs.All(proof => claims.Any(claim =>
+                        claim.Count == proof.Count && proof.All(field => claim.TryGetValue(field.Key, out var value) &&
+                            Equals(field.Value, value))));
+
+                    static bool SameClaim(Fact before, Fact after) =>
+                        RelatedPersonRoute.SameEvidence(before, after) &&
+                        SourceQuoteMetadata.SameWholeQuote(before.Metadata, after.Metadata);
+                }
             }
             if (route.PossibleTargets is not null && rows.Any(row => row["independent"] is not true))
                 return Array.Empty<Fact>();

@@ -15,11 +15,12 @@ internal sealed partial class Neo4jFactRepository
     // literal assertion or a reference to that specific earlier activity.
     private static async Task<bool> SupportedActivitiesAsync(IAsyncQueryRunner runner, RelatedPersonRoute route,
         string owner, Fact role, Fact[] facts, List<Dictionary<string, object>> proofs, DateTimeOffset nowUtc,
-        CancellationToken cancellationToken)
+        Func<Task<bool>> stillCurrent, CancellationToken cancellationToken)
     {
-        IdentityDecision? qualified = null;
-        PersonQualifier.RoleReference? named = null;
-        string? snapshot = null;
+        var snapshots = new Dictionary<string, string>(StringComparer.Ordinal);
+        var qualified = new List<(IdentityDecision Decision, PersonQualifier.RoleReference? Role)>();
+        var messages = new HashSet<string>(StringComparer.Ordinal);
+        bool personal = IdentityRelationCue.IsPersonalRole(role.Predicate);
         if (route.TargetId is not string holder || role.SourceMessageIds is not [var initial] ||
             route.ExpectedRole is not { } expected || !SourceQuoteMetadata.SameWholeQuote(expected.Metadata, role.Metadata) ||
             facts.Length is < 2 or > 8 || facts.Select(f => f.FactId).Distinct().Count() != facts.Length ||
@@ -40,27 +41,46 @@ internal sealed partial class Neo4jFactRepository
                 together.Add(Quoted(fact));
                 prior = fact;
             }
-            else if (actor == qualified)
+            else if (actor.Context.Sources.Count != 1)
             {
-                if (facts.Length != 2) return false;
-                named = PersonQualifier.NamedRole(message, fact.Subject, fact.Predicate, fact.Object);
-                if (named is null && (PersonQualifier.Statement(message, fact.Subject, fact.Predicate, fact.Object)
+                // Every return must point back to the original introduction.
+                // Never use a sibling to establish the actor or the occupation.
+                if (!messages.Add(fact.SourceMessageIds[0])) return false;
+                var named = PersonQualifier.NamedRole(message, fact.Subject, fact.Predicate, fact.Object);
+                if (named is null && (!personal || PersonQualifier.Statement(message, fact.Subject, fact.Predicate, fact.Object)
                         is not { } cue || !facts.Any(f => f.SourceMessageIds is [var root] && root == initial &&
                             f.Predicate == cue.Verb && f.Object == cue.Value))) return false;
+                qualified.Add((actor, named));
             }
             else if (actor.LatestReview?.Action != IdentityReviewAction.Confirm ||
                 message != $"{fact.Subject} {fact.Predicate} {fact.Object}.") return false;
         }
-        // An occupation qualifies this set only when the returning actor
-        // repeated that role. A matching activity alone is insufficient.
-        if (named is null && !IdentityRelationCue.IsPersonalRole(role.Predicate)) return false;
+        if (qualified.Count == 0 && !personal) return false;
         if (together.Count == 2 && PersonQualifier.TryPriorAssertion(text, role.Object,
                 together[1].Predicate, together[1].Object, out var linked) &&
             linked is { } pair && pair.Source == role.Subject && pair.Role == role.Predicate)
-            return qualified is null || prior is not null && snapshot is not null &&
-                await Neo4jIdentityDecisionRepository.SupportsQualifiedActivityAsync(runner, qualified, snapshot,
-                    role, sourceDecision, first, prior, text, named, nowUtc, cancellationToken).ConfigureAwait(false);
-        return qualified is null && together.Count > 2 && QuotedRoleHolder.Find(text, together,
+        {
+            if (qualified.Count == 0) return true;
+            if (prior is null || qualified.Count != facts.Length - 1) return false;
+            if (!await AllSupportedAsync().ConfigureAwait(false)) return false;
+            if (qualified.Count == 1) return true;
+            // The final group read also needs the person checks. A competing
+            // organization or an edit to a candidate is not a fact revision.
+            return await stillCurrent().ConfigureAwait(false) && await AllSupportedAsync().ConfigureAwait(false);
+
+            async Task<bool> AllSupportedAsync()
+            {
+                foreach (var (decision, named) in qualified)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!await Neo4jIdentityDecisionRepository.SupportsQualifiedActivityAsync(runner, decision,
+                            snapshots[decision.DecisionId], role, sourceDecision, first, prior, text, named, nowUtc,
+                            cancellationToken).ConfigureAwait(false)) return false;
+                }
+                return true;
+            }
+        }
+        return qualified.Count == 0 && together.Count > 2 && QuotedRoleHolder.Find(text, together,
             [new ExtractedEntity { Name = role.Subject, Type = "PERSON" }], 0) is { } person &&
             person.Name == role.Object;
 
@@ -94,12 +114,10 @@ internal sealed partial class Neo4jFactRepository
                 return false;
             if (decision.Context.Sources.Count != 1)
             {
-                if (qualified is not null || f == role || id == initial || proof["later"] is not true ||
+                if (f == role || id == initial || proof["later"] is not true ||
                     decision.Status != IdentityDecisionKind.Confirmed || decision.ConfirmedEntityId != entity ||
                     proof["snapshot"] is not string hash) return false;
-                qualified = decision;
-                snapshot = hash;
-                return true;
+                return snapshots.TryAdd(decision.DecisionId, hash);
             }
             if (decision.Status == IdentityDecisionKind.New)
                 return decision.Version == 1 && decision.Observation.EntityId == entity;

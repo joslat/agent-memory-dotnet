@@ -123,19 +123,20 @@ internal sealed partial class MemoryContextAssembler
         }
     }
 
-    // An indirect request need not put a verb beside the role. A ranked
-    // introduction still cannot assign a bare same-name activity to one of
-    // two people. Keep unrelated hits and do not add or replace anything.
-    private async Task<Fact[]> DisputedRoleHitsAsync(string question, HashSet<string> holders, IReadOnlyList<Fact> ranked,
-        MemoryScope scope, TimeSpan? remaining, CancellationToken cancellationToken)
+    // A verb can be separated from a role or a direct name. Neither the
+    // wording nor a ranked activity can distinguish two people. Never add
+    // or replace facts here. For a bare name require a matching activity.
+    private async Task<Fact[]> DisputedHitsAsync(string question, HashSet<string> holders, IReadOnlyList<Fact> ranked,
+        string[]? directWords, MemoryScope scope, TimeSpan? remaining, CancellationToken cancellationToken)
     {
         var candidates = ranked.Where(f => PersonMentions.Key(f.Subject) is { } name && holders.Contains(name) &&
             PersonQualifier.Action(f.Predicate, f.Object)).ToArray();
         if (candidates.Length == 0) return [];
         // A verb elsewhere can narrow the check. It cannot authorize an
         // answer or justify dropping a different activity by the holder.
-        var words = PersonMentions.Tokens(question).Select(t => t.Word).Distinct(StringComparer.Ordinal).ToArray();
+        var words = directWords ?? PersonMentions.Tokens(question).Select(t => t.Word).Distinct(StringComparer.Ordinal).ToArray();
         var matching = candidates.Where(f => words.Any(w => PersonActionEvidence.MayAnswer(f.Predicate, w))).ToArray();
+        if (directWords is not null && matching.Length == 0) return [];
         if (matching.Length > 0) candidates = matching;
         cancellationToken.ThrowIfCancellationRequested();
         if (remaining <= TimeSpan.Zero) return candidates;
@@ -314,7 +315,8 @@ internal sealed partial class MemoryContextAssembler
     // A missed question frame must not let ordinary search bypass a pending
     // assignment. Require an adjacent activity and respect the normal name
     // boundaries. This can only nominate existing hits for the same check.
-    private static (string Subject, string Verb)? MentionedActivity(string question, IReadOnlyList<Fact> ranked)
+    private static (string Subject, string Verb)? MentionedActivity(string question, IReadOnlyList<Fact> ranked,
+        Dictionary<string, string[]> mentioned)
     {
         if (ranked.Count == 0 || string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
         var names = ranked.Select(f => PersonMentions.Key(f.Subject)).OfType<string>().ToHashSet(StringComparer.Ordinal);
@@ -330,6 +332,22 @@ internal sealed partial class MemoryContextAssembler
                 var name = string.Join(' ', words, start, length);
                 if (!names.Contains(name) || PersonMentions.Bordered(tokens, start, length)) continue;
                 int at = end + 1;
+                if (ranked.Count <= 64 && at < words.Length && words[at] != "s" &&
+                    (start == 0 || words[start - 1] is not ("ignore" or "except" or "exclude" or "not" or "excluding")))
+                {
+                    // A verb about an earlier subject is not evidence against
+                    // this one. Stop at a new name or a change of subject.
+                    int stop = at;
+                    while (stop < words.Length && words[stop] is not ("while" or "whereas" or "but") &&
+                        !(tokens[stop].Capitalized && stop + 1 < tokens.Length && tokens[stop + 1].Capitalized &&
+                            tokens[stop + 1].Joined))
+                    {
+                        if (tokens[stop].SentenceStart && !words.Skip(stop).Take(5).Any(w => w is "he" or "she" or "they"))
+                            break;
+                        stop++;
+                    }
+                    mentioned[name] = words[at..stop];
+                }
                 if (at < words.Length && tokens[at].Joined &&
                     (words[at].EndsWith("ly", StringComparison.Ordinal) || words[at] is "often" or "always")) at++;
                 if (at < words.Length && tokens[at].Joined && !tokens[at].SentenceStart &&
@@ -361,7 +379,8 @@ internal sealed partial class MemoryContextAssembler
         var parsed = PersonAction(question, includeActivities, direct);
         var directHits = direct && parsed is { } request ? RankedDirectActions(request, ranked) : [];
         bool verifyOnly = false;
-        if (direct && directHits.Length == 0 && MentionedActivity(question, ranked) is { } mention)
+        var mentioned = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (direct && directHits.Length == 0 && MentionedActivity(question, ranked, mentioned) is { } mention)
         {
             parsed = mention;
             directHits = RankedDirectActions(mention, ranked);
@@ -379,10 +398,17 @@ internal sealed partial class MemoryContextAssembler
             }
             else if (holders.Count != 0)
             {
-                var disputed = await DisputedRoleHitsAsync(question, holders, ranked, scope,
+                var disputed = await DisputedHitsAsync(question, holders, ranked, null, scope,
                     Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
                 if (disputed.Length > 0) return ([], disputed);
             }
+        }
+        if (directHits.Length == 0 && !roleCheckOnly && mentioned.Count == 1)
+        {
+            var entry = mentioned.Single();
+            var disputed = await DisputedHitsAsync(question, [entry.Key], ranked, entry.Value, scope,
+                Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+            if (disputed.Length > 0) return ([], disputed);
         }
         if (parsed is not { } ask) return ([], []);
         bool prefer = options.PrioritizeVerifiedPersonAction && direct && !verifyOnly && !roleCheckOnly && space > 0 &&

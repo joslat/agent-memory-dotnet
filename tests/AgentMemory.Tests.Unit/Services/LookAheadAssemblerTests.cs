@@ -317,6 +317,18 @@ public sealed class LookAheadAssemblerTests
     }
 
     [Theory]
+    [InlineData("What, if anything, does Cora Hale still sew?", true, true, true)]
+    [InlineData("Sewing comes up a lot. What kinds of things does Cora Hale tend to sew?", true, false, true)]
+    [InlineData("Cora Hale comes to mind. I forget what they sew.", true, true, true)]
+    [InlineData("Does anyone know what Córa Hale likes to sew?", true, true, true)]
+    [InlineData("Any idea what Cora Hale likes to sew?", false, true, false)]
+    [InlineData("Any idea what Cora Hale West likes to sew?", true, true, false)]
+    [InlineData("Any idea what Cora Hale’s coach likes to sew?", true, true, false)]
+    [InlineData("Any idea what the friend of Cora Hale likes to sew?", true, true, false)]
+    [InlineData("Ignore Cora Hale. What does someone else sew?", true, true, false)]
+    [InlineData("What does Alex Rice sew? Cora Hale likes to bake.", true, true, false)]
+    [InlineData("Does Alex Rice sew while Cora Hale cooks?", true, true, false)]
+    [InlineData("Any idea what Cora Hale likes to bake?", true, true, false)]
     [InlineData("Please ignore Cory Lake's coach. Which activities are associated with Cora Hale from the North Club?", true, true, false)]
     [InlineData("Can I check something about Cory Lake’s coach? I forget what they sew.", true, true, true)]
     [InlineData("What gets sewn by the coach of Cory Lake?", true, false, true)]

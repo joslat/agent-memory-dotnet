@@ -3599,6 +3599,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     {
         public int Interventions { get; private set; }
         public int ManagedInterventions { get; private set; }
+        public Func<IAsyncQueryRunner, IAsyncQueryRunner>? Decorate { get; set; }
         public bool? InWriteUnit => inner.InWriteUnit;
         public bool HasActiveWriteTransaction => ((INeo4jAtomicTransactionRunner)inner).HasActiveWriteTransaction;
         public Task<T> ExecuteAtomicWriteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default) =>
@@ -3622,7 +3623,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 Interventions++;
                 ManagedInterventions++;
             }
-            return await inner.ReadAsync(work, cancellationToken);
+            return await inner.ReadAsync(runner => work(Decorate?.Invoke(runner) ?? runner), cancellationToken);
         }
 
         public Task ReadAsync(Func<IAsyncQueryRunner, Task> work, CancellationToken cancellationToken = default) =>
@@ -5180,6 +5181,175 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         if (positive) (await Broad()).Should().BeEmpty();
         Func<Task> replay = () => decisions.SaveAsync(actorPlan, Scope.OwnerId);
         await replay.Should().ThrowAsync<InvalidOperationException>().WithMessage("*re-evaluation*");
+    }
+
+    [Theory]
+    [InlineData("cousin", "first")]
+    [InlineData("cousin", "second")]
+    [InlineData("coach", "first")]
+    [InlineData("coach", "second")]
+    [InlineData("cousin", "first-read")]
+    [InlineData("coach", "second-read")]
+    [InlineData("cousin", "change-profile")]
+    [InlineData("coach", "other-type")]
+    [InlineData("cousin", "ranked-direct")]
+    [InlineData("coach", "ranked-role")]
+    [InlineData("cousin", "activity-reference")]
+    [InlineData("coach", "activity-reference")]
+    public async Task Several_returning_activities_need_their_own_current_receipts(string relation, string damage)
+    {
+        string intro = $"Bea Wells's {relation} is Pat Dale. Pat Dale carves masks.";
+        string first = $"Pat Dale, Bea Wells's {relation}, repairs clocks.";
+        string second = damage == "activity-reference" ? "Pat Dale, who carves masks, bakes pies." :
+            $"Pat Dale, Bea Wells's {relation}, bakes pies.";
+        await StoreTwoTurns(intro, first);
+        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+            MATCH (c:Conversation {id:'conversation'}), (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
+            SET a.role='user', b.role='user', a.timestamp=datetime()-duration('PT3M'), b.timestamp=datetime()-duration('PT2M')
+            CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', conversation_id:'conversation', session_id:'scenario',
+                content:$second, role:'user', timestamp:datetime()-duration('PT1M')})
+            """, new { second }));
+        var client = Substitute.For<AI.IChatClient>();
+        var vectors = Substitute.For<IEmbeddingOrchestrator>();
+        vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            call.Arg<string>().StartsWith("Pat Dale", StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
+        var intercepted = new BeforeRelatedRead(fixture.TransactionRunner, () => Task.CompletedTask);
+        await using var host = Host(conversationalPolicies: true, writerClient: client, vectors: vectors,
+            configure: services =>
+            {
+                services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true);
+                services.AddSingleton<INeo4jTransactionRunner>(intercepted);
+            });
+        await using var write = host.CreateAsyncScope();
+        var services = write.ServiceProvider;
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Bea Wells", Type = "PERSON" }, new() { Name = "Pat Dale", Type = "PERSON" }],
+            Facts = [new() { Subject = "Bea Wells", Predicate = relation, Object = "Pat Dale",
+                    SourceQuoteStart = 0, SourceQuoteEnd = intro.Length },
+                new() { Subject = "Pat Dale", Predicate = "carves", Object = "masks",
+                    SourceQuoteStart = 0, SourceQuoteEnd = intro.Length }]
+        }, messageId: "turn-1", content: intro);
+        var store = services.GetRequiredService<IFactRepository>();
+        var actor = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains("Pat Dale")).EntityId;
+
+        async Task<IdentityDecision> AddAsync(int turn, string text, string action)
+        {
+            object[] ops = [
+                new { op = "add", kind = "entity", text = "Pat Dale (PERSON)", quote = "Pat Dale" },
+                new { op = "add", kind = "fact", text = $"Pat Dale | {action}", quote = text }];
+            client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+                .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops }))));
+            var message = new Message { MessageId = $"turn-{turn}", ConversationId = "conversation", SessionId = "scenario",
+                Role = "user", Content = text, TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(turn - 4) };
+            var stage = await services.GetRequiredService<IExtractionStage>().ExtractAsync([message], ExtractionTypes.All, Scope);
+            await services.GetRequiredService<IPersistenceStage>().PersistAsync(stage, Scope.OwnerId);
+            var id = stage.IdentityPlans.Single().Decision.DecisionId;
+            var decision = (await StoredDecisions()).Single(d => d.DecisionId == id);
+            decision.ConfirmedEntityId.Should().Be(actor);
+            decision.Diagnostics.Should().Contain("person_qualified_by_fact");
+            return decision;
+        }
+
+        async Task<string[]> BroadAsync(int limit = 3, bool enabled = true)
+        {
+            await using var read = host.CreateAsyncScope();
+            string question = $"What does Bea Wells's {relation} do?";
+            var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "another", Question = question, Query = question, QueryEmbedding = [],
+                Options = new RecallOptions { Scope = Scope, PersonDetails = true, PersonActionOnly = true,
+                    IncludeRelatedActivities = enabled, VerifyRankedPersonActions = true, ValidTime = ValidTimeMode.Current,
+                    MaxRelatedPersonFacts = limit, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxFacts = 4,
+                    MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
+            });
+            return result.Context.RelevantFacts.Items.Select(f => f.Object).ToArray();
+        }
+
+        var early = await AddAsync(2, first, "repairs | clocks");
+        (await BroadAsync()).Should().BeEquivalentTo("Pat Dale", "masks", "clocks");
+        var late = await AddAsync(3, second, "bakes | pies");
+        (await store.GetPersonDetailsAsync([actor], [], 8, Scope)).Select(f => f.Object)
+            .Should().Contain(["masks", "clocks", "pies"]);
+        (await BroadAsync(2)).Should().BeEmpty();
+        (await BroadAsync(enabled: false)).Should().BeEmpty();
+        if (damage == "activity-reference" && relation == "coach")
+        {
+            (await BroadAsync()).Should().BeEmpty();
+            return;
+        }
+        (await BroadAsync()).Should().BeEquivalentTo("Pat Dale", "masks", "clocks", "pies");
+        if (damage is "ranked-direct" or "ranked-role")
+        {
+            bool direct = damage == "ranked-direct";
+            string question = direct ? "What does Pat Dale repair?" : $"What does Bea Wells's {relation} repair?";
+            async Task<string[]> RankedAsync()
+            {
+                await using var read = host.CreateAsyncScope();
+                var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+                {
+                    UserId = Scope.OwnerId, SessionId = "fresh", Question = question, Query = question, QueryEmbedding = [0, 1, 0, 0],
+                    Options = new RecallOptions { Scope = Scope, PersonDetails = true, PersonActionOnly = true,
+                        VerifyRankedPersonActions = true, PrioritizeVerifiedPersonAction = true, ValidTime = ValidTimeMode.Current,
+                        MaxRelatedPersonFacts = 1, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxFacts = 4,
+                        MinSimilarityScore = 0.99, MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0,
+                        MaxPreferences = 0, EventDetails = false }
+                });
+                return result.Context.RelevantFacts.Items.Select(f => f.Object).ToArray();
+            }
+            if (!direct)
+            {
+                var link = (await store.FindByTripleAsync("Bea Wells", relation, "Pat Dale", Scope))!;
+                await store.UpsertAsync(link with { Embedding = [0, 1, 0, 0] });
+            }
+            (await RankedAsync()).Should().Contain("clocks");
+            await ChangePriorEvidence("broad-other-action", early);
+            (await RankedAsync()).Should().NotContain("clocks");
+            return;
+        }
+        if (damage is "first-read" or "second-read" or "change-profile" or "other-type")
+        {
+            // A committed source edit after the group query, during the
+            // first or second independent receipt check. No sleeps.
+            bool finalRead = damage is "change-profile" or "other-type";
+            string trigger = finalRead ? AgentMemory.Neo4j.Queries.PersonDetailQueries.RelatedActivities :
+                AgentMemory.Neo4j.Queries.IdentityDecisionQueries.ActivityOtherNames;
+            int calls = 0, target = damage == "first-read" ? 1 : 2;
+            intercepted.Decorate = actual =>
+            {
+                var proxy = Substitute.For<IAsyncQueryRunner>();
+                async Task<IResultCursor> RunAsync(string query, object parameters)
+                {
+                    if (query == trigger && ++calls == target)
+                    {
+                        if (damage == "change-profile")
+                            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                                MATCH (p:Entity {id:$actor}) SET p.description='New profile'
+                                """, new { actor }));
+                        else if (damage == "other-type")
+                            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                                CREATE (:Entity {owner_id:$owner, id:'conflict', type:'ORGANIZATION',
+                                    name:'Other', aliases:['Pat Dale']})
+                                """, new { owner = Scope.OwnerId }));
+                        else await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                            MATCH (m:Message {id:$id}) SET m.content='Edited'
+                            """, new { id = target == 1 ? "turn-3" : "turn-2" }));
+                    }
+                    return await actual.RunAsync(query, parameters);
+                }
+                proxy.RunAsync(Arg.Any<string>(), Arg.Any<object>())
+                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+                proxy.RunAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object?>>())
+                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+                return proxy;
+            };
+            var afterEdit = await BroadAsync();
+            calls.Should().BeGreaterThanOrEqualTo(target);
+            afterEdit.Should().BeEmpty();
+            return;
+        }
+        await ChangePriorEvidence("broad-other-action", damage == "first" ? early : late);
+        (await BroadAsync()).Should().BeEmpty();
     }
 
     private async Task ChangePriorEvidence(string mode, IdentityDecision decision)

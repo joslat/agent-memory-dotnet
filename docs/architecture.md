@@ -2660,6 +2660,12 @@ word boundaries as the person lookup and allows one intervening adverb.
 A short inverted request can also identify an activity. The check never
 adds a fact on that evidence. It does not interpret general prose,
 resolve pronouns or infer the actor from separate clauses.
+When the matching verb occurs elsewhere in the question, a single
+full subject name matching a ranked activity can trigger a bounded check
+for namesakes. Only activities matching a verb in the question qualify
+for this narrower check. Ambiguity, incomplete results, a timeout or
+a read failure can withhold them. This check cannot supply evidence
+for an addition or reorder the search results.
 This only affects the facts in current context. It neither changes the
 identity decision nor removes original messages from the conversation.
 
@@ -2672,8 +2678,10 @@ incoming personal role and a single answer. The same independent store
 read used for broad activities verifies the introduction, subject bindings,
 whole source statements and all current actions. A second name page must
 still identify both endpoints uniquely. Unbound competing claims, withdrawals,
-changed evidence or a timeout prevent substitution. The ordinary disputed
-hit check still applies.
+changed evidence or a timeout prevent substitution. Once this check
+requests the entire set, a failed proof also withholds the requested
+hit if it was ranked. An ordinary subject binding alone cannot override
+that failure.
 
 The reader keeps other people's results and the order and scores of retained
 hits. It removes only verified nonmatching actions by this actor. A missing
@@ -2716,11 +2724,19 @@ statement must establish a new holder, the relationship and at least one
 activity. Further messages normally need a literal named action and an
 explicitly reviewed confirmation for that holder.
 
-For exactly two activities, a second message can instead identify the
-holder by the first activity. This requires an existing confirmation
-from `ConfirmPeopleByPriorFact`. The reader checks the stored receipt
-against the original role, first activity, bindings, message order and
-both source statements. It rechecks current candidate evidence without
+When the introduction establishes exactly one activity, up to seven
+later user messages can identify the holder independently. All must
+have a `ConfirmPeopleByPriorFact` confirmation against the same original
+role and activity. A personal relationship permits a reference to the
+original activity. A professional role must be repeated in every later
+statement. This path does not mix reviewed and automatic confirmations.
+The reader checks each decision and its receipt against both original
+bindings, message order, quotations and current evidence. With several
+confirmations it rereads the complete group and compares sources,
+revisions, bindings and competing claims after the individual checks.
+It then checks the candidates again, including other entity types.
+This is a read-committed check. A later write can still change the result.
+It rechecks current candidate evidence without
 locking or modifying records and rejects a conflicting name on another
 entity type. The broad verification uses a managed read transaction.
 Only a qualifying confirmation adds candidate reads and a page of

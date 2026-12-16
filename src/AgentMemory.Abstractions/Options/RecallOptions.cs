@@ -399,7 +399,7 @@ public sealed record RecallOptions
     /// Allow a broad question about a related person's activities to add a complete verified set.
     /// Ambiguous modifiers next to a name can prevent the lookup.
     /// Matching search hits keep their rank. Only missing facts consume additional space.
-    /// A second activity can rely on a prior-fact confirmation if its original evidence still holds.
+    /// Later activities can each rely on an independent confirmation against the original introduction.
     /// Requires current owner-only recall, <see cref="PersonActionOnly"/> and sufficient fact and text budgets.
     /// Off by default. When off, no additional evidence is read and the original prompt is unchanged.
     /// </summary>

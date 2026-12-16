@@ -1012,6 +1012,8 @@ With a positive person detail allowance, the same option checks a direct
 question like “What does Mila Ray play?” even if a single activity has
 already filled the fact budget. Two people named Mila Ray can cause that
 activity to be omitted until the assignment can be verified.
+Even “What does Mila Ray like to play?” can trigger a namesake check
+on a ranked activity. This wording alone cannot add an answer.
 The same safeguard can apply to “Please remind me what Mila Ray plays.”
 In that form it only checks a result already found by search. It cannot
 retrieve a missing answer.
@@ -1045,6 +1047,11 @@ spoons.” can qualify if the initial statement introduced Lara Nash as
 Jo Patel's sister and said she builds boats. This requires a stored
 confirmation from `ConfirmPeopleByPriorFact` at ingestion. Recall
 rechecks the original evidence before adding the group.
+For three activities, allow at least three related facts and four fact
+slots. A third message can identify Lara through the original role or
+the first activity. Each later activity needs its own confirmation from
+that introduction. For a professional role each message must repeat the
+role. If one confirmation no longer holds, the group is skipped.
 Search may already have returned one or more of these facts. The reader
 verifies them and adds only the remaining items, preserving the original
 rank. The option defaults off. If an unrelated hit competes or the set is

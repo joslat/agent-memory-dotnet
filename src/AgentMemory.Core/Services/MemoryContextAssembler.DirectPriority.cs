@@ -114,7 +114,10 @@ internal sealed partial class MemoryContextAssembler
             actions.Length, ContextBudgetEstimator.EstimateChars(actions), false, remaining, cancellationToken)
             .ConfigureAwait(false);
         now = _clock.GetUtcNow();
-        if (live.Count != actions.Length || actions.Any(f => !live.Any(other => Matches(f, other)))) return ([], []);
+        // A live subject binding cannot override a failed group proof. Keep
+        // unrelated hits, but withhold the requested hit if it was ranked.
+        if (live.Count != actions.Length || actions.Any(f => !live.Any(other => Matches(f, other))))
+            return ([], samePerson.Where(f => f.FactId == answer.FactId).ToArray());
         return (add ? [answer] : [], removed);
 
         bool Matches(Fact a, Fact b) => SameRankedEvidence(a, b, owner, now) &&
