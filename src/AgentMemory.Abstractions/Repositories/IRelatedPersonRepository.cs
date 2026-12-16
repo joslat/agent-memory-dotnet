@@ -4,7 +4,8 @@ namespace AgentMemory.Abstractions.Repositories;
 
 /// <summary>One visible directed fact. A contested target is a set of possible IDs, never a preferred one.</summary>
 internal sealed record RelatedPersonRoute(string FactId, string SourceId, string? TargetId,
-    IReadOnlyList<string>? PossibleTargets = null, Fact? ExpectedRole = null)
+    IReadOnlyList<string>? PossibleTargets = null, Fact? ExpectedRole = null,
+    IReadOnlyList<string>? VetoSubjectKeys = null)
 {
     // Search, the person lookup and the final binding read can see different
     // versions of a fact with the same ID. Ignore embeddings and ranking data.

@@ -119,9 +119,28 @@ internal static class PersonDetailQueries
     private const string RoleAndDetails = "WITH link, f" + DetailOrder + """
 
         WITH link, collect(f {.*,embedding:null}) AS details
+        // A withdrawal at either endpoint can arrive under another predicate
+        // or spelling, without modifying the role or acquiring a binding.
+        WHERE size($vetoSubjectKeys) <= 64 AND link.subject_key IN $vetoSubjectKeys
+          AND link.object_key IN $vetoSubjectKeys
+        CALL (link) {
+            MATCH (claim:Fact)
+            USING INDEX claim:Fact(subject_key, object_key, predicate_key, owner_key)
+            WHERE claim.subject_key IN $vetoSubjectKeys AND claim.object_key IS NOT NULL
+              AND claim.predicate_key IS NOT NULL AND claim.owner_key = link.owner_key
+              AND claim.owner_id = $ownerId
+            WITH claim LIMIT 65
+            RETURN collect(claim) AS claims
+        }
+        WITH link, details, claims WHERE size(claims) <= 64 AND link IN claims
+        WITH link, details, [s IN claims WHERE s.invalidated_at IS NULL
+              AND s.created_at <= datetime($now)
+              AND coalesce(s.valid_from, s.occurred_on, s.created_at) <= datetime($now)
+              AND (s.valid_until IS NULL OR s.valid_until > datetime($now)) | s.predicate] AS predicates
+        WHERE all(p IN predicates WHERE p IS NOT NULL AND size(p) > 0 AND size(p) <= 128)
         RETURN link {.id, .owner_id, .subject, .predicate, .object, .confidence, .created_at,
             .valid_from, .valid_until, .occurred_on, .invalidated_at, .valid_from_precision,
-            .valid_until_precision, .occurred_on_precision, .source_message_ids, .metadata} AS role, details
+            .valid_until_precision, .occurred_on_precision, .source_message_ids, .metadata} AS role, details, predicates
         """;
 
     private static string RelatedQuery(bool byBinding, bool includeRole = false) => $$"""

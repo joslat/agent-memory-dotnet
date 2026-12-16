@@ -47,19 +47,12 @@ internal sealed partial class MemoryContextAssembler
         f.OwnerId == owner && f.InvalidatedAtUtc is null && f.CreatedAtUtc <= now &&
         (f.ValidFrom ?? f.OccurredOn ?? f.CreatedAtUtc) <= now && (f.ValidUntil is null || f.ValidUntil > now);
 
-    // Either end may contain a separately filed retraction. No stemming
-    // assumption about the old action can make that safe to ignore.
-    private static bool PossibleWithdrawal(Fact fact) =>
-        MemoryTripleCanonicalizer.Canonical(fact.Predicate).Split(' ').Any(word =>
-            word is "not" or "no" or "never" or "stopped" or "stops" or "quit" or "ceased" or "former" or
-                "formerly" or "previously" or "ended" or "replaced" or "was" or "were" or "t");
-
     // Check withdrawals, qualifications and competing answers before taking
     // a single item. A cap of one must never decide between two live answers.
     private static Fact? SinglePersonAction(string subject, string verb, IReadOnlyList<Fact> candidates,
         string owner, DateTimeOffset now)
     {
-        if (candidates.Any(f => !CurrentOwnedDetail(f, owner, now) || PossibleWithdrawal(f) ||
+        if (candidates.Any(f => !CurrentOwnedDetail(f, owner, now) || PersonActionEvidence.PossibleWithdrawal(f.Predicate) ||
             !string.Equals(f.Subject, subject, StringComparison.OrdinalIgnoreCase))) return null;
         if (FocusRelated(verb, subject, candidates, candidates, now) is not [var answer]) return null;
         var third = ThirdPerson(verb);
@@ -96,7 +89,7 @@ internal sealed partial class MemoryContextAssembler
         var owner = scope.OwnerId!;
         if (details.Count == 0 || details.Count >= options.MaxPersonDetailFacts ||
             subjects.Values.Distinct(StringComparer.Ordinal).Count() != 1 ||
-            details.Any(f => !CurrentOwnedDetail(f, owner, now) || PossibleWithdrawal(f))) return [];
+            details.Any(f => !CurrentOwnedDetail(f, owner, now) || PersonActionEvidence.PossibleWithdrawal(f.Predicate))) return [];
         bool IsSource(Fact f) => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject));
         if (route is null)
         {

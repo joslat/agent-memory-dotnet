@@ -23,7 +23,8 @@ internal sealed partial class MemoryContextAssembler
 
     // Keep the requested action local. Single-action reads also check the evidence behind the role.
     internal sealed record RelatedRequest(string FactId, string SourceId, string? TargetId, string Action,
-        IReadOnlyList<string>? PossibleTargets = null, bool SingleAction = false);
+        IReadOnlyList<string>? PossibleTargets = null, bool SingleAction = false,
+        IReadOnlyList<string>? VetoSubjectKeys = null);
 
     // The complete person page used to name the source also guards the target.
     // Names narrow the search. Only the stored bindings can authorize the hop.
@@ -105,7 +106,7 @@ internal sealed partial class MemoryContextAssembler
         {
             found = await TimedAsync("memory.recall.related-person", () =>
                 repository.ReadRelatedPersonAsync(new RelatedPersonRoute(route.FactId, route.SourceId, route.TargetId,
-                    route.PossibleTargets, route.SingleAction ? role : null),
+                    route.PossibleTargets, route.SingleAction ? role : null, route.VetoSubjectKeys),
                     scope.OwnerId!, now, token)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (route.PossibleTargets is { } candidates && found.Count != 0)

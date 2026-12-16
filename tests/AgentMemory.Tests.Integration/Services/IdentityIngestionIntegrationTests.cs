@@ -2999,6 +2999,23 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData(false, "confidence")]
     [InlineData(true, "trust")]
     [InlineData(false, "trust")]
+    [InlineData(true, "withdrawn")]
+    [InlineData(false, "withdrawn")]
+    [InlineData(true, "other-owner")]
+    [InlineData(false, "other-person")]
+    [InlineData(true, "expired")]
+    [InlineData(false, "future")]
+    [InlineData(true, "harmless")]
+    [InlineData(false, "limit")]
+    [InlineData(true, "overlong")]
+    [InlineData(false, "empty-key")]
+    [InlineData(true, "action")]
+    [InlineData(false, "action")]
+    [InlineData(true, "target-alias")]
+    [InlineData(false, "source-alias")]
+    [InlineData(false, "unrelated-target")]
+    [InlineData(false, "at-cap")]
+    [InlineData(true, "over-cap")]
     public async Task An_action_requires_the_same_relationship_evidence_at_the_last_read(bool ranked, string change)
     {
         const string first = "Iris Lang's coach is Andy Wells. Andy Wells sews coats.";
@@ -3007,7 +3024,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         await using var write = host.CreateAsyncScope();
         await Ingest(write.ServiceProvider, new UnifiedExtractionResult
         {
-            Entities = [new() { Name = "Iris Lang", Type = "PERSON" }, new() { Name = "Andy Wells", Type = "PERSON" }],
+            Entities = [new() { Name = "Iris Lang", Type = "PERSON", Aliases = ["Ivy Lang"] },
+                new() { Name = "Andy Wells", Type = "PERSON", Aliases = ["Andrew Wells"] }],
             Facts = [new() { Subject = "Iris Lang", Predicate = "coach", Object = "Andy Wells", Confidence = 0.9 },
                 new() { Subject = "Andy Wells", Predicate = "sews", Object = "coats", Confidence = 1 }]
         }, messageId: "turn-1", content: first);
@@ -3021,10 +3039,50 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             "sources" => role with { SourceMessageIds = [.. role.SourceMessageIds, "turn-2"] },
             "confidence" => role with { Confidence = 0.95 },
             "trust" => role with { Metadata = role.Metadata.WithTrustLevel(MemoryTrustLevel.ToolDerived) },
+            "withdrawn" or "expired" or "future" or "other-owner" or "other-person" or "harmless" or
+                "limit" or "overlong" or "empty-key" or "action" or "source-alias" or "target-alias" or
+                "unrelated-target" or "at-cap" or "over-cap" => new Fact
+            {
+                FactId = "intervening", OwnerId = change == "other-owner" ? "another" : Scope.OwnerId,
+                Subject = change switch
+                {
+                    "other-person" => "Irina Lang",
+                    "source-alias" => "Ivy Lang",
+                    "target-alias" => "Andrew Wells",
+                    "action" or "unrelated-target" => action.Subject,
+                    _ => role.Subject
+                },
+                Predicate = change switch
+                {
+                    "harmless" or "at-cap" or "over-cap" => "speaks to",
+                    "limit" => new string('a', 128),
+                    "overlong" => new string('a', 129),
+                    "empty-key" => "___",
+                    "action" or "target-alias" => "no longer sews",
+                    "unrelated-target" => "buys",
+                    _ => "no longer has as coach"
+                },
+                Object = change is "action" or "target-alias" or "unrelated-target" ? action.Object : role.Object,
+                CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-3),
+                ValidUntil = change == "expired" ? DateTimeOffset.UtcNow.AddMinutes(-1) : null,
+                ValidFrom = change == "future" ? DateTimeOffset.UtcNow.AddMinutes(2) : null,
+                Confidence = 1
+            },
             _ => throw new ArgumentOutOfRangeException(nameof(change))
         };
         if (change == "trust") role.Metadata.GetTrustLevel().Should().NotBe(updated.Metadata.GetTrustLevel());
-        var runner = new BeforeRelatedRead(fixture.TransactionRunner, () => store.UpsertAsync(updated));
+        var runner = new BeforeRelatedRead(fixture.TransactionRunner, async () =>
+        {
+            if (change is "at-cap" or "over-cap")
+            {
+                // Two existing claims, one per endpoint. Use distinct unbound
+                // records to isolate the last read from the binding page cap.
+                var additions = Enumerable.Range(0, change == "at-cap" ? 62 : 63)
+                    .Select(i => updated with { FactId = $"intervening-{i}", Object = $"Visitor {i}" }).ToArray();
+                (await store.UpsertBatchAsync(additions)).Should().HaveCount(additions.Length);
+            }
+            else await store.UpsertAsync(updated);
+        });
         using var listener = new ActivityListener
         {
             ShouldListenTo = s => s == AgentMemoryDiagnostics.Source,
@@ -3056,6 +3114,16 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var during = await Ask(true);
         runner.Interventions.Should().Be(1);
         var after = await Ask(false);
+        if (updated.FactId != role.FactId)
+        {
+            string[] expected = change is "withdrawn" or "overlong" or "empty-key" or "action" or "source-alias"
+                or "target-alias" or "over-cap"
+                ? ranked ? [role.FactId] : []
+                : [role.FactId, action.FactId];
+            during.Select(f => f.FactId).Should().Equal(expected);
+            after.Select(f => f.FactId).Should().Equal(expected);
+            return;
+        }
         after.Select(f => f.FactId).Should().Equal(role.FactId, action.FactId);
         after[0].SourceMessageIds.Should().Equal(updated.SourceMessageIds);
         after[0].Confidence.Should().Be(updated.Confidence);

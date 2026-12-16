@@ -2560,10 +2560,18 @@ On either action-only route through a relationship, the final binding
 query returns one copy of the relationship without its embedding alongside
 the ordered details. If the owner, triple, source IDs, confidence, trust level,
 creation time, dates or their precision differ from the person lookup, no detail
-is added. This costs no extra round trip. The separate reads do not lock
-the evidence or make the whole context a transactional snapshot. A later
-write can still change the relationship. A new withdrawal under a different
-predicate can also escape this check if the relationship itself is unchanged.
+is added. In that same query Neo4j checks claims under the same owner
+for both people, using up to 64 canonical subject keys from the name page.
+A recognized withdrawal on a current claim can veto the action even if
+the withdrawal has no binding and leaves the original role untouched.
+These spellings can only veto an addition. Shared names and unrelated
+negative claims can therefore suppress a valid answer. The reader abstains
+on more than 64 records across those keys including history, or a current
+predicate that is missing, empty after normalization or over 128 characters.
+This costs no extra round trip. The separate reads do not lock the evidence
+or make the whole context a transactional snapshot. A later write, an
+unknown spelling or an unrecognized withdrawal can still escape the check.
+The original search results are preserved.
 
 The option abstains on incomplete or conflicting evidence, including a full
 detail page, ambiguous names, recognized withdrawals and competing answers.

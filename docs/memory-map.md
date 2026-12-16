@@ -98,6 +98,9 @@ time phrase such as “now”. When search already returns just
 that role and the independent evidence still matches it, the reader can
 add the missing action without repeating the role. A change to the relationship
 evidence observed in the final binding read prevents adding the action.
+So does a recognized withdrawal filed separately under the same owner
+and a known spelling of either person. The check can also suppress a valid
+answer. A role already returned by search can still appear.
 When the reader cannot verify an answer, it skips person enrichment.
 It cannot remove unrelated search results or
 obsolete conversation history. See [eligibility and costs](architecture.md).

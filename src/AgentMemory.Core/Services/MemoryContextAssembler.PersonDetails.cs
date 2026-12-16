@@ -98,6 +98,15 @@ internal sealed partial class MemoryContextAssembler
         }
         var route = options.MaxRelatedPersonFacts > 0 && named.Count == 1 && resolved is null
             ? FindRelatedPerson(question, named[0], known, widened, resolveByBinding, options.PersonActionOnly) : null;
+        if (options.PersonActionOnly && route?.TargetId is { } holder)
+        {
+            // A retraction under any known spelling of either endpoint can
+            // veto an action. No spelling can authorize the relationship.
+            var keys = known.Where(p => p.Id == named[0] || p.Id == holder).SelectMany(p => p.Surfaces)
+                .Select(MemoryTripleCanonicalizer.CanonicalValue).Distinct(StringComparer.Ordinal).ToArray();
+            if (keys.Length > 64 || keys.Any(key => key.Length == 0)) return none;
+            route = route with { VetoSubjectKeys = keys };
+        }
         return (widened, subjects, resolved, route);
     }
 

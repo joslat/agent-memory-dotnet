@@ -1,6 +1,7 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Core.Memory;
 using AgentMemory.Neo4j.Infrastructure;
 using AgentMemory.Neo4j.Queries;
 using Neo4j.Driver;
@@ -25,7 +26,11 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
         {
             var statement = route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
                 route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
-            object parameters = route.PossibleTargets is null ? new
+            object parameters = route.ExpectedRole is not null ? new
+            {
+                ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId, targetId = route.TargetId,
+                factId = route.FactId, now = nowUtc.ToString("O"), vetoSubjectKeys = route.VetoSubjectKeys
+            } : route.PossibleTargets is null ? new
             {
                 ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId,
                 targetId = route.TargetId, factId = route.FactId, now = nowUtc.ToString("O")
@@ -39,8 +44,9 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
             cancellationToken.ThrowIfCancellationRequested();
             if (route.ExpectedRole is { } expected)
             {
-                if (rows.Count != 1 || !RelatedPersonRoute.SameEvidence(expected,
-                    MapToFact(rows[0]["role"].As<Dictionary<string, object>>(), null))) return Array.Empty<Fact>();
+                if (rows.Count != 1 || rows[0]["predicates"].As<List<string>>().Any(PersonActionEvidence.PossibleWithdrawal) ||
+                    !RelatedPersonRoute.SameEvidence(expected,
+                        MapToFact(rows[0]["role"].As<Dictionary<string, object>>(), null))) return Array.Empty<Fact>();
                 return rows[0]["details"].As<List<object>>()
                     .Select(item => MapToFact(item.As<Dictionary<string, object>>(), null)).ToArray();
             }
