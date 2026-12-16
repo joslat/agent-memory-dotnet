@@ -36,6 +36,17 @@ public sealed class RelatedPersonTests
     }
 
     [Fact]
+    public void The_introducer_cannot_change_between_the_two_name_reads()
+    {
+        var route = new MemoryContextAssembler.RelatedRequest("role", "first", "actor", "play",
+            ActionScope: new("play", ["jo patel"], ["mia ray"]) { CompleteActivities = true }) { ForNamedActor = true };
+        route.SameDirectProof(route).Should().BeTrue();
+        route.SameDirectProof(route with { SourceId = "second" }).Should().BeFalse();
+        route.SameDirectProof(route with { TargetId = "other" }).Should().BeFalse();
+        route.SameDirectProof(route with { ActionScope = new("play", ["jo patel", "jo"], ["mia ray"]) }).Should().BeFalse();
+    }
+
+    [Fact]
     public void A_ranked_activity_can_only_complete_the_same_live_group_once()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(1);

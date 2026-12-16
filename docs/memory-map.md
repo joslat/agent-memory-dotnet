@@ -160,6 +160,14 @@ can trigger verification in a conversational request even when its
 wording cannot trigger an expansion. Messages and the
 review queue are unchanged.
 
+**Prioritizing a named activity — BUILT and WIRED, opt-in.** With
+`PrioritizeVerifiedPersonAction` and ranked action verification, a current
+answer may take a slot occupied by a different activity of the same person.
+This requires a provable introduction through a personal relationship,
+current bindings, original user statements and a specific full-name request.
+Other people's facts and the messages stay in place. It cannot fill a
+missing binding or guarantee that the entire context is relevant.
+
 **Broad activity questions — BUILT and WIRED, opt-in.** For a question about
 what a relative does, `IncludeRelatedActivities` can add a complete group
 of current activities. It requires an unambiguous relationship, exact user

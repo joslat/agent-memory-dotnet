@@ -23,7 +23,16 @@ internal sealed partial class MemoryContextAssembler
 
     // Keep the requested action local. Single-action reads also check the evidence behind the role.
     internal sealed record RelatedRequest(string FactId, string SourceId, string? TargetId, string Action,
-        IReadOnlyList<string>? PossibleTargets = null, PersonActionScope? ActionScope = null);
+        IReadOnlyList<string>? PossibleTargets = null, PersonActionScope? ActionScope = null)
+    {
+        internal bool ForNamedActor { get; init; }
+
+        internal bool SameDirectProof(RelatedRequest? check) =>
+            check?.TargetId == TargetId && check?.FactId == FactId && check?.SourceId == SourceId &&
+            check?.ActionScope is { } current && ActionScope is { } original &&
+            current.SourceKeys.ToHashSet(StringComparer.Ordinal).SetEquals(original.SourceKeys) &&
+            current.HolderKeys.ToHashSet(StringComparer.Ordinal).SetEquals(original.HolderKeys);
+    }
 
     // The complete person page used to name the source also guards the target.
     // Names narrow the search. Only the stored bindings can authorize the hop.
@@ -117,10 +126,13 @@ internal sealed partial class MemoryContextAssembler
                 token.ThrowIfCancellationRequested();
                 if (page.BoundReached || page.People.Any(p => !p.Complete)) return [];
                 var people = page.People.Select(p => new PersonMentions.Person(p.EntityId, p.Surfaces)).ToArray();
-                var check = FindRelatedPerson(question, route.SourceId, people, direct, !broad, allowOf: broad);
-                bool same = broad ? check?.TargetId == route.TargetId && check?.FactId == route.FactId :
+                var check = route.ForNamedActor ? DirectProof(role, route.Action, route.TargetId!, people) :
+                    FindRelatedPerson(question, route.SourceId, people, direct, !broad, allowOf: broad);
+                bool same = route.ForNamedActor ? route.SameDirectProof(check) :
+                    broad ? check?.TargetId == route.TargetId && check?.FactId == route.FactId :
                     check?.PossibleTargets is { } latest && route.PossibleTargets!.ToHashSet(StringComparer.Ordinal).SetEquals(latest);
-                if (!same || !PersonMentions.Candidates(question, people).SequenceEqual([route.SourceId]))
+                var named = route.ForNamedActor ? route.TargetId! : route.SourceId;
+                if (!same || !PersonMentions.Candidates(question, people).SequenceEqual([named]))
                 {
                     RelatedOutcome("changed_names");
                     return [];

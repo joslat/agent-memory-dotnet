@@ -1008,6 +1008,15 @@ The same safeguard can apply to “Please remind me what Mila Ray plays.”
 In that form it only checks a result already found by search. It cannot
 retrieve a missing answer.
 
+If a question like “What does Mila Ray play?” has room for only one
+fact and search returns her other activity, also set
+`PrioritizeVerifiedPersonAction = true`. Keep `PersonActionOnly`,
+`PersonDetails` and `VerifyRankedPersonActions` enabled, use a current
+owner-only scope and positive person and related fact limits. The reader
+can replace the unrelated activity if the stored relationship introducing
+Mila and all her activities can still be verified. Leave match quality
+annotations off for this option. Other people and messages keep their slots.
+
 For “What does Jo Patel's sister do?”, use an owner-only scope with
 `ValidTime = ValidTimeMode.Current`, `PersonDetails = true`,
 `PersonActionOnly = true`, `IncludeRelatedActivities = true`,

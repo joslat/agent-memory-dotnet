@@ -4590,6 +4590,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [Theory]
     [InlineData("qualified", true)]
     [InlineData("by-role-holder", true)]
+    [InlineData("by-role-priority", true)]
     [InlineData("by-role-full-name", true)]
     [InlineData("by-role-full-name-off", false)]
     [InlineData("by-role-full-name-withdrawn", false)]
@@ -4914,6 +4915,86 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             (await Broad()).Should().BeEquivalentTo(["Pat Dale", "masks", "clocks"]);
         }
         if (mode == "qualified") (await Broad()).Should().BeEmpty();
+        if (mode == "by-role-priority")
+        {
+            await store.UpsertAsync(anchor with { Embedding = [0, 1, 0, 0] });
+            await store.UpsertAsync(current with { Embedding = [0.1f, 1, 0, 0] });
+            int cost = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateItemChars(current);
+            await using var limited = Host(conversationalPolicies: true, contextBudget: new() { MaxCharacters = cost - 1 });
+            await using var limitedRead = limited.CreateAsyncScope();
+            async Task<string[]> Ask(int limit, bool priority, bool verify = true, int page = 8,
+                string ask = "What does Pat Dale repair?", bool shortBudget = false, bool currentOnly = true,
+                CancellationToken token = default)
+            {
+                var service = (shortBudget ? limitedRead.ServiceProvider : read.ServiceProvider).GetRequiredService<IMemoryService>();
+                var result = await service.RecallAsync(new RecallRequest
+                {
+                    UserId = Scope.OwnerId, SessionId = "later", Question = ask, Query = ask, QueryEmbedding = [0, 1, 0, 0],
+                    Options = new RecallOptions
+                    {
+                        Scope = Scope, PersonDetails = true, PersonActionOnly = true, VerifyRankedPersonActions = verify,
+                        PrioritizeVerifiedPersonAction = priority, MaxPersonDetailFacts = page, IncludeDiagnostics = true,
+                        ValidTime = currentOnly ? ValidTimeMode.Current : ValidTimeMode.Ignore,
+                        MinSimilarityScore = 0.99, MaxRelatedPersonFacts = 1,
+                        MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxFacts = limit, MaxEntities = 0,
+                        MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false
+                    }
+                }, token);
+                var section = result.Context.RelevantFacts;
+                var items = section.Items.Select(f => f.Object).ToArray();
+                section.Diagnostics!.Returned.Should().Be(items.Length);
+                if (shortBudget && limit > 1) result.Context.Truncated.Should().BeTrue();
+                if (items.Contains("tea"))
+                {
+                    var other = section.RankedItems.Single(r => r.ItemId == "unrelated");
+                    other.ContextRank.Should().Be(1);
+                    other.RetrievalRank.Should().Be(2);
+                }
+                if (items is ["clocks"])
+                {
+                    var rendered = AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result);
+                    rendered.Should().Contain("clocks").And.NotContain("masks").And.NotContain("No stored item");
+                    if (limit == 1) section.RankedItems.Should().BeEmpty();
+                    else section.RankedItems.Single().ItemId.Should().Be(current.FactId);
+                }
+                return items;
+            }
+            (await Ask(1, false)).Should().Equal("masks");
+            (await Ask(4, false)).Should().Equal("masks", "clocks");
+            (await Ask(1, true, verify: false)).Should().Equal("masks");
+            (await Ask(1, true, page: 3)).Should().Equal("masks");
+            (await Ask(1, true, currentOnly: false)).Should().Equal("masks");
+            (await Ask(1, true, shortBudget: true)).Should().Equal("masks");
+            var trimmed = await Ask(4, false, shortBudget: true);
+            trimmed.Should().NotContain("clocks");
+            (await Ask(4, true, shortBudget: true)).Should().Equal(trimmed);
+            (await Ask(1, true, ask: "What does Pat Dale do?")).Should().Equal("masks");
+            (await Ask(1, true)).Should().Equal("clocks");
+            (await Ask(4, true)).Should().Equal("clocks");
+            await store.UpsertAsync(new()
+            {
+                FactId = "unrelated", OwnerId = Scope.OwnerId, Subject = "Jay Scott", Predicate = "drinks",
+                Object = "tea", Embedding = [0.05f, 1, 0, 0], CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+            });
+            (await Ask(2, true)).Should().Equal("tea", "clocks");
+            (await store.InvalidateAsync("unrelated", Scope)).Should().BeTrue();
+            Func<Task> cancelled = () => Ask(1, true, token: new CancellationToken(true));
+            await cancelled.Should().ThrowAsync<OperationCanceledException>();
+            foreach (var verb in new[] { "repairs", "no longer repairs" })
+            {
+                var rival = await store.UpsertAsync(new()
+                {
+                    FactId = Guid.NewGuid().ToString(), OwnerId = Scope.OwnerId, Subject = "Pat Dale",
+                    Predicate = verb, Object = "bikes", CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+                });
+                (await Ask(1, true)).Should().Equal("masks");
+                (await store.InvalidateAsync(rival.FactId, Scope)).Should().BeTrue();
+            }
+            (await Ask(1, true)).Should().Equal("clocks");
+            await ChangePriorEvidence("broad-changed", stored);
+            (await Ask(1, true)).Should().Equal("masks");
+            return;
+        }
         if (broadCase && !positive && mode != "broad-legacy")
         {
             await ChangePriorEvidence(mode, stored);

@@ -23,7 +23,8 @@ internal sealed partial class MemoryContextAssembler
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyDictionary<string, string> Subjects,
         QuestionResolution? Resolved, RelatedRequest? Route, IReadOnlyList<PersonMentions.Person>? Names)> ExpandPersonDetailsAsync(
         IReadOnlyList<Fact> facts, LookAheadResult lookAhead, ProspectiveDueResult due, string question, RecallOptions options,
-        bool resolveByBinding, MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining)
+        bool resolveByBinding, MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining,
+        bool optionalRead = false)
     {
         var none = (facts, (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(StringComparer.Ordinal),
             (QuestionResolution?)null, (RelatedRequest?)null, (IReadOnlyList<PersonMentions.Person>?)null);
@@ -77,6 +78,12 @@ internal sealed partial class MemoryContextAssembler
         }
         catch (OperationCanceledException) when (expiry is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested)
         {
+            return none;
+        }
+        catch (Exception error) when (optionalRead && error is not OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _logger.LogWarning(error, "Checking priority for a named activity failed. Keeping the ranked facts.");
             return none;
         }
         cancellationToken.ThrowIfCancellationRequested();

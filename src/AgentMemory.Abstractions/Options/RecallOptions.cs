@@ -383,6 +383,15 @@ public sealed record RecallOptions
     public bool VerifyRankedPersonActions { get; init; }
 
     /// <summary>
+    /// In current owner-only <see cref="PersonActionOnly"/> recall with
+    /// <see cref="VerifyRankedPersonActions"/>, prefer a requested activity over
+    /// another activity by the same person when the store can prove both and
+    /// the relationship that introduced them. Off by default. Off adds no
+    /// reads, changes no ranks and leaves the prompt unchanged.
+    /// </summary>
+    public bool PrioritizeVerifiedPersonAction { get; init; }
+
+    /// <summary>
     /// Allow a broad question about a related person's activities to add a complete verified set.
     /// Ambiguous modifiers next to a name can prevent the lookup.
     /// Matching search hits keep their rank. Only missing facts consume additional space.

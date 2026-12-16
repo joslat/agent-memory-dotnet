@@ -2641,6 +2641,26 @@ resolve pronouns or infer the actor from separate clauses.
 This only affects the facts in current context. It neither changes the
 identity decision nor removes original messages from the conversation.
 
+**Choosing between two activities by a named person.** An additional
+opt-in, `PrioritizeVerifiedPersonAction`, applies to direct, specific
+questions on the current owner-only verified path. A literal full name
+and an unrelated ranked activity by that person can trigger a check even
+when the fact slots are full. A complete detail page must contain one
+incoming personal role and a single answer. The same independent store
+read used for broad activities verifies the introduction, subject bindings,
+whole source statements and all current actions. A second name page must
+still identify both endpoints uniquely. Unbound competing claims, withdrawals,
+changed evidence or a timeout prevent substitution. The ordinary disputed
+hit check still applies.
+
+The reader keeps other people's results and the order and scores of retained
+hits. It removes only verified nonmatching actions by this actor. A missing
+answer can use their space as an unscored fact if it fits. No substitution
+occurs after truncation, with no remaining character space, or with match
+quality annotations. No message is edited. This requires the original
+relationship evidence even for a direct question. The option defaults off
+and then adds no lookups or prompt changes.
+
 **Complete activities for one relationship.** When `PersonDetails`,
 `PersonActionOnly` and `IncludeRelatedActivities` are enabled, a broad
 question like “What does Jo Patel's sister do?” can request all supported

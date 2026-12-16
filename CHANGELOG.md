@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person recall.** Enable `PrioritizeVerifiedPersonAction` alongside
+  ranked action verification to prefer a requested activity over another
+  one by the same named person. This requires current evidence for the
+  relationship that introduced them and for both activities. Defaults off.
+
 - **Connected recall.** Enable `IncludeRelatedActivities` with current
   person-action recall to return a verified relationship and a complete
   group of activities when all fit. Previously ranked facts keep their

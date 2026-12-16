@@ -261,6 +261,32 @@ public sealed class LookAheadAssemblerTests
     }
 
     [Theory]
+    [InlineData("June Bell", true, true)]
+    [InlineData("June Bell", false, false)]
+    [InlineData("The Aunt Of Jo", true, false)]
+    public async Task A_priority_only_read_is_optional_and_cannot_change_a_full_result_on_failure(
+        string surface, bool enable, bool lookup)
+    {
+        RecallOptions.Default.PrioritizeVerifiedPersonAction.Should().BeFalse();
+        var original = Mate with { Subject = surface, OwnerId = "owner", Predicate = "plays", Object = "tennis" };
+        _relevant = [original];
+        _longTerm.GetPersonNamesPageAsync(Arg.Any<int>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("Directory unavailable"));
+        var context = await Sut().AssembleContextAsync(new RecallRequest
+        {
+            UserId = "owner", SessionId = "s1", Query = $"What does {surface} carve?", QueryEmbedding = new float[8],
+            Options = new RecallOptions
+            {
+                PersonDetails = true, PersonActionOnly = true, VerifyRankedPersonActions = true,
+                PrioritizeVerifiedPersonAction = enable, MaxFacts = 1, MaxRelatedPersonFacts = 1,
+                ValidTime = ValidTimeMode.Current, Scope = MemoryScope.For("owner", false)
+            }
+        });
+        context.RelevantFacts.Items.Should().Equal(original);
+        await _longTerm.ReceivedWithAnyArgs(lookup ? 1 : 0).GetPersonNamesPageAsync(default, default, default);
+    }
+
+    [Theory]
     [InlineData("Cory Lake's coach", "Please remind me what Cory Lake's coach sews.")]
     [InlineData("the coach of Cory Lake", "Which things does the coach of Cory Lake sew?")]
     [InlineData("Cory Lake's coach", "What does Cory Lake's coach sew?")]

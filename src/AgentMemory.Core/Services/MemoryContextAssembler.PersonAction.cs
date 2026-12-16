@@ -281,13 +281,29 @@ internal sealed partial class MemoryContextAssembler
             verifyOnly = true;
         }
         if (parsed is not { } ask) return ([], []);
-        if (!canAdd && directHits.Length == 0 && RankedRoleActions(ask, ranked, null).Length == 0) return ([], []);
+        bool priority = options.PrioritizeVerifiedPersonAction && direct && !verifyOnly && space > 0 &&
+            ask.Verb is not ("do" or "does") && ask.Subject.Split(' ') is { Length: >= 2 and <= 4 } parts &&
+            parts.All(w => w.Length >= 2 && w.All(char.IsLetter)) &&
+            !(ask.Subject.StartsWith("the ", StringComparison.Ordinal) && ask.Subject.Contains(" of ", StringComparison.Ordinal)) &&
+            ranked.Any(f => string.Equals(f.Subject, ask.Subject, StringComparison.OrdinalIgnoreCase) &&
+                !PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb) && PersonQualifier.Action(f.Predicate, f.Object)) &&
+            !ResolveProjectionOptions(options.Projection).AnnotateMatchQuality;
+        bool priorityOnly = !canAdd && directHits.Length == 0 && RankedRoleActions(ask, ranked, null).Length == 0;
+        if (!priority && priorityOnly) return ([], []);
         var canonical = $"what does {ask.Subject} {ask.Verb}";
         var (details, subjects, _, route, names) = await ExpandPersonDetailsAsync([], lookAhead, due, canonical,
             options with { ResolveContestedNames = false }, false, scope, cancellationToken,
-            Remaining(options.LatencyBudget, budgetClock)).ConfigureAwait(false);
+            Remaining(options.LatencyBudget, budgetClock), optionalRead: priorityOnly).ConfigureAwait(false);
 
         if (verifyOnly && route is not null) return ([], directHits);
+        if (priority && route is null && names is not null && details.Count < options.MaxPersonDetailFacts &&
+            (directHits.Length == 0 || directHits is [var match] &&
+                string.Equals(match.Subject, ask.Subject, StringComparison.OrdinalIgnoreCase)))
+        {
+            var change = await PreferDirectAsync(ask, ranked, details, subjects, names, lookAhead, due, scope, space,
+                Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+            if (change.Removed.Length > 0) return change;
+        }
         if (directHits.Length != 0 && route is null)
         {
             var key = PersonMentions.Key(ask.Subject);
