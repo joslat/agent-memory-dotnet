@@ -28,9 +28,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         CancellationToken cancellationToken = default)
     {
         var sourceKey = PersonMentions.Key(source);
-        var holderKey = PersonMentions.Key(holder);
-        if (sourceKey is null || holderKey is null || sourceKey == holderKey) return Task.FromResult(false);
-        return CheckPersonStatementAsync(ownerId, messageId, text, sourceKey, sourceId, holderKey, cancellationToken);
+        if (sourceKey is null || string.IsNullOrWhiteSpace(holder)) return Task.FromResult(false);
+        return CheckPersonStatementAsync(ownerId, messageId, text, sourceKey, sourceId, holder, cancellationToken);
     }
 
     public Task<bool> CanDistinguishAsync(string ownerId, string messageId, string text, string name, string existingId,
@@ -42,13 +41,18 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     }
 
     private async Task<bool> CheckPersonStatementAsync(string ownerId, string messageId, string text,
-        string sourceKey, string? expectedId, string? newHolderKey, CancellationToken cancellationToken = default)
+        string sourceKey, string? expectedId, string? holder, CancellationToken cancellationToken = default)
     {
         if (!HasActiveWriteTransaction) return false;
+        var newHolderKey = holder is null ? null : PersonMentions.Key(holder);
+        if (holder is not null && (newHolderKey is null || sourceKey == newHolderKey)) return false;
         return await tx.WriteAsync(async runner =>
         {
-            var statement = await runner.RunAsync(IdentityDecisionQueries.LockRoleStatement,
-                new { messageId, ownerId, text }).ConfigureAwait(false);
+            var statement = holder is null
+                ? await runner.RunAsync(IdentityDecisionQueries.LockRoleStatement,
+                    new { messageId, ownerId, text }).ConfigureAwait(false)
+                : await runner.RunAsync(IdentityDecisionQueries.LockNewHolderStatement,
+                    new { messageId, ownerId, text, holderLower = holder.ToLowerInvariant() }).ConfigureAwait(false);
             if (await statement.ToListAsync().ConfigureAwait(false) is not [var proof] || proof["valid"] is not true)
                 return false;
             var cursor = await runner.RunAsync(PersonDetailQueries.NamesPage,

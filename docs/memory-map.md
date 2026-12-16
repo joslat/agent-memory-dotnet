@@ -70,6 +70,10 @@ Broader filing can add irrelevant details on other questions. Only a small set o
 English constructions qualifies, including a named relative followed by a
 “who” clause and coordinated statements with the same actor. The option
 cannot establish a repeat or settle an ambiguous name by itself.
+Recognized institution names, a live non-person spelling in the same
+owner's graph, or an explicit alternative inside a single reported action
+can block the inferred person. These checks do not remove the writer's
+facts or guarantee that ordinary search will omit them.
 See [eligibility and costs](architecture.md).
 
 **One supported person action — BUILT and WIRED, opt-in.** For narrow

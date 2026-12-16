@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Quoted role holders.** When `ObserveQuotedRoleHolders` is enabled,
+  skip the extra person observation for common institutional names, a
+  matching name or alias on a live non-person under the same owner, and
+  recognized alternatives or conditions in a single action. Existing
+  facts remain available.
+
 - **Writer corrections.** Set `Extraction.RequireSameSubjectForWriterReplacements`
   to require fresh identity evidence for both facts before the writer can
   replace one with another. The option defaults to off.

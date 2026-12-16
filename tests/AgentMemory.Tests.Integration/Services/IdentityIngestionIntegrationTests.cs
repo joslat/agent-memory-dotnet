@@ -2752,6 +2752,10 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("concurrent", false)]
     [InlineData("other", true)]
     [InlineData("alias", false)]
+    [InlineData("institution", false)]
+    [InlineData("institution-alias", false)]
+    [InlineData("institution-foreign", true)]
+    [InlineData("institution-unrelated", true)]
     [InlineData("edited", false)]
     [InlineData("invalidated", false)]
     [InlineData("assistant", false)]
@@ -2792,6 +2796,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 Role = "user", Content = later, TimestampUtc = DateTimeOffset.UnixEpoch.AddMinutes(2) };
             var extraction = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
             if (setup == "concurrent") await Prior();
+            if (setup.StartsWith("institution", StringComparison.Ordinal))
+                await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+                {
+                    EntityId = "business", Type = "ORGANIZATION", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch,
+                    OwnerId = setup == "institution-foreign" ? "another-owner" : "pablito",
+                    Name = setup is "institution-alias" or "institution-unrelated" ? "Elsewhere" : "Hugo Lee",
+                    Aliases = setup == "institution-alias" ? ["HUGO LEE"] : []
+                });
             if (setup is "edited" or "invalidated" or "assistant")
                 await fixture.TransactionRunner.WriteAsync(async runner =>
                 {

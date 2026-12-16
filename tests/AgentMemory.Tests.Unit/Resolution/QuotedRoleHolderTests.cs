@@ -16,6 +16,41 @@ public sealed class QuotedRoleHolderTests
         new() { Subject = "Zora Reyes", Predicate = "studies", Object = "art", SourceQuoteStart = 0, SourceQuoteEnd = text.Length }
     ];
 
+    [Theory]
+    [InlineData("doctor", "Northside Medical Group", "accepts", "new patients")]
+    [InlineData("dentist", "Cedar Hill Clinic", "offers", "implants")]
+    [InlineData("teacher", "Riverside Academy", "teaches", "drawing")]
+    [InlineData("tutor", "Zora Reyes", "studies", "art or teaches math")]
+    [InlineData("tutor", "Zora Reyes", "studies", "art unless she travels")]
+    [InlineData("tutor", "Zora Reyes", "studies", "either art or history")]
+    [InlineData("tutor", "Zora Reyes", "studies", "art but never history")]
+    public void Neither_an_institution_nor_an_alternative_can_prove_a_person_and_activity(
+        string role, string holder, string action, string value)
+    {
+        var text = $"Elio Page's {role}, {holder}, {action} {value}.";
+        var pair = Facts(text);
+        var relation = pair[0] with { Predicate = role, Object = holder };
+        var detail = pair[1] with { Subject = holder, Predicate = action, Object = value };
+        QuotedRoleHolder.Find(text, [relation, detail], [Person("Elio Page")], 0.6).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("doctor", "Marta Green", "accepts", "new patients")]
+    [InlineData("teacher", "Luca Reed", "teaches", "music at home")]
+    [InlineData("tutor", "Zoey Hill", "makes", "orange marmalade")]
+    public void A_current_unqualified_action_still_supplies_the_named_holder(
+        string role, string holder, string action, string value)
+    {
+        var text = $"Elio Page's {role}, {holder}, {action} {value}.";
+        var pair = Facts(text);
+        var observed = QuotedRoleHolder.Find(text, [
+            pair[0] with { Predicate = role, Object = holder },
+            pair[1] with { Subject = holder, Predicate = action, Object = value }
+        ], [Person("Elio Page")], 0.6);
+        observed.Should().NotBeNull();
+        observed!.Name.Should().Be(holder);
+    }
+
     [Fact]
     public void Capture_is_opt_in()
     {

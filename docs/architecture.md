@@ -2784,6 +2784,18 @@ duplicate predicates and unaccounted text. An omitted or changed fact during
 preparation prevents the optional observation. This is a conservative English
 pattern, with no general syntactic or semantic disambiguation.
 
+The role supplies the missing person's type, so the recognizer also checks
+for common English institutional endings such as “Clinic”, “Group” or
+“Academy”. For a single action it rejects explicit alternatives, negations
+and conditions embedded in the reported object. These checks can miss
+unfamiliar wording or decline a legitimate name. Inside the same write
+transaction the message check also looks for an exact, case-insensitive
+match to the holder on a live non-person entity of the same owner. This
+includes the entity's name, canonical name, aliases and identity surfaces.
+It can scan the owner's other entities without an additional round trip.
+Conflicting evidence prevents the optional observation. The original
+writer facts still follow normal persistence rules.
+
 The additional plan has no reference or adjudication budget. Candidate lookup
 can use the configured embedding service. Only a new decision from a complete
 exact lookup proceeds. The proposal stays outside ordinary entity preparation

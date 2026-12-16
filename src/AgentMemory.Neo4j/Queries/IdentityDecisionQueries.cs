@@ -54,12 +54,26 @@ internal static class IdentityDecisionQueries
 
     // The owner lock is held. Lock the source before comparing its current
     // author, text and liveness, just as for contextual identity evidence.
-    internal const string LockRoleStatement = """
+    private const string RoleStatement = """
         MATCH (m:Message {id: $messageId})<-[:HAS_MESSAGE]-(c:Conversation {user_id: $ownerId})
         WHERE c.id=m.conversation_id
         SET c.user_id=c.user_id, m.content=m.content
         RETURN c.user_id=$ownerId AND m.conversation_id=c.id AND m.role='user'
-          AND m.content=$text AND m.invalidated_at IS NULL AS valid
+          AND m.content=$text AND m.invalidated_at IS NULL
+        """;
+
+    internal const string LockRoleStatement = RoleStatement + " AS valid";
+
+    // The person page cannot see a same-owner business or place. Check its
+    // live spellings in the transaction before creating a missing person.
+    internal const string LockNewHolderStatement = RoleStatement + "\n" + """
+          AND NOT EXISTS {
+            MATCH (e:Entity {owner_id:$ownerId})
+            WHERE e.invalidated_at IS NULL AND e.merged_into IS NULL
+              AND toUpper(coalesce(e.type,'')) <> 'PERSON'
+              AND any(s IN [e.name,e.canonical_name] + coalesce(e.aliases,[]) + coalesce(e.identity_surfaces,[])
+                      WHERE toLower(s) = $holderLower)
+          } AS valid
         """;
 
     internal const string ReadReplay = """

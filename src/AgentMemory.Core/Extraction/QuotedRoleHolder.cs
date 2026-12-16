@@ -39,7 +39,8 @@ internal static class QuotedRoleHolder
         var actions = facts.Where(f => f.Subject != source.Name).ToArray();
         var name = role.Object;
         if (!IdentityRelationCue.IsPersonalRole(role.Predicate) ||
-            !FullName(name) || actions.Any(d => d.Subject != name) || !OccursOnce(text, name) || !OccursOnce(text, source.Name) ||
+            !FullName(name) || InstitutionName(name) || actions.Any(d => d.Subject != name) ||
+            !OccursOnce(text, name) || !OccursOnce(text, source.Name) ||
             source.Aliases.Append(source.Name).Any(s => PersonMentions.Key(s) == PersonMentions.Key(name))) return null;
 
         // All operations must account for the entire assertion. In particular,
@@ -79,6 +80,15 @@ internal static class QuotedRoleHolder
         }
     }
 
+    // Title case alone also accepts clinics, schools and other providers.
+    // A role is insufficient evidence to turn an institution into a person.
+    private static bool InstitutionName(string name) =>
+        name.Split(' ')[^1].ToLowerInvariant() is
+            "academy" or "school" or "university" or "college" or "institute" or "foundation" or
+            "clinic" or "hospital" or "practice" or "centre" or "center" or "association" or
+            "agency" or "group" or "partners" or "associates" or "services" or "company" or
+            "corporation" or "corp" or "inc" or "llc" or "ltd";
+
     // Work back from the end of the assertion, so writer order is irrelevant.
     // Require each literal predicate and object exactly once and an explicit
     // conjunction before the final action. Never skip words between actions.
@@ -94,6 +104,10 @@ internal static class QuotedRoleHolder
                 string.IsNullOrWhiteSpace(detail.Object) ||
                 !detail.Object.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-')) return null;
             if (actions.Length > 1 && !SimpleObject(detail.Object)) return null;
+            // A single operation may contain the rest of a conditional or
+            // an alternative in its object. It cannot prove a definite action.
+            if (actions.Length == 1 && detail.Object.Split(' ').Any(word => word.ToLowerInvariant() is
+                "if" or "unless" or "either" or "or" or "nor" or "neither" or "but" or "not" or "never")) return null;
             pending.Add($" {verb} {detail.Object}");
         }
         while (pending.Count > 0)
