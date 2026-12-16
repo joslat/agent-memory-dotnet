@@ -67,12 +67,27 @@ internal sealed partial class MemoryContextAssembler
             part.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-');
         if (claim.Metadata.ContainsKey("subject_surface") || claim.Metadata.ContainsKey("object_surface") ||
             !Plain(claim.Subject) || !Plain(claim.Predicate) || !Plain(claim.Object) ||
-            text.IndexOfAny(['"', '“', '”', '‘', '’', '\'', '`']) >= 0 || InstructionLikeContentDetector.IsMatch(text))
+            InstructionLikeContentDetector.IsMatch(text))
             return null;
         var sentence = $"{claim.Subject} {claim.Predicate} {claim.Object}";
         var start = text.IndexOf(sentence, StringComparison.Ordinal);
         if (start < 0 || start != text.LastIndexOf(sentence, StringComparison.OrdinalIgnoreCase) ||
             start != text.IndexOf(sentence, StringComparison.OrdinalIgnoreCase)) return null;
+        var end = start + sentence.Length;
+        if (end == text.Length || text[end] is not ('.' or '!')) return null;
+        var stop = end + 1;
+        if (stop < text.Length && !char.IsWhiteSpace(text[stop])) return null;
+        if (!MatchesSourceOffsets(claim.Metadata, start, end)) return null;
+
+        if (claim.Retained is { } kept)
+        {
+            if (kept.Metadata.ContainsKey("subject_surface") || kept.Metadata.ContainsKey("object_surface") ||
+                !Plain(kept.Subject) || !Plain(kept.Predicate) || !Plain(kept.Object) ||
+                !HasSeparateSentence(text, start, stop, kept)) return null;
+            return text[..start] + "[…]" + text[stop..];
+        }
+
+        if (text.IndexOfAny(['"', '“', '”', '‘', '’', '\'', '`']) >= 0) return null;
         var prefix = text.AsSpan(0, start).TrimEnd();
         if (!prefix.IsEmpty && (prefix.Length == start || prefix[^1] is not ('.' or '!' or '?'))) return null;
         if (!prefix.IsEmpty && prefix[^1] == '.')
@@ -81,16 +96,50 @@ internal sealed partial class MemoryContextAssembler
             var word = prefix[(prefix.LastIndexOf(' ') + 1)..^1];
             if (word.Length <= 3 || word.Contains('.') || char.IsUpper(word[0])) return null;
         }
-        var end = start + sentence.Length;
-        if (end == text.Length || text[end] is not ('.' or '!')) return null;
-        var stop = end + 1;
-        if (stop < text.Length && !char.IsWhiteSpace(text[stop])) return null;
         // Keep the antecedent when the remaining words may need it.
-        foreach (var word in text[stop..].Split([' ', '\t', '\r', '\n', ',', '.', '!', '?', ':', ';'], StringSplitOptions.RemoveEmptyEntries))
-            if (word.ToLowerInvariant() is "he" or "him" or "his" or "she" or "her" or "hers" or "it" or "its" or
-                "they" or "their" or "theirs" or "them" or "those" or "this" or "these" or "that" or "there")
-                return null;
+        if (RefersBack(text[stop..])) return null;
+        return text[..start] + "[…]" + text[stop..];
+    }
 
+    // Both sentences must account for the entire message in its original spelling.
+    // The only permitted apostrophe is the possessive in a retained relationship.
+    private static bool HasSeparateSentence(string text, int start, int stop, RetainedStatement kept)
+    {
+        var before = text.AsSpan(0, start).Trim();
+        var after = text.AsSpan(stop).Trim();
+        if (before.IsEmpty == after.IsEmpty || start > 0 && !char.IsWhiteSpace(text[start - 1])) return false;
+        var other = before.IsEmpty ? after : before;
+        if (other[^1] is not ('.' or '!')) return false;
+        // A stored triple can stop at an initial or title in the middle of
+        // someone's name. Check the first boundary in either order.
+        var first = before.IsEmpty ? text.AsSpan(start, stop - start) : before;
+        if (first[^1] == '.')
+        {
+            var last = first[(first.LastIndexOf(' ') + 1)..^1];
+            if (last.Length <= 1 || last.ToString().ToLowerInvariant() is
+                "dr" or "prof" or "mr" or "mrs" or "ms" or "mx" or "sr" or "jr" or "st" or
+                "rev" or "hon" or "capt" or "sgt" or "gen" or "lt" or "col") return false;
+        }
+        var body = other[..^1].ToString();
+        if (body != $"{kept.Subject} {kept.Predicate} {kept.Object}" &&
+            body != $"{kept.Subject}'s {kept.Predicate} is {kept.Object}" &&
+            body != $"{kept.Subject}’s {kept.Predicate} is {kept.Object}") return false;
+        if (RefersBack(body) || body.StartsWith("as a result ", StringComparison.OrdinalIgnoreCase) ||
+            body.Split(' ').Any(word => word.ToLowerInvariant() is "also" or "too" or "likewise" or "both" or
+                "same" or "former" or "latter" or "above" or "so" or "therefore" or "consequently")) return false;
+        var offset = text.IndexOf(body, StringComparison.Ordinal);
+        return offset == text.IndexOf(body, StringComparison.OrdinalIgnoreCase) &&
+            offset == text.LastIndexOf(body, StringComparison.OrdinalIgnoreCase) &&
+            MatchesSourceOffsets(kept.Metadata, offset, offset + body.Length);
+    }
+
+    private static bool RefersBack(string text) =>
+        text.Split([' ', '\t', '\r', '\n', ',', '.', '!', '?', ':', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Any(word => word.ToLowerInvariant() is "he" or "him" or "his" or "she" or "her" or "hers" or "it" or "its" or
+                "they" or "their" or "theirs" or "them" or "those" or "this" or "these" or "that" or "there");
+
+    private static bool MatchesSourceOffsets(IReadOnlyDictionary<string, object> metadata, int start, int end)
+    {
         // A writer may have grounded the fact in a different part of this turn.
         static int? Offset(object? value) => value switch
         {
@@ -98,9 +147,8 @@ internal sealed partial class MemoryContextAssembler
             JsonElement { ValueKind: JsonValueKind.Number } j when j.TryGetInt32(out var n) => n,
             _ => null
         };
-        var hasStart = claim.Metadata.TryGetValue(SourceQuoteMetadata.StartKey, out var from);
-        var hasEnd = claim.Metadata.TryGetValue(SourceQuoteMetadata.EndKey, out var to);
-        if ((hasStart || hasEnd) && (Offset(from) != start || (Offset(to) != end && Offset(to) != stop))) return null;
-        return text[..start] + "[…]" + text[stop..];
+        var hasStart = metadata.TryGetValue(SourceQuoteMetadata.StartKey, out var from);
+        var hasEnd = metadata.TryGetValue(SourceQuoteMetadata.EndKey, out var to);
+        return !hasStart && !hasEnd || Offset(from) == start && (Offset(to) == end || Offset(to) == end + 1);
     }
 }

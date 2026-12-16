@@ -32,8 +32,20 @@ internal static class MessageQueries
                 AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() }))
           AND size(f.subject) <= 128 AND size(f.predicate) <= 128
           AND size(f.object) <= 256 AND size(coalesce(f.metadata,'')) <= 4096
-          AND none(other IN claims WHERE other <> f AND other.invalidated_at IS NULL)
-        RETURN m.id AS id, f.subject AS subject, f.predicate AS predicate, f.object AS object, f.metadata AS metadata
+        // A second claim may survive in the excerpt only if the page accounts
+        // for exactly two facts and the original message still supports both.
+        WITH m, f, size(claims) AS total,
+             [other IN claims WHERE other <> f AND other.invalidated_at IS NULL] AS live
+        WITH m, f, total, size(live) AS n, head(live) AS kept
+        WHERE n = 0 OR (total = 2 AND n = 1 AND kept.derivation_key IS NULL
+          AND kept.source_message_ids = [m.id] AND kept.created_at <= datetime($now)
+          AND coalesce(kept.valid_from, kept.occurred_on, kept.created_at) <= datetime($now)
+          AND (kept.valid_until IS NULL OR kept.valid_until > datetime($now))
+          AND NOT EXISTS { (kept)-[:SUPERSEDED_BY]->() }
+          AND size(kept.subject) <= 128 AND size(kept.predicate) <= 128
+          AND size(kept.object) <= 256 AND size(coalesce(kept.metadata,'')) <= 4096)
+        RETURN m.id AS id, f.subject AS subject, f.predicate AS predicate, f.object AS object, f.metadata AS metadata,
+               kept {.subject, .predicate, .object, .metadata} AS retained
         LIMIT 33
         """;
 

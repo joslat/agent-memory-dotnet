@@ -29,8 +29,14 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                 new { turns, ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
             var records = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return records.Select(r => new WithdrawnStatement(r["id"].As<string>(), r["subject"].As<string>(),
-                r["predicate"].As<string>(), r["object"].As<string>(), DeserializeMetadata(r["metadata"].As<string?>()))).ToArray();
+            return records.Select(r =>
+            {
+                var kept = r["retained"]?.As<Dictionary<string, object>>();
+                return new WithdrawnStatement(r["id"].As<string>(), r["subject"].As<string>(),
+                    r["predicate"].As<string>(), r["object"].As<string>(), DeserializeMetadata(r["metadata"].As<string?>()),
+                    kept is null ? null : new RetainedStatement(kept["subject"].As<string>(), kept["predicate"].As<string>(),
+                        kept["object"].As<string>(), DeserializeMetadata(kept["metadata"]?.As<string>())));
+            }).ToArray();
         }
         return timeout is { } time
             ? await _tx.ReadAsync(ReadAsync, time, cancellationToken).ConfigureAwait(false)

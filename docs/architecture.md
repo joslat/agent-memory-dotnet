@@ -2646,12 +2646,21 @@ intact, and the copy loses the embedding of the original text.
 The optional Neo4j read checks conversation ownership, session, unchanged
 user text, one source ID and the matching `EXTRACTED_FROM` edge. Accept an
 explicit correction or an invalidated, unexpired fact with no closure
-reason and no successor. A change or decay is insufficient. A second live
-fact linked to the turn, competing withdrawals, normalized names or
-conflicting quote offsets prevent the edit. The reader matches a unique
-literal subject, predicate and object as one terminated sentence. It
-preserves ambiguous boundaries and common follow-up references. This
-English wording check cannot establish general semantic independence.
+reason and no successor. A change or decay is insufficient. Competing
+withdrawals, normalized names or conflicting quote offsets prevent the
+edit. The reader matches a unique literal subject, predicate and object
+as one terminated sentence.
+
+If another live fact comes from the same message, the read must establish
+exactly two linked facts for the owner. The other fact must be current,
+directly sourced only from this turn and separately grounded. Its sentence
+and the withdrawn sentence must cover the whole message in either order.
+The retained sentence can be a literal triple or an English possessive
+relationship such as “Kelly's mentor is Jo Webb.” The query returns the
+other triple and its bounded metadata in the same read. Offset checks use
+the original text. The reader preserves ambiguous boundaries and common
+follow-up references. These rules cannot establish general semantic
+independence.
 
 The read handles at most 32 distinct messages, 4,096 characters per
 eligible message and 32 linked owner facts per message. It uses the

@@ -25,7 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Current conversation excerpts.** `RecallOptions.OmitWithdrawnStatements`
   can replace a withdrawn user statement with `[…]` in current, owner-only
-  Neo4j recall. It defaults to off and keeps the original transcript intact.
+  Neo4j recall. It can preserve a second current fact from the same turn
+  when the two sentences are independently supported. It defaults to off
+  and keeps the original transcript intact.
 
 - **Quoted actions.** The opt-in role observer can file up to four
   coordinated actions under a single newly named person when the writer

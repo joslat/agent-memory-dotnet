@@ -1040,8 +1040,10 @@ var current = options with
 ```
 
 Neo4j checks the original user message against the withdrawn fact and
-marks an exact sentence with `[…]` in recent and relevant results. Keep
-source quotes and the namesake line judge off for this request. If the
+marks an exact sentence with `[…]` in recent and relevant results. A
+second fact can stay visible when each fact has a separate, verifiable
+sentence in the same two-sentence message. Keep source quotes and the
+namesake line judge off for this request. If the
 reader cannot verify the sentence, it returns the original. Use the
 ordinary history APIs for the complete transcript. An application can
 still send its own copy of the conversation independently of recall.

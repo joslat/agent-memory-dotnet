@@ -96,6 +96,103 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
     }
 
     [Theory]
+    [InlineData("literal", true)]
+    [InlineData("role", true)]
+    [InlineData("role-after", true)]
+    [InlineData("offsets", true)]
+    [InlineData("repeated", false)]
+    [InlineData("quote", false)]
+    [InlineData("dependent", false)]
+    [InlineData("stale-source", false)]
+    [InlineData("two-sources", false)]
+    [InlineData("wrong-offset", false)]
+    [InlineData("normalized", false)]
+    [InlineData("three-claims", false)]
+    [InlineData("overlap", false)]
+    [InlineData("historical", false)]
+    public async Task Only_a_distinct_supported_sentence_can_survive_a_neighbouring_withdrawal(string mode, bool elide)
+    {
+        await using var host = Host();
+        await using var unit = host.CreateAsyncScope();
+        var services = unit.ServiceProvider;
+        services.GetRequiredService<IWritableMemoryOwnerContext>().UserId = "local";
+        var scope = MemoryScope.For("local", false);
+        var messages = services.GetRequiredService<IMessageRepository>();
+        var facts = services.GetRequiredService<IFactRepository>();
+        var reader = services.GetRequiredService<IMemoryService>();
+        var created = DateTimeOffset.UtcNow.AddMinutes(-20);
+        const string withdrawn = "Indra Shaw repairs radios.";
+        var (subject, predicate, obj, kept) = mode switch
+        {
+            "literal" => ("Noah Wells", "collects", "maps", "Noah Wells collects maps."),
+            "dependent" => ("Noah Wells", "collects", "them", "Noah Wells collects them."),
+            "overlap" => ("Indra", "Shaw repairs", "radios", "The next train leaves early."),
+            "role-after" => ("Cara Hill", "mentor", "Indra Shaw", "Cara Hill’s mentor is Indra Shaw."),
+            "quote" => ("Cara Hill", "mentor", "Indra Shaw", "\"Cara Hill's mentor is Indra Shaw.\""),
+            _ => ("Cara Hill", "mentor", "Indra Shaw", "Cara Hill's mentor is Indra Shaw.")
+        };
+        bool last = mode is "role-after" or "dependent";
+        var text = last ? withdrawn + "  " + kept : kept + "\n" + withdrawn;
+        if (mode == "repeated") text += " " + kept;
+        var source = await messages.AddAsync(new Message
+        {
+            MessageId = "first", SessionId = "visit", ConversationId = "talk", Content = text,
+            Role = "user", TimestampUtc = created, Embedding = [1, 0, 0, 0]
+        });
+        var prior = await facts.UpsertAsync(new Fact
+        {
+            FactId = "old", OwnerId = "local", Subject = "Indra Shaw", Predicate = "repairs", Object = "radios",
+            Confidence = 1, CreatedAtUtc = created, SourceMessageIds = [source.MessageId], Embedding = [1, 0, 0, 0]
+        });
+        var retained = await facts.UpsertAsync(prior with
+        {
+            FactId = "live", Subject = subject, Predicate = predicate, Object = obj,
+            ValidUntil = mode == "historical" ? created.AddMinutes(2) : null,
+            Metadata = mode switch
+            {
+                "normalized" => new Dictionary<string, object> { ["object_surface"] = "Indra" },
+                "wrong-offset" or "offsets" => new Dictionary<string, object>
+                {
+                    ["source_quote_start"] = mode == "offsets" ? 0 : kept.Length + 1,
+                    ["source_quote_end"] = kept.Length
+                },
+                _ => new Dictionary<string, object>()
+            }
+        });
+        if (mode == "three-claims")
+            await facts.UpsertAsync(prior with { FactId = "another", Subject = "Noah Wells" });
+        if (mode is "stale-source" or "two-sources")
+            await facts.UpsertAsync(retained with { SourceMessageIds = mode == "two-sources" ? ["first", "later"] : ["later"] });
+        (await facts.InvalidateAsync(prior.FactId, scope)).Should().BeTrue();
+        var request = new RecallRequest
+        {
+            UserId = "local", SessionId = "visit", Query = "What does Indra Shaw repair?", QueryEmbedding = [1, 0, 0, 0],
+            Options = new RecallOptions
+            {
+                Scope = scope, MaxRecentMessages = 3, MaxRelevantMessages = 3, MaxFacts = 2,
+                MaxEntities = 0, MaxPreferences = 0, MaxTraces = 0, ValidTime = ValidTimeMode.Current
+            }
+        };
+        var baseline = await reader.RecallAsync(request);
+        var enabled = request with { Options = request.Options with { OmitWithdrawnStatements = true } };
+        var result = await reader.RecallAsync(enabled);
+        result.Context.RelevantFacts.Items.Select(f => f.FactId).Should().Equal(baseline.Context.RelevantFacts.Items.Select(f => f.FactId));
+        foreach (var section in new[] { baseline.Context.RecentMessages, baseline.Context.RelevantMessages })
+            section.Items.Single().Content.Should().Be(text);
+        var expected = elide ? text.Replace(withdrawn, "[…]", StringComparison.Ordinal) : text;
+        foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })
+            section.Items.Single().Content.Should().Be(expected);
+        if (elide)
+        {
+            result.Context.RelevantFacts.Items.Single().FactId.Should().Be(retained.FactId);
+            MemoryContextFormatter.FormatRecallResult(result).Should().Contain(kept).And.NotContain("radios");
+        }
+        (await messages.GetByIdAsync(source.MessageId))!.Content.Should().Be(text);
+        var historic = await reader.RecallAsOfAsync(enabled, created.AddMinutes(1));
+        historic.Context.RecentMessages.Items.Single().Content.Should().Be(text);
+    }
+
+    [Theory]
     [InlineData("invalidated", true)]
     [InlineData("corrected", true)]
     [InlineData("live", false)]

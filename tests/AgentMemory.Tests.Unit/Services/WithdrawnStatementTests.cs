@@ -14,6 +14,38 @@ public sealed class WithdrawnStatementTests
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 
     [Theory]
+    [InlineData("Dr", true)]
+    [InlineData("Dr", false)]
+    [InlineData("Prof", true)]
+    [InlineData("Prof", false)]
+    [InlineData("A", true)]
+    [InlineData("A", false)]
+    public void A_title_or_initial_can_belong_to_the_next_name(string fragment, bool keepFirst)
+    {
+        var claim = Claim with
+        {
+            Object = keepFirst ? "maps" : fragment,
+            Retained = new RetainedStatement("Drew Frost", "teacher", keepFirst ? fragment : "Hana Day", Claim.Metadata)
+        };
+        var text = keepFirst ? $"Drew Frost's teacher is {fragment}. Arlo Dean collects maps."
+            : $"Arlo Dean collects {fragment}. Drew Frost's teacher is Hana Day.";
+        MemoryContextAssembler.StatementExcerpt(text, claim).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Therefore Erin", "visits", "home")]
+    [InlineData("As a result Erin", "visits", "home")]
+    [InlineData("Erin", "keeps", "both")]
+    [InlineData("Erin", "uses", "the same route")]
+    [InlineData("Erin", "keeps", "them")]
+    public void Keep_the_original_when_the_second_claim_refers_to_the_first(string subject, string predicate, string obj)
+    {
+        var claim = Claim with { Retained = new RetainedStatement(subject, predicate, obj, Claim.Metadata) };
+        var text = $"Arlo Dean collects maps. {subject} {predicate} {obj}.";
+        MemoryContextAssembler.StatementExcerpt(text, claim).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("I doubt Dr. Arlo Dean collects maps.")]
     [InlineData("Arlo Dean collects maps. He frames them.")]
     [InlineData("Arlo Dean collects maps. Lia studies them.")]
