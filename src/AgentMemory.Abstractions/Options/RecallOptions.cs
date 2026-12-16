@@ -374,6 +374,9 @@ public sealed record RecallOptions
     /// independently supported, unique current match. A nearby verb can trigger
     /// verification of a search hit for a named person or a ranked role even
     /// when the question cannot add an answer.
+    /// A complete present-tense request about a role can also retrieve a
+    /// proven pair. Without a recognized action, a ranked relationship can
+    /// trigger a bounded name check for ambiguous activities by its holder.
     /// For current, owner-only
     /// person recall with a positive related budget. Unverified activities are left
     /// out of the fact section. Messages are unchanged. Off by default with no

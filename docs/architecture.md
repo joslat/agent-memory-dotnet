@@ -2558,6 +2558,23 @@ a missing answer, apply priority or infer extra constraints from the
 rest of the question. It handles a possessive or “the role of name”
 and a single intervening adverb. Other wording can escape this check.
 
+On the current owner-only verification path a complete request such as
+“Could you remind me what Jo Patel's mentor teaches?” can instead use
+the normal role and action proof. A generic object such as “which things”
+can introduce the question. A specific item or a longer claim cannot
+authorize that lookup. Without a recognized activity, an explicit ranked
+role matching the full source name can trigger one bounded name check for
+the holder's ranked actions. The reader withholds ambiguous actions when
+two people share the holder's name, the directory is incomplete, the
+lookup fails or its deadline expires. Caller cancellation still propagates.
+An independent mention of the holder's name prevents this fallback.
+If another part of the question names one of the returned activities,
+only matching activities enter this check. A verb far from the role can
+narrow what to verify but cannot identify the actor or add an answer.
+The relationship and other people's hits keep their positions relative to
+one another. It can miss aliases, names absent from the directory or a
+relationship omitted by ranking. This check never adds facts.
+
 The reader counts ordinary facts and action additions together against
 `MaxFacts`. A direct action needs one remaining slot. A relationship
 and action need two, or one if exactly one ranked hit already supplies

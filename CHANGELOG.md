@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Person recall.** Ranked action verification also checks an existing
   relationship and activity inside a longer request when the named role
   and matching action are together in the question.
+  A complete request about a named relationship can retrieve a verified
+  pair. A ranked role can trigger a check for people sharing the holder's
+  name even if the verb appears elsewhere.
 
 - **Person recall.** Enable `VerifyRankedPersonActions` with related
   `PersonActionOnly` recall to check an activity against its role even

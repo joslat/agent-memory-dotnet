@@ -157,6 +157,10 @@ If a second activity by the same person ranks alongside the answer, a
 successful check of the complete group keeps both activities in place.
 A named role with an adjacent activity inside a longer request can
 trigger verification of ranked results without allowing expansion.
+When the question names a ranked role without an adjacent verb, a
+shared holder name can still cause ambiguous activities to be withheld.
+With verification enabled a complete request for a specific activity
+can also use the verified relationship and answer together.
 For a direct question giving a full name and specific activity, the
 reader can also withhold a matching ranked claim when its assignment
 is unresolved. This includes a single ranked hit. An adjacent activity

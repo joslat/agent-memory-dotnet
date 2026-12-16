@@ -1002,6 +1002,10 @@ the person in the question can identify the source. It leaves messages alone.
 A request such as “I forgot what Jo Patel's mentor teaches” can trigger
 verification when the role and answer already appear in search. It cannot
 use that wording to retrieve a missing activity.
+With current, owner-only verification, “Could you remind me what Jo
+Patel's mentor teaches?” can retrieve a missing pair after checking it.
+If several people share the mentor's name, even a question without a
+clear verb may cause the reader to withhold their activities.
 If another activity by the same person also ranks, the reader can check
 the whole group and keep every verified hit in its original position.
 With a positive person detail allowance, the same option checks a direct

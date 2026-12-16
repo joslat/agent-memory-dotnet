@@ -4981,6 +4981,10 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             (await Ask(4, false, ask: "Could you remind me what Bea Wells's cousin repairs?"))
                 .Should().Equal("Pat Dale", "masks", "clocks");
             const string indirect = "I forgot what Bea Wells's cousin repairs for fun.";
+            const string politeRequest = "Could you remind me what Bea Wells's cousin repairs?";
+            (await Ask(2, true, ask: politeRequest)).Should().Equal("Pat Dale", "clocks");
+            (await Ask(4, true, ask: politeRequest)).Should().Equal("Pat Dale", "clocks");
+            (await Ask(2, true, verify: false, ask: politeRequest)).Should().Equal("Pat Dale", "masks");
             (await Ask(4, true, ask: indirect)).Should().Equal("Pat Dale", "masks", "clocks");
             (await Ask(2, true, ask: indirect)).Should().Equal("Pat Dale", "masks");
             (await Ask(4, false)).Should().Equal("Pat Dale", "masks", "clocks");
@@ -5009,6 +5013,15 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             await ChangePriorEvidence("broad-binding", stored);
             (await Ask(4, false)).Should().Equal("Pat Dale", "masks");
             (await Ask(4, true)).Should().Equal("Pat Dale", "masks");
+            const string openRequest = "Any news about Bea Wells's cousin?";
+            (await Ask(2, false, ask: openRequest)).Should().Equal("Pat Dale", "masks");
+            await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+            {
+                EntityId = "later-holder", Name = "Pát Dale", Type = "PERSON",
+                OwnerId = Scope.OwnerId, CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+            });
+            (await Ask(2, false, ask: openRequest)).Should().Equal("Pat Dale");
+            (await Ask(2, true, verify: false, ask: openRequest)).Should().Equal("Pat Dale", "masks");
             return;
         }
         if (mode == "by-role-priority")
