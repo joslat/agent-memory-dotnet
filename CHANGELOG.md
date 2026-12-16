@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Chat corrections.** With withdrawal filtering enabled, a corrected
+  activity can leave a namesake’s entire qualifying description visible
+  while the identity decision remains open.
+
 - **Strict chat recall.** In `StrictMultiTenant`, recent and relevant messages require a
   matching conversation owner and session. Unattributed or disputed messages are omitted.
   Custom message stores and short-term services need `IOwnedMessageReader` to supply

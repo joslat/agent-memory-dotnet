@@ -10,6 +10,32 @@ public sealed class WithdrawnStatementTests
     private static readonly WithdrawnStatement Claim =
         new("one", "Arlo Dean", "collects", "maps", new Dictionary<string, object>());
 
+    [Theory]
+    [InlineData("Another Arlo Dean (Bea Wells's coach) collects maps.", "Another Arlo Dean (Bea Wells's coach) […]")]
+    [InlineData("A different Arlo Dean, the coach of Bea Wells, collects maps.", "A different Arlo Dean, the coach of Bea Wells, […]")]
+    [InlineData("A second Arlo Dean — Bea Wells’s coach — collects maps.", "A second Arlo Dean — Bea Wells’s coach — […]")]
+    [InlineData("The other Arlo Dean (who is Bea Wells's coach) collects maps.", "The other Arlo Dean (who is Bea Wells's coach) […]")]
+    [InlineData("Another Arlo Dean (Bea Wells's coach) never collects maps.", null)]
+    [InlineData("Not another Arlo Dean (Bea Wells's coach) collects maps.", null)]
+    [InlineData("Another Arlo Dean (Bea Wells's coach) collects maps. They are rare.", null)]
+    [InlineData("Another Arlo Dean (Bea Wells's former coach) collects maps.", null)]
+    [InlineData("Another Arlo Dean (Arlo Dean's coach) collects maps.", null)]
+    [InlineData("Another Arlo Dean (Bea Wells's coach) and Gail Kent collects maps.", null)]
+    [InlineData("Another Arlo Dean (Bea Wells's coach) collects maps?", null)]
+    [InlineData("Another Arlo Dean (Bea Wells's coach) also collects maps.", null)]
+    public void Corrected_namesake_activity_preserves_the_distinction_and_the_role(string text, string? expected)
+    {
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var action = Claim with { Metadata = offsets, IsSoleClaim = true };
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().Be(expected);
+        MemoryContextAssembler.StatementExcerpt(text, action with { IsSoleClaim = false }).Should().BeNull();
+        offsets["source_quote_end"] = text.Length - 1;
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+        offsets["source_quote_end"] = text.Length;
+        offsets["source_quote_start"] = 1;
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+    }
+
     [Fact]
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 

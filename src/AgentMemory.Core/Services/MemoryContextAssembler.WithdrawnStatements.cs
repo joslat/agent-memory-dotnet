@@ -72,6 +72,8 @@ internal sealed partial class MemoryContextAssembler
             return null;
         var sentence = $"{claim.Subject} {claim.Predicate} {claim.Object}";
         var start = text.IndexOf(sentence, StringComparison.Ordinal);
+        if (claim is { IsSoleClaim: true, Retained: null } &&
+            DistinctActorExcerpt(text, claim) is { } distinct) return distinct;
         if (claim is { IsSoleClaim: true, VerifiedRepeat: true, Retained: null } &&
             PersonQualifier.NamedRole(text, claim.Subject, claim.Predicate, claim.Object) is { } repeated &&
             MatchesSourceOffsets(claim.Metadata, text.IndexOf(claim.Subject, StringComparison.Ordinal), text.Length, exact: true))
@@ -155,6 +157,22 @@ internal sealed partial class MemoryContextAssembler
         // Keep the antecedent when the remaining words may need it.
         if (RefersBack(text[stop..])) return null;
         return text[..start] + "[…]" + text[stop..];
+    }
+
+    // A distinct-person introduction is a reason to keep the wording that
+    // separates the two people. Only the terminal action may be omitted.
+    // This local parse must never feed a shortened name into identity resolution.
+    private static string? DistinctActorExcerpt(string text, WithdrawnStatement claim)
+    {
+        if (!text.EndsWith('.') || !MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true))
+            return null;
+        int offset = text.IndexOf(claim.Subject, StringComparison.Ordinal);
+        if (offset <= 0 || text[..offset].ToLowerInvariant() is not
+            ("another " or "a second " or "a different " or "one more " or "the other ")) return null;
+        string statement = text[offset..];
+        if (PersonQualifier.NamedRole(statement, claim.Subject, claim.Predicate, claim.Object) is not { } parsed ||
+            statement[parsed.SubjectEnd..] != $" {claim.Predicate} {claim.Object}.") return null;
+        return text[..(offset + parsed.SubjectEnd)] + " […]";
     }
 
     // The full quote must split into two independent sentences. A repeated

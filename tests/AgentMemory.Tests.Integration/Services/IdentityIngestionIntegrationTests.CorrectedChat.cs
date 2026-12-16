@@ -21,7 +21,9 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "Bea Wells's cousin is Pat Dale. Pat Dale repairs clocks.", "Bea Wells's cousin is Pat Dale. […]")]
     [InlineData(false, "Pat Dale repairs clocks.  Pat Dale is the cousin of Bea Wells.", "[…]  Pat Dale is the cousin of Bea Wells.")]
     [InlineData(false, "Pat Dale repairs clocks.", "[…]")]
-    [InlineData(true, "Another Pat Dale (Bea Wells's cousin) repairs clocks.", null)]
+    // Keep the entire ambiguous subject in the excerpt. The exact action
+    // was corrected independently of deciding which Pat the writer meant.
+    [InlineData(true, "Another Pat Dale (Bea Wells's cousin) repairs clocks.", "Another Pat Dale (Bea Wells's cousin) […]", "distinct")]
     [InlineData(false, "Bea Wells's cousin is Pat Dale. Pat Dale never repairs clocks.", null)]
     [InlineData(false, "Bea Wells's cousin is Pat Dale. \"Pat Dale repairs clocks.\"", null)]
     [InlineData(false, "Bea Wells's cousin is Pat Dale. Lee Hill repairs clocks.", null)]
@@ -30,6 +32,10 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "Bea Wells's cousin is Pat Dale. Pat Dale repairs clocks.", null, "change")]
     [InlineData(true, "Bea Wells's cousin Pat Dale repairs clocks.", "Bea Wells's cousin Pat Dale […]", "overlap")]
     [InlineData(true, "Bea Wells’s cousin, Pat Dale, repairs clocks.", "Bea Wells’s cousin, Pat Dale, […]", "overlap")]
+    [InlineData(true, "Another Pat Dale (Bea Wells's cousin) repairs clocks.", null, "foreign")]
+    [InlineData(true, "A different Pat Dale, the cousin of Bea Wells, repairs clocks.", "A different Pat Dale, the cousin of Bea Wells, […]", "distinct")]
+    [InlineData(true, "Another Pat Dale (Bea Wells's cousin) repairs clocks.", null, "change")]
+    [InlineData(true, "Another Pat Dale (Bea Wells's cousin) repairs clocks.", null, "second-withdrawal")]
     [InlineData(true, "Bea Wells's cousin Pat Dale repairs clocks.", null, "overlap-ended")]
     [InlineData(true, "Bea Wells's cousin Pat Dale repairs clocks.", null, "overlap-edited")]
     public async Task A_corrected_activity_leaves_the_other_words_in_both_chat_sections(
@@ -110,6 +116,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
                 "MATCH (m:Message {id:'turn-1'}) SET m.content = m.content + ' That is wrong.'"));
         var before = (await StoredDecisions()).Select(d => (d.DecisionId, d.Version, d.Status, d.ConfirmedEntityId)).ToArray();
+        if (control == "distinct")
+            before.Any(d => d.Status == IdentityDecisionKind.Pending && d.ConfirmedEntityId is null).Should().BeTrue();
         await using var read = host.CreateAsyncScope();
         var reader = read.ServiceProvider.GetRequiredService<IMemoryService>();
         var messages = read.ServiceProvider.GetRequiredService<IMessageRepository>();
@@ -137,6 +145,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             }
             result.Context.RelevantFacts.Items.Select(f => f.FactId).Should()
                 .Equal(raw.Context.RelevantFacts.Items.Select(f => f.FactId)).And.NotContain(old.FactId);
+            if (control == "distinct")
+                result.Context.RelevantFacts.Items.Select(f => f.FactId).Should().NotContain(original.FactId);
             foreach (var section in new[] { raw.Context.RecentMessages, raw.Context.RelevantMessages })
                 section.Items.Single(m => m.MessageId == "turn-2").Content.Should().Be(later);
             foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })

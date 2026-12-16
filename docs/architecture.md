@@ -2894,6 +2894,14 @@ whole-statement offsets. Keep the full text if a modifier such as “now”
 could attach to either action. The reader does not create an assertion from the qualifying
 clause or depend on an identity confirmation. No additional read is needed.
 
+An explicit introduction of a namesake can also retain its full subject
+and role description. The message must contain just one filed fact, with
+exact offsets for the full text. Require the complete action at the end,
+with no intervening modifier. Use the existing role grammar on the words
+after the distinction and retain the original prefix, including that
+distinction. This check is local to excerpts. It never nominates a person,
+confirms a relationship or edits the transcript.
+
 If another live fact comes from the same message, the read must establish
 exactly two linked facts for the owner. The other fact must be current,
 directly sourced only from this turn and separately grounded. For a role

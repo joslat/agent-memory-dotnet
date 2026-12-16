@@ -1137,6 +1137,11 @@ assertion on file for that message and the orchid activity is withdrawn,
 the returned excerpt can read “Lila North, who weaves scarves, […]”.
 The original transcript remains unchanged.
 
+An explicit distinction between two people also stays in the excerpt.
+For example, after a correction, “Another Nora Shaw (Mira Clay’s sister)
+collects stamps.” can become “Another Nora Shaw (Mira Clay’s sister) […]”.
+This requires a full quote and only one filed fact on the turn.
+
 For a role and an activity in one statement, the two source quotes can
 meet on the same full name. For example, “Mira Clay’s sister is Nora Shaw”
 and “Nora Shaw, who collects stamps.” can support the excerpt “Mira Clay’s
