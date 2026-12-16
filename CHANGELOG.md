@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Repeated relationships.** With both prior-fact and repeated-role
+  verification enabled, a competing role and activity that lack complete
+  quote ranges fail together when the exact role already exists.
+
 - **Current person recall.** With `VerifyRankedPersonActions` enabled,
   Neo4j also checks a ranked relationship between two full names when
   the question identifies the role or its holder. An open endpoint or

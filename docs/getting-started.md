@@ -1316,6 +1316,9 @@ The original relationship keeps its source. Its write outcome is
 This option leaves the role's mention count and confidence unchanged.
 If the source is confirmed but the holder remains pending or separate,
 an eligible repeat produces a relationship observation and a fresh activity.
+For this pair of operations, incomplete quote ranges on an existing role
+or the proposed activity cause the whole write to fail. Supply the complete
+current statement for both and retry. The failed write stores no activity.
 Apply the identity-evidence v7 migration. Keep the relationship outcome's
 `PersistedId` to inspect the separate claim with
 `IIdentityDecisionRepository.GetRelationshipObservationAsync` or to end it

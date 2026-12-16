@@ -91,6 +91,9 @@ cannot establish the original relationship or grant another binding.
 
 With the same options a competing statement can be retained separately
 when the source is confirmed and the new actor is pending or separate.
+For a recognized collision with an existing relationship, a missing or
+partial quote on either fact now prevents both writes. The original source
+survives and the new activity needs a corrected submission.
 The earlier citation remains intact. A live competing assertion blocks a
 verified answer through the original role. It stays out of ordinary and
 period relationship results. This covers two whole-message operations

@@ -19,6 +19,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         cancellationToken.ThrowIfCancellationRequested();
         var (role, prepared, source, actor, statement) = pair;
         var activity = prepared.Item;
+        // An existing role cannot fall through to an ordinary upsert just
+        // because one of the proposed facts has incomplete provenance.
+        if (role.SourceQuoteStart != 0 || role.SourceQuoteEnd != statement.Text.Length ||
+            activity.SourceQuoteStart != 0 || activity.SourceQuoteEnd != statement.Text.Length)
+            throw new InvalidOperationException("Both competing facts must quote the entire current statement.");
         var now = (clock ?? TimeProvider.System).GetUtcNow();
         var root = statement.SourceId;
         var check = await runner.RunAsync(CompetingRoleQueries.CheckRoot, new

@@ -39,14 +39,15 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
 
         var (role, activity) = first.Item.Subject == source.Name ? (first.Item, second) : (second.Item, first);
         if (role.Subject != source.Name || role.Object != actor.Name || activity.Item.Subject != actor.Name ||
-            role.Subject == role.Object || role.SourceQuoteStart != 0 || role.SourceQuoteEnd is null) return null;
+            role.Subject == role.Object) return null;
         return (role, activity);
     }
 
     internal static RepeatedRole? Find(ExtractionStageResult extraction, PreparedEmbeddings prepared,
         string ownerId, int maxBytes)
     {
-        if (Pair(extraction, prepared) is not { } items || items.Role.SourceQuoteEnd is not int end) return null;
+        if (Pair(extraction, prepared) is not { } items || items.Role.SourceQuoteStart != 0 ||
+            items.Role.SourceQuoteEnd is not int end) return null;
         var (role, activity) = items;
 
         // Only the activity requests a new binding. Verify the proposed
@@ -64,8 +65,9 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
         return new(pair.Source, pair.Actor, pair.Cue with { Reassertion = assertion }, role, activity);
     }
 
-    // A competing assertion cannot qualify its own actor. Use the actual
-    // committed decisions and require both operations to quote the same root.
+    // Detect a possible collision even if a citation is incomplete. Only
+    // the store knows whether an exact role already exists. In that case
+    // it must check both quotes before accepting either operation.
     internal static RoleCollision? Collision(ExtractionStageResult extraction, PreparedEmbeddings prepared,
         IReadOnlyList<(IdentityDecision Decision, Entity Entity)> saved, string ownerId)
     {
@@ -88,8 +90,6 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
             PersonQualifier.CurrentStatement(source.Context) is not { } origin ||
             statement.SourceId != root || origin.SourceId != root) return null;
         if (statement.Text.Length is 0 or > 2048 || statement.Text != origin.Text ||
-            role.SourceQuoteEnd != statement.Text.Length || activity.Item.SourceQuoteStart != 0 ||
-            activity.Item.SourceQuoteEnd != statement.Text.Length ||
             !statement.Text.Contains(role.Subject, StringComparison.Ordinal) ||
             !statement.Text.Contains(role.Object, StringComparison.Ordinal) ||
             !statement.Text.Contains(role.Predicate, StringComparison.OrdinalIgnoreCase) ||

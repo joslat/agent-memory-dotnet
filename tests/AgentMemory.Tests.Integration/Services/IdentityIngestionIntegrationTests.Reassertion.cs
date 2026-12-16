@@ -47,12 +47,27 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("withdrawn", true)]
     [InlineData("existing-activity", false)]
     [InlineData("partial", false)]
+    [InlineData("partial", true)]
+    [InlineData("citation-role-missing", true)]
+    [InlineData("citation-role-missing", false)]
+    [InlineData("citation-role-shifted", true)]
+    [InlineData("citation-role-shifted", false)]
+    [InlineData("citation-action-missing", true)]
+    [InlineData("citation-action-missing", false)]
+    [InlineData("citation-action-short", true)]
+    [InlineData("citation-action-short", false)]
+    [InlineData("citation-action-shifted", true)]
+    [InlineData("citation-action-shifted", false)]
+    [InlineData("partial-first", true)]
+    [InlineData("partial-disabled", false)]
     [InlineData("time-bounded", true)]
     public async Task Repeated_relationship_requires_an_independent_introduction_and_preserves_its_evidence(
         string mode, bool roleFirst)
     {
         bool withHistory = mode.StartsWith("with-history/", StringComparison.Ordinal);
         if (withHistory) mode = mode["with-history/".Length..];
+        bool partialControl = mode is "partial-first" or "partial-disabled";
+        if (partialControl) mode = mode == "partial-first" ? "no-introduction" : "disabled";
         bool eligible = mode is "possessive" or "appositive" or "coordinated" or "parentheses";
         string first = mode == "no-introduction" ? "Pat Dale carves masks." :
             "Bea Wells's cousin is Pat Dale. Pat Dale carves masks.";
@@ -128,10 +143,19 @@ public sealed partial class IdentityIngestionIntegrationTests
             RepeatedRole.Find(extraction, new PreparedEmbeddings(new Dictionary<string, Entity>(),
                 extraction.FilteredFacts.Select(f => new PreparedFact(f, [])).ToList(), [], []),
                 Scope.OwnerId!, 16384).Should().NotBeNull();
-        ExtractedFact Change(ExtractedFact f) => f.Predicate != "cousin" ? f : mode switch
+        ExtractedFact Change(ExtractedFact f) => f.Predicate != "cousin" ? mode switch
+        {
+            "citation-action-missing" => f with { SourceQuoteStart = null, SourceQuoteEnd = null },
+            "citation-action-short" => f with { SourceQuoteEnd = later.Length - 1 },
+            "citation-action-shifted" => f with { SourceQuoteStart = 1 },
+            _ => f
+        } : mode switch
         {
             "reversed" => f with { Subject = f.Object, Object = f.Subject },
             "other-holder" => f with { Object = "Jay King" },
+            "citation-role-missing" => f with { SourceQuoteStart = null, SourceQuoteEnd = null },
+            "citation-role-shifted" => f with { SourceQuoteStart = 1 },
+            _ when partialControl => f with { SourceQuoteEnd = 9 },
             "partial" => f with { SourceQuoteEnd = 9 },
             "time-bounded" => f with { ValidFrom = DateTimeOffset.UtcNow.AddDays(-1) },
             _ => f
@@ -150,6 +174,20 @@ public sealed partial class IdentityIngestionIntegrationTests
                 """, new { mode, id = original!.FactId }));
 
         var stage = services.GetRequiredService<IPersistenceStage>();
+        if (mode == "partial" || mode.StartsWith("citation-", StringComparison.Ordinal))
+        {
+            var failure = await Xunit.Record.ExceptionAsync(() => stage.PersistAsync(extraction, Scope.OwnerId));
+            var unchanged = (await store.GetByIdAsync(original!.FactId))!;
+            unchanged.SourceMessageIds.Should().Equal("turn-1");
+            failure.Should().BeOfType<MemoryIngestionException>();
+            (await StoredDecisions()).Should().HaveCount(2);
+            unchanged.Confidence.Should().Be(original.Confidence);
+            (await Count("(:Fact {predicate:'cousin', mention_count:1})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_source_ids:['turn-1']})"))
+                .Should().Be(2);
+            (await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope)).Should().BeNull();
+            (await Count("(:IdentityRelationshipObservation)")).Should().Be(0);
+            return;
+        }
         if (mode is "withdrawn" or "existing-activity" or "pending-claim-closed" or "pending-claim-action-conflict")
         {
             if (mode is "existing-activity" or "pending-claim-action-conflict")
@@ -170,6 +208,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         bool competing = mode is "edited" or "no-quote" or "foreign" || mode.StartsWith("pending-claim", StringComparison.Ordinal);
         result.FactCount.Should().Be(competing ? 1 : 2);
         result.RelationshipCount.Should().Be(competing ? 1 : 0);
+        if (partialControl)
+            (await store.FindByTripleAsync("Bea Wells", "cousin", "Pat Dale", Scope))!.SourceMessageIds.Should().Equal("turn-2");
         var stored = (await StoredDecisions()).Single(d => d.DecisionId == proposed.DecisionId);
         stored.ConfirmedEntityId.Should().Be(eligible ? id : null);
         var current = (await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope))!;

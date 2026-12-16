@@ -139,7 +139,9 @@ public sealed class IdentityResolutionOptions
     /// a confirmed source and an unresolved or separate holder, retain an eligible
     /// competing assertion as a separate relationship observation. A live competing
     /// assertion prevents verification through the original role. The original role
-    /// keeps its source, bindings, confidence and mention count. Off by default.
+    /// keeps its source, bindings, confidence and mention count. For an eligible
+    /// collision, an incomplete citation on either operation fails the entire
+    /// write. Off by default.
     /// Disabled adds no query, changes no write or prompt and calls no model.
     /// </summary>
     public bool PreserveRepeatedRoles { get; set; }
