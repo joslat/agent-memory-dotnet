@@ -21,9 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could be part of the name after “of” no longer adds activities from a
   shorter name. The option defaults off.
 
-- **Person recall.** With `PersonActionOnly` and a related fact allowance,
-  a short request such as “Please remind me what Jo Patel's coach teaches.”
-  can retrieve a verified role and its current activity together.
+- **Person recall.** Ranked action verification also checks an existing
+  relationship and activity inside a longer request when the named role
+  and matching action are together in the question.
 
 - **Person recall.** Enable `VerifyRankedPersonActions` with related
   `PersonActionOnly` recall to check an activity against its role even

@@ -127,10 +127,7 @@ See [eligibility and costs](architecture.md).
 
 **One supported person action — BUILT and WIRED, opt-in.** For narrow
 present-action questions, `PersonActionOnly` can add a single current detail
-or a verified role and detail together. A short request can ask what
-a named person's relative or colleague does with a specific verb.
-Generic object words such as “items” are supported. Filtering an answer
-to a particular kind of object is outside this lookup. A question can end in a present
+or a verified role and detail together. A question can end in a present
 time phrase such as “now”. If search supplies just one side of a
 verified pair, the reader can add the missing role or activity without
 repeating the ranked fact or removing other hits. The addition must
@@ -155,6 +152,8 @@ answers and cannot repair incorrect assignments or old conversation text.
 The activity must name the holder using the spelling in the role.
 If a second activity by the same person ranks alongside the answer, a
 successful check of the complete group keeps both activities in place.
+A named role with an adjacent activity inside a longer request can
+trigger verification of ranked results without allowing expansion.
 For a direct question giving a full name and specific activity, the
 reader can also withhold a matching ranked claim when its assignment
 is unresolved. This includes a single ranked hit. An adjacent activity

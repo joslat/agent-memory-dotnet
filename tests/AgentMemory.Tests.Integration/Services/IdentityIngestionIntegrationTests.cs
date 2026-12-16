@@ -3287,16 +3287,16 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("What does Cory Lake's coach sew?", true)]
     [InlineData("What does the coach of Cory Lake sew?", true)]
     [InlineData("Can you tell me what Cory Lake's coach sews?", true)]
-    [InlineData("Please remind me what Cory Lake’s coach sews.", true)]
-    [InlineData("Could you please tell me what the coach of Cory Lake sews?", true)]
-    [InlineData("Can you remind me what Cory Lake's coach sews these days?", true)]
-    [InlineData("Would you tell me what Cory Lake's coach sews, please?", true)]
-    [InlineData("Do you happen to know what Cory Lake's coach sews?", true)]
-    [InlineData("I'd like to know what Cory Lake's coach sews.", true)]
-    [InlineData("What exactly does Cory Lake’s coach sew?", true)]
-    [InlineData("What items does the coach of Cory Lake sew?", true)]
-    [InlineData("Which things does Cory Lake's coach sew?", true)]
-    [InlineData("What is it that Cory Lake's coach sews?", true)]
+    [InlineData("Please remind me what Cory Lake’s coach sews.", false)]
+    [InlineData("Could you please tell me what the coach of Cory Lake sews?", false)]
+    [InlineData("Can you remind me what Cory Lake's coach sews these days?", false)]
+    [InlineData("Would you tell me what Cory Lake's coach sews, please?", false)]
+    [InlineData("Do you happen to know what Cory Lake's coach sews?", false)]
+    [InlineData("I'd like to know what Cory Lake's coach sews.", false)]
+    [InlineData("What exactly does Cory Lake’s coach sew?", false)]
+    [InlineData("What items does the coach of Cory Lake sew?", false)]
+    [InlineData("Which things does Cory Lake's coach sew?", false)]
+    [InlineData("What is it that Cory Lake's coach sews?", false)]
     [InlineData("Can you remind me what Cory Lake's coach sews?", false, true)]
     [InlineData("Why do you know what Cory Lake's coach sews?", false)]
     [InlineData("Please remind me what Cory Lake's coach sewed.", false)]
@@ -4959,6 +4959,9 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             // in rank order, including on an embedded question.
             (await Ask(4, false, ask: "Could you remind me what Bea Wells's cousin repairs?"))
                 .Should().Equal("Pat Dale", "masks", "clocks");
+            const string indirect = "I forgot what Bea Wells's cousin repairs for fun.";
+            (await Ask(4, true, ask: indirect)).Should().Equal("Pat Dale", "masks", "clocks");
+            (await Ask(2, true, ask: indirect)).Should().Equal("Pat Dale", "masks");
             (await Ask(4, false)).Should().Equal("Pat Dale", "masks", "clocks");
             (await Ask(2, false)).Should().Equal("Pat Dale", "masks");
             (await Ask(4, true, verify: false)).Should().Equal("Pat Dale", "masks", "clocks");
@@ -4976,6 +4979,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 });
                 (await Ask(4, true)).Should().Equal("Pat Dale", "masks");
                 (await Ask(4, false)).Should().Equal("Pat Dale", "masks");
+                (await Ask(4, true, ask: indirect)).Should().Equal("Pat Dale", "masks");
+                (await Ask(4, false, ask: indirect)).Should().Equal("Pat Dale", "masks");
                 (await Ask(2, true)).Should().Equal("Pat Dale", "masks");
                 (await store.InvalidateAsync(rival.FactId, Scope)).Should().BeTrue();
             }

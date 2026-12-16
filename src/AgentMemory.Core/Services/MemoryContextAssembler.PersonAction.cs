@@ -18,67 +18,43 @@ internal sealed partial class MemoryContextAssembler
         if (string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
         var words = question.Trim().TrimEnd('?').Replace('’', '\'').ToLowerInvariant()
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var standard = ParseAction(words, includeActivities);
-        if (standard is not null) return standard;
-        return RoleObjectQuestion(words, includeActivities);
+        return ParseAction(words, includeActivities);
     }
 
-    // Keep the entire object question inside a request. Only the framing
-    // changes. The role and both names still need independent graph proof.
-    private static (string Subject, string Verb)? RoleObjectQuestion(string[] words, bool includeActivities)
+    // Only nominate an existing role and activity for verification. A phrase
+    // inside a longer request cannot establish what else the caller asked for.
+    private static (string Subject, string Verb)? MentionedRoleActivity(string question, IReadOnlyList<Fact> ranked)
     {
-        if (words.Length < 4 || !words.Any(w => w.EndsWith("'s", StringComparison.Ordinal) || w == "of"))
-            return null;
-        if (words[^1].EndsWith('.')) words = [.. words[..^1], words[^1][..^1]];
-        if (words[^1] == "please")
+        if (ranked.Count is < 2 or > 64 || string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
+        string text = question.Replace('’', '\'');
+        var tokens = PersonMentions.Tokens(text).ToArray();
+        foreach (var role in ranked)
         {
-            words = words[..^1];
-            if (words[^1].EndsWith(',')) words[^1] = words[^1][..^1];
+            if (IdentityRelationCue.Relation(role.Predicate) is null ||
+                role.Subject.Split(' ') is not { Length: >= 2 and <= 4 } name ||
+                name.Any(w => w.Length < 2 || !w.All(char.IsLetter))) continue;
+            if (Match($"{role.Subject}'s {role.Predicate}", name.Length, 0) is { } first) return first;
+            if (Match($"the {role.Predicate} of {role.Subject}", name.Length, 3) is { } second) return second;
         }
-        if (words is ["please", ..]) words = words[1..];
-        bool embedded = true;
-        int start;
-        if (words is ["what" or "which", ..])
+        return null;
+
+        (string, string)? Match(string phrase, int length, int offset)
         {
-            embedded = words is ["what", "is", "it", "that", ..];
-            start = words switch
-            {
-                ["what", "is", "it", "that", ..] => 4,
-                ["what", "does", ..] => 2,
-                ["what", "exactly", "does", ..] or
-                ["what" or "which", "items" or "things" or "objects", "does", ..] => 3,
-                _ => 0
-            };
+            int start = text.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+            if (start < 0 || start > 0 && !char.IsWhiteSpace(text[start - 1]) ||
+                start + phrase.Length >= text.Length || !char.IsWhiteSpace(text[start + phrase.Length])) return null;
+            int at = PersonMentions.Tokens(text[..start]).Count();
+            if (at + offset + length >= tokens.Length || PersonMentions.Bordered(tokens, at + offset, length)) return null;
+            int next = at + length + (offset == 0 ? 2 : 3);
+            if (next >= tokens.Length || !tokens[next].Joined || tokens[next].SentenceStart) return null;
+            if (tokens[next].Word.EndsWith("ly", StringComparison.Ordinal) ||
+                tokens[next].Word is "often" or "always") next++;
+            if (next >= tokens.Length || !tokens[next].Joined || tokens[next].SentenceStart) return null;
+            string verb = tokens[next].Word;
+            var ask = (phrase.ToLowerInvariant(), verb);
+            return verb.Length >= 2 && verb.All(char.IsLetter) && verb is not ("do" or "does" or "is" or "has") &&
+                RankedRoleActions(ask, ranked, null).Length > 0 ? ask : null;
         }
-        else
-        {
-            start = words switch
-            {
-                ["tell" or "remind" or "show", "me", "what", ..] => 3,
-                ["can" or "could" or "would", "you", "tell" or "remind" or "show", "me", "what", ..] => 5,
-                ["can" or "could" or "would", "you", "please", "tell" or "remind" or "show", "me", "what", ..] => 6,
-                ["do", "you", "know", "what", ..] => 4,
-                ["do", "you", "happen", "to", "know", "what", ..] => 6,
-                ["i'd", "like", "to", "know", "what", ..] => 5,
-                ["i", "would", "like", "to", "know", "what", ..] => 6,
-                _ => 0
-            };
-        }
-        if (start == 0 || start >= words.Length) return null;
-        string[] canonical = embedded ? ["do", "you", "know", "what", .. words[start..]] :
-            ["what", "does", .. words[start..]];
-        if (ParseAction(canonical, includeActivities) is not { } ask) return null;
-        // Never shorten a typed object, a longer name or an extra clause.
-        // Only a whole, known relation can qualify the named subject.
-        var parts = ask.Subject.Split(' ');
-        var of = parts is ["the", _, "of", ..];
-        if (of && canonical.Contains("currently")) return null;
-        if (parts.Length < (of ? 5 : 3) || !of && !parts[^2].EndsWith("'s", StringComparison.Ordinal)) return null;
-        var role = of ? parts[1] : parts[^1];
-        var name = of ? parts[3..] : parts[..^1];
-        if (!of) name[^1] = name[^1][..^2];
-        return name.Length <= 4 && name.All(w => w.Length >= 2 && w.All(char.IsLetter)) &&
-            IdentityRelationCue.Relation(role) is not null ? ask : null;
     }
 
     private static (string Subject, string Verb)? ParseAction(string[] words, bool includeActivities)
@@ -280,8 +256,16 @@ internal sealed partial class MemoryContextAssembler
             directHits = RankedDirectActions(mention, ranked);
             verifyOnly = true;
         }
+        bool roleCheckOnly = false;
+        if (direct && directHits.Length == 0 &&
+            (parsed is null || RankedRoleActions(parsed.Value, ranked, null).Length == 0) &&
+            MentionedRoleActivity(question, ranked) is { } roleMention)
+        {
+            parsed = roleMention;
+            roleCheckOnly = true;
+        }
         if (parsed is not { } ask) return ([], []);
-        bool prefer = options.PrioritizeVerifiedPersonAction && direct && !verifyOnly && space > 0 &&
+        bool prefer = options.PrioritizeVerifiedPersonAction && direct && !verifyOnly && !roleCheckOnly && space > 0 &&
             ask.Verb is not ("do" or "does") && !ResolveProjectionOptions(options.Projection).AnnotateMatchQuality;
         bool roleGroup = direct && !verifyOnly && ask.Verb is not ("do" or "does") &&
             ranked.Count is >= 2 and <= 64 && options.MaxFacts >= 2 &&
@@ -379,7 +363,7 @@ internal sealed partial class MemoryContextAssembler
                 if (change.Added.Count == 0) return ([], []);
             }
         }
-        if (verify.Length == 0 && !canAdd) return ([], []);
+        if (verify.Length == 0 && (roleCheckOnly || !canAdd)) return ([], []);
         IReadOnlyList<Fact> original = ranked;
         if (verify is [var candidate])
         {

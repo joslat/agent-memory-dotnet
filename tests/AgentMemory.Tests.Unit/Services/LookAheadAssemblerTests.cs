@@ -287,6 +287,47 @@ public sealed class LookAheadAssemblerTests
     }
 
     [Theory]
+    [InlineData("I forgot what Cory Lake’s coach sews for fun.", true)]
+    [InlineData("Any idea what the coach of Cory Lake usually sews?", true)]
+    [InlineData("Which supplies does Cory Lake's coach sew?", true)]
+    [InlineData("I forgot what Jamie Cory Lake’s coach sews.", false)]
+    [InlineData("Do you remember what Cory Lake West's coach sews?", false)]
+    [InlineData("I forgot what Cory Lake's coach's aunt sews.", false)]
+    [InlineData("I forgot what Cory Lake's aunt sews.", false)]
+    [InlineData("Do you know if Cory Lake's coach cooks?", false)]
+    [InlineData("I met Cory Lake's coach. Mara Ray sews.", false)]
+    [InlineData("I met Cory Lake's coach. Sews anything?", false)]
+    public async Task A_role_mention_can_withhold_disputed_ranked_activities_only(string question, bool check)
+    {
+        var link = Mate with { Subject = "Cory Lake", OwnerId = "owner", Predicate = "coach", Object = "Cora Hale" };
+        var hit = link with { FactId = "work", Subject = "Cora Hale", Predicate = "sews", Object = "coats" };
+        var other = hit with { FactId = "second", Object = "tents" };
+        var unrelated = hit with { FactId = "third", Subject = "Mara Ray" };
+        var earlier = hit with { FactId = "earlier", Predicate = "paints", Object = "maps" };
+        _relevant = [link, earlier, hit, unrelated, other];
+        People(Person("source", "Cory Lake"), Person("target", "Cora Hale"));
+        _personDetails = [link];
+        async Task<Fact[]> Read(bool verify, bool priority)
+        {
+            var result = await Sut().AssembleContextAsync(new RecallRequest
+            {
+                SessionId = "s1", UserId = "owner", Query = question, QueryEmbedding = new float[8],
+                Options = RecallOptions.Default with
+                {
+                    PersonDetails = true, PersonActionOnly = true, MaxRelatedPersonFacts = 1,
+                    VerifyRankedPersonActions = verify, PrioritizeVerifiedPersonAction = priority,
+                    ValidTime = ValidTimeMode.Current, Scope = MemoryScope.For("owner", false), MaxFacts = 5
+                }
+            });
+            return result.RelevantFacts.Items.ToArray();
+        }
+        (await Read(false, true)).Should().Equal(link, earlier, hit, unrelated, other);
+        Fact[] expected = check ? [link, earlier, unrelated] : [link, earlier, hit, unrelated, other];
+        (await Read(true, false)).Should().Equal(expected);
+        (await Read(true, true)).Should().Equal(expected);
+    }
+
+    [Theory]
     [InlineData("Cory Lake's coach", "Please remind me what Cory Lake's coach sews.")]
     [InlineData("the coach of Cory Lake", "Which things does the coach of Cory Lake sew?")]
     [InlineData("Cory Lake's coach", "What does Cory Lake's coach sew?")]

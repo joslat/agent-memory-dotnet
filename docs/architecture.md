@@ -2549,17 +2549,14 @@ Ordinary retrieval still sees the complete question. This check does not
 infer what someone is doing at this instant. It cannot determine
 the meaning of arbitrary paraphrases or withdrawals written in prose.
 
-For a named relationship, the reader can also recognize a single object
-question inside a request. It accepts a full name of two to four words and
-a known role in either direction of phrasing. A polite lead-in, an emphasis
-like “what exactly”, or a generic “which things” can introduce the question.
-The embedded form requires a third-person present verb. A typed object such
-as “which coats” would add a constraint the graph cannot check, so the reader
-does not expand that request. It keeps the whole subject and reuses the same
-binding, competing claim, current-time and joint budget checks. A display
-name that spells out the relationship cannot substitute for its verified
-endpoints, even in a simple “what does” question. Recognizing
-a request costs no additional model call.
+A display name spelling out a role cannot stand in for the relationship.
+With ranked verification enabled, a full name, its role and a nearby
+activity inside a longer request can flag a ranked pair for the same
+check. Both the role and an apparent answer must already be in the
+results. The check can withhold an unsupported match. It cannot retrieve
+a missing answer, apply priority or infer extra constraints from the
+rest of the question. It handles a possessive or “the role of name”
+and a single intervening adverb. Other wording can escape this check.
 
 The reader counts ordinary facts and action additions together against
 `MaxFacts`. A direct action needs one remaining slot. A relationship

@@ -991,8 +991,7 @@ PersonDetails = true, PersonActionOnly = true, MaxRelatedPersonFacts = 1 }`.
 This limits the person lookup to one supported answer. With zero related
 facts it can still answer a direct question. Use it only when the question
 asks for one present action, for example “What does Jo Patel's mentor
-teach now?” For the same relationship you can also ask “Could you remind
-me what Jo Patel's mentor teaches?” A broad request or uncertain match can yield
+teach now?” A broad request or uncertain match can yield
 no added facts. Ordinary search results and recent messages remain visible.
 
 If search can return both the role and an activity under the same name,
@@ -1000,6 +999,9 @@ add `VerifyRankedPersonActions = true` to those options. This asks the
 reader to verify the pair even when both facts already fit. It can leave
 out the activity if the evidence is incomplete. A known, unique alias for
 the person in the question can identify the source. It leaves messages alone.
+A request such as “I forgot what Jo Patel's mentor teaches” can trigger
+verification when the role and answer already appear in search. It cannot
+use that wording to retrieve a missing activity.
 If another activity by the same person also ranks, the reader can check
 the whole group and keep every verified hit in its original position.
 With a positive person detail allowance, the same option checks a direct

@@ -364,8 +364,6 @@ public sealed record RecallOptions
     /// Counts retained facts and additions together against <see cref="MaxFacts"/>.
     /// If one side of a verified pair is ranked, only its missing partner needs a slot.
     /// A trailing current-time phrase can qualify the requested action.
-    /// A named relationship also permits a present object question in a
-    /// short request, such as “Please remind me what Jo Patel's coach teaches.”
     /// Off by default, with no extra reads, filtering or changed prompt bytes.
     /// </summary>
     public bool PersonActionOnly { get; init; }
@@ -374,7 +372,8 @@ public sealed record RecallOptions
     /// In single-action mode, verify a ranked role and its matching activity.
     /// A specific action requested by a full personal name also requires an
     /// independently supported, unique current match. A nearby verb can trigger
-    /// verification of a search hit even when the question cannot add an answer.
+    /// verification of a search hit for a named person or a ranked role even
+    /// when the question cannot add an answer.
     /// For current, owner-only
     /// person recall with a positive related budget. Unverified activities are left
     /// out of the fact section. Messages are unchanged. Off by default with no
