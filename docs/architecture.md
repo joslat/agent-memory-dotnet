@@ -2651,6 +2651,15 @@ withdrawals, normalized names or conflicting quote offsets prevent the
 edit. The reader matches a unique literal subject, predicate and object
 as one terminated sentence.
 
+If a qualifying clause separates the subject from its withdrawn action,
+the reader can keep that prefix verbatim and append `[…]`. The same
+bounded grammar used for person qualifiers must match the complete statement,
+including the exact subject, verb and object. This excerpt requires one
+withdrawn fact, no competing retained fact, a final period and compatible
+whole-statement offsets. Keep the full text if a modifier such as “now”
+could attach to either action. The reader does not create an assertion from the qualifying
+clause or depend on an identity confirmation. No additional read is needed.
+
 If another live fact comes from the same message, the read must establish
 exactly two linked facts for the owner. The other fact must be current,
 directly sourced only from this turn and separately grounded. Its sentence

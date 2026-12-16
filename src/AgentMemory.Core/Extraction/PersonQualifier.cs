@@ -55,14 +55,22 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
 
     internal static PersonQualifier? Parse(string text, ExtractedFact detail, int maxBytes)
     {
-        var name = detail.Subject;
-        if (text.Length is 0 or > 2048 || !FullName(name) ||
-            !Action(detail.Predicate, detail.Object) || InstructionLikeContentDetector.IsMatch(text)) return null;
-
+        if (Statement(text, detail.Subject, detail.Predicate, detail.Object) is not { } parsed) return null;
         var remaining = maxBytes - Encoding.UTF8.GetByteCount(text);
+        return remaining > 0 ? new(parsed.Verb, parsed.Value, remaining) : null;
+    }
+
+    // Both identity and message excerpts require the qualifier to describe
+    // exactly the subject of the main assertion. Keep the original text boundary.
+    internal static (string Verb, string Value, int SubjectEnd)? Statement(
+        string text, string name, string predicate, string obj)
+    {
+        if (text.Length is 0 or > 2048 || !FullName(name) ||
+            !Action(predicate, obj) || InstructionLikeContentDetector.IsMatch(text)) return null;
+
         var statement = text.EndsWith('.') ? text[..^1] : text;
-        var suffix = $" {detail.Predicate} {detail.Object}";
-        if (remaining <= 0 || !statement.EndsWith(suffix, StringComparison.Ordinal)) return null;
+        var suffix = $" {predicate} {obj}";
+        if (!statement.EndsWith(suffix, StringComparison.Ordinal)) return null;
         var subject = statement[..^suffix.Length];
         if (subject.EndsWith(" also", StringComparison.Ordinal)) subject = subject[..^5];
         else if (subject.EndsWith(" now", StringComparison.Ordinal)) subject = subject[..^4];
@@ -70,8 +78,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         var prior = Inside(name + ", who ", ",") ?? Inside(name + " (the one who ", ")") ??
             Inside(name + " (who ", ")") ?? Inside("The same " + name + " who ", "");
         if (prior is null || prior.Split(' ', 2) is not [var verb, var value] ||
-            verb == detail.Predicate || !Action(verb, value)) return null;
-        return new(verb, value, remaining);
+            verb == predicate || !Action(verb, value)) return null;
+        return (verb, value, subject.Length);
 
         string? Inside(string prefix, string end) =>
             subject.Length > prefix.Length + end.Length && subject.StartsWith(prefix, StringComparison.Ordinal) &&

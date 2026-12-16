@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Current conversation excerpts.** `OmitWithdrawnStatements` can now
+  retain a qualifying clause verbatim while marking the withdrawal of the
+  main action. The option remains off by default.
+
 - **Person identity.** The opt-in `IdentityResolutionOptions.ConfirmPeopleByPriorFact`
   can file a new activity under an existing person when the user identifies
   them by a previously recorded action. Neo4j checks both user messages and

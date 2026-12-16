@@ -128,7 +128,9 @@ chooses a person for a later question. Broad recall impact is unmeasured.
 `OmitWithdrawnStatements` can replace a single literal withdrawn assertion
 with `[…]` while preserving the other sentences. This includes a message
 with two linked facts when the reader can match each to a separate
-sentence and verify that the other fact is current. The option defaults
+sentence and verify that the other fact is current. A single withdrawn
+action can leave a verbatim prefix describing its subject. Ambiguous
+clauses and competing claims keep the original message. The option defaults
 to off. It covers recent and relevant message copies. Original records,
 historical reads, independently supplied chat history and other context
 sections remain intact. Rewordings and ambiguous provenance can still

@@ -1039,6 +1039,11 @@ var current = options with
 };
 ```
 
+If “Lila North, who weaves scarves, also tends orchids.” is the only
+assertion on file for that message and the orchid activity is withdrawn,
+the returned excerpt can read “Lila North, who weaves scarves, […]”.
+The original transcript remains unchanged.
+
 Neo4j checks the original user message against the withdrawn fact and
 marks an exact sentence with `[…]` in recent and relevant results. A
 second fact can stay visible when each fact has a separate, verifiable

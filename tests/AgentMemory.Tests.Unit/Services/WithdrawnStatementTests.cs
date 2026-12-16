@@ -14,6 +14,33 @@ public sealed class WithdrawnStatementTests
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 
     [Theory]
+    [InlineData("Arlo Dean, who repairs clocks, also collects maps.", "Arlo Dean, who repairs clocks, […]")]
+    [InlineData("Arlo Dean (the one who repairs clocks) collects maps.", "Arlo Dean (the one who repairs clocks) […]")]
+    [InlineData("The same Arlo Dean who repairs clocks collects maps.", "The same Arlo Dean who repairs clocks […]")]
+    public void Preserve_the_qualifying_words_verbatim_when_withdrawing_the_main_action(string text, string expected)
+    {
+        MemoryContextAssembler.StatementExcerpt(text, Claim).Should().Be(expected);
+        var partial = Claim with { Metadata = new Dictionary<string, object>
+            { ["source_quote_start"] = 2, ["source_quote_end"] = text.Length } };
+        MemoryContextAssembler.StatementExcerpt(text, partial).Should().BeNull();
+        var two = Claim with { Retained = new RetainedStatement("Arlo Dean", "repairs", "clocks", Claim.Metadata) };
+        MemoryContextAssembler.StatementExcerpt(text, two).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Arlo Dean, who repairs clocks, also collects maps")]
+    [InlineData("Arlo Dean, who repairs clocks, also collects maps?")]
+    [InlineData("The same Arlo Dean who repairs clocks now collects maps.")]
+    [InlineData("The same Arlo Dean who repairs clocks also collects maps.")]
+    [InlineData("Arlo Dean, who repairs clocks, says Fred collects maps.")]
+    [InlineData("Arlo Dean, who repairs clocks, hardly ever collects maps.")]
+    [InlineData("Arlo Dean, who repairs clocks, collects maps. They matter.")]
+    [InlineData("Arlo Dean, who repairs clocks, never collects maps.")]
+    [InlineData("Arlo Dean, who repairs clocks, collects maps or photos.")]
+    public void Keep_the_original_when_the_main_claim_is_unclear(string text) =>
+        MemoryContextAssembler.StatementExcerpt(text, Claim).Should().BeNull();
+
+    [Theory]
     [InlineData("Dr", true)]
     [InlineData("Dr", false)]
     [InlineData("Prof", true)]

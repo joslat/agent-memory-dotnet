@@ -71,6 +71,17 @@ internal sealed partial class MemoryContextAssembler
             return null;
         var sentence = $"{claim.Subject} {claim.Predicate} {claim.Object}";
         var start = text.IndexOf(sentence, StringComparison.Ordinal);
+        if (start < 0 && claim.Retained is null && text.EndsWith('.') &&
+            MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&
+            PersonQualifier.Statement(text, claim.Subject, claim.Predicate, claim.Object) is { } qualified &&
+            // Without a delimiter, an intervening adverb can also modify the earlier action.
+            (text[qualified.SubjectEnd - 1] is ',' or ')' ||
+                text[qualified.SubjectEnd..] == $" {claim.Predicate} {claim.Object}."))
+        {
+            // Omit just the withdrawn main action. Do not turn the remaining
+            // qualifier into a new sentence or replace a stored message.
+            return text[..qualified.SubjectEnd] + " […]";
+        }
         if (start < 0 || start != text.LastIndexOf(sentence, StringComparison.OrdinalIgnoreCase) ||
             start != text.IndexOf(sentence, StringComparison.OrdinalIgnoreCase)) return null;
         var end = start + sentence.Length;

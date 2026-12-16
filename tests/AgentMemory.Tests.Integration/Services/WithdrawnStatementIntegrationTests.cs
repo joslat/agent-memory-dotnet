@@ -211,6 +211,8 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
     [InlineData("future-end", true)]
     [InlineData("normalized", false)]
     [InlineData("co-sourced", false)]
+    [InlineData("qualified", true)]
+    [InlineData("qualified-offset", false)]
     public async Task Current_recall_preserves_the_other_sentence_and_the_original_record(string mode, bool omit)
     {
         await using var host = Host();
@@ -220,7 +222,9 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
         var messages = services.GetRequiredService<IMessageRepository>();
         var facts = services.GetRequiredService<IFactRepository>();
         var reader = services.GetRequiredService<IMemoryService>();
-        const string original = "The event begins early. Hana Drew collects whistles.";
+        var qualified = mode is "qualified" or "qualified-offset";
+        var original = qualified ? "Hana Drew, who paints landscapes, also collects whistles."
+            : "The event begins early. Hana Drew collects whistles.";
         var created = DateTimeOffset.UtcNow.AddMinutes(-20);
         var turn = new Message
         {
@@ -245,9 +249,10 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
                 [mode == "different-source" ? "later" : "initial"],
             ValidUntil = mode == "future-end" ? created.AddDays(1) : null,
             Metadata = mode == "normalized" ? new Dictionary<string, object> { ["subject_surface"] = "Drew" } :
-                mode is "wrong-offset" or "quote" ? new Dictionary<string, object>
+                mode is "wrong-offset" or "quote" || qualified ? new Dictionary<string, object>
             {
-                ["source_quote_start"] = mode == "quote" ? original.IndexOf("Hana", StringComparison.Ordinal) : 0,
+                ["source_quote_start"] = mode == "quote" ? original.IndexOf("Hana", StringComparison.Ordinal) :
+                    mode == "qualified-offset" ? 1 : 0,
                 ["source_quote_end"] = original.Length
             } : new Dictionary<string, object>()
         });
@@ -300,13 +305,14 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
         foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })
         {
             var copy = section.Items.Single(m => m.MessageId == "initial");
-            copy.Content.Should().Be(omit ? "The event begins early. […]" : original);
+            copy.Content.Should().Be(!omit ? original : qualified ? "Hana Drew, who paints landscapes, […]" : "The event begins early. […]");
             copy.TimestampUtc.Should().BeCloseTo(created, TimeSpan.FromMilliseconds(1));
             if (omit) copy.Embedding.Should().BeNull();
             section.Items.Single(m => m.MessageId == "later").Content.Should().Be("Hana Drew collects badges.");
         }
         var rendered = MemoryContextFormatter.FormatRecallResult(result);
-        rendered.Should().Contain("The event begins early.").And.Contain("Hana Drew collects badges");
+        rendered.Should().Contain(qualified ? "Hana Drew, who paints landscapes," : "The event begins early.")
+            .And.Contain("Hana Drew collects badges");
         if (omit) rendered.Should().NotContain("whistles");
         (await messages.GetByIdAsync("initial"))!.Content.Should().Be(original);
         var historic = await reader.RecallAsOfAsync(enabled, created.AddMinutes(1));
