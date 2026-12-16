@@ -80,6 +80,15 @@ qualification. Some ordinary nouns can also be declined. A prior-fact
 confirmation cannot authorize an additional fact on replay. The activity
 measurements below cover a different way of identifying the actor.
 
+**Repeating a role while adding an activity — WIRED, opt-in.**
+With `PreserveRepeatedRoles` and `ConfirmPeopleByPriorFact`, a writer can
+repeat the exact relationship and report the holder's new activity from
+the same statement. The original source remains attached to the role.
+The later decision records the repeat without earning another mention or
+increasing the role's confidence. This covers a single, fully quoted
+statement and an independently supported introduction. The repeated role
+cannot establish the original relationship or grant another binding.
+
 **Repeat mentions qualified by a prior action — MEASURED on scripted writes, opt-in.**
 `ConfirmPeopleByPriorFact` can link one pending person to an existing identity
 when the user explicitly repeats an independently filed action in a qualifying

@@ -303,6 +303,68 @@ internal static class IdentityDecisionQueries
         RETURN count(e) AS linked
         """;
 
+    // The role is still the exact, independently supported original claim.
+    // The later source decision belongs to the new message alone.
+    internal const string RepeatedRole = """
+        MATCH (r:Fact {id:$roleId, owner_id:$ownerId}), (p:Fact {id:$priorId, owner_id:$ownerId}),
+              (d:IdentityDecision {id:$sourceDecisionId, owner_id:$ownerId, owner_scope:$ownerScope})
+        WHERE d.identity_revision=1 AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+          AND r.source_message_ids=[$original] AND p.source_message_ids=[$original]
+          AND r.invalidated_at IS NULL AND p.invalidated_at IS NULL
+          AND r.period_key='' AND r.valid_from IS NULL AND r.valid_until IS NULL AND r.occurred_on IS NULL
+          AND r.derivation_key IS NULL AND p.derivation_key IS NULL
+        RETURN r, p, d.identity_record_json AS decision
+        LIMIT 2
+        """;
+
+    // Start from the messages, including a withdrawn activity's source.
+    // The first revision remains the receipt even after a later review.
+    internal const string RoleReceiptForMessages = """
+        UNWIND $sourceIds AS root
+        MATCH (m:Message {id:root})<-[:EXTRACTED_FROM]-(f:Fact {owner_id:$ownerId})
+              -[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {owner_id:$ownerId, identity_fact_role:'Subject'})
+              -[:DECIDED_BY]->(d:IdentityDecision {owner_id:$ownerId, owner_scope:$ownerScope})
+              -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {owner_id:$ownerId, identity_revision:1})
+        WHERE b.identity_source_ids=[root] AND b.owner_scope=$ownerScope AND v.owner_scope=$ownerScope
+          AND v.identity_record_json CONTAINS 'repeatedRole'
+        RETURN v.identity_record_json AS payload
+        LIMIT 17
+        """;
+
+    // A pending actor cannot authorize reviving a previously closed role
+    // through the normal present-tense fact merge.
+    internal const string LockRepeatedRoleState = """
+        MATCH (r:Fact {owner_id:$ownerId, subject_key:$subjectKey, predicate_key:$predicateKey,
+                       object_key:$objectKey, period_key:''})
+        WITH r LIMIT 2
+        SET r.mention_count=r.mention_count
+        RETURN r.owner_id=$ownerId AND r.invalidated_at IS NULL AND r.valid_until IS NULL
+          AND NOT EXISTS { (r)-[:SUPERSEDED_BY]->() } AS active
+        """;
+
+    internal const string ReplayedRoleActivity = """
+        MATCH (d:IdentityDecision {id:$decisionId, owner_scope:$ownerScope, owner_id:$ownerId})
+              <-[:DECIDED_BY]-(b:IdentityFactBinding)<-[:HAS_IDENTITY_BINDING]-(f:Fact)
+        WHERE b.owner_id=$ownerId AND b.owner_scope=$ownerScope AND f.owner_id=$ownerId
+        WITH b,f LIMIT 2
+        WITH collect({binding:b, fact:f}) AS candidates WHERE size(candidates)=1
+        WITH candidates[0].binding AS b, candidates[0].fact AS f
+        SET f.mention_count=f.mention_count
+        WITH b,f
+        WHERE b.identity_fact_role='Subject' AND b.identity_decision_id=$decisionId
+          AND b.owner_id=$ownerId AND b.owner_scope=$ownerScope AND b.identity_source_ids=[$messageId]
+          AND COUNT { (b)-[:DECIDED_BY]->() }=1 AND COUNT { ()-[:HAS_IDENTITY_BINDING]->(b) }=1
+          AND b.identity_observed_surface=$name AND COUNT { (b)-[:RESOLVES_TO]->() }=1
+          AND EXISTS { (b)-[:RESOLVES_TO]->(:Entity {id:$target, owner_id:$ownerId}) }
+          AND f.owner_id=$ownerId AND f.invalidated_at IS NULL AND f.derivation_key IS NULL
+          AND f.source_message_ids=[$messageId] AND f.subject=$name AND f.predicate=$verb AND f.object=$value
+          AND f.period_key='' AND f.valid_from IS NULL AND f.valid_until IS NULL AND f.occurred_on IS NULL
+          AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1 AND EXISTS { (f)-[:EXTRACTED_FROM]->(:Message {id:$messageId}) }
+          AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() }=1
+        RETURN f, b.id AS bindingId
+        LIMIT 2
+        """;
+
     internal const string QualifiedBindingFact = """
         MATCH (f:Fact {id: $factId, owner_id: $ownerId})
         WHERE f.invalidated_at IS NULL AND f.subject = $name AND f.source_message_ids = [$messageId]

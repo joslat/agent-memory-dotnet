@@ -166,6 +166,20 @@ invalidates the original comparison. Backend-generated candidate hashes in the s
 support later freshness checks; supplied JSON is nested separately and cannot provide those hashes.
 Confirmed replay rechecks the stored comparison and refuses to append support after relevant changes.
 
+With `PreserveRepeatedRoles` enabled, a fully supported second statement of
+an existing role can be recorded inside the actor decision's backend-owned
+`priorAction` receipt. The optional `Reassertion` record identifies its version,
+source decision, message, whole-quote offsets and extraction confidences.
+The enclosing proof identifies the original relationship, endpoint decisions
+and prior activity. The two full citations belong to the decision. The
+record follows that decision's revision, export and erasure lifecycle.
+After a cross-owner import the copy carries remapped message markers.
+Full activity verification still requires the live original messages,
+which an owner export omits.
+It creates no additional fact binding, root, node label or property.
+Existing decisions need no backfill. The record cannot authorize a join
+or restore a withdrawn relationship.
+
 These source/candidate review corrections pass the current 249-case real-store consumer checkpoint. Existing
 links are not automatically revoked when evidence later changes: scoped review/revocation and
 its consumer checks remain a separate open phase. Idempotent persistence does not imply a retried

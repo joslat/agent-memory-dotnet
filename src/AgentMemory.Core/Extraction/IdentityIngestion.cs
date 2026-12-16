@@ -281,7 +281,8 @@ internal sealed partial class IdentityIngestion
         };
     }
 
-    public async Task<(ExtractionStageResult Extraction, EntityPersistenceResult Entities)> PersistObservationsAsync(
+    public async Task<(ExtractionStageResult Extraction, EntityPersistenceResult Entities, RepeatedRole? Repeat,
+        RecordedRole? Recorded)> PersistObservationsAsync(
         ExtractionStageResult extraction, PreparedEmbeddings prepared, string? ownerId, MemoryTrustLevel trust,
         List<IngestionItemOutcome> outcomes, CancellationToken cancellationToken)
     {
@@ -292,6 +293,10 @@ internal sealed partial class IdentityIngestion
         if (extraction.DistinctPerson is not null)
             extraction = await AdmitDistinctPersonAsync(extraction, prepared.Facts, ownerId, cancellationToken).ConfigureAwait(false);
 
+        var repeat = _configuration.ConfirmPeopleByPriorFact && _configuration.PreserveRepeatedRoles &&
+            _hostContext is null && _repository is IRepeatedRoleStore && ownerId is not null
+            ? RepeatedRole.Find(extraction, prepared, ownerId, _configuration.MaxContextUtf8Bytes) : null;
+        RecordedRole? recorded = null;
         var saved = new List<(IdentityDecision Decision, Entity Entity)>();
         async Task SaveAsync(IdentityDecisionWrite plan, PersonQualifier? paired = null)
         {
@@ -299,7 +304,11 @@ internal sealed partial class IdentityIngestion
             observation = observation with { Metadata = observation.Metadata.WithTrustLevel(
                 PersistenceMetadata.MaxTrustLevel(observation.Metadata.GetTrustLevel(), trust)) };
             var request = plan with { Decision = plan.Decision with { Observation = observation } };
-            var decision = _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
+            IdentityDecision decision;
+            if (paired?.Reassertion is not null && _repository is IRepeatedRoleStore repeats && ownerId is not null)
+                (decision, recorded) = await repeats.SaveRepeatedRoleAsync(request, paired, ownerId, cancellationToken)
+                    .ConfigureAwait(false);
+            else decision = _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
                 _repository is IQualifiedPersonStore store && ownerId is not null &&
                 prepared.Facts is [var detail] && extraction.FilteredFacts is [var fact] && fact == detail.Item &&
                 (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes)) is { } cue
@@ -310,7 +319,14 @@ internal sealed partial class IdentityIngestion
             PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Entity, decision.Observation.Name, entity.EntityId,
                 decision.Status == IdentityDecisionKind.Confirmed ? MemoryWriteEffect.AlreadyStored : MemoryWriteEffect.Unreported);
         }
-        if (_configuration.ConfirmPeopleByPriorFact && _hostContext is null && ownerId is not null &&
+        if (repeat is not null)
+        {
+            await SaveAsync(repeat.Source).ConfigureAwait(false);
+            var source = saved[0].Decision;
+            await SaveAsync(repeat.Actor, source is { Status: IdentityDecisionKind.Confirmed, Version: 1, LatestReview: null } &&
+                source.ConfirmedEntityId == repeat.Cue.RequiredSourceId ? repeat.Cue : null).ConfigureAwait(false);
+        }
+        else if (_configuration.ConfirmPeopleByPriorFact && _hostContext is null && ownerId is not null &&
             _repository is IQualifiedPersonStore && prepared.Facts is [var preparedAction] &&
             extraction.FilteredFacts is [var selected] && selected == preparedAction.Item &&
             PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes) is { } pair)
@@ -328,6 +344,15 @@ internal sealed partial class IdentityIngestion
                 await SaveAsync(plan).ConfigureAwait(false);
         }
 
+        // Changing the writer output can change an observation's key or
+        // bypass qualification entirely. Check the message before its
+        // existing activity can be upserted by the ordinary path.
+        if (_configuration.PreserveRepeatedRoles && _configuration.ConfirmPeopleByPriorFact &&
+            ownerId is not null && _repository is IRepeatedRoleStore store && recorded?.ReplayedActivityId is null &&
+            extraction.SourceMessageIds.Count != 0 && prepared.Facts.Count != 0)
+            await store.CheckRoleReplayAsync(ownerId, extraction.SourceMessageIds,
+                recorded is null ? repeat?.Role : null, cancellationToken).ConfigureAwait(false);
+
         // A planned confirmation can be downgraded during the write. Use the
         // committed decision inside this transaction before adding its new holder.
         if (checkHolder && extraction.IdentityPlans is [{ Decision.ConfirmedEntityId: { } expected }] &&
@@ -341,7 +366,8 @@ internal sealed partial class IdentityIngestion
         var map = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in saved.GroupBy(item => MemoryTripleCanonicalizer.CanonicalValue(item.Decision.Observation.Name), StringComparer.Ordinal))
             if (group.Count() == 1) map.Add(group.Single().Decision.Observation.Name, group.Single().Entity);
-        return (extraction, new() { ByName = map, Count = saved.Select(item => item.Entity.EntityId).Distinct(StringComparer.Ordinal).Count() });
+        return (extraction, new() { ByName = map, Count = saved.Select(item => item.Entity.EntityId).Distinct(StringComparer.Ordinal).Count() },
+            repeat, recorded);
     }
 
     public async Task BindFactsAsync(IReadOnlyList<IdentityDecisionWrite> plans, FactPersistenceResult persisted,

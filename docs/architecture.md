@@ -3062,6 +3062,28 @@ The check is deliberately conservative, including declining potential
 adverbs ending in “ly”. It can miss nouns and cannot verify general
 English semantics or the truth of a writer's extraction.
 
+**Repeated role plus new activity.** `PreserveRepeatedRoles` is an additional
+opt-in under `ConfirmPeopleByPriorFact`. The ordinary atomic writer path
+can accept two operations from one user message in either order. One
+restates the exact directed role. The other gives the holder a new
+activity. Both must cover the entire message. The other person's implied
+reference must be confirmed independently. The store proves the original
+introduction and action using their own decisions, bindings and quotes
+before admitting the later statement. A new role cannot prove itself.
+
+The original role stays current with its original source. A versioned
+assertion in the new actor decision's backend receipt records the second
+statement. It has no binding authority. The receipt and the new action
+commit together. The role outcome reports `AlreadyStored`. Its confidence,
+mention count and update time stay unchanged. With both options enabled,
+fact ingestion checks the source messages for a previous repeat receipt
+before an ordinary write. Exact replay checks the receipt, original
+sources and live activity binding. A different retry of a recorded pair,
+a colliding activity or a closed relationship in the recognized pair
+causes the atomic write to fail. Applied-once ingestion, corrections, dated claims, additional
+operations and shared scopes are outside this path. Disabled adds no query
+or change to writes or prompts.
+
 The first binding of a prior-fact confirmation is limited to one subject.
 The store reads the fact in the same transaction, checks its owner, exact
 source, whole quote and actor, then matches its action against the proof.

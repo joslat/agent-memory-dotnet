@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person identity.** Enable `PreserveRepeatedRoles` alongside
+  `ConfirmPeopleByPriorFact` to preserve an established relationship's
+  original citation when a writer repeats it alongside a new activity.
+  The new decision records the repetition without increasing the
+  relationship's mention count or confidence.
+
 - **Namesake protection.** With ranked person verification enabled,
   variations in accents and horizontal spacing in a question about a
   relationship can still flag a disputed activity.

@@ -225,6 +225,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         SaveCoreAsync(request, ownerId, null, cancellationToken);
 
     private async Task<IdentityDecision> SaveCoreAsync(IdentityDecisionWrite request, string? ownerId,
+        PersonQualifier? cue, CancellationToken cancellationToken) =>
+        (await SaveWithOutcomeAsync(request, ownerId, cue, cancellationToken).ConfigureAwait(false)).Decision;
+
+    private async Task<(IdentityDecision Decision, RecordedRole? Recorded)> SaveWithOutcomeAsync(IdentityDecisionWrite request, string? ownerId,
         PersonQualifier? cue, CancellationToken cancellationToken)
     {
         Check(cancellationToken);
@@ -316,7 +320,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             }
             await KeepSeenNames(runner, current, ownerId).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return current;
+            RecordedRole? recorded = null;
+            if (cue?.Reassertion is not null && current.Status == IdentityDecisionKind.Confirmed)
+                recorded = await RecordedRoleAsync(runner, current, cue, replay.Count != 0, cancellationToken).ConfigureAwait(false);
+            return (current, recorded);
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -545,6 +552,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             proof = support with { Legacy = !evidence.TryGetProperty(nameof(Support.Introduction), out _) };
         }
         bool role = receipt.RootElement.TryGetProperty("qualifiedByRole", out var marker);
+        bool repeated = receipt.RootElement.TryGetProperty("repeatedRole", out var assertion);
+        if (repeated != (proof?.Reassertion is not null) || repeated &&
+            (!role || assertion.ValueKind != JsonValueKind.True || proof?.Reassertion?.Version != 1)) return null;
         if (role != (proof?.ByRole is not null) || role &&
             (marker.ValueKind != JsonValueKind.True || proof is not { Legacy: false, Introduction: not null }))
             return null;
@@ -614,6 +624,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         var verified = System.Text.Json.Nodes.JsonNode.Parse(receipt)!.AsObject();
         verified["priorAction"] = JsonSerializer.SerializeToNode(proof);
         if (proof.ByRole is not null) verified["qualifiedByRole"] = true;
+        if (proof.Reassertion is not null) verified["repeatedRole"] = true;
         return decision with { EvidenceJson = verified.ToJsonString() };
     }
 

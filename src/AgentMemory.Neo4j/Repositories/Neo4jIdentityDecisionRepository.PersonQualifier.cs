@@ -23,8 +23,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public PersonQualifier.RoleReference? ByRole { get; init; }
 
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public RoleAssertion? Reassertion { get; init; }
+
         internal bool Matches(Support verified) =>
-            this == (Legacy ? verified with { Legacy = true, Introduction = null } : verified);
+            this with { Reassertion = null } == (Legacy ? verified with { Legacy = true, Introduction = null } : verified);
     }
 
     private static async Task<bool> MatchesQualifiedBindingAsync(IAsyncQueryRunner runner, IdentityDecision decision,
@@ -86,8 +89,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                     new() { SourceId = found.Source.SourceId, Quote = quote }]
             }
         };
+        var proof = found.Proof with { Reassertion = cue.Reassertion };
+        if (cue.Reassertion is not null && !await CheckReassertionAsync(runner, joined, proof, cancellationToken)
+                .ConfigureAwait(false)) return null;
         return await ValidateContextualSources(runner, joined, false, cancellationToken).ConfigureAwait(false)
-            ? (joined, found.Proof) : null;
+            ? (joined, proof) : null;
     }
 
     // The writer's proof is a pointer to live evidence, not a second manual
@@ -115,9 +121,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         try
         {
             expected = ReadContextualSnapshots(later, out var proof);
-            if (expected is null || expected[target] != snapshot ||
-                proof != new Support(prior.FactId, holder.DecisionId, prior.Predicate, prior.Object,
+            if (expected is null || expected[target] != snapshot || proof is null ||
+                proof with { Reassertion = null } != new Support(prior.FactId, holder.DecisionId, prior.Predicate, prior.Object,
                     new(role.FactId, source.Observation.EntityId, source.DecisionId)) { ByRole = named }) return false;
+            // Corroboration records a second writer operation. As in a turn
+            // with just the activity, the original independently proven
+            // relationship and the activity's own subject govern recall.
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
 
@@ -181,7 +190,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             : await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
                 proof.Predicate, proof.Value, time, cancellationToken).ConfigureAwait(false);
         return support is { } found && proof.Matches(found.Proof) && found.Source.SourceId == prior.SourceId &&
-            found.Source.Text == prior.Text;
+            found.Source.Text == prior.Text && (proof.Reassertion is null ||
+                await CheckReassertionAsync(runner, decision, proof, cancellationToken).ConfigureAwait(false));
     }
 
     // The role nominates the earlier actor. The earlier activity must be

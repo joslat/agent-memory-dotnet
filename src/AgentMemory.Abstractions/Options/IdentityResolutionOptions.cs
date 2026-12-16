@@ -131,6 +131,15 @@ public sealed class IdentityResolutionOptions
     public bool ConfirmPeopleByPriorFact { get; set; }
 
     /// <summary>
+    /// With <see cref="ConfirmPeopleByPriorFact"/>, preserve a separately verified
+    /// introduction when one user statement repeats its exact directed role and
+    /// adds a new activity. Record the repetition on the new decision. The original
+    /// role keeps its source, bindings, confidence and mention count. Off by default.
+    /// Disabled adds no query, changes no write or prompt and calls no model.
+    /// </summary>
+    public bool PreserveRepeatedRoles { get; set; }
+
+    /// <summary>
     /// Hold a pending full-name person reference for review when its current sentence
     /// contains signs of uncertainty, quotation, denial or a competing named
     /// actor for a literal subject action. Applies to explicit and

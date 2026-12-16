@@ -19,17 +19,18 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     internal sealed record RoleReference(string Source, string Role, string Predicate, string Value, int SubjectEnd);
     internal RoleReference? ByRole { get; init; }
     internal string? RequiredSourceId { get; init; }
+    internal RoleAssertion? Reassertion { get; init; }
 
     // The full-name scan may append the named source to the actor that the
     // writer proposed. Require a separate, accepted reference for that source.
     // The store still has to revalidate it and prove both original bindings.
     internal static (IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue)?
-        WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes)
+        WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, bool repeated = false)
     {
         if (extraction is not { IdentityPlans: [var actor, var source],
                 RawEntities: [{ Reference: null } person,
                     { Type: "PERSON", Attributes.Count: 0, Aliases.Count: 0, Reference:
-                        { FullName: true, Implied: true, Gated: false, Offered: false, FactEnd: false } reference } other],
+                        { Implied: true, Gated: false, Offered: false, FactEnd: false } reference } other],
                 SourceMessageIds: [var root] } || source.IncludeShared ||
             source.Decision is not { Status: IdentityDecisionKind.Confirmed, ConfirmedEntityId: { } id,
                 PendingEntityIds.Count: 0, Observation.Type: "PERSON",
@@ -37,7 +38,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             root != message || current.SourceId != root || confirmed.Observation.OwnerId != ownerId ||
             confirmed.Observation.Name != other.Name || reference.Quote != other.Name || reference.EntityId != id ||
             !confirmed.Diagnostics.Contains("writer_reference_confirmed") ||
-            !confirmed.Diagnostics.Contains("writer_reference_full_name") ||
+            reference.FullName == repeated ||
+            !confirmed.Diagnostics.Contains(repeated ? "writer_reference_implied" : "writer_reference_full_name") ||
             !source.ExpectedCandidates.Any(c => c.Entity.EntityId == id && c.Entity.OwnerId == ownerId &&
                 c.Entity.Type == "PERSON" && c.Entity.Name == other.Name && c.EvidenceComplete) ||
             actor.Decision.ObservationKey == confirmed.ObservationKey ||

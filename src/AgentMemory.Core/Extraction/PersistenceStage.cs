@@ -408,16 +408,32 @@ internal sealed class PersistenceStage : IPersistenceStage
             : null;
 
         EntityPersistenceResult persistedEntities;
+        RepeatedRole? repeat = null;
+        RecordedRole? recorded = null;
         if (_identity?.Enabled == true)
-            (extraction, persistedEntities) = await _identity.PersistObservationsAsync(extraction, prepared, ownerId, trustLevel,
+            (extraction, persistedEntities, repeat, recorded) = await _identity.PersistObservationsAsync(extraction, prepared, ownerId, trustLevel,
                 outcomes, cancellationToken).ConfigureAwait(false);
         else
             persistedEntities = await _entityPersistence.PersistAsync(
                 prepared.Entities, userName, ownerId, trustLevel, sourceMessageIds, outcomes, failFast, cancellationToken).ConfigureAwait(false);
         var persistedEntityMap = persistedEntities.ByName;
+        // The confirmation transaction already recorded the exact second
+        // statement. Upserting its role here would erase the first citation.
+        if (recorded is not null && repeat is not null)
+        {
+            PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Fact, FactNames.FactSourceKey(repeat.Role),
+                recorded.FactId, MemoryWriteEffect.AlreadyStored);
+            if (recorded.ReplayedActivityId is { } existing)
+                PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Fact, FactNames.FactSourceKey(repeat.Activity.Item),
+                    existing, MemoryWriteEffect.AlreadyStored);
+            prepared = prepared with { Facts = recorded.ReplayedActivityId is null ? [repeat.Activity] : [] };
+        }
         var persistedFacts = await _factPersistence.PersistAsync(
             prepared.Facts, persistedEntityMap, userName, ownerId, trustLevel, sourceMessageIds,
             outcomes, failFast, extraction.WrittenByWriter, cancellationToken).ConfigureAwait(false);
+        if (recorded is { ReplayedActivityId: null } && (persistedFacts.WrittenFacts is not [var activity] ||
+            !persistedFacts.CreatedIds.Contains(activity.FactId)))
+            throw new InvalidOperationException("The corroborating statement must add one new activity.");
         var factsByKey = _identity?.Enabled == true
             ? persistedFacts.WrittenFacts.GroupBy(fact => FactNames.CanonicalTripleKey(fact.Subject, fact.Predicate, fact.Object), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal)
@@ -504,7 +520,7 @@ internal sealed class PersistenceStage : IPersistenceStage
         {
             DeferredNamedClosings = deferredNamedClosings,
             EntityCount = persistedEntities.Count,
-            FactCount = persistedFacts.Count,
+            FactCount = recorded is null ? persistedFacts.Count : 2,
             PreferenceCount = persistedPreferences.Count,
             RelationshipCount = persistedRelationships.Count,
             Outcomes = outcomes

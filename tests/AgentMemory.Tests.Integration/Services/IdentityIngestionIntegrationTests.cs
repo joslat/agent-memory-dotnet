@@ -24,7 +24,7 @@ namespace AgentMemory.Tests.Integration.Services;
 
 [Collection("Neo4j Integration")]
 [Trait("Category", "Integration")]
-public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fixture) : IAsyncLifetime
+public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fixture) : IAsyncLifetime
 {
     private static readonly MemoryScope Scope = MemoryScope.For("pablito", false);
     public async Task InitializeAsync()

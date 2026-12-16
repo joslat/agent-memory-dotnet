@@ -1292,6 +1292,16 @@ must still be unambiguous and current. You can leave
 `MemoryWriterFullNameMentions` on. If the scan picks up Nina, her
 reference must also be confirmed. This route cannot use a role alone.
 
+If your writer also reports Nina's relationship to Mila in that statement,
+set `IdentityResolutionOptions.PreserveRepeatedRoles = true` alongside
+`ConfirmPeopleByPriorFact`. Both facts must quote the entire message.
+The original relationship keeps its source. Its write outcome is
+`AlreadyStored` and the new identity decision records the repetition.
+This option leaves the role's mention count and confidence unchanged.
+This option is off by default. It requires the ordinary atomic identity
+writer. Retry a recorded pair with both original operations. Changed retries,
+closed roles or an existing activity can cause the write to roll back.
+
 To keep a distinction such as “Another Lena Park repairs bicycles” for later
 review, enable `IdentityResolutionOptions.RetainDistinctPersonMentions`.
 When the writer supplies a quoted fact alone and one owned person matches,
