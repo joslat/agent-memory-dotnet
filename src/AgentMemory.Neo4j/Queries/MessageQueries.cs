@@ -9,6 +9,28 @@ namespace AgentMemory.Neo4j.Queries;
 /// </summary>
 internal static class MessageQueries
 {
+    // Filter the entire eligible set before the limit. A second parent invalidates
+    // the proof even if it is missing an owner or refers to another session.
+    private const string OwnedSession = """
+        MATCH (c:Conversation {session_id:$sessionId, user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message)
+        WHERE m.session_id = $sessionId AND m.conversation_id = c.id
+          AND NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(m) WHERE other <> c }
+          AND (($instant IS NULL AND m.invalidated_at IS NULL) OR
+               ($instant IS NOT NULL AND m.timestamp <= datetime($instant)
+                 AND (m.invalidated_at IS NULL OR m.invalidated_at > datetime($instant))))
+        """;
+
+    public const string OwnedRecent = OwnedSession + "\n" + """
+        RETURN DISTINCT m ORDER BY m.timestamp DESC, m.id LIMIT $limit
+        """;
+
+    public const string OwnedSearch = OwnedSession + "\n" + """
+          AND m.embedding IS NOT NULL AND size(m.embedding) = size($embedding)
+        WITH DISTINCT m, vector.similarity.cosine(m.embedding, $embedding) AS score
+        WHERE score >= $minScore
+        RETURN m, score ORDER BY score DESC, m.id LIMIT $limit
+        """;
+
     // The edge alone can outlast replacement of a fact's sources. Recheck the page, the owning
     // conversation and the sole current source. A historic change and a decayed fact remain quotable.
     internal const string WithdrawnStatements = WithdrawalCheck + " " + WithdrawalColumns;

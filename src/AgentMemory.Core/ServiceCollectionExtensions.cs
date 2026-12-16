@@ -366,7 +366,8 @@ public static class ServiceCollectionExtensions
             lineJudge: sp.GetService<IIdentityAdjudicator>(),
             messages: sp.GetService<Abstractions.Repositories.IMessageRepository>(),
             // AREAS-P3-RERANK: optional; asked only when RecallOptions.FactRerankPool is set above MaxFacts.
-            passageScorer: sp.GetService<IPassageRelevanceScorer>()));
+            passageScorer: sp.GetService<IPassageRelevanceScorer>(),
+            isolationOptions: sp.GetService<IOptions<MemoryIsolationOptions>>()));
         // 40.56. The core memory router, asked only when MemoryOptions.Routing.Enabled; built from the options so a host's
         // added rules (or a module's) are part of it.
         services.TryAddSingleton<IMemoryRouter>(sp =>

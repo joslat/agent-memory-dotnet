@@ -14,7 +14,7 @@ using static AgentMemory.Neo4j.Repositories.Neo4jRecordMapper;
 
 namespace AgentMemory.Neo4j.Repositories;
 
-internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnStatementRepository
+internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnStatementRepository, IOwnedMessageReader
 {
     public async Task<IReadOnlyList<WithdrawnStatement>> ReadWithdrawnStatementsAsync(
         IReadOnlyList<Message> messages, string ownerId, DateTimeOffset nowUtc, TimeSpan? timeout,
@@ -374,6 +374,48 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
             {
                 var node = r["m"].As<INode>();
                 return MapToMessage(node, ReadEmbedding(node));
+            }).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<Message>> GetOwnedRecentAsync(string ownerId, string sessionId, int limit,
+        DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(MessageQueries.OwnedRecent, new
+            {
+                ownerId, sessionId, limit, instant = asOfUtc?.UtcDateTime.ToString("O")
+            }).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            return records.Select(r =>
+            {
+                var node = r["m"].As<INode>();
+                return MapToMessage(node, ReadEmbedding(node));
+            }).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<(Message Message, double Score)>> SearchOwnedMessagesAsync(
+        string ownerId, string sessionId, float[] queryEmbedding, int limit, double minScore,
+        DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(MessageQueries.OwnedSearch, new
+            {
+                ownerId, sessionId, embedding = queryEmbedding.ToList(), minScore, limit,
+                instant = asOfUtc?.UtcDateTime.ToString("O")
+            }).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            return records.Select(r =>
+            {
+                var node = r["m"].As<INode>();
+                return (MapToMessage(node, ReadEmbedding(node)), r["score"].As<double>());
             }).ToList();
         }, cancellationToken).ConfigureAwait(false);
     }

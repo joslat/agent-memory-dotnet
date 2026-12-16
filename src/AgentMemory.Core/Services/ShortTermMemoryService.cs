@@ -10,7 +10,7 @@ namespace AgentMemory.Core.Services;
 /// <summary>
 /// Service for short-term (conversational) memory operations.
 /// </summary>
-internal sealed class ShortTermMemoryService : IShortTermMemoryService, IScoredMessageSearch
+internal sealed class ShortTermMemoryService : IShortTermMemoryService, IScoredMessageSearch, IOwnedMessageReader
 {
     private readonly IConversationRepository _conversationRepo;
     private readonly IMessageRepository _messageRepo;
@@ -175,6 +175,20 @@ internal sealed class ShortTermMemoryService : IShortTermMemoryService, IScoredM
         _logger.LogDebug("Batch adding {Count} messages", messageList.Count);
         return await _messageRepo.AddBatchAsync(messageList, cancellationToken).ConfigureAwait(false);
     }
+
+    public Task<IReadOnlyList<Message>> GetOwnedRecentAsync(string ownerId, string sessionId, int limit,
+        DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default) =>
+        _messageRepo is IOwnedMessageReader reader
+            ? reader.GetOwnedRecentAsync(ownerId, sessionId, Math.Min(limit, _options.MaxMessagesPerQuery),
+                asOfUtc, cancellationToken)
+            : Task.FromResult<IReadOnlyList<Message>>([]);
+
+    public Task<IReadOnlyList<(Message Message, double Score)>> SearchOwnedMessagesAsync(
+        string ownerId, string sessionId, float[] queryEmbedding, int limit, double minScore,
+        DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default) =>
+        _messageRepo is IOwnedMessageReader reader
+            ? reader.SearchOwnedMessagesAsync(ownerId, sessionId, queryEmbedding, limit, minScore, asOfUtc, cancellationToken)
+            : Task.FromResult<IReadOnlyList<(Message, double)>>([]);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<Message>> GetRecentMessagesAsync(

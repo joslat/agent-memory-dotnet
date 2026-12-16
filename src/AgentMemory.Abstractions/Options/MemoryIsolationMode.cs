@@ -26,6 +26,9 @@ public enum MemoryIsolationMode
     /// <see cref="AgentMemory.Abstractions.Exceptions.MemoryOwnerScopeRequiredException"/> before any
     /// repository access. Administrative operations are unaffected — they always have an explicit,
     /// separate access path.
+    /// Recent and relevant chat in recall require a matching owner and session through
+    /// <see cref="AgentMemory.Abstractions.Repositories.IOwnedMessageReader"/>. Missing support
+    /// leaves those sections empty. Other modes perform the original session-only reads.
     /// </summary>
     StrictMultiTenant
 }

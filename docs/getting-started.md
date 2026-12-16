@@ -307,7 +307,19 @@ services.AddNeo4jAgentMemory(
 | --- | --- |
 | `SingleTenant` (default) | Unscoped operations resolve to global/shared, exactly as described above. No behavior change from earlier versions. |
 | `WarnOnUnscoped` | Same resolution as `SingleTenant`, but logs a structured warning (operation name, read/write, mode — never memory content) whenever a tenant-facing call resolves unscoped. Use this to find call sites that are missing an owner before flipping to strict. |
-| `StrictMultiTenant` | A tenant-facing operation that resolves unscoped throws `MemoryOwnerScopeRequiredException` **before** any Neo4j call — fail closed instead of silently going global. |
+| `StrictMultiTenant` | A tenant operation without an owner throws `MemoryOwnerScopeRequiredException` before any Neo4j call. Chat recall also checks conversation ownership in both message sections. |
+
+Use owner-specific session IDs and derive the owner from your trusted host. In `SingleTenant`
+and `WarnOnUnscoped`, chat recall uses the session ID alone. Setting a fact scope alone leaves
+that behavior unchanged. In `StrictMultiTenant`, store each conversation with the correct
+`user_id` and session before recording messages. Recent and relevant chat omit messages
+without one matching conversation, even with `IncludeShared` enabled. This applies to live
+and historical recall and additional searches for parts of a question.
+
+Neo4j implements `IOwnedMessageReader`. If you replace the message repository or the
+short-term service, implement that capability on the replacement for strict chat recall.
+Otherwise those chat sections remain empty. Direct session APIs, including session clearing,
+still require a session ID dedicated to the correct owner.
 
 **Coverage (#100 Stage 1 + Stage 2).** The policy is wired into the Core services that make up the primary
 recall/extraction/reasoning path (context assembly, extraction, the query facade, reasoning traces,

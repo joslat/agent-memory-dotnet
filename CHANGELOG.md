@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Strict chat recall.** In `StrictMultiTenant`, recent and relevant messages require a
+  matching conversation owner and session. Unattributed or disputed messages are omitted.
+  Custom message stores and short-term services need `IOwnedMessageReader` to supply
+  these sections in strict mode. Other modes keep session-only chat retrieval.
+
 - **Repeated relationships.** With both prior-fact and repeated-role
   verification enabled, a competing role and activity that lack complete
   quote ranges fail together when the exact role already exists.

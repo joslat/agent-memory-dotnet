@@ -1,5 +1,11 @@
 # The Memory Map
 
+**Strict chat recall — BUILT and WIRED.** In `StrictMultiTenant`, the Neo4j reader restricts
+recent and relevant chat to messages with a single matching conversation owner and session.
+Focused tests include two owners sharing a session ID, a higher-ranked disputed message,
+and historical recall. Session-only APIs and other isolation modes still require dedicated
+session IDs. See [owner isolation](getting-started.md#owner-isolation).
+
 **Read-only speech adapter.** The Python wheel supports private profile setup, live embedding and recall checks, optional startup canary recall, and periodic direct embedding requests while serving. A guest or unmapped identity receives no private records. [Configuration and verification](../integrations/agentmemory-mds/README.md)
 
 **Mind convention reader — BUILT / focused native-pack tests; WIRED in DemoBrain; automated qualification passed, human review pending.**

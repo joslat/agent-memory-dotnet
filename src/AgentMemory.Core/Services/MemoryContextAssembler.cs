@@ -33,6 +33,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     private readonly IReadOnlyDictionary<TruncationStrategy, ITruncationStrategy> _truncationStrategies;
     private readonly ILogger<MemoryContextAssembler> _logger;
     private readonly IMemoryIsolationPolicy _isolationPolicy;
+    private readonly bool _strictMessages;
     // RECALL-LINE-JUDGE: the identity reader and the message read it shows sentences from; both optional, both read only
     // when RecallOptions.NamesakeLineJudge is on.
     private readonly IIdentityAdjudicator? _lineJudge;
@@ -90,7 +91,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         IIdentityAdjudicator? lineJudge = null,
         IMessageRepository? messages = null,
         // AREAS-P3-RERANK: optional and last; a host with no scorer registered never fetches a deeper fact pool.
-        IPassageRelevanceScorer? passageScorer = null)
+        IPassageRelevanceScorer? passageScorer = null,
+        IOptions<MemoryIsolationOptions>? isolationOptions = null)
     {
         _shortTerm = shortTerm;
         _longTerm = longTerm;
@@ -99,6 +101,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _embeddingOrchestrator = embeddingOrchestrator;
         _clock = clock;
         _options = options.Value;
+        // Use the same isolation configuration as the policy. Direct construction
+        // without the DI registration falls back to the host's memory options.
+        _strictMessages = (isolationOptions?.Value ?? options.Value.Isolation).Mode == MemoryIsolationMode.StrictMultiTenant;
         _rankingContext = rankingContext;
         // 17.4b. Materialised once: each reranker owns an IsEnabled gate reading MemoryOptions, and
         // both ship false, so an ordinary recall pays one enumeration of an empty-or-disabled list.
@@ -542,6 +547,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // warning/fail-closed on top for a genuinely unscoped tenant recall.
         var scope = _isolationPolicy.ResolveReadScope(
             recallOpts.Scope, request.UserId, nameof(AssembleContextAsync), MemoryOperationAccess.Tenant);
+        var owned = StrictChat(scope, null);
 
         var usePeriods = _options.ResolveHistoricalPeriods && blendMode != RetrievalBlendMode.GraphRagOnly
             && _longTerm is LongTermMemoryService { SupportsHistoricalPeriods: true }
@@ -739,7 +745,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 || ShouldConsiderFanOut(request);
             scoredLongTerm = needsScores ? _longTerm as IScoredLongTermSearch : null;
             var scoredReasoning = needsScores ? _reasoning as IScoredTraceSearch : null;
-            scoredMessages = needsScores ? _shortTerm as IScoredMessageSearch : null;
+            scoredMessages = needsScores ? owned ?? _shortTerm as IScoredMessageSearch : null;
             scoredReasoningHoisted = scoredReasoning;
 
             // Recent messages need no embedding; the rest are semantic and are gated on hasEmbedding. Each
@@ -754,12 +760,15 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // the ambient override while the task is *created*, exactly as they did before.
             var recentTask = recallOpts.MaxRecentMessages > 0
                 ? TimedAsync("memory.recall.recent",
-                    () => _shortTerm.GetRecentMessagesAsync(request.SessionId, recallOpts.MaxRecentMessages, cancellationToken))
+                    () => owned is null
+                        ? _shortTerm.GetRecentMessagesAsync(request.SessionId, recallOpts.MaxRecentMessages, cancellationToken)
+                        : owned.RecentAsync(request.SessionId, recallOpts.MaxRecentMessages, cancellationToken))
                 : Empty<Message>();
 
             var relevantTask = hasEmbedding && recallOpts.MaxRelevantMessages > 0
                 ? TimedAsync("memory.recall.messages",
                     () => SearchRelevantMessagesAsync(
+                        owned,
                         request.SessionId,
                         queryEmbedding,
                         recallOpts.MaxRelevantMessages,
@@ -1633,6 +1642,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // through the same central isolation policy (#100) as AssembleContextAsync.
         var scope = _isolationPolicy.ResolveReadScope(
             recallOpts.Scope, request.UserId, nameof(AssembleContextAsOfAsync), MemoryOperationAccess.Tenant);
+        var owned = StrictChat(scope, systemAsOf);
 
         // Same elision as the live path, asserted separately rather than assumed: these two paths have
         // already diverged once on a single option (SuccessfulTracesOnly is passed live and hardcoded
@@ -1658,7 +1668,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // Each is gated on its own MaxX > 0 (#88), same as the live AssembleContextAsync path: skip the
         // call entirely for a category a task-aware recall policy has excluded.
         var recentTask = recallOpts.MaxRecentMessages > 0
-            ? _shortTerm.GetRecentMessagesAsOfAsync(request.SessionId, systemAsOf, recallOpts.MaxRecentMessages, cancellationToken)
+            ? owned is null
+                ? _shortTerm.GetRecentMessagesAsOfAsync(request.SessionId, systemAsOf, recallOpts.MaxRecentMessages, cancellationToken)
+                : owned.RecentAsync(request.SessionId, recallOpts.MaxRecentMessages, cancellationToken)
             : Empty<Message>();
 
         // Same diagnostics gate as the live path, because this assembles the same five sections from a
@@ -1748,11 +1760,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // B-6 (the bitemporal recheck). A date in the question routes here, and this path ran no message search: "what
         // did we talk about last weekend?" lost its messages. The session's relevant messages, found as the live path finds
         // them, kept to those said by the transaction instant and not withdrawn by then: GetRecentMessagesAsOf's rule. A
-        // message withdrawn after the instant is not found (the live search no longer returns it); messages are rarely
-        // withdrawn (an erase), and recent messages, read as of the instant, still carry it.
+        // session-only search misses messages withdrawn later. Strict chat checks the transaction instant
+        // before limiting either page, so both pages observe the same visibility rule.
         var relevantTask = hasEmbedding && recallOpts.MaxRelevantMessages > 0
             ? SearchRelevantMessagesAsync(
-                request.SessionId, queryEmbedding, recallOpts.MaxRelevantMessages, minScore,
+                owned, request.SessionId, queryEmbedding, recallOpts.MaxRelevantMessages, minScore,
                 includeDiagnostics: false, cancellationToken)
             : Task.FromResult(RelevantMessageSearchResult.Empty);
 
@@ -2314,7 +2326,31 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         }
     }
 
+    // The adapter exists even if the configured provider lacks owner-aware reads.
+    // A strict request must never fall back to a session-only read, including fan-out.
+    private OwnedChat? StrictChat(MemoryScope scope, DateTimeOffset? asOfUtc) =>
+        _strictMessages ? new OwnedChat(_shortTerm as IOwnedMessageReader, scope.OwnerId, asOfUtc) : null;
+
+    private sealed class OwnedChat(IOwnedMessageReader? reader, string? ownerId, DateTimeOffset? asOfUtc)
+        : IScoredMessageSearch
+    {
+        internal Task<IReadOnlyList<Message>> RecentAsync(string sessionId, int limit,
+            CancellationToken cancellationToken = default) =>
+            reader is not null && !string.IsNullOrWhiteSpace(ownerId) && !string.IsNullOrWhiteSpace(sessionId)
+                ? reader.GetOwnedRecentAsync(ownerId, sessionId, limit, asOfUtc, cancellationToken)
+                : Task.FromResult<IReadOnlyList<Message>>([]);
+
+        public Task<IReadOnlyList<(Message Message, double Score)>> SearchMessagesWithScoresAsync(
+            string? sessionId, float[] queryEmbedding, int limit, double minScore,
+            CancellationToken cancellationToken = default) =>
+            reader is not null && !string.IsNullOrWhiteSpace(ownerId) && !string.IsNullOrWhiteSpace(sessionId)
+                ? reader.SearchOwnedMessagesAsync(ownerId, sessionId, queryEmbedding, limit, minScore,
+                    asOfUtc, cancellationToken)
+                : Task.FromResult<IReadOnlyList<(Message, double)>>([]);
+    }
+
     private async Task<RelevantMessageSearchResult> SearchRelevantMessagesAsync(
+        OwnedChat? owned,
         string sessionId,
         float[] queryEmbedding,
         int limit,
@@ -2322,13 +2358,13 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         bool includeDiagnostics,
         CancellationToken cancellationToken)
     {
-        if (includeDiagnostics && _shortTerm is IScoredMessageSearch scoredSearch)
+        if ((owned ?? (includeDiagnostics ? _shortTerm as IScoredMessageSearch : null)) is { } scoredSearch)
         {
             var scoredMessages = await scoredSearch.SearchMessagesWithScoresAsync(
                 sessionId, queryEmbedding, limit, minScore, cancellationToken).ConfigureAwait(false);
             return new RelevantMessageSearchResult(
                 scoredMessages.Select(result => result.Message).ToArray(),
-                scoredMessages);
+                includeDiagnostics ? scoredMessages : []);
         }
 
         var messages = await _shortTerm.SearchMessagesAsync(

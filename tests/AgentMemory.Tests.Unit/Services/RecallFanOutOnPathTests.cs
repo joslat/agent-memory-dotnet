@@ -1,5 +1,6 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Services;
@@ -67,6 +68,61 @@ public sealed class RecallFanOutOnPathTests
                 Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Array.Empty<(Preference, double)>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Strict_chat_recall_uses_only_owned_reads_for_base_and_fan_out(bool supported)
+    {
+        ArrangeFacts([], [], []);
+        var chat = supported
+            ? Substitute.For<IShortTermMemoryService, IOwnedMessageReader>()
+            : Substitute.For<IShortTermMemoryService, IScoredMessageSearch>();
+        var options = new MemoryOptions();
+        options.Isolation.Mode = MemoryIsolationMode.StrictMultiTenant;
+        options.FanOut.Enabled = true;
+        var sut = new MemoryContextAssembler(chat, _longTerm, _reasoning, null, _embeddings, _clock,
+            Options.Create(options), NullLogger<MemoryContextAssembler>.Instance,
+            new DefaultMemoryIsolationPolicy(Options.Create(options.Isolation),
+                NullLogger<DefaultMemoryIsolationPolicy>.Instance), null, null);
+        var request = Compound() with
+        {
+            UserId = "fallback",
+            Options = RecallOptions.Default with
+            {
+                Scope = MemoryScope.For("explicit", false), IncludeDiagnostics = true,
+                MaxRecentMessages = 1, MaxRelevantMessages = 2
+            },
+            SubQueries =
+            [
+                new() { QueryText = "leg one", Affinity = MemoryTypeAffinity.Episodic },
+                new() { QueryText = "leg two", Affinity = MemoryTypeAffinity.Episodic }
+            ]
+        };
+        _embeddings.EmbedBatchAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new List<float[]> { new float[] { 1, 0, 0, 0 }, new float[] { 0, 1, 0, 0 } });
+        if (supported)
+        {
+            var reader = (IOwnedMessageReader)chat;
+            reader.GetOwnedRecentAsync("explicit", "s", 1, null, Arg.Any<CancellationToken>()).Returns(Array.Empty<Message>());
+            reader.SearchOwnedMessagesAsync("explicit", "s", Arg.Any<float[]>(), 2, Arg.Any<double>(), null,
+                Arg.Any<CancellationToken>()).Returns(Array.Empty<(Message, double)>());
+        }
+
+        var context = await sut.AssembleContextAsync(request);
+        context.RecentMessages.Items.Should().BeEmpty();
+        context.RelevantMessages.Items.Should().BeEmpty();
+        if (supported)
+        {
+            var reader = (IOwnedMessageReader)chat;
+            await reader.Received(1).GetOwnedRecentAsync("explicit", "s", 1, null, Arg.Any<CancellationToken>());
+            await reader.Received(3).SearchOwnedMessagesAsync("explicit", "s", Arg.Any<float[]>(), 2,
+                Arg.Any<double>(), null, Arg.Any<CancellationToken>());
+        }
+        else chat.ReceivedCalls().Should().BeEmpty();
+        await chat.DidNotReceiveWithAnyArgs().SearchMessagesAsync(default, default!);
+        await chat.DidNotReceiveWithAnyArgs().GetRecentMessagesAsync(default!);
     }
 
     private MemoryContextAssembler CreateSut(ContextBudget? budget = null)
