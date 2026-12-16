@@ -383,6 +383,8 @@ public sealed record RecallOptions
     /// mentioned by role or holder also needs settled endpoints and a live source.
     /// The same read checks the subjects of ranked activities under that holder's
     /// name, even if the question asks about a different activity.
+    /// A unique direct ranked answer also needs this source check. When no
+    /// role is ranked, this costs one additional bounded Neo4j read.
     /// The original decision revision must contain each target message's
     /// unchanged text. Missing or edited statements can remove a hit.
     /// For current, owner-only person recall with a positive related budget.

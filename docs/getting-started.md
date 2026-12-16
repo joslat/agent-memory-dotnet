@@ -1008,6 +1008,9 @@ same request, even when you asked about a different verb. Keep the original
 messages and identity revisions with their owner after a data transfer.
 This verification compares the full source text with the original decision
 record. Even a small in-place edit can cause the ranked fact to be withheld.
+The same source check applies to a single direct ranked answer such as
+“What does Jo Patel teach?” even when no relationship is returned. This
+can add one Neo4j read. It leaves unrelated search results and chat alone.
 A request such as “I forgot what Jo Patel's mentor teaches” can trigger
 verification when the role and answer already appear in search. It cannot
 use that wording to retrieve a missing activity.

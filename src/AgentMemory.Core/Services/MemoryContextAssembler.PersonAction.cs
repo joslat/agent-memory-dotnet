@@ -536,7 +536,13 @@ internal sealed partial class MemoryContextAssembler
                 var now = _clock.GetUtcNow();
                 var current = details.Where(f => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject))).ToArray();
                 if (SinglePersonAction(hit.Subject, ask.Verb, current, scope.OwnerId!, now) is { } supported &&
-                    SameRankedEvidence(hit, supported, scope.OwnerId!, now)) return ([], []);
+                    SameRankedEvidence(hit, supported, scope.OwnerId!, now))
+                {
+                    // This proves the live assignment, but the original user
+                    // statement can change in place without changing its ID.
+                    if (proof is not null) proof.DirectActivityId = hit.FactId;
+                    return ([], []);
+                }
             }
             return ([], directHits);
         }

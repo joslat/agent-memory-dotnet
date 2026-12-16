@@ -3182,6 +3182,16 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("other-owner", true)]
     [InlineData("other-verb", true)]
     [InlineData("other-name", true)]
+    [InlineData("original-unchanged", true)]
+    [InlineData("original-edit", false)]
+    [InlineData("original-retracted", false)]
+    [InlineData("original-foreign", false)]
+    [InlineData("original-assistant", false)]
+    [InlineData("original-unknown", false)]
+    [InlineData("original-different-question", true)]
+    [InlineData("original-other-edited", true)]
+    [InlineData("original-history-edited", true)]
+    [InlineData("original-target-edited", false)]
     public async Task A_direct_ranked_activity_requires_a_unique_current_person_when_verification_is_enabled(
         string mode, bool keep)
     {
@@ -3192,7 +3202,15 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         string first = pending || mode == "unbound" ? "Joan Lake paints murals." : $"Joan Lake {action}.";
         string later = $"Another Joan Lake {action}.";
         await StoreTwoTurns(first, later);
-        await using var host = Host(conversationalPolicies: true);
+        bool sourceCheck = mode.StartsWith("original-", StringComparison.Ordinal);
+        if (mode != "original-unknown")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (m:Message) WHERE m.id IN ['turn-1','turn-2']
+                SET m.role='user', m.timestamp=datetime()-duration('PT2M')
+                """));
+        bool withHistory = mode is "original-history-edited" or "original-target-edited";
+        var client = withHistory ? Substitute.For<AI.IChatClient>() : null;
+        await using var host = Host(conversationalPolicies: true, writerClient: client);
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
         var store = services.GetRequiredService<IFactRepository>();
@@ -3201,7 +3219,25 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         {
             Subject = "Joan Lake", Predicate = place ? "lives in" : "repairs", Object = place ? "York" : "clocks"
         };
-        if (mode != "unregistered")
+        if (withHistory)
+        {
+            var turn = new Message { MessageId = "turn-1", ConversationId = "conversation", SessionId = "scenario",
+                Role = "user", Content = first, TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-2) };
+            var past = turn with { MessageId = "source", Content = "The Acme go live is on December 12, 2026",
+                TimestampUtc = turn.TimestampUtc.AddMinutes(-1) };
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'source'}) SET m.role='user', m.timestamp=datetime()-duration('PT3M')"));
+            object[] ops = [
+                new { op = "add", kind = "entity", text = "Joan Lake (PERSON)", quote = "Joan Lake" },
+                new { op = "add", kind = "fact", text = "Joan Lake | repairs | clocks", quote = first }];
+            client!.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+                .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops }))));
+            var staged = await services.GetRequiredService<IExtractionStage>().ExtractWithContextAsync(
+                new() { Targets = [turn], Context = [past] }, ExtractionTypes.All, Scope);
+            staged.IdentityPlans.Single().Decision.Context.Sources.Select(f => f.SourceId).Should().Equal("turn-1", "source");
+            await services.GetRequiredService<IPersistenceStage>().PersistAsync(staged, Scope.OwnerId);
+        }
+        else if (mode != "unregistered")
             await Ingest(services, new UnifiedExtractionResult
             {
                 Entities = [new() { Name = "Joan Lake", Type = "PERSON" }],
@@ -3229,7 +3265,20 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         {
             Embedding = query, SourceMessageIds = mode is "same-value-edited" or "edited-reminder" ? ["turn-2"] : fact.SourceMessageIds
         });
-        if (mode == "pending-other")
+        if (sourceCheck)
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (m:Message {id:'turn-1'}), (b:Message {id:'turn-2'}), (p:Message {id:'source'})
+                FOREACH (_ IN CASE WHEN $mode = 'original-history-edited' THEN [1] ELSE [] END | SET p.content='Earlier words.')
+                FOREACH (_ IN CASE WHEN $mode = 'original-other-edited' THEN [1] ELSE [] END | SET b.content='A different turn.')
+                FOREACH (_ IN CASE WHEN $mode IN ['original-edit','original-different-question','original-target-edited'] THEN [1] ELSE [] END |
+                    SET m.content='Joan Lake repairs lamps.')
+                FOREACH (_ IN CASE WHEN $mode = 'original-retracted' THEN [1] ELSE [] END |
+                    SET m.content = m.content + ' That is not true.')
+                FOREACH (_ IN CASE WHEN $mode = 'original-foreign' THEN [1] ELSE [] END |
+                    CREATE (:Conversation {id:'elsewhere', user_id:'someone-else'})-[:HAS_MESSAGE]->(m))
+                FOREACH (_ IN CASE WHEN $mode = 'original-assistant' THEN [1] ELSE [] END | SET m.role='assistant')
+                """, new { mode }));
+        if (mode == "pending-other" || sourceCheck)
             await store.UpsertAsync(new Fact
             {
                 FactId = "unrelated", Subject = "Jo Bell", Predicate = "repairs", Object = "locks",
@@ -3245,7 +3294,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         string question = mode switch
         {
             "competing" => "Which items does Joan Lake usually repair?",
-            "other-name" => "What does Ian Dale repair?",
+            "other-name" or "original-different-question" => "What does Ian Dale repair?",
             "other-verb" => "What does Joan Lake paint?",
             "pending-spelling" => "What does Jóan Lake repair?",
             "pending-reminder" or "unique-reminder" or "edited-reminder" or "unregistered" =>
@@ -3267,6 +3316,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             "unrelated-verb" => "Please remind me what Joan Lake paints.",
             _ => "Do you know what Joan Lake repairs?"
         };
+        IReadOnlyList<MemoryContextRankedItem> rawRanks = [];
         async Task<string[]> Ask(bool verify)
         {
             await using var read = host.CreateAsyncScope();
@@ -3279,7 +3329,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                     MaxPersonDetailFacts = 8, VerifyRankedPersonActions = verify, ValidTime = ValidTimeMode.Current,
                     MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxRelationships = 0,
                     MaxPreferences = 0, MaxTraces = 0, MaxFacts = mode.EndsWith("-room", StringComparison.Ordinal) ? 4 :
-                        mode == "pending-other" || competing ? 2 : 1,
+                        mode == "pending-other" || competing || sourceCheck ? 2 : 1,
                     MinSimilarityScore = 0.99, EventDetails = false, IncludeDiagnostics = true
                 }
             });
@@ -3288,12 +3338,20 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             section.Diagnostics!.Returned.Should().Be(ids.Length);
             section.RankedItems.Select(item => item.ItemId).Should().Equal(ids);
             var prompt = AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(response);
+            if (!verify) rawRanks = section.RankedItems;
+            else if (sourceCheck)
+            {
+                prompt.Should().Contain("repairs locks");
+                section.RankedItems.Select(r => r.ContextRank).Should().Equal(Enumerable.Range(1, ids.Length));
+                foreach (var hit in section.RankedItems)
+                    hit.Should().Be(rawRanks.Single(r => r.ItemId == hit.ItemId) with { ContextRank = hit.ContextRank });
+            }
             prompt.Contains(action, StringComparison.Ordinal).Should().Be(!verify || keep);
             return ids;
         }
         var original = await Ask(false);
         original.Should().Contain(fact.FactId);
-        if (mode == "pending-other") original.Should().Contain("unrelated");
+        if (mode == "pending-other" || sourceCheck) original.Should().Contain("unrelated");
         if (competing) original.Should().Contain("rival");
         (await Ask(true)).Should().Equal(keep ? original : original.Where(id => id != fact.FactId && id != "rival").ToArray());
         (await store.FindByTripleAsync(detail.Subject, detail.Predicate, detail.Object, Scope))!.FactId.Should().Be(fact.FactId);

@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ranked person verification.** Keep unrelated search hits when a
   question uses an activity word as a noun or asks what another person
   does. A direct infinitive can still trigger the namesake check.
+  When enabled, verification also checks the original source for a
+  unique direct answer even when no relationship is ranked.
 
 - **Person identity.** With `ConfirmPeopleByPriorFact` enabled, a full
   name and a role in parentheses, between dashes or at the start of

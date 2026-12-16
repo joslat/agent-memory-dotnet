@@ -16,7 +16,8 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) || roleIds.Count == 0 ||
+        if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) ||
+            (roleIds.Count == 0 && activityIds.Count == 0) ||
             (long)roleIds.Count + activityIds.Count > IRelatedPersonRepository.MaxRankedPersonHits) return [];
         return await _tx.ReadSingleAsync(async runner =>
         {

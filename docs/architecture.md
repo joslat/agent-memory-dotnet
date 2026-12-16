@@ -2664,7 +2664,7 @@ combined sources exceeding 65,536 characters per binding withholds the
 affected hit. This may omit valid evidence after a harmless edit or when
 ingestion omitted source text to meet its context budget. The repository
 checks the text inside the same read and returns only facts. This check
-does not validate chat excerpts or direct activities outside this batch.
+does not validate chat excerpts or unrelated search hits.
 An expired budget, failed read or more than 64 combined candidates withholds
 the affected hits. The reader also withholds answers that relied on a
 rejected role. This can omit a valid relationship whose original sources
@@ -2687,6 +2687,13 @@ The bounded name and detail reads must establish a unique person and the
 same live fact with matching provenance. A complete directory with no
 such person leaves the result alone. An incomplete directory, an unresolved
 namesake or an unverified fact can cause the activity to be withheld.
+If a single direct ranked answer passes that check, the Neo4j reader
+verifies its subject and original statement in the final batch too.
+Without a ranked role this costs one additional bounded read. An edit
+to a read-only context message cannot replace or invalidate the target
+statement in that check. A missing target, changed user text or a new
+owner conflict can remove the direct hit. Other ranked items keep their
+retrieval scores and relative order.
 When the usual question grammar misses a request, a whole ranked name
 beside a matching verb can still trigger this check. It uses the same
 word boundaries as the person lookup and allows one intervening adverb.

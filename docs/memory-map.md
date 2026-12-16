@@ -200,7 +200,10 @@ With verification enabled a complete request for a specific activity
 can also use the verified relationship and answer together.
 For a direct question giving a full name and specific activity, the
 reader can also withhold a matching ranked claim when its assignment
-is unresolved. This includes a single ranked hit. An adjacent activity
+is unresolved. This includes a single ranked hit. With Neo4j a unique
+direct hit must also retain its original user statement, even without
+a ranked relationship. A changed target or a missing original can
+withhold a valid answer. An adjacent activity
 can trigger verification in a conversational request even when its
 wording cannot trigger an expansion. Messages and the
 review queue are unchanged.

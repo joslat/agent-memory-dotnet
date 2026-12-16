@@ -14,6 +14,7 @@ internal sealed partial class MemoryContextAssembler
     {
         internal IRelatedPersonRepository Repository { get; } = repository;
         internal string? RoleId { get; set; }
+        internal string? DirectActivityId { get; set; }
         internal IReadOnlyList<Fact> Activities { get; set; } = [];
     }
 
@@ -33,13 +34,15 @@ internal sealed partial class MemoryContextAssembler
         }
         var roles = ranked.Where(f => IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
             PersonQualifier.FullName(f.Subject) && PersonQualifier.FullName(f.Object) && AskedAbout(f)).ToArray();
-        if (roles.Length == 0) return result;
+        if (roles.Length == 0 && proof.DirectActivityId is null) return result;
         cancellationToken.ThrowIfCancellationRequested();
         // A different verb can slip past the requested-action check. Nominate
         // hits by the holder's spelling but check each subject independently.
         var holders = roles.Select(f => PersonMentions.Key(f.Object)).ToHashSet(StringComparer.Ordinal);
-        var actions = ranked.Where(f => !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
-            PersonQualifier.Action(f.Predicate, f.Object) && holders.Contains(PersonMentions.Key(f.Subject))).ToArray();
+        var actions = ranked.Where(f => f.FactId == proof.DirectActivityId
+            ? !roles.Any(role => role.FactId == f.FactId)
+            : !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
+              PersonQualifier.Action(f.Predicate, f.Object) && holders.Contains(PersonMentions.Key(f.Subject))).ToArray();
         Fact[] candidates = actions.Length == 0 ? roles : [.. roles, .. actions];
         if (candidates.Length > IRelatedPersonRepository.MaxRankedPersonHits || remaining <= TimeSpan.Zero)
             return Withhold(candidates);
