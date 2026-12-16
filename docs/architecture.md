@@ -2805,12 +2805,25 @@ eligible candidates, reduced evidence and shared scopes cannot qualify.
 The Neo4j store checks fresh policy and candidate snapshots and the owned
 name roster inside the write transaction. It locks and verifies both user
 messages and the earlier fact. The prior assertion must stand alone or
-follow a simple role introduction. It must still be the sole current value
+share the message with one direct role introduction. The two sentences
+can appear in either order. The action must be a complete literal statement
+with an optional final period. An introduction requires a separate check
+under the same write lock. The current relationship must come from the
+same message. The two bindings must identify the named source and the
+holder of the earlier action, whose original decision must match. A known
+hypothetical opener, a quoted example or an extra sentence blocks confirmation.
+
+The action must still be the sole current value
 for that subject and predicate, with a matching direct subject binding,
 original source and first observation. A previous contextual join cannot
 bootstrap a new one. The decision cites both turns. Only the new turn
 supports the new fact. The store records the supporting fact and decision
-in its receipt and checks them again before extending the decision. Losing
+in its receipt, including the introducing relationship and its source
+identity and decision when applicable. It checks them again before
+extending the decision. For an older receipt without an introduction field,
+the store verifies the complete current relationship against the original
+text and holder before comparing the four original proof fields. Such
+receipts lack a historical relationship ID to compare. Losing
 that support after commit blocks replay and requires review. It does not undo
 an existing decision or hide a later independently stated detail.
 

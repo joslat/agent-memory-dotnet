@@ -9,6 +9,36 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("Lila North weaves scarves.", true)]
+    [InlineData("Lila North weaves scarves", true)]
+    [InlineData("Maya Hall's coach is Lila North. Lila North weaves scarves.", true)]
+    [InlineData("Lila North weaves scarves. Maya Hall's coach is Lila North.", true)]
+    [InlineData("Lila North is Maya Hall’s coach. Lila North weaves scarves.", true)]
+    [InlineData("The coach of Maya Hall is Lila North. Lila North weaves scarves", true)]
+    [InlineData("Lila North is the coach of Maya Hall.\nLila North weaves scarves.", true)]
+    [InlineData("Imagine Maya Hall's coach is Lila North. Lila North weaves scarves.", false)]
+    [InlineData("Lila North is Not Maya Hall's coach. Lila North weaves scarves.", false)]
+    [InlineData("Lila North is Never Maya Hall's coach. Lila North weaves scarves.", false)]
+    [InlineData("Lila North is the coach of Not Maya Hall. Lila North weaves scarves.", false)]
+    [InlineData("What If Maya Hall's coach is Lila North. Lila North weaves scarves.", false)]
+    [InlineData("Suppose Maya Hall's coach is Lila North. Lila North weaves scarves.", false)]
+    [InlineData("If Maya Hall's coach is Lila North. Lila North weaves scarves.", false)]
+    [InlineData("Maybe Maya Hall's coach is Lila North. Lila North weaves scarves.", false)]
+    [InlineData("Lila North weaves scarves. Allegedly Maya Hall's coach is Lila North.", false)]
+    [InlineData("Lila North weaves scarves. That is untrue.", false)]
+    [InlineData("Lila North weaves scarves. Maya Hall's coach is Lina North.", false)]
+    [InlineData("Lila North weaves scarves. Maya Hall's coach is Lila North?", false)]
+    [InlineData("Maya Hall's coach is Lila North.Lila North weaves scarves.", false)]
+    [InlineData("Maya Hall's coach is Lila North. Lila North never weaves scarves.", false)]
+    [InlineData("Maya Hall's coach is Lila North. Lila North weaves scarves?", false)]
+    [InlineData("Maya Hall's coach is Lila North. \"Lila North weaves scarves.\"", false)]
+    [InlineData("Maya Hall's coach is Lila North. Lila North weaves scarves. That was a joke.", false)]
+    public void The_prior_action_must_be_a_whole_affirmative_statement(string text, bool supported)
+    {
+        PersonQualifier.Supports(text, "Lila North", "weaves", "scarves").Should().Be(supported);
+    }
+
+    [Theory]
     [InlineData("Lila North, who weaves scarves, also tends orchids.")]
     [InlineData("Lila North (who weaves scarves) tends orchids.")]
     [InlineData("The same Lila North who weaves scarves now tends orchids.")]

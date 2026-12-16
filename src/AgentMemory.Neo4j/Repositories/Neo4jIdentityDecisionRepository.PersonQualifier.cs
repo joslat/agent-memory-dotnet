@@ -12,7 +12,17 @@ namespace AgentMemory.Neo4j.Repositories;
 internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPersonStore
 {
     private const string QualifiedByFact = "person_qualified_by_fact";
-    private sealed record Support(string FactId, string DecisionId, string Predicate, string Value);
+    private sealed record IntroductionProof(string FactId, string SourceEntityId, string SourceDecisionId);
+    private sealed record Support(string FactId, string DecisionId, string Predicate, string Value,
+        IntroductionProof? Introduction)
+    {
+        // Only a stored receipt with no Introduction property predates
+        // the extra proof. The current role must be verified even then.
+        internal bool Legacy { get; init; }
+
+        internal bool Matches(Support verified) =>
+            this == (Legacy ? verified with { Legacy = true, Introduction = null } : verified);
+    }
 
     public Task<IdentityDecision> SaveQualifiedPersonAsync(IdentityDecisionWrite request, PersonQualifier cue,
         string ownerId, CancellationToken cancellationToken = default) =>
@@ -52,7 +62,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             decision.Context.Sources is not [var current, var prior]) return false;
         var support = await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
             proof.Predicate, proof.Value, time, cancellationToken).ConfigureAwait(false);
-        return support is { } found && found.Proof == proof && found.Source.SourceId == prior.SourceId &&
+        return support is { } found && proof.Matches(found.Proof) && found.Source.SourceId == prior.SourceId &&
             found.Source.Text == prior.Text;
     }
 
@@ -70,7 +80,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         var factId = fact["factId"].As<string>();
         var sourceId = fact["priorId"].As<string>();
         var text = fact["priorText"].As<string>();
-        if (!PersonQualifier.Supports(text, name, predicate, value)) return null;
+        if (!PersonQualifier.TryPriorAssertion(text, name, predicate, value, out var introduction)) return null;
         cancellationToken.ThrowIfCancellationRequested();
 
         var cursor = await runner.RunAsync(SubjectReplacementQueries.Subjects, new
@@ -93,6 +103,23 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             d.DecisionId != row["decision"].As<string>() || BindingId(d.DecisionId, factId, "Subject") != row["binding"].As<string>() ||
             original != sourceId || prior != sourceId || source.SourceId != sourceId || source.Text != text ||
             source.OriginIds is not [var origin] || origin != prior) return null;
-        return (new(factId, d.DecisionId, predicate, value), source);
+        IntroductionProof? roleProof = null;
+        if (introduction is { } intro)
+        {
+            var roles = await runner.RunAsync(IdentityDecisionQueries.LockPriorIntroduction, new
+            {
+                ownerId, ownerScope = Scope(ownerId), sourceId, source = intro.Source, role = intro.Role,
+                subjectKey = MemoryTripleCanonicalizer.CanonicalValue(intro.Source),
+                predicateKey = MemoryTripleCanonicalizer.Canonical(intro.Role), name, target,
+                decision = d.DecisionId, now = (time ?? TimeProvider.System).GetUtcNow().ToString("O")
+            }).ConfigureAwait(false);
+            if (await roles.ToListAsync().ConfigureAwait(false) is not [var role]) return null;
+            cancellationToken.ThrowIfCancellationRequested();
+            string roleId = role["id"].As<string>(), sourceDecision = role["decision"].As<string>();
+            if (role["subjectBinding"].As<string>() != BindingId(sourceDecision, roleId, "Subject") ||
+                role["objectBinding"].As<string>() != BindingId(d.DecisionId, roleId, "Object")) return null;
+            roleProof = new(roleId, role["source"].As<string>(), sourceDecision);
+        }
+        return (new(factId, d.DecisionId, predicate, value, roleProof), source);
     }
 }

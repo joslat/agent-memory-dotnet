@@ -14,21 +14,55 @@ internal interface IQualifiedPersonStore
 /// <summary>A proposed earlier action. Only the store can establish that it belongs to the candidate.</summary>
 internal sealed record PersonQualifier(string Predicate, string Value, int RemainingBytes)
 {
+    // The writer can absorb a sentence opener or a capitalized negation
+    // into a proposed name. Matching that same proposal in the graph cannot
+    // turn the surrounding sentence into an assertion.
     private static bool FullName(string name) => name.Split(' ') is { Length: >= 2 and <= 4 } words &&
-        words.All(w => w.Length >= 2 && char.IsUpper(w[0]) && w.All(char.IsLetter));
+        words.All(w => w.Length >= 2 && char.IsUpper(w[0]) && w.All(char.IsLetter) &&
+            w.ToLowerInvariant() is not ("no" or "not" or "never" or "neither" or "nor" or "if" or "unless" or
+                "could" or "would" or "might" or "should" or "suppose" or "assuming" or "imagine" or "pretend" or
+                "say" or "maybe" or "perhaps" or "consider" or "apparently" or "allegedly" or "reportedly" or
+                "possibly" or "hypothetically" or "when" or "another"));
 
-    // A literal substring can be a quotation, an example or a denied claim.
-    // Accept one assertion, optionally preceded by a direct role introduction.
-    internal static bool Supports(string text, string name, string predicate, string value)
+    // A literal substring can be quoted, disclaimed or hypothetical.
+    // Account for the entire message. The store separately proves any
+    // introduction against the two people bound in this exact observation.
+    internal static bool Supports(string text, string name, string predicate, string value) =>
+        TryPriorAssertion(text, name, predicate, value, out _);
+
+    internal static bool TryPriorAssertion(string text, string name, string predicate, string value,
+        out (string Source, string Role)? introduction)
     {
-        var assertion = $"{name} {predicate} {value}.";
-        if (text == assertion) return true;
-        var suffix = $" is {name}. {assertion}";
-        if (!text.EndsWith(suffix, StringComparison.Ordinal) || InstructionLikeContentDetector.IsMatch(text)) return false;
-        return text[..^suffix.Length].Replace('’', '\'').Split("'s ", StringSplitOptions.None) is [var owner, var role] &&
-            // Both the earlier decision and the candidate already establish
-            // PERSON. The role only constrains the form of the introduction.
-            FullName(owner) && owner != name && IdentityRelationCue.Relation(role) is not null;
+        introduction = null;
+        if (text.Length is 0 or > 2048 || !FullName(name) || InstructionLikeContentDetector.IsMatch(text)) return false;
+        var assertion = $"{name} {predicate} {value}";
+        var body = text.EndsWith('.') ? text[..^1] : text;
+        if (body == assertion) return true;
+        int split = body.IndexOf('.');
+        if (split <= 0 || split + 1 >= body.Length || !char.IsWhiteSpace(body[split + 1]) ||
+            body.IndexOf('.', split + 1) >= 0) return false;
+        var first = body[..split];
+        var second = body[(split + 1)..].TrimStart();
+        var other = first == assertion ? second : second == assertion ? first : null;
+        if (other is null) return false;
+        var prefix = $"{name} is ";
+        var suffix = $" is {name}";
+        bool inverse = other.StartsWith(prefix, StringComparison.Ordinal);
+        var relation = inverse ? other[prefix.Length..] :
+            other.EndsWith(suffix, StringComparison.Ordinal) ? other[..^suffix.Length] : null;
+        if (relation is null) return false;
+
+        string source, role;
+        if (relation.Replace('’', '\'').Split("'s ", StringSplitOptions.None) is [var owner, var possessive])
+            (source, role) = (owner, possessive);
+        else if (relation.StartsWith(inverse ? "the " : "The ", StringComparison.Ordinal) &&
+                 relation[4..].Split(" of ", StringSplitOptions.None) is [var label, var person])
+            (source, role) = (person, label);
+        else return false;
+        if (!FullName(source) || source == name || IdentityRelationCue.Relation(role) is null)
+            return false;
+        introduction = (source, role);
+        return true;
     }
 
     internal static PersonQualifier? Find(ExtractionStageResult extraction, IdentityDecisionWrite request,

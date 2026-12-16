@@ -110,6 +110,43 @@ internal static class IdentityDecisionQueries
           } AS valid
         """;
 
+    // A second sentence can identify the subject through a role. Do not
+    // infer the introducer from capitalization. Verify both bound endpoints
+    // from the same user message as the action, under the owner lock.
+    internal const string LockPriorIntroduction = """
+        MATCH (r:Fact {owner_id:$ownerId, subject_key:$subjectKey, predicate_key:$predicateKey})
+        WHERE r.invalidated_at IS NULL AND r.derivation_key IS NULL AND r.created_at <= datetime($now)
+          AND coalesce(r.valid_from, r.occurred_on, r.valid_from_inferred, r.created_at) <= datetime($now)
+          AND (r.valid_until IS NULL OR r.valid_until > datetime($now))
+        WITH r LIMIT 2
+        WITH collect(r) AS roles WHERE size(roles) = 1
+        UNWIND roles AS r
+        SET r.mention_count = r.mention_count
+        WITH r WHERE r.owner_id = $ownerId AND r.subject = $source AND r.predicate = $role AND r.object = $name
+          AND r.source_message_ids = [$sourceId] AND r.invalidated_at IS NULL AND r.derivation_key IS NULL
+          AND r.created_at <= datetime($now)
+          AND coalesce(r.valid_from, r.occurred_on, r.valid_from_inferred, r.created_at) <= datetime($now)
+          AND (r.valid_until IS NULL OR r.valid_until > datetime($now))
+          AND COUNT { (r)-[:EXTRACTED_FROM]->() } = 1
+          AND EXISTS { (r)-[:EXTRACTED_FROM]->(:Message {id:$sourceId}) }
+          AND COUNT { (r)-[:HAS_IDENTITY_BINDING]->() } = 2
+        MATCH (r)-[:HAS_IDENTITY_BINDING]->(s:IdentityFactBinding {identity_fact_role:'Subject'}),
+              (r)-[:HAS_IDENTITY_BINDING]->(o:IdentityFactBinding {identity_fact_role:'Object'}),
+              (s)-[:RESOLVES_TO]->(a:Entity {owner_id:$ownerId, name:$source}),
+              (o)-[:RESOLVES_TO]->(b:Entity {owner_id:$ownerId, id:$target}),
+              (s)-[:DECIDED_BY]->(sd:IdentityDecision),
+              (o)-[:DECIDED_BY]->(od:IdentityDecision {id:$decision})
+        WHERE a <> b AND all(p IN [a,b] WHERE toUpper(p.type) = 'PERSON'
+              AND p.invalidated_at IS NULL AND p.merged_into IS NULL)
+          AND all(n IN [s,o,sd,od] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
+          AND s.identity_decision_id = sd.id AND o.identity_decision_id = od.id
+          AND s.identity_source_ids = [$sourceId] AND o.identity_source_ids = [$sourceId]
+          AND all(x IN [s,o] WHERE COUNT { (x)-[:DECIDED_BY]->() } = 1 AND COUNT { (x)-[:RESOLVES_TO]->() } = 1)
+          AND all(d IN [sd,od] WHERE d.identity_revision = 1 AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() })
+        RETURN r.id AS id, a.id AS source, sd.id AS decision, s.id AS subjectBinding, o.id AS objectBinding
+        LIMIT 2
+        """;
+
     internal const string ReadReplay = """
         MATCH (d:IdentityDecision)
         WHERE d.id = $decisionId OR (d.owner_scope = $ownerScope AND d.identity_observation_key = $observationKey)

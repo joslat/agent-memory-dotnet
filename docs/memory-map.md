@@ -56,7 +56,9 @@ unmeasured. See [identity evidence](extensions/identity-evidence.md).
 `ConfirmPeopleByPriorFact` can link one pending person to an existing identity
 when the user explicitly repeats an independently filed action in a qualifying
 clause. The store checks the two messages and the earlier subject binding at
-commit. The new action can then be reached through an existing relationship.
+commit. If the earlier message introduces a relationship, either sentence
+can come first. The reader of that evidence also checks the relationship
+and its two bindings. The new action can then be reached through the role.
 This covers narrow English statements. Bare names, paraphrases and
 ambiguous matches may still need review. A later change to the supporting
 fact blocks new reliance on that receipt without reversing the earlier link.
@@ -66,6 +68,8 @@ genuine repeats. No new links appeared in 24 ambiguous or negative cases.
 All six gains survived withdrawal and restatement in a fresh session. In
 the original conversation all 16 still exposed the old wording. This test
 measured the formatted input to the reader, without generating answers.
+In a different set of 24 histories, before the introduction checks changed,
+the same option linked none of 16 genuine repeats. No general rate is known.
 
 **Distinct people named only in facts — BUILT and WIRED, opt-in.**
 `RetainDistinctPersonMentions` can preserve an explicit distinction from a

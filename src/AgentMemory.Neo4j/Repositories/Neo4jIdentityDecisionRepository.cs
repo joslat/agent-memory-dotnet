@@ -535,7 +535,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             if (evidence.ValueKind != JsonValueKind.Object ||
                 evidence.Deserialize<Support>() is not { Predicate.Length: > 0, Value.Length: > 0,
                     FactId.Length: > 0, DecisionId.Length: > 0 } support) return null;
-            proof = support;
+            proof = support with { Legacy = !evidence.TryGetProperty(nameof(Support.Introduction), out _) };
         }
         if (!receipt.RootElement.TryGetProperty("contextualCandidateSnapshots", out var values) ||
             values.ValueKind != JsonValueKind.Object) return null;

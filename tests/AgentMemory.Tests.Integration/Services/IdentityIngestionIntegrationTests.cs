@@ -3995,6 +3995,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("parentheses", true)]
     [InlineData("identical-vectors", false)]
     [InlineData("false-claim", false)]
+    [InlineData("hypothetical", false)]
+    [InlineData("other-introduction", false)]
+    [InlineData("role-withdrawn", false)]
+    [InlineData("role-proof-changed", false)]
+    [InlineData("role-after-confirmation", true)]
+    [InlineData("denied-source", false)]
+    [InlineData("legacy", true)]
+    [InlineData("reverse", true)]
+    [InlineData("activity-first", true)]
+    [InlineData("of-role", true)]
+    [InlineData("line-break", true)]
+    [InlineData("no-period", true)]
     [InlineData("expired-competitor", true)]
     [InlineData("future-competitor", true)]
     [InlineData("live-competitor", false)]
@@ -4015,9 +4027,19 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("assistant", false)]
     public async Task A_person_qualified_by_a_prior_fact_requires_current_independent_evidence(string mode, bool join)
     {
-        var first = mode == "false-claim"
-            ? "Bea Wells's coach is Pat Dale. The following claim is false. Pat Dale carves masks."
-            : "Bea Wells's coach is Pat Dale. Pat Dale carves masks.";
+        var first = mode switch
+        {
+            "false-claim" => "Bea Wells's coach is Pat Dale. The following claim is false. Pat Dale carves masks.",
+            "hypothetical" => "Suppose Bea Wells's coach is Pat Dale. Pat Dale carves masks.",
+            "denied-source" => "Pat Dale is Not Bea Wells's coach. Pat Dale carves masks.",
+            "other-introduction" => "Gia Lake's coach is Pat Dale. Pat Dale carves masks.",
+            "activity-first" => "Pat Dale carves masks. Bea Wells's coach is Pat Dale.",
+            "reverse" => "Pat Dale is Bea Wells's coach. Pat Dale carves masks.",
+            "of-role" => "The coach of Bea Wells is Pat Dale. Pat Dale carves masks.",
+            "line-break" => "Bea Wells's coach is Pat Dale.\nPat Dale carves masks.",
+            "no-period" => "Bea Wells's coach is Pat Dale. Pat Dale carves masks",
+            _ => "Bea Wells's coach is Pat Dale. Pat Dale carves masks."
+        };
         var later = mode switch
         {
             "parentheses" => "Pat Dale (the one who carves masks) repairs clocks.",
@@ -4047,10 +4069,13 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             configure: services => services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = mode != "off"));
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
+        // Even a writer that mistakes a denial for part of a name must
+        // not turn a denied relationship into confirmation evidence.
+        var source = mode == "denied-source" ? "Not Bea Wells" : "Bea Wells";
         await Ingest(services, new UnifiedExtractionResult
         {
-            Entities = [new() { Name = "Bea Wells", Type = "PERSON" }, new() { Name = "Pat Dale", Type = "PERSON" }],
-            Facts = [new() { Subject = "Bea Wells", Predicate = "coach", Object = "Pat Dale" },
+            Entities = [new() { Name = source, Type = "PERSON" }, new() { Name = "Pat Dale", Type = "PERSON" }],
+            Facts = [new() { Subject = source, Predicate = "coach", Object = "Pat Dale" },
                 new() { Subject = "Pat Dale", Predicate = "carves", Object = "masks" }]
         }, messageId: "turn-1", content: first);
         var store = services.GetRequiredService<IFactRepository>();
@@ -4063,6 +4088,12 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         proposed.Status.Should().Be(IdentityDecisionKind.Pending);
         proposed.PendingEntityIds.Should().Contain(id);
         if (mode == "withdrawn") (await store.InvalidateAsync(anchor.FactId, Scope)).Should().BeTrue();
+        if (mode is "role-withdrawn" or "role-proof-changed")
+        {
+            var role = (await store.FindByTripleAsync("Bea Wells", "coach", "Pat Dale", Scope))!;
+            if (mode == "role-withdrawn") (await store.InvalidateAsync(role.FactId, Scope)).Should().BeTrue();
+            else await store.UpsertAsync(role with { SourceMessageIds = ["another"] });
+        }
         if (mode.EndsWith("-competitor", StringComparison.Ordinal))
             await store.UpsertAsync(anchor with
             {
@@ -4108,8 +4139,25 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
         });
         recalled.Context.RelevantFacts.Items.Select(f => f.Object).Should().Equal("Pat Dale", "clocks");
-        (await store.InvalidateAsync(anchor.FactId, Scope)).Should().BeTrue();
         var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
+        if (mode == "legacy")
+        {
+            var receipt = System.Text.Json.Nodes.JsonNode.Parse(stored.EvidenceJson)!.AsObject();
+            receipt["priorAction"]!.AsObject().Remove("Introduction").Should().BeTrue();
+            var legacy = stored with { EvidenceJson = receipt.ToJsonString() };
+            string payload = AgentMemory.Core.Resolution.IdentityDecisionPayload.Encode(legacy);
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (d:IdentityDecision {id:$id})-[:HAS_IDENTITY_REVISION]->(revision:IdentityDecisionRevision)
+                WHERE d.identity_revision = revision.identity_revision
+                SET d.identity_record_json = $payload, revision.identity_record_json = $payload
+                """, new { id = stored.DecisionId, payload }));
+            var intact = await decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
+            intact.ConfirmedEntityId.Should().Be(id);
+        }
+        var withdrawn = mode is "role-after-confirmation" or "legacy"
+            ? (await store.FindByTripleAsync("Bea Wells", "coach", "Pat Dale", Scope))!
+            : anchor;
+        (await store.InvalidateAsync(withdrawn.FactId, Scope)).Should().BeTrue();
         Func<Task> replay = () => decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
         await replay.Should().ThrowAsync<InvalidOperationException>().WithMessage("*re-evaluation*");
     }
