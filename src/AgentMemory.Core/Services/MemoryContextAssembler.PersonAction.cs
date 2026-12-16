@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Services.Budgeting;
 
@@ -66,13 +67,7 @@ internal sealed partial class MemoryContextAssembler
     // cannot justify following a changed assertion.
     internal static bool SameRankedRole(Fact hit, Fact role, string owner, DateTimeOffset now) =>
         CurrentOwnedDetail(hit, owner, now) && CurrentOwnedDetail(role, owner, now) &&
-        hit.FactId == role.FactId && hit.Subject == role.Subject &&
-        hit.Predicate == role.Predicate && hit.Object == role.Object &&
-        hit.CreatedAtUtc == role.CreatedAtUtc && hit.ValidFrom == role.ValidFrom &&
-        hit.ValidUntil == role.ValidUntil && hit.OccurredOn == role.OccurredOn &&
-        hit.ValidFromPrecision == role.ValidFromPrecision && hit.ValidUntilPrecision == role.ValidUntilPrecision &&
-        hit.OccurredOnPrecision == role.OccurredOnPrecision && hit.Confidence == role.Confidence &&
-        hit.SourceMessageIds.Count > 0 && hit.SourceMessageIds.SequenceEqual(role.SourceMessageIds, StringComparer.Ordinal);
+        RelatedPersonRoute.SameEvidence(hit, role);
 
     // Ordinary search, namesake handling, reranking and budgeting go first.
     // Reuse the bounded person lookup without treating a search hit as proof.

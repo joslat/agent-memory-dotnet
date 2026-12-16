@@ -42,6 +42,7 @@ public sealed class RelatedPersonTests
         var role = Link with { SourceMessageIds = ["origin"] };
         bool Same(Fact hit) => MemoryContextAssembler.SameRankedRole(hit, role, "tenant", now);
         Same(role with { Embedding = [1, 0] }).Should().BeTrue();
+        Same(role with { Metadata = role.Metadata.WithTrustLevel(MemoryTrustLevel.ApplicationTrusted) }).Should().BeFalse();
         Same(role with { Confidence = 0.75 }).Should().BeFalse();
         Same(role with { FactId = "other" }).Should().BeFalse();
         Same(role with { OwnerId = "other" }).Should().BeFalse();

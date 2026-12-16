@@ -21,7 +21,7 @@ internal sealed partial class MemoryContextAssembler
             span.SetTag("memory.recall.related_person.outcome", code);
     }
 
-    // Keep the requested action local. The store verifies the route using only the three IDs.
+    // Keep the requested action local. Single-action reads also check the evidence behind the role.
     internal sealed record RelatedRequest(string FactId, string SourceId, string? TargetId, string Action,
         IReadOnlyList<string>? PossibleTargets = null, bool SingleAction = false);
 
@@ -99,11 +99,13 @@ internal sealed partial class MemoryContextAssembler
         if (remaining is { } time) timeout!.CancelAfter(time);
         var token = timeout?.Token ?? cancellationToken;
         var now = _clock.GetUtcNow();
+        var role = direct.First(f => f.FactId == route.FactId);
         IReadOnlyList<Fact> found;
         try
         {
             found = await TimedAsync("memory.recall.related-person", () =>
-                repository.ReadRelatedPersonAsync(new RelatedPersonRoute(route.FactId, route.SourceId, route.TargetId, route.PossibleTargets),
+                repository.ReadRelatedPersonAsync(new RelatedPersonRoute(route.FactId, route.SourceId, route.TargetId,
+                    route.PossibleTargets, route.SingleAction ? role : null),
                     scope.OwnerId!, now, token)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (route.PossibleTargets is { } candidates && found.Count != 0)
@@ -137,7 +139,7 @@ internal sealed partial class MemoryContextAssembler
 
         var dated = lookAhead.Upcoming.Concat(lookAhead.Overlapping).Concat(lookAhead.Window)
             .Concat(due.Expiring).Concat(due.Due);
-        var target = direct.First(f => f.FactId == route.FactId).Object;
+        var target = role.Object;
         if (route.SingleAction && SinglePersonAction(target, route.Action, found, scope.OwnerId!, now) is null)
         {
             RelatedOutcome(found.Count == 0 ? "no_verified_details" : "none_selected");

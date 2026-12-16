@@ -78,6 +78,7 @@ internal static class PersonDetailQueries
     // page. Refuse an incomplete list. No similarity or owner-wide name lookup here.
     internal static readonly string Related = RelatedQuery(false);
     internal static readonly string RelatedByBinding = RelatedQuery(true);
+    internal static readonly string RelatedAction = RelatedQuery(false, includeRole: true);
 
     // Follow the object edge once. The caller supplies no preferred person. Refuse an open proposal,
     // an unowned or missing holder, or a detail that merely shares the role's original observation.
@@ -112,7 +113,18 @@ internal static class PersonDetailQueries
         ", (d <> td AND d.identity_target_snapshot IS NOT NULL " +
         "AND none(source IN f.source_message_ids WHERE source IN link.source_message_ids)) AS independent";
 
-    private static string RelatedQuery(bool byBinding) => $$"""
+    // Project the relationship just once, even with a full page of details.
+    // Preserve the order used by ordinary related reads.
+    private const string DetailOrder = " ORDER BY f.created_at DESC, f.predicate, f.object, f.id";
+    private const string RoleAndDetails = "WITH link, f" + DetailOrder + """
+
+        WITH link, collect(f {.*,embedding:null}) AS details
+        RETURN link {.id, .owner_id, .subject, .predicate, .object, .confidence, .created_at,
+            .valid_from, .valid_until, .occurred_on, .invalidated_at, .valid_from_precision,
+            .valid_until_precision, .occurred_on_precision, .source_message_ids, .metadata} AS role, details
+        """;
+
+    private static string RelatedQuery(bool byBinding, bool includeRole = false) => $$"""
         MATCH (x:Entity {id:$sourceId, owner_id:$ownerId}), (link:Fact {id:$factId, owner_id:$ownerId})
         WHERE toUpper(x.type) = 'PERSON' AND x.invalidated_at IS NULL AND x.merged_into IS NULL
           AND link.derivation_key IS NULL AND link.predicate_key IS NOT NULL AND link.owner_key IS NOT NULL
@@ -188,7 +200,7 @@ internal static class PersonDetailQueries
           AND f.invalidated_at IS NULL AND f.created_at <= datetime($now)
           AND coalesce(f.valid_from, f.occurred_on, f.created_at) <= datetime($now)
           AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
-        RETURN f {.*,embedding:null} AS f{{(byBinding ? IndependentDetail : "")}} ORDER BY f.created_at DESC, f.predicate, f.object, f.id
+        {{(includeRole ? RoleAndDetails : "RETURN f {.*,embedding:null} AS f" + (byBinding ? IndependentDetail : "") + DetailOrder)}}
         """;
 
     /// <summary>

@@ -2548,12 +2548,18 @@ the meaning of arbitrary paraphrases or withdrawals written in prose.
 If the only retained fact is already the requested relationship and
 `MaxFacts` allows at least two facts, the reader can reuse that line.
 The independent person read must return the same live owned fact with
-the same triple, source IDs, confidence and dates. The related read
+the same triple, source IDs, confidence, trust level and dates. The related read
 still verifies the bindings and the current action. The existing ranked
 fact keeps its place and score. Only the missing detail uses additional
 space. A different or conflicting source fact still prevents enrichment.
-These reads are separate. A concurrent change to the same relationship
-between the person lookup and the final binding check can change its sources.
+On either action-only route through a relationship, the final binding
+query returns one copy of the relationship without its embedding alongside
+the ordered details. If the owner, triple, source IDs, confidence, trust level,
+creation time, dates or their precision differ from the person lookup, no detail
+is added. This costs no extra round trip. The separate reads do not lock
+the evidence or make the whole context a transactional snapshot. A later
+write can still change the relationship. A new withdrawal under a different
+predicate can also escape this check if the relationship itself is unchanged.
 
 The option abstains on incomplete or conflicting evidence, including a full
 detail page, ambiguous names, recognized withdrawals and competing answers.

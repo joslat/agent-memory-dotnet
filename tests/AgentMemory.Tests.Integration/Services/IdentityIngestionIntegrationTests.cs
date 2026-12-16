@@ -2950,6 +2950,119 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Ask(room)).Should().Equal(role.FactId);
     }
 
+    // Intervene on the final read with a committed write from a different scope.
+    // Wait for that write before issuing the read, without sleeps or a race between tasks.
+    private sealed class BeforeRelatedRead(INeo4jTransactionRunner inner, Func<Task> change)
+        : INeo4jTransactionRunner, INeo4jAtomicTransactionRunner, INeo4jSingleStatementReader
+    {
+        public int Interventions { get; private set; }
+        public bool? InWriteUnit => inner.InWriteUnit;
+        public bool HasActiveWriteTransaction => ((INeo4jAtomicTransactionRunner)inner).HasActiveWriteTransaction;
+        public Task<T> ExecuteAtomicWriteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default) =>
+            ((INeo4jAtomicTransactionRunner)inner).ExecuteAtomicWriteAsync(work, cancellationToken);
+
+        public async Task<T> ReadSingleAsync<T>(Func<IAsyncQueryRunner, Task<T>> work, CancellationToken cancellationToken = default)
+        {
+            if (Activity.Current?.OperationName == "memory.recall.related-person")
+            {
+                await change();
+                Interventions++;
+            }
+            return await ((INeo4jSingleStatementReader)inner).ReadSingleAsync(work, cancellationToken);
+        }
+
+        public Task<T> ReadAsync<T>(Func<IAsyncQueryRunner, Task<T>> work, CancellationToken cancellationToken = default) =>
+            inner.ReadAsync(work, cancellationToken);
+
+        public Task ReadAsync(Func<IAsyncQueryRunner, Task> work, CancellationToken cancellationToken = default) =>
+            inner.ReadAsync(work, cancellationToken);
+
+        public Task<T> WriteAsync<T>(Func<IAsyncQueryRunner, Task<T>> work, CancellationToken cancellationToken = default) =>
+            inner.WriteAsync(work, cancellationToken);
+
+        public Task WriteAsync(Func<IAsyncQueryRunner, Task> work, CancellationToken cancellationToken = default) =>
+            inner.WriteAsync(work, cancellationToken);
+    }
+
+    [Theory]
+    [InlineData(true, "sources")]
+    [InlineData(false, "sources")]
+    [InlineData(true, "confidence")]
+    [InlineData(false, "confidence")]
+    [InlineData(true, "trust")]
+    [InlineData(false, "trust")]
+    public async Task An_action_requires_the_same_relationship_evidence_at_the_last_read(bool ranked, string change)
+    {
+        const string first = "Iris Lang's coach is Andy Wells. Andy Wells sews coats.";
+        await StoreTwoTurns(first, "Iris Lang's coach is Andy Wells.");
+        await using var host = Host(conversationalPolicies: true);
+        await using var write = host.CreateAsyncScope();
+        await Ingest(write.ServiceProvider, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Iris Lang", Type = "PERSON" }, new() { Name = "Andy Wells", Type = "PERSON" }],
+            Facts = [new() { Subject = "Iris Lang", Predicate = "coach", Object = "Andy Wells", Confidence = 0.9 },
+                new() { Subject = "Andy Wells", Predicate = "sews", Object = "coats", Confidence = 1 }]
+        }, messageId: "turn-1", content: first);
+        var store = write.ServiceProvider.GetRequiredService<IFactRepository>();
+        var role = (await store.FindByTripleAsync("Iris Lang", "coach", "Andy Wells", Scope))!;
+        var action = (await store.FindByTripleAsync("Andy Wells", "sews", "coats", Scope))!;
+        float[] query = ranked ? [0, 1, 0, 0] : [];
+        if (ranked) role = await store.UpsertAsync(role with { Embedding = query });
+        var updated = change switch
+        {
+            "sources" => role with { SourceMessageIds = [.. role.SourceMessageIds, "turn-2"] },
+            "confidence" => role with { Confidence = 0.95 },
+            "trust" => role with { Metadata = role.Metadata.WithTrustLevel(MemoryTrustLevel.ToolDerived) },
+            _ => throw new ArgumentOutOfRangeException(nameof(change))
+        };
+        if (change == "trust") role.Metadata.GetTrustLevel().Should().NotBe(updated.Metadata.GetTrustLevel());
+        var runner = new BeforeRelatedRead(fixture.TransactionRunner, () => store.UpsertAsync(updated));
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = s => s == AgentMemoryDiagnostics.Source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData
+        };
+        ActivitySource.AddActivityListener(listener);
+        async Task<Fact[]> Ask(bool intervene)
+        {
+            await using var view = Host(conversationalPolicies: true, configure: services =>
+            {
+                if (intervene) services.AddSingleton<INeo4jTransactionRunner>(runner);
+            });
+            await using var read = view.CreateAsyncScope();
+            const string question = "What does Iris Lang's coach sew?";
+            var response = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "later", Query = question, Question = question, QueryEmbedding = query,
+                Options = new RecallOptions
+                {
+                    Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxFacts = 2, MinSimilarityScore = 0.99, EventDetails = false,
+                    PersonDetails = true, MaxRelatedPersonFacts = 1, PersonActionOnly = true
+                }
+            });
+            return response.Context.RelevantFacts.Items.ToArray();
+        }
+
+        (await Ask(false)).Select(f => f.FactId).Should().Equal(role.FactId, action.FactId);
+        var during = await Ask(true);
+        runner.Interventions.Should().Be(1);
+        var after = await Ask(false);
+        after.Select(f => f.FactId).Should().Equal(role.FactId, action.FactId);
+        after[0].SourceMessageIds.Should().Equal(updated.SourceMessageIds);
+        after[0].Confidence.Should().Be(updated.Confidence);
+        after[0].Metadata.GetTrustLevel().Should().Be(updated.Metadata.GetTrustLevel());
+        if (!ranked) during.Should().BeEmpty();
+        else
+        {
+            var retained = during.Should().ContainSingle().Which;
+            retained.FactId.Should().Be(role.FactId);
+            retained.SourceMessageIds.Should().Equal(role.SourceMessageIds);
+            retained.Confidence.Should().Be(role.Confidence);
+            retained.Metadata.GetTrustLevel().Should().Be(role.Metadata.GetTrustLevel());
+        }
+    }
+
     [Fact]
     public async Task A_focused_role_and_its_verified_answer_can_share_the_budget_of_two_facts()
     {

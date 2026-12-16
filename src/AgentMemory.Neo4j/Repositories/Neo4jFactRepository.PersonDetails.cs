@@ -17,13 +17,14 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
             return [];
         if (route.PossibleTargets is { } targets)
         {
-            if (route.TargetId is not null || targets.Count is < 2 or > 4 || targets.Contains(route.SourceId) ||
+            if (route.ExpectedRole is not null || route.TargetId is not null || targets.Count is < 2 or > 4 || targets.Contains(route.SourceId) ||
                 targets.Distinct(StringComparer.Ordinal).Count() != targets.Count) return [];
         }
         else if (string.IsNullOrWhiteSpace(route.TargetId)) return [];
         return await _tx.ReadSingleAsync<IReadOnlyList<Fact>>(async runner =>
         {
-            var statement = route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
+            var statement = route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
+                route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
             object parameters = route.PossibleTargets is null ? new
             {
                 ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId,
@@ -36,6 +37,13 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
             var cursor = await runner.RunAsync(statement, parameters).ConfigureAwait(false);
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            if (route.ExpectedRole is { } expected)
+            {
+                if (rows.Count != 1 || !RelatedPersonRoute.SameEvidence(expected,
+                    MapToFact(rows[0]["role"].As<Dictionary<string, object>>(), null))) return Array.Empty<Fact>();
+                return rows[0]["details"].As<List<object>>()
+                    .Select(item => MapToFact(item.As<Dictionary<string, object>>(), null)).ToArray();
+            }
             if (route.PossibleTargets is not null && rows.Any(row => row["independent"] is not true))
                 return Array.Empty<Fact>();
             return rows.Select(row => MapToFact(row["f"].As<Dictionary<string, object>>(), null)).ToArray();
