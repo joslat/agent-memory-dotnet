@@ -140,8 +140,10 @@ public sealed class IdentityResolutionOptions
     /// competing assertion as a separate relationship observation. A live competing
     /// assertion prevents verification through the original role. The original role
     /// keeps its source, bindings, confidence and mention count. For a
-    /// verified return, two precise quotes may meet on a single full name in
-    /// a possessive role statement. For an eligible collision, an incomplete
+    /// verified return or a competing assertion, two precise quotes may meet
+    /// on a single full name in a possessive role statement. A literal,
+    /// fully quoted repetition can protect an existing role even where its
+    /// wording cannot identify a person. For an eligible collision, an incomplete
     /// citation outside that verified overlap fails the entire
     /// write. Apply identity-evidence through v8 to protect retries of
     /// verified repeats after activity deletion. Off by default.

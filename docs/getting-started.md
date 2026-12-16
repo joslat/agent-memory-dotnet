@@ -1347,6 +1347,10 @@ The original relationship keeps its source. Its write outcome is
 This option leaves the role's mention count and confidence unchanged.
 If the source is confirmed but the holder remains pending or separate,
 an eligible repeat produces a relationship observation and a fresh activity.
+This can use the same two overlapping quotes. The activity belongs to
+the new observation until the holder is settled. A fully quoted simple
+possessive with an unfamiliar relationship word can preserve an existing
+claim without making that word available for automatic linking.
 For this pair of operations, incomplete quote ranges on an existing role
 or the proposed activity outside that verified overlap cause the whole write to fail. Supply the complete
 current statement for both and retry. The failed write stores no activity.

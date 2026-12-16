@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   relationship's mention count or confidence.
   With a confirmed source and an unresolved or separate holder, a
   qualifying repeat now yields a separate relationship observation.
+  This also works for two exact quotes meeting on a single full name.
+  A fully quoted possessive can protect an earlier claim even when the
+  role word cannot be used to identify a person.
   The original citation survives and the disputed role cannot verify
   an answer while the competing claim is live. Apply the identity-evidence
   migrations through v8. Retrying the same message with fewer operations

@@ -552,6 +552,12 @@ on `(owner_id, identity_role_fact_id)` for competition checks and `identity_role
 `(owner_id, identity_role_root_id)` for replay checks. Existing observations require no backfill.
 The parity delta adds the superset properties `identity_role_fact_id` and `identity_role_root_id`.
 
+The competing claim inside the observation payload has its own version.
+Version 1 keeps the two full quotes. Version 2 includes `ActionQuoteStart`
+and `ActionQuoteEnd` for two citations meeting on the same actor name.
+The role and activity must cover the complete supported statement together.
+These are fields of the stored JSON. There is no additional graph property.
+
 ### Repeated role receipt lookup in version 8
 
 An initial `IdentityDecisionRevision` for a recorded repeated role can carry the later source

@@ -476,7 +476,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
         var scope = "owned:" + export.OwnerId;
         foreach (var (node, claim) in records)
         {
-            if (claim.CompetingRole is not { Version: 1, QuoteStart: 0, ActivityConfidence: >= 0 and <= 1 } evidence ||
+            if (claim.CompetingRole is not { QuoteStart: 0, ActivityConfidence: >= 0 and <= 1 } evidence ||
                 string.IsNullOrWhiteSpace(evidence.FactId) || string.IsNullOrWhiteSpace(evidence.ActivityPredicate) ||
                 string.IsNullOrWhiteSpace(evidence.ActivityObject) || claim.ObservationId != node.Key ||
                 Text(node, "id") != node.Key || claim.OwnerId != export.OwnerId ||
@@ -496,7 +496,8 @@ internal sealed class Neo4jMemoryOwnerDataService(
 
             var source = Endpoint(node, "SOURCE_IDENTITY", sourceId, role.SourceEntity, root);
             var target = Endpoint(node, "TARGET_IDENTITY", targetId, role.TargetEntity, root);
-            if (source is null || source != target || evidence.QuoteEnd != source.Length ||
+            if (source is null || source != target ||
+                !RoleCollision.Covers(evidence, source, role.SourceEntity, role.RelationshipType, role.TargetEntity) ||
                 !PersonQualifier.Action(evidence.ActivityPredicate, evidence.ActivityObject) ||
                 !source.Contains(role.SourceEntity, StringComparison.Ordinal) || !source.Contains(role.TargetEntity, StringComparison.Ordinal) ||
                 !source.Contains(role.RelationshipType, StringComparison.OrdinalIgnoreCase) ||

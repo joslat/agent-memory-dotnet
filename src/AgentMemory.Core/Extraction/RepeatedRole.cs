@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Core.Resolution;
+using AgentMemory.Core.Security;
 
 namespace AgentMemory.Core.Extraction;
 
@@ -32,17 +33,23 @@ internal sealed record RoleAssertion(int Version, string SourceDecisionId, strin
         if (statement.SourceId != MessageId || QuoteStart != 0 || text.Length is 0 or > 2048 ||
             PersonQualifier.NamedRole(text, name, named.Predicate, named.Value) != named) return false;
         if (Version == 1) return QuoteEnd == text.Length && ActionQuoteStart is null && ActionQuoteEnd is null;
-        if (Version != 2 || ActionQuoteStart is not int from || ActionQuoteEnd != text.Length ||
+        return Version == 2 && SharedName(text, name, named, QuoteEnd, ActionQuoteStart, ActionQuoteEnd);
+    }
+
+    internal static bool SharedName(string text, string name, PersonQualifier.RoleReference named,
+        int quoteEnd, int? actionStart, int? actionEnd)
+    {
+        if (actionStart is not int from || actionEnd != text.Length ||
             from <= 0 || from != text.IndexOf(name, StringComparison.Ordinal) ||
             from != text.LastIndexOf(name, StringComparison.OrdinalIgnoreCase) ||
-            QuoteEnd != from + name.Length || QuoteEnd >= text.Length || !text.EndsWith('.')) return false;
+            quoteEnd != from + name.Length || quoteEnd >= text.Length || !text.EndsWith('.')) return false;
         // The role and the literal terminal activity meet only at one full
         // name. Do not combine separate mentions or absorb a qualifier.
         var prefix = text[..from].Replace('’', '\'');
         var possessive = $"{named.Source}'s {named.Role}";
         var action = $" {named.Predicate} {named.Value}.";
-        return prefix == possessive + " " && text[QuoteEnd..] == action ||
-            prefix == possessive + ", " && text[QuoteEnd..] == "," + action;
+        return prefix == possessive + " " && text[quoteEnd..] == action ||
+            prefix == possessive + ", " && text[quoteEnd..] == "," + action;
     }
 
     internal bool MatchesActivity(Fact fact) =>
@@ -52,7 +59,32 @@ internal sealed record RoleAssertion(int Version, string SourceDecisionId, strin
 internal sealed record RecordedRole(string PersistedId, string? ReplayedActivityId, RoleCollision? Competition = null);
 
 internal sealed record RoleCollision(ExtractedFact Role, PreparedFact Activity,
-    IdentityDecision Source, IdentityDecision Actor, IdentitySourceFragment Statement);
+    IdentityDecision Source, IdentityDecision Actor, IdentitySourceFragment Statement)
+{
+    // Both endpoints must describe one occurrence. Nothing here resolves
+    // either endpoint or treats the later statement as an introduction.
+    internal static bool Covers(CompetingRoleClaim claim, string text, string source, string role, string holder)
+    {
+        if (claim.QuoteStart != 0 || text.Length is 0 or > 2048) return false;
+        if (claim.Version == 1)
+            return claim.QuoteEnd == text.Length && claim.ActionQuoteStart is null && claim.ActionQuoteEnd is null &&
+                (IdentityRelationCue.CanDescribeKnownPerson(role) ||
+                 LiteralClaim(text, source, role, holder, claim.ActivityPredicate, claim.ActivityObject));
+        return claim.Version == 2 &&
+            PersonQualifier.NamedRole(text, holder, claim.ActivityPredicate, claim.ActivityObject) is { } named &&
+            named.Source == source && named.Role == role &&
+            RoleAssertion.SharedName(text, holder, named, claim.QuoteEnd, claim.ActionQuoteStart, claim.ActionQuoteEnd);
+    }
+
+    // An unfamiliar role can collide with a stored triple. It can only
+    // preserve a competing claim, never license an automatic identity join.
+    private static bool LiteralClaim(string text, string source, string role, string holder, string predicate, string value) =>
+        role.Length is >= 2 and <= 48 && role.All(char.IsLower) && PersonQualifier.FullName(source) &&
+        PersonQualifier.FullName(holder) && PersonQualifier.Action(predicate, value) &&
+        !PersonQualifier.UncertainAction(predicate, value) && !InstructionLikeContentDetector.IsMatch(text) &&
+        text.IndexOf(holder, StringComparison.Ordinal) == text.LastIndexOf(holder, StringComparison.OrdinalIgnoreCase) &&
+        text.Replace('’', '\'') == $"{source}'s {role} {holder} {predicate} {value}.";
+}
 
 internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue,
     ExtractedFact Role, PreparedFact Activity)
@@ -113,7 +145,6 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
             Pair(extraction, prepared) is not { } pair) return null;
         var (role, activity) = pair;
         if (!PersonQualifier.FullName(role.Subject) || !PersonQualifier.FullName(role.Object) ||
-            !IdentityRelationCue.CanDescribeKnownPerson(role.Predicate) ||
             !PersonQualifier.Action(activity.Item.Predicate, activity.Item.Object)) return null;
         var (source, actor) = saved[0].Decision.Observation.Name == role.Subject
             ? (saved[0].Decision, saved[1].Decision) : (saved[1].Decision, saved[0].Decision);
@@ -125,6 +156,8 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
             PersonQualifier.CurrentStatement(source.Context) is not { } origin ||
             statement.SourceId != root || origin.SourceId != root) return null;
         if (statement.Text.Length is 0 or > 2048 || statement.Text != origin.Text ||
+            !IdentityRelationCue.CanDescribeKnownPerson(role.Predicate) &&
+                !statement.Text.Replace('’', '\'').StartsWith($"{role.Subject}'s {role.Predicate} {role.Object} ", StringComparison.Ordinal) ||
             !statement.Text.Contains(role.Subject, StringComparison.Ordinal) ||
             !statement.Text.Contains(role.Object, StringComparison.Ordinal) ||
             !statement.Text.Contains(role.Predicate, StringComparison.OrdinalIgnoreCase) ||

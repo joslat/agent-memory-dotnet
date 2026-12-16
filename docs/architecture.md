@@ -3195,7 +3195,8 @@ possessive role followed by that actor and one affirmative activity.
 The name can be set off with commas. The original introduction must
 still be independently grounded in whole-message quotes. Separate
 occurrences of the same name, a partial token or an extra clause fail
-this check. Competing assertions still require two whole quotes.
+this check. A competing claim can use the same overlap where the current
+statement is unambiguous but the earlier evidence cannot prove identity.
 
 Version 2 of the repeat receipt records both original ranges. Version 1
 retains its existing whole-statement representation. Binding, exact
@@ -3212,7 +3213,7 @@ the original text in chat.
 same directed triple while naming a different person. Under these same
 options the store can keep the earlier fact and create a separate
 `IdentityRelationshipObservation` for the later claim. The ordinary
-writer must supply two whole-message facts, two full names, a confirmed
+writer must supply two fully cited facts, two full names, a confirmed
 source, a pending or new actor, one owned user root and a fresh activity.
 The source must literally include both names, the role and the activity.
 This identifies evidence to retain. It cannot authorize a merge.
@@ -3220,6 +3221,19 @@ The operation reports one relationship observation and one activity.
 Its observation ID is available on the relationship outcome. The
 observation records the directed decisions and original claim. Only the
 activity receives a new fact binding. Its subject follows the later actor.
+
+The version 1 competing claim uses two whole quotes. Version 2 preserves
+both ranges when a supported possessive description and the terminal
+activity share one full name. The same span check runs on write and
+owner transfer. Replay requires the original binding, live activity,
+stored ranges and claim. Separate occurrences cannot justify sharing
+an actor decision across two independently quoted sentences.
+
+An unfamiliar relationship word can also match a previously stored
+directed triple. A fully quoted literal possessive with a single
+lowercase role word, one named holder and one simple affirmative activity
+can protect that earlier claim. This path supplies no identity evidence
+and does not extend the vocabulary for role-based answers.
 
 The observation stays outside general and period relationship projections
 and cannot authorize automatic closings. Current role verification, related

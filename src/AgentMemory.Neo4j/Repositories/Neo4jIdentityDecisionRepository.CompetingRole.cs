@@ -21,9 +21,14 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         var activity = prepared.Item;
         // An existing role cannot fall through to an ordinary upsert just
         // because one of the proposed facts has incomplete provenance.
-        if (role.SourceQuoteStart != 0 || role.SourceQuoteEnd != statement.Text.Length ||
-            activity.SourceQuoteStart != 0 || activity.SourceQuoteEnd != statement.Text.Length)
-            throw new InvalidOperationException("Both competing facts must quote the entire current statement.");
+        if (role.SourceQuoteStart != 0 || role.SourceQuoteEnd is not int end ||
+            activity.SourceQuoteStart is not int from || activity.SourceQuoteEnd != statement.Text.Length)
+            throw new InvalidOperationException("The competing claim requires both complete citations.");
+        var claim = new CompetingRoleClaim(from == 0 ? 1 : 2, factId, 0, end,
+            activity.Predicate, activity.Object, activity.Confidence);
+        if (from != 0) claim = claim with { ActionQuoteStart = from, ActionQuoteEnd = activity.SourceQuoteEnd };
+        if (!RoleCollision.Covers(claim, statement.Text, role.Subject, role.Predicate, role.Object))
+            throw new InvalidOperationException("The competing citations must cover one complete statement.");
         var now = (clock ?? TimeProvider.System).GetUtcNow();
         var root = statement.SourceId;
         var check = await runner.RunAsync(CompetingRoleQueries.CheckRoot, new
@@ -51,7 +56,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             if (await cursor.ToListAsync().ConfigureAwait(false) is not [var row])
                 throw new InvalidOperationException("Replaying a competing assertion requires its original live activity.");
             var fact = Neo4jFactRepository.MapToFact(row["f"].As<INode>(), null);
-            if (row["bindingId"].As<string>() != BindingId(targetId, fact.FactId, "Subject") || !WholeQuote(fact, statement.Text))
+            if (row["bindingId"].As<string>() != BindingId(targetId, fact.FactId, "Subject") ||
+                !SourceQuoteMetadata.MatchesRange(fact.Metadata, from, statement.Text.Length))
                 throw new InvalidOperationException("The competing activity's source changed.");
             replay = fact.FactId;
         }
@@ -62,7 +68,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             SourceDecisionId = sourceId, TargetDecisionId = targetId,
             Observation = new() { SourceEntity = role.Subject, TargetEntity = role.Object,
                 RelationshipType = role.Predicate, Confidence = role.Confidence },
-            CompetingRole = new(1, factId, 0, statement.Text.Length, activity.Predicate, activity.Object, activity.Confidence)
+            CompetingRole = claim
         };
         await SaveObservationAsync(observation, ownerId, false, true, cancellationToken).ConfigureAwait(false);
         return new(id, replay, pair);

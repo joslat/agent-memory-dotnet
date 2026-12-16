@@ -115,8 +115,12 @@ partial quote outside that verified overlap prevents both writes. The original s
 survives and the new activity needs a corrected submission.
 The earlier citation remains intact. A live competing assertion blocks a
 verified answer through the original role. It stays out of ordinary and
-period relationship results. This covers two whole-message operations
-and a fresh activity. General search and chat can still show the wording.
+period relationship results. The two operations can quote the whole
+message or share one full name in a verified possessive statement. A new
+activity stays separate while the holder is uncertain. An unfamiliar role
+word can protect an exact existing triple in a fully quoted simple
+possessive, without making the holder eligible for a merge.
+General search and chat can still show the wording.
 Independent quality after this change is unmeasured.
 
 **Repeat mentions qualified by a prior action — MEASURED on scripted writes, opt-in.**

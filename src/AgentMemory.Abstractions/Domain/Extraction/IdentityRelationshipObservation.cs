@@ -31,4 +31,11 @@ public sealed record IdentityRelationshipObservation
 }
 
 internal sealed record CompetingRoleClaim(int Version, string FactId, int QuoteStart, int QuoteEnd,
-    string ActivityPredicate, string ActivityObject, double ActivityConfidence);
+    string ActivityPredicate, string ActivityObject, double ActivityConfidence)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ActionQuoteStart { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ActionQuoteEnd { get; init; }
+}
