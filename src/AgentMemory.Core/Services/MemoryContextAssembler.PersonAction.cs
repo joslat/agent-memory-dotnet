@@ -2,6 +2,7 @@ using System.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Services.Budgeting;
 
@@ -121,6 +122,26 @@ internal sealed partial class MemoryContextAssembler
         return seen ? 1 : 2;
     }
 
+    // Search hits retain their positions. Never substitute a graph copy
+    // for a changed hit or let an unrelated hit fund part of this group.
+    internal static IReadOnlyList<Fact> MissingActivities(Fact role, IReadOnlyList<Fact> verified,
+        IReadOnlyList<Fact> ranked, string owner, DateTimeOffset now, int space)
+    {
+        Fact[] answer = [role, .. verified];
+        if (verified.Count < 2 || ranked.Count >= answer.Length ||
+            answer.Any(f => !CurrentOwnedDetail(f, owner, now)) ||
+            answer.Select(f => f.FactId).Distinct(StringComparer.Ordinal).Count() != answer.Length) return [];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var hit in ranked)
+        {
+            var live = answer.FirstOrDefault(f => f.FactId == hit.FactId);
+            if (live is null || !seen.Add(hit.FactId) || !SameRankedEvidence(hit, live, owner, now) ||
+                !SourceQuoteMetadata.SameWholeQuote(hit.Metadata, live.Metadata)) return [];
+        }
+        var missing = answer.Where(f => !seen.Contains(f.FactId)).ToArray();
+        return ContextBudgetEstimator.EstimateChars(missing) <= space ? missing : [];
+    }
+
     // Ordinary search, namesake handling, reranking and budgeting go first.
     // Reuse the bounded person lookup without treating a search hit as proof.
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadPersonActionAsync(
@@ -142,23 +163,30 @@ internal sealed partial class MemoryContextAssembler
         if (options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current &&
             ask.Verb is "do" or "does" && route?.ActionScope is { } evidence)
         {
-            // Only fill a missing set. Do not mix the set with pre-ranked answers
-            // or let the caller's budget choose which activity seems important.
-            if (options.MaxRelatedPersonFacts < 2 || options.MaxFacts < 3 || ranked.Count > 1 ||
+            // Revalidate the entire set, including any hits already charged
+            // to the prompt. A ranked hit alone cannot establish a relationship.
+            if (!canAdd || options.MaxRelatedPersonFacts < 2 || options.MaxFacts < 3 ||
+                ranked.Count > options.MaxRelatedPersonFacts ||
                 details.Count >= options.MaxPersonDetailFacts || subjects.Values.Distinct().Count() != 1)
                 return ([], []);
             var role = details.Single(f => f.FactId == route.FactId);
             var now = _clock.GetUtcNow();
             if (details.Any(f => !CurrentOwnedDetail(f, scope.OwnerId!, now) ||
                     PersonActionEvidence.PossibleWithdrawal(f.Predicate)) ||
-                ranked is [var hit] && !SameRankedEvidence(hit, role, scope.OwnerId!, now)) return ([], []);
-            int budget = ranked.Count == 0 ? space - ContextBudgetEstimator.EstimateItemChars(role) : space;
+                ranked.Any(f => f.FactId == role.FactId
+                    ? !SameRankedEvidence(f, role, scope.OwnerId!, now)
+                    : f.Subject != role.Object || !CurrentOwnedDetail(f, scope.OwnerId!, now) ||
+                        PersonActionEvidence.PossibleWithdrawal(f.Predicate))) return ([], []);
+            int budget = (int)Math.Min(int.MaxValue, (long)space + ContextBudgetEstimator.EstimateChars(ranked)
+                - ContextBudgetEstimator.EstimateItemChars(role));
             int capacity = Math.Min(options.MaxRelatedPersonFacts, options.MaxFacts - 1);
             var verified = await ReadRelatedAsync(route with { ActionScope = evidence with { CompleteActivities = true } },
                 details, lookAhead, due, scope, canonical, capacity, budget, false,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (verified.Count == 0) return ([], []);
-            return (ranked.Count == 0 ? [role, .. verified] : verified, []);
+            var group = MissingActivities(role, verified, ranked, scope.OwnerId!, _clock.GetUtcNow(), space);
+            RelatedOutcome(group.Count == 0 ? "none_selected" : "added");
+            return (group, []);
         }
 
         // Verify even when the ordinary search filled the last slot. Only

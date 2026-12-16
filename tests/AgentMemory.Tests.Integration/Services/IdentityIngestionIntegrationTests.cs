@@ -2833,6 +2833,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("two", true)]
     [InlineData("empty", true)]
     [InlineData("review", true)]
+    [InlineData("rank-action", true)]
+    [InlineData("rank-pair", true)]
+    [InlineData("rank-actions", true)]
+    [InlineData("rank-reviewed", true)]
+    [InlineData("rank-pending", false)]
+    [InlineData("rank-short", false)]
+    [InlineData("rank-exact", true)]
+    [InlineData("rank-slot", false)]
+    [InlineData("rank-extra", false)]
+    [InlineData("rank-wrong-actor", false)]
+    [InlineData("late-activity-offset", false)]
+    [InlineData("late-activity-root", false)]
     [InlineData("pending", false)]
     [InlineData("changed", false)]
     [InlineData("assistant", false)]
@@ -2855,11 +2867,11 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("ignored-time", false)]
     public async Task Broad_person_activities_need_the_whole_live_answer(string mode, bool complete)
     {
-        bool separate = mode is "review" or "pending" or "wrong-actor";
+        bool separate = mode is "review" or "pending" or "wrong-actor" or "rank-reviewed" or "rank-pending" or "rank-wrong-actor";
         const string prefix = "Robin Grey's cousin is Lara Nash, who builds boats";
         bool extra = mode == "three-activities";
         string text = separate ? prefix + "." : prefix + (extra ? ", sews shirts and carves spoons." : " and carves spoons.");
-        string later = mode == "wrong-actor" ? "Lara Nash says Sean Ford carves spoons." : "Lara Nash carves spoons.";
+        string later = mode is "wrong-actor" or "rank-wrong-actor" ? "Lara Nash says Sean Ford carves spoons." : "Lara Nash carves spoons.";
         await StoreTwoTurns(text, later);
         await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
             "MATCH (m:Message) WHERE m.id IN ['turn-1','turn-2'] SET m.role='user', " +
@@ -2886,7 +2898,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             var decisions = await StoredDecisions();
             var pending = decisions.Single(d => d.Status == IdentityDecisionKind.Pending);
             var holder = decisions.Single(d => d.Status == IdentityDecisionKind.New && d.Observation.Name == person.Name);
-            if (mode != "pending")
+            if (mode is not ("pending" or "rank-pending"))
                 await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
                 {
                     DecisionId = pending.DecisionId, ExpectedVersion = pending.Version, OperationId = "review-activity",
@@ -2900,9 +2912,23 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var one = (await store.FindByTripleAsync(detail.Subject, detail.Predicate, detail.Object, Scope))!;
         var two = (await store.FindByTripleAsync(other.Subject, other.Predicate, other.Object, Scope))!;
         float[] near = [1, 0, 0, 0], query = [0, 1, 0, 0];
-        await store.UpsertAsync(role with { Embedding = mode == "empty" ? near : query });
-        await store.UpsertAsync(one with { Embedding = near });
-        await store.UpsertAsync(two with { Embedding = near });
+        var ranked = new List<string>();
+        async Task Rank(Fact fact, bool hit)
+        {
+            if (hit) ranked.Add(fact.FactId);
+            float[] secondary = [0.1f, 1, 0, 0];
+            await store.UpsertAsync(fact with { Embedding = !hit ? near : ranked.Count == 1 ? query : secondary });
+        }
+        await Rank(role, mode is not ("empty" or "rank-action" or "rank-actions"));
+        await Rank(one, mode is "rank-action" or "rank-pair" or "rank-actions" or "rank-exact" or "rank-short" or "rank-slot"
+            or "late-activity-offset" or "late-activity-root");
+        await Rank(two, mode is "rank-actions" or "rank-reviewed" or "rank-pending" or "rank-wrong-actor");
+        if (mode == "rank-extra")
+            await Rank(new Fact
+            {
+                FactId = "other", OwnerId = Scope.OwnerId, CreatedAtUtc = role.CreatedAtUtc, Confidence = 1,
+                Subject = "Craft room", Predicate = "contains", Object = "tools"
+            }, true);
         if (mode == "withdrawn") (await store.InvalidateAsync(two.FactId, Scope)).Should().BeTrue();
         if (mode == "future-inferred")
             await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
@@ -2933,16 +2959,25 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                     new { owner = Scope.OwnerId, name = mode == "late-rival" ? role.Object : role.Subject }); });
                 return;
             }
+            if (mode is "late-activity-offset" or "late-activity-root")
+            {
+                var altered = new Dictionary<string, object>(one.Metadata) { ["source_quote_start"] = 1 };
+                await store.UpsertAsync(mode == "late-activity-offset" ? one with { Metadata = altered } :
+                    one with { SourceMessageIds = ["turn-2"] });
+                return;
+            }
             var metadata = new Dictionary<string, object>(role.Metadata) { ["source_quote_start"] = 1 };
             await store.UpsertAsync(role with { Embedding = query, Metadata = metadata });
         });
         using var listener = ObserveRelatedRead();
+        IReadOnlyList<MemoryContextRankedItem>? originalRank = null;
         async Task<string[]> Ask(bool enabled)
         {
             int space = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(new[] { role, one, two });
             await using var reader = Host(conversationalPolicies: true,
                 configure: s => { if (enabled && mode.StartsWith("late-", StringComparison.Ordinal)) s.AddSingleton<INeo4jTransactionRunner>(late); },
-                contextBudget: mode == "one-char-short" ? new() { MaxCharacters = space - 1 } : null);
+                contextBudget: mode is "one-char-short" or "rank-short" or "rank-exact"
+                    ? new() { MaxCharacters = mode == "rank-exact" ? space : space - 1 } : null);
             await using var view = reader.CreateAsyncScope();
             const string question = "What does Robin Grey's cousin do?";
             var result = await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
@@ -2953,7 +2988,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                     Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
                     MaxTraces = 0, MaxRelationships = 0, MaxFacts = mode == "one-fact-short" ? 2 : 3,
                     MinSimilarityScore = 0.99, EventDetails = false, PersonDetails = true, IncludeDiagnostics = true,
-                    MaxRelatedPersonFacts = mode == "one-slot" ? 1 : extra ? 3 : 2, PersonActionOnly = true,
+                    MaxRelatedPersonFacts = mode is "one-slot" or "rank-slot" ? 1 : extra ? 3 : 2, PersonActionOnly = true,
                     ValidTime = mode == "ignored-time" ? ValidTimeMode.Ignore : ValidTimeMode.Current,
                     VerifyRankedPersonActions = true, IncludeRelatedActivities = enabled
                 }
@@ -2963,16 +2998,27 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             section.Diagnostics!.Returned.Should().Be(ids.Length);
             // Only ordinary search results have a retrieval score. Graph additions
             // must count toward Returned without claiming a fabricated rank.
-            if (mode == "empty") section.RankedItems.Should().BeEmpty();
-            else section.RankedItems.Select(item => item.ItemId).Should().Equal(role.FactId);
+            section.RankedItems.Select(item => item.ItemId).Should().Equal(ids.Take(ranked.Count));
+            ids.Take(ranked.Count).Should().BeEquivalentTo(ranked);
+            if (section.RankedItems is [var firstHit, var secondHit])
+                firstHit.Score.Should().BeGreaterThan(secondHit.Score);
+            if (originalRank is null) originalRank = section.RankedItems;
+            else section.RankedItems.Should().Equal(originalRank);
+            if (mode is "late-activity-offset" or "late-activity-root")
+            {
+                var activity = section.Items.Single(f => f.FactId == one.FactId);
+                activity.SourceMessageIds.Should().Equal(one.SourceMessageIds);
+                activity.Metadata["source_quote_start"].ToString().Should().Be("0");
+            }
             if (enabled && complete)
                 AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result).Should()
                     .Contain("builds boats").And.Contain("carves spoons");
             return ids;
         }
         var before = await Ask(false);
-        before.Should().BeEquivalentTo(mode == "empty" ? Array.Empty<string>() : [role.FactId]);
+        before.Should().BeEquivalentTo(ranked);
         var result = await Ask(mode != "role-only");
+        result.Take(before.Length).Should().Equal(before);
         if (mode.StartsWith("late-", StringComparison.Ordinal)) late.Interventions.Should().Be(1);
         if (complete) result.Should().BeEquivalentTo([role.FactId, one.FactId, two.FactId]);
         else result.Should().Equal(before);

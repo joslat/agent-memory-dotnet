@@ -2615,10 +2615,13 @@ messages. When disabled it performs no matching, reads or prompt changes.
 `PersonActionOnly` and `IncludeRelatedActivities` are enabled, a broad
 question like “What does Jo Patel's sister do?” can request all supported
 activities together. This requires owner-only current recall. The initial
-ranked list must be empty or contain only the matching role. The reader
-reserves space for that role. It adds nothing unless the entire group of
-two to eight distinct actions fits the remaining character, fact and
-related-fact allowances. Graph additions have no search score.
+ranked list can be empty or contain a subset of the role and activities.
+Each ranked item must still match its final graph evidence, including
+source IDs, quote offsets and trust. Search order and scores stay intact.
+The reader counts the whole group of two to eight actions against the
+related-fact limit. Only missing items consume additional characters
+and fact slots. If any hit is unrelated, evidence changed or the entire
+answer cannot fit, nothing is added. Graph additions have no search score.
 
 The final related-person query checks the complete live set, competing
 claims, both bindings of the role, each activity binding and its current

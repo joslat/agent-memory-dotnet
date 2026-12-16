@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>
@@ -12,6 +14,22 @@ internal static class SourceQuoteMetadata
 
     /// <summary>The end offset's key.</summary>
     internal const string EndKey = "source_quote_end";
+
+    // The complete activity reader verifies whole user statements at the
+    // last graph read. A ranked copy must still cite that same statement.
+    internal static bool SameWholeQuote(IReadOnlyDictionary<string, object> left, IReadOnlyDictionary<string, object> right)
+    {
+        static int? Offset(IReadOnlyDictionary<string, object> data, string key) => data.GetValueOrDefault(key) switch
+        {
+            int n => n,
+            JsonElement { ValueKind: JsonValueKind.Number } j when j.TryGetInt32(out var n) => n,
+            _ => null
+        };
+        return !left.ContainsKey("subject_surface") && !left.ContainsKey("object_surface") &&
+            !right.ContainsKey("subject_surface") && !right.ContainsKey("object_surface") &&
+            Offset(left, StartKey) == 0 && Offset(right, StartKey) == 0 &&
+            Offset(left, EndKey) is int end && end > 0 && Offset(right, EndKey) == end;
+    }
 
     /// <summary>
     /// <paramref name="metadata"/> with the quote's offsets added. Without offsets of its own, any an earlier message left

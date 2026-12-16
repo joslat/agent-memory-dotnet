@@ -1007,8 +1007,11 @@ For “What does Jo Patel's sister do?”, use an owner-only scope with
 and two verified activities. The initial message must introduce the
 holder and at least one action. A later action in its own message needs
 an explicit identity review. Preserve whole-message source quotes.
-The option defaults off. If the set is incomplete or too large, the
-reader keeps ordinary search results without adding a partial answer.
+Search may already have returned one or more of these facts. The reader
+verifies them and adds only the remaining items, preserving the original
+rank. The option defaults off. If an unrelated hit competes or the set is
+incomplete or too large, the reader keeps ordinary search results without
+adding a partial answer.
 
 For a direct question like “What does Jo Patel teach?”, set
 `RecallOptions.Default with { PersonDetails = true, FocusPersonDetails = true }`.

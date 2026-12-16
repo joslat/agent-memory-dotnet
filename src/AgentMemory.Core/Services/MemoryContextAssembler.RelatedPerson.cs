@@ -152,7 +152,6 @@ internal sealed partial class MemoryContextAssembler
                 ContextBudgetEstimator.EstimateChars(found) > space) return [];
             var group = SelectRelated(target, direct, dated, found, finalNow, limit, space);
             if (group.Count != found.Count) return [];
-            RelatedOutcome("added");
             return group;
         }
         if (route.ActionScope is not null && SinglePersonAction(target, route.Action, found, scope.OwnerId!, now) is null)

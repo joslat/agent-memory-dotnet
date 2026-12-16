@@ -379,6 +379,7 @@ public sealed record RecallOptions
 
     /// <summary>
     /// Allow a broad question about a related person's activities to add a complete verified set.
+    /// Matching search hits keep their rank. Only missing facts consume additional space.
     /// Requires current owner-only recall, <see cref="PersonActionOnly"/> and sufficient fact and text budgets.
     /// Off by default. When off, no additional evidence is read and the original prompt is unchanged.
     /// </summary>

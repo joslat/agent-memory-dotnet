@@ -143,8 +143,9 @@ The activity must name the holder using the spelling in the role.
 what a relative does, `IncludeRelatedActivities` can add a complete group
 of current activities. It requires an unambiguous relationship, exact user
 statements and room for every activity. A later statement needs explicit
-confirmation of the person's identity. Unverified writer references,
-mixed search results and unsupported wording can leave the question
+confirmation of the person's identity. A role or activity already selected
+by search can contribute once the whole group is independently verified.
+Unverified writer references, unrelated search hits and unsupported wording can leave the question
 unanswered. General coverage is unmeasured.
 
 **Selecting a named person's details — BUILT and WIRED, opt-in.** With

@@ -36,6 +36,32 @@ public sealed class RelatedPersonTests
     }
 
     [Fact]
+    public void A_ranked_activity_can_only_complete_the_same_live_group_once()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        var metadata = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = 55 };
+        var role = Link with { SourceMessageIds = ["origin"], Metadata = metadata };
+        var first = role with { FactId = "one", Subject = role.Object, Predicate = "writes", Object = "songs" };
+        var other = first with { FactId = "two", Predicate = "makes", Object = "masks" };
+        IReadOnlyList<Fact> Missing(params Fact[] hits) =>
+            MemoryContextAssembler.MissingActivities(role, [first, other], hits, "tenant", now, 999);
+
+        Missing(first).Should().Equal(role, other);
+        Missing(other, role).Should().Equal(first);
+        Missing(other, first).Should().Equal(role);
+        Missing(role, first, other).Should().BeEmpty();
+        Missing(first, first).Should().BeEmpty();
+        Missing(first with { FactId = "different" }).Should().BeEmpty();
+        Missing(first with { SourceMessageIds = ["replaced"] }).Should().BeEmpty();
+        Missing(first with { InvalidatedAtUtc = now }).Should().BeEmpty();
+        Missing(other with { OwnerId = "other" }).Should().BeEmpty();
+        Missing(first with { Metadata = new Dictionary<string, object>() }).Should().BeEmpty();
+        foreach (var key in new[] { "source_quote_start", "source_quote_end", "subject_surface", "object_surface" })
+            Missing(first with { Metadata = new Dictionary<string, object>(metadata) { [key] = 4 } }).Should().BeEmpty();
+        MemoryContextAssembler.MissingActivities(role, [first, other], [first], "tenant", now, 1).Should().BeEmpty();
+    }
+
+    [Fact]
     public void Reusing_a_ranked_role_requires_the_same_live_owned_assertion()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(1);

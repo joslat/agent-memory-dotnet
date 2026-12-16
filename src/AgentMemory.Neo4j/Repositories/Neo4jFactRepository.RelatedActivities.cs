@@ -17,6 +17,7 @@ internal sealed partial class Neo4jFactRepository
         List<Dictionary<string, object>> proofs)
     {
         if (route.TargetId is not string holder || role.SourceMessageIds is not [var initial] ||
+            route.ExpectedRole is not { } expected || !SourceQuoteMetadata.SameWholeQuote(expected.Metadata, role.Metadata) ||
             facts.Length is < 2 or > 8 || facts.Select(f => f.FactId).Distinct().Count() != facts.Length ||
             !IdentityRelationCue.IsPersonalRole(role.Predicate) ||
             !Evidence(role, "Subject", route.SourceId, role.Subject, out _, out var text) ||
