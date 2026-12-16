@@ -2652,8 +2652,12 @@ For example, “Eva Dale's brother, Hugo Lee, makes pottery” gives both the
 object of the role and the subject of the action. Extraction accepts a single
 user statement with one new, explicit source person. Both operations must
 quote the statement in full and account for it literally. The holder's name
-must appear once, in a direct apposition or a relative clause. The recognized
-English roles and present-tense forms are deliberately limited.
+must appear once. The check separates the literal action from the words that
+attribute it. It accepts a direct apposition, a relative clause introduced
+by “who” immediately after the holder, or two predicates sharing that holder
+as subject. “B is the brother of A, who makes pottery” leaves the actor
+unclear and supplies no new observation. The recognized English roles and
+present-tense forms are deliberately limited.
 
 The additional plan has no reference or adjudication budget. Candidate lookup
 can use the configured embedding service. Only a new decision from a complete

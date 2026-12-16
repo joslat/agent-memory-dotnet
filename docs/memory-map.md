@@ -56,7 +56,8 @@ unmeasured. See [identity evidence](extensions/identity-evidence.md).
 `IdentityResolutionOptions.ObserveQuotedRoleHolders`, a single, fully quoted
 statement can supply a missing person for the role object and action subject.
 The writer must also have named the new source person. Only a small set of
-English constructions qualifies. The option cannot resolve repeat mentions
+English constructions qualifies, including a named relative followed by a
+“who” clause and coordinated statements with the same actor. The option cannot resolve repeat mentions
 or ambiguous names. See [eligibility and costs](architecture.md).
 
 **Selecting a named person's details — BUILT and WIRED, opt-in.** With

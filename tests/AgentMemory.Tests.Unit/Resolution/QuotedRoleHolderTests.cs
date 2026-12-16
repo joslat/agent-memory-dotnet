@@ -23,6 +23,10 @@ public sealed class QuotedRoleHolderTests
     [InlineData(Claim)]
     [InlineData("Zora Reyes, Elio Page’s tutor, studies art.")]
     [InlineData("Elio Page's tutor is Zora Reyes, who studies art.")]
+    [InlineData("Elio Page has a tutor, Zora Reyes, who studies art.")]
+    [InlineData("Elio Page has a tutor named Zora Reyes who studies art.")]
+    [InlineData("Zora Reyes is Elio Page’s tutor and studies art.")]
+    [InlineData("Zora Reyes is the tutor of Elio Page and studies art.")]
     public void A_joint_assertion_supplies_a_mention_but_no_reference(string text)
     {
         var facts = Facts(text);
@@ -44,6 +48,13 @@ public sealed class QuotedRoleHolderTests
     [InlineData("Elio Page's tutor is Zora Reyes. Zora Reyes studies art.")]
     [InlineData("Elio Page's tutor, Zora Reyes-Lee, studies art.")]
     [InlineData("Zora Reyes, not Elio Page's tutor, studies art.")]
+    [InlineData("Elio Page has no tutor named Zora Reyes who studies art.")]
+    [InlineData("Elio Page has a tutor named Zora Reyes who never studies art.")]
+    [InlineData("Zora Reyes is Elio Page's tutor and Theo studies art.")]
+    [InlineData("Zora Reyes is Elio Page's tutor and maybe studies art.")]
+    [InlineData("Zora Reyes is the tutor of Elio Page, who studies art.")]
+    [InlineData("Zora Reyes is no longer Elio Page's tutor and studies art.")]
+    [InlineData("Elio Page is Zora Reyes's tutor and studies art.")]
     public void Two_literal_names_cannot_establish_a_joint_assertion(string text) =>
         QuotedRoleHolder.Find(text, Facts(text), [Person("Elio Page")], 0.6).Should().BeNull();
 

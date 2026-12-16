@@ -31,12 +31,11 @@ internal static class QuotedRoleHolder
         if (action.Length < 3 || !action.All(char.IsLower) || !action.EndsWith('s') ||
             action is "does" or "was" or "has" or "seems" ||
             !detail.Object.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-')) return null;
-        var subject = $"{source.Name}'s {role.Predicate}";
-        var claim = $"{action} {detail.Object}";
         var statement = text.Trim().Replace('’', '\'');
         if (statement.EndsWith('.')) statement = statement[..^1];
-        if (statement != $"{subject}, {name}, {claim}" && statement != $"{name}, {subject}, {claim}" &&
-            statement != $"{subject} {name} {claim}" && statement != $"{subject} is {name}, who {claim}") return null;
+        var claim = $" {action} {detail.Object}";
+        if (!statement.EndsWith(claim, StringComparison.Ordinal) ||
+            !NamesActor(statement[..^claim.Length], source.Name, role.Predicate, name)) return null;
 
         return new ExtractedEntity
         {
@@ -59,5 +58,30 @@ internal static class QuotedRoleHolder
             var first = canonical.IndexOf(key, StringComparison.Ordinal);
             return first >= 0 && first == canonical.LastIndexOf(key, StringComparison.Ordinal);
         }
+    }
+
+    // Keep the direction of the role and the subject of the action explicit.
+    // In "B is the brother of A, who ..." the relative clause may describe A.
+    // Only coordination with B as the grammatical subject works in that order.
+    private static bool NamesActor(string phrase, string source, string role, string holder)
+    {
+        var possessive = $"{source}'s {role}";
+        if (phrase == $"{possessive}, {holder}," || phrase == $"{holder}, {possessive}," ||
+            phrase == $"{possessive} {holder}") return true;
+
+        if (phrase.EndsWith(" and", StringComparison.Ordinal))
+        {
+            var statement = phrase[..^4];
+            return statement == $"{holder} is {possessive}" || statement == $"{holder} is the {role} of {source}";
+        }
+
+        if (!phrase.EndsWith(" who", StringComparison.Ordinal)) return false;
+        var antecedent = phrase[..^4];
+        if (antecedent.EndsWith(',')) antecedent = antecedent[..^1];
+        if (antecedent == $"{possessive} is {holder}") return true;
+        var article = "aeiou".Contains(role[0]) ? "an" : "a";
+        var introduction = $"{source} has {article} {role}";
+        return antecedent == $"{introduction}, {holder}" || antecedent == $"{introduction} named {holder}" ||
+            antecedent == $"{introduction} called {holder}";
     }
 }
