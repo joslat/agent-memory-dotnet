@@ -1,6 +1,6 @@
 {
  "format": "agentmemory.guards.mutants-results/2",
- "commit": "5889bdca",
+ "commit": "6f4e8171",
  "results": [
   {
    "id": "archive-ratio",
@@ -2240,11 +2240,11 @@
    "door": "definition",
    "mutant_sha256": "74e8d611a8db9758639fa4d24e2936690c27d03cacb7a4098c561d0b04fa7b31",
    "killed": true,
-   "file_sha256": "3b82771e856abed133ea5064c8adb59571e2d7ee432a6e4a89451ec1b921e2d9",
+   "file_sha256": "ee51e69c7e4b6f4abdd8bb7c143e105ab25ac8f85084132bdbf7e84f62be19fb",
    "failed": [
     "ConfidenceTests.Nothing_but_the_importer_writes_a_confidence_and_a_module_cannot_declare_its_stored_name"
    ],
-   "seconds": 9
+   "seconds": 13
   },
   {
    "id": "derivation-confidence-unbounded",
