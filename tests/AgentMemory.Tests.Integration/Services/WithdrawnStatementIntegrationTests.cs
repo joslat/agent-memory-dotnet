@@ -17,7 +17,7 @@ namespace AgentMemory.Tests.Integration.Services;
 
 [Collection("Neo4j Integration")]
 [Trait("Category", "Integration")]
-public sealed class WithdrawnStatementTests(Neo4jIntegrationFixture fixture) : IAsyncLifetime
+public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture fixture) : IAsyncLifetime
 {
     public Task InitializeAsync() => fixture.CleanDatabaseAsync();
     public Task DisposeAsync() => Task.CompletedTask;
