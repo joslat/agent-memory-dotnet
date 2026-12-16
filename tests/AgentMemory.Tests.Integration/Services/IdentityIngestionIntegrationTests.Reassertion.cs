@@ -18,6 +18,19 @@ public sealed partial class IdentityIngestionIntegrationTests
     [Theory]
     [InlineData("possessive", true)]
     [InlineData("possessive", false)]
+    [InlineData("overlap", true)]
+    [InlineData("overlap", false)]
+    [InlineData("overlap-apposition", true)]
+    [InlineData("overlap-apposition", false)]
+    [InlineData("with-history/overlap", true)]
+    [InlineData("with-history/overlap", false)]
+    [InlineData("citation-overlap-shift", true)]
+    [InlineData("citation-overlap-gap", false)]
+    [InlineData("citation-overlap-short", true)]
+    [InlineData("citation-overlap-negated", false)]
+    [InlineData("citation-overlap-second", true)]
+    [InlineData("citation-overlap-namesake", false)]
+    [InlineData("citation-overlap-extra", true)]
     [InlineData("with-history/possessive", true)]
     [InlineData("with-history/possessive", false)]
     [InlineData("with-history/pending-claim", false)]
@@ -68,7 +81,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         if (withHistory) mode = mode["with-history/".Length..];
         bool partialControl = mode is "partial-first" or "partial-disabled";
         if (partialControl) mode = mode == "partial-first" ? "no-introduction" : "disabled";
-        bool eligible = mode is "possessive" or "appositive" or "coordinated" or "parentheses";
+        bool split = mode.Contains("overlap", StringComparison.Ordinal);
+        bool eligible = mode is "possessive" or "appositive" or "coordinated" or "parentheses" or "overlap" or "overlap-apposition";
         string first = mode == "no-introduction" ? "Pat Dale carves masks." :
             "Bea Wells's cousin is Pat Dale. Pat Dale carves masks.";
         string later = mode switch
@@ -76,6 +90,11 @@ public sealed partial class IdentityIngestionIntegrationTests
             "appositive" => "Pat Dale, Bea Wells's cousin, repairs clocks.",
             "coordinated" => "Pat Dale is the cousin of Bea Wells and repairs clocks.",
             "parentheses" => "Pat Dale (the cousin of Bea Wells) repairs clocks.",
+            "overlap-apposition" => "Bea Wells’s cousin, Pat Dale, repairs clocks.",
+            "citation-overlap-negated" => "Bea Wells's cousin Pat Dale never repairs clocks.",
+            "citation-overlap-second" => "Bea Wells's cousin is Pat Dale. Pat Dale repairs clocks.",
+            "citation-overlap-namesake" => "Bea Wells's other cousin Pat Dale repairs clocks.",
+            "citation-overlap-extra" => "Bea Wells's cousin Pat Dale repairs clocks. That is false.",
             "different-holder" => "Another Pat Dale (Bea Wells's cousin) repairs clocks.",
             _ when mode.StartsWith("pending-claim", StringComparison.Ordinal) => "Another Pat Dale (Bea Wells's cousin) repairs clocks.",
             _ => "Bea Wells's cousin Pat Dale repairs clocks."
@@ -87,8 +106,10 @@ public sealed partial class IdentityIngestionIntegrationTests
             SET a.role='user', b.role='user', a.timestamp=datetime()-duration('PT2M'), b.timestamp=datetime()-duration('PT1M')
             """));
         object actor = new { op = "add", kind = "entity", text = "Pat Dale (PERSON)", quote = "Pat Dale" };
-        object role = new { op = "add", kind = "fact", text = "Bea Wells | cousin | Pat Dale", quote = later };
-        object action = new { op = "add", kind = "fact", text = "Pat Dale | repairs | clocks", quote = later };
+        int roleStop = split ? later.IndexOf("Pat Dale", StringComparison.Ordinal) + "Pat Dale".Length : later.Length;
+        int activityStart = split ? later.LastIndexOf("Pat Dale", StringComparison.Ordinal) : 0;
+        object role = new { op = "add", kind = "fact", text = "Bea Wells | cousin | Pat Dale", quote = later[..roleStop] };
+        object action = new { op = "add", kind = "fact", text = "Pat Dale | repairs | clocks", quote = later[activityStart..] };
         object[] ops = roleFirst ? [actor, role, action] : [actor, action, role];
         var client = Substitute.For<AI.IChatClient>();
         client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
@@ -139,7 +160,14 @@ public sealed partial class IdentityIngestionIntegrationTests
         source.Status.Should().Be(IdentityDecisionKind.Confirmed);
         source.Diagnostics.Should().Contain("writer_reference_implied");
         extraction.FilteredFacts.Should().HaveCount(2);
-        if (eligible)
+        if (split)
+        {
+            var observedRole = extraction.FilteredFacts.Single(f => f.Predicate == "cousin");
+            var observedDetail = extraction.FilteredFacts.Single(f => f.Predicate == "repairs");
+            (observedRole.SourceQuoteStart, observedRole.SourceQuoteEnd).Should().Be((0, roleStop));
+            (observedDetail.SourceQuoteStart, observedDetail.SourceQuoteEnd).Should().Be((activityStart, later.Length));
+        }
+        else if (eligible)
             RepeatedRole.Find(extraction, new PreparedEmbeddings(new Dictionary<string, Entity>(),
                 extraction.FilteredFacts.Select(f => new PreparedFact(f, [])).ToList(), [], []),
                 Scope.OwnerId!, 16384).Should().NotBeNull();
@@ -148,6 +176,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             "citation-action-missing" => f with { SourceQuoteStart = null, SourceQuoteEnd = null },
             "citation-action-short" => f with { SourceQuoteEnd = later.Length - 1 },
             "citation-action-shifted" => f with { SourceQuoteStart = 1 },
+            "citation-overlap-shift" => f with { SourceQuoteStart = activityStart + 1 },
+            "citation-overlap-gap" => f with { SourceQuoteStart = roleStop + 1 },
             _ => f
         } : mode switch
         {
@@ -155,6 +185,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             "other-holder" => f with { Object = "Jay King" },
             "citation-role-missing" => f with { SourceQuoteStart = null, SourceQuoteEnd = null },
             "citation-role-shifted" => f with { SourceQuoteStart = 1 },
+            "citation-overlap-short" => f with { SourceQuoteEnd = roleStop - 1 },
             _ when partialControl => f with { SourceQuoteEnd = 9 },
             "partial" => f with { SourceQuoteEnd = 9 },
             "time-bounded" => f with { ValidFrom = DateTimeOffset.UtcNow.AddDays(-1) },
@@ -474,7 +505,18 @@ public sealed partial class IdentityIngestionIntegrationTests
             var proof = receipt.RootElement.GetProperty("priorAction").GetProperty("Reassertion");
             proof.GetProperty("SourceDecisionId").GetString().Should().Be(source.DecisionId);
             proof.GetProperty("MessageId").GetString().Should().Be("turn-2");
-            proof.GetProperty("QuoteEnd").GetInt32().Should().Be(later.Length);
+            proof.GetProperty("QuoteEnd").GetInt32().Should().Be(roleStop);
+            proof.GetProperty("Version").GetInt32().Should().Be(split ? 2 : 1);
+            if (split)
+            {
+                proof.GetProperty("ActionQuoteStart").GetInt32().Should().Be(activityStart);
+                proof.GetProperty("ActionQuoteEnd").GetInt32().Should().Be(later.Length);
+                var live = (await store.GetByIdAsync(current.FactId))!;
+                using var metadata = JsonDocument.Parse(JsonSerializer.Serialize(live.Metadata));
+                metadata.RootElement.GetProperty("source_quote_start").GetInt32().Should().Be(activityStart);
+                metadata.RootElement.GetProperty("source_quote_end").GetInt32().Should().Be(later.Length);
+            }
+            else proof.TryGetProperty("ActionQuoteStart", out _).Should().BeFalse();
             var bindings = await fixture.TransactionRunner.ReadAsync(async runner =>
             {
                 var cursor = await runner.RunAsync("""
@@ -534,7 +576,66 @@ public sealed partial class IdentityIngestionIntegrationTests
         var supported = (await roles.ReadSettledPersonHitsAsync([original!.FactId], [], Scope.OwnerId!, DateTimeOffset.UtcNow)).Single();
         RelatedPersonRoute.SameEvidence(original, supported).Should().BeTrue();
         (await roles.ReadSettledPersonHitsAsync([original.FactId], [], "another-owner", DateTimeOffset.UtcNow)).Should().BeEmpty();
-        if (mode == "parentheses" && roleFirst)
+        if (split)
+        {
+            var ranked = await roles.ReadSettledPersonHitsAsync([original.FactId], [current.FactId],
+                Scope.OwnerId!, DateTimeOffset.UtcNow);
+            ranked.Select(f => f.FactId).Should().BeEquivalentTo([original.FactId, current.FactId]);
+            // Start with just the return in semantic search. It must keep its
+            // rank while the independent read supplies the two missing facts.
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (f:Fact {id:$id}) SET f.embedding=[0.0,0.0,1.0,0.0]", new { id = current.FactId }));
+            async Task<RecallResult> FromSearch(bool connect)
+            {
+                const string question = "What does Bea Wells's cousin do?";
+                return await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+                {
+                    UserId = Scope.OwnerId, SessionId = "ranked", Question = question, Query = question, QueryEmbedding = [0, 0, 1, 0],
+                    Options = new RecallOptions { Scope = Scope, PersonDetails = true, PersonActionOnly = true,
+                        IncludeRelatedActivities = connect, VerifyRankedPersonActions = true, ValidTime = ValidTimeMode.Current,
+                        MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxFacts = 3,
+                        MinSimilarityScore = 0.99, MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0,
+                        EventDetails = false, IncludeDiagnostics = true }
+                });
+            }
+            var search = (await FromSearch(false)).Context.RelevantFacts;
+            search.Items.Select(f => f.FactId).Should().Equal(current.FactId);
+            var connected = await FromSearch(true);
+            connected.Context.RelevantFacts.Items.Select(f => f.Object).Should().BeEquivalentTo(["Pat Dale", "masks", "clocks"]);
+            connected.Context.RelevantFacts.RankedItems.First().Should().Be(search.RankedItems.Single());
+            AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(connected)
+                .Should().Contain("cousin").And.Contain("clocks").And.Contain("masks");
+            ExtractedFact Whole(ExtractedFact f) => f with { SourceQuoteStart = 0, SourceQuoteEnd = later.Length };
+            Func<Task> changedRetry = () => stage.PersistAsync(extraction with
+            {
+                RawFacts = extraction.RawFacts.Select(Whole).ToArray(),
+                FilteredFacts = extraction.FilteredFacts.Select(Whole).ToArray()
+            }, Scope.OwnerId);
+            await changedRetry.Should().ThrowAsync<MemoryIngestionException>();
+            await CheckSupport();
+            if (!roleFirst && !withHistory)
+            {
+                // A citation can drift without changing the message or fact ID.
+                var previous = await fixture.TransactionRunner.WriteAsync(async runner =>
+                {
+                    var cursor = await runner.RunAsync("""
+                        MATCH (f:Fact {id:$id}) WITH f, f.metadata AS before
+                        SET f.metadata=$changed RETURN before
+                        """, new { id = current.FactId, changed = JsonSerializer.Serialize(new
+                            { source_quote_start = 0, source_quote_end = later.Length }) });
+                    return ValueExtensions.As<string>((await cursor.SingleAsync())["before"]);
+                });
+                (await Ask("do")).Should().BeEmpty();
+                Func<Task> retry = () => stage.PersistAsync(extraction, Scope.OwnerId);
+                await retry.Should().ThrowAsync<MemoryIngestionException>();
+                (await roles.ReadSettledPersonHitsAsync([original.FactId], [current.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow))
+                    .Select(f => f.FactId).Should().Equal(original.FactId);
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                    "MATCH (f:Fact {id:$id}) SET f.metadata=$previous", new { id = current.FactId, previous }));
+                (await Ask("do")).Should().BeEquivalentTo(["Pat Dale", "masks", "clocks"]);
+            }
+        }
+        if ((mode == "parentheses" || split) && roleFirst)
         {
             var owners = services.GetRequiredService<IMemoryOwnerDataService>();
             var file = JsonSerializer.Deserialize<OwnerMemoryExport>(JsonSerializer.Serialize(await owners.ExportAsync("pablito")))!;
@@ -548,6 +649,12 @@ public sealed partial class IdentityIngestionIntegrationTests
             var marker = copy.Context.SourceMessageIds.Single();
             marker.Should().NotBe("turn-2");
             copied.GetProperty("MessageId").GetString().Should().Be(marker);
+            if (split)
+            {
+                copied.GetProperty("QuoteEnd").GetInt32().Should().Be(roleStop);
+                copied.GetProperty("ActionQuoteStart").GetInt32().Should().Be(activityStart);
+                copied.GetProperty("ActionQuoteEnd").GetInt32().Should().Be(later.Length);
+            }
             (await Ask("do", "copy-owner")).Should().BeEmpty();
             await owners.EraseAsync("copy-owner");
             (await Ask("do", "copy-owner")).Should().BeEmpty();

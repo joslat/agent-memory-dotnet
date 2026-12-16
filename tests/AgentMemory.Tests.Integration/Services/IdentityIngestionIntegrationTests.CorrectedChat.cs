@@ -28,6 +28,10 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "Bea Wells's cousin is Pat Dale. Pat Dale repairs clocks.", null, "foreign")]
     [InlineData(false, "Bea Wells's cousin is Pat Dale. Pat Dale repairs clocks.", null, "second-withdrawal")]
     [InlineData(false, "Bea Wells's cousin is Pat Dale. Pat Dale repairs clocks.", null, "change")]
+    [InlineData(true, "Bea Wells's cousin Pat Dale repairs clocks.", "Bea Wells's cousin Pat Dale […]", "overlap")]
+    [InlineData(true, "Bea Wells’s cousin, Pat Dale, repairs clocks.", "Bea Wells’s cousin, Pat Dale, […]", "overlap")]
+    [InlineData(true, "Bea Wells's cousin Pat Dale repairs clocks.", null, "overlap-ended")]
+    [InlineData(true, "Bea Wells's cousin Pat Dale repairs clocks.", null, "overlap-edited")]
     public async Task A_corrected_activity_leaves_the_other_words_in_both_chat_sections(
         bool repeat, string later, string? excerpt, string control = "")
     {
@@ -40,8 +44,12 @@ public sealed partial class IdentityIngestionIntegrationTests
                 a.embedding=[1.0,0.0,0.0,0.0], b.embedding=[1.0,0.0,0.0,0.0]
             """));
         object actor = new { op = "add", kind = "entity", text = "Pat Dale (PERSON)", quote = "Pat Dale" };
-        object role = new { op = "add", kind = "fact", text = "Bea Wells | cousin | Pat Dale", quote = later };
-        object action = new { op = "add", kind = "fact", text = "Pat Dale | repairs | clocks", quote = later };
+        bool split = control.StartsWith("overlap", StringComparison.Ordinal);
+        int from = later.IndexOf("Pat Dale", StringComparison.Ordinal);
+        object role = new { op = "add", kind = "fact", text = "Bea Wells | cousin | Pat Dale",
+            quote = split ? later[..(from + "Pat Dale".Length)] : later };
+        object action = new { op = "add", kind = "fact", text = "Pat Dale | repairs | clocks",
+            quote = split ? later[from..] : later };
         object[] ops = repeat ? [actor, role, action] : [actor, action];
         var client = Substitute.For<AI.IChatClient>();
         client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
@@ -96,6 +104,11 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
         var original = (await facts.FindByTripleAsync("Bea Wells", "cousin", "Pat Dale", Scope))!;
         original.SourceMessageIds.Should().Equal("turn-1");
+        if (control == "overlap-ended")
+            (await facts.InvalidateAsync(original.FactId, Scope)).Should().BeTrue();
+        if (control == "overlap-edited")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'turn-1'}) SET m.content = m.content + ' That is wrong.'"));
         var before = (await StoredDecisions()).Select(d => (d.DecisionId, d.Version, d.Status, d.ConfirmedEntityId)).ToArray();
         await using var read = host.CreateAsyncScope();
         var reader = read.ServiceProvider.GetRequiredService<IMemoryService>();
@@ -113,17 +126,32 @@ public sealed partial class IdentityIngestionIntegrationTests
             var raw = await reader.RecallAsync(request);
             var enabled = request with { Options = request.Options with { OmitWithdrawnStatements = true } };
             var result = await reader.RecallAsync(enabled);
+            if (control == "overlap")
+            {
+                await using var disabled = Host(conversationalPolicies: true,
+                    configure: services => services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true));
+                await using var scope = disabled.CreateAsyncScope();
+                var legacy = await scope.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(enabled);
+                legacy.Context.RecentMessages.Items.Single(m => m.MessageId == "turn-2").Content.Should().Be(later);
+                legacy.Context.RelevantMessages.Items.Single(m => m.MessageId == "turn-2").Content.Should().Be(later);
+            }
             result.Context.RelevantFacts.Items.Select(f => f.FactId).Should()
                 .Equal(raw.Context.RelevantFacts.Items.Select(f => f.FactId)).And.NotContain(old.FactId);
             foreach (var section in new[] { raw.Context.RecentMessages, raw.Context.RelevantMessages })
                 section.Items.Single(m => m.MessageId == "turn-2").Content.Should().Be(later);
             foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })
             {
-                section.Items.Single(m => m.MessageId == "turn-1").Content.Should().Be(first);
+                section.Items.Single(m => m.MessageId == "turn-1").Content.Should().Be(control switch
+                {
+                    "overlap-ended" => "[…] Pat Dale carves masks.",
+                    "overlap-edited" => first + " That is wrong.",
+                    _ => first
+                });
                 section.Items.Single(m => m.MessageId == "turn-2").Content.Should().Be(excerpt ?? later);
             }
             var prompt = MemoryContextFormatter.FormatRecallResult(result);
-            prompt.Should().Contain(first).And.Contain(excerpt ?? later);
+            prompt.Should().Contain(control == "overlap-ended" ? "[…] Pat Dale carves masks." : first)
+                .And.Contain(excerpt ?? later);
             if (excerpt is not null) prompt.Should().NotContain("clocks");
             var historic = await reader.RecallAsOfAsync(enabled with { Options = new RecallOptions
             {

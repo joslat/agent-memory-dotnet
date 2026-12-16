@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Person identity.** Enable `PreserveRepeatedRoles` alongside
   `ConfirmPeopleByPriorFact` to preserve an established relationship's
   original citation when a writer repeats it alongside a new activity.
+  Two precise quotes may cover the statement if they overlap exactly
+  on the holder's full name in a verified possessive role description.
   The new decision records the repetition without increasing the
   relationship's mention count or confidence.
   With a confirmed source and an unresolved or separate holder, a

@@ -25,19 +25,24 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 new { roleIds, activityIds, ownerId, ownerScope = "owned:" + ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return rows.Where(row => row["evidence"].As<List<Dictionary<string, object>>>()
-                    .All(proof => OriginalStatementMatches(proof, ownerId)))
-                .Select(row => MapToFact(row["f"].As<Dictionary<string, object>>(), null)).ToArray();
+            return rows.Select(row => (Fact: MapToFact(row["f"].As<Dictionary<string, object>>(), null),
+                    Evidence: row["evidence"].As<List<Dictionary<string, object>>>()))
+                .Where(hit => hit.Evidence.All(proof => OriginalStatementMatches(proof, ownerId, hit.Fact)))
+                .Select(hit => hit.Fact).ToArray();
         }, cancellationToken).ConfigureAwait(false);
     }
 
     // The current decision governs the person. Its first revision records
     // what was actually said, even after a reviewer changed the assignment.
     // Never use a matching phrase in an unrelated context turn as evidence.
-    private static bool OriginalStatementMatches(Dictionary<string, object> proof, string ownerId)
+    private static bool OriginalStatementMatches(Dictionary<string, object> proof, string ownerId, Fact fact)
     {
         IdentityDecision original;
-        try { original = IdentityDecisionPayload.Decode(proof["observation"].As<string>()); }
+        try
+        {
+            original = IdentityDecisionPayload.Decode(proof["observation"].As<string>());
+            if (!Neo4jIdentityDecisionRepository.MatchesRepeatedActivity(original, fact)) return false;
+        }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException) { return false; }
         if (original is not { Version: 1, Observation: { Type: "PERSON", SourceMessageIds: { } observed },
                 Context: { SourceMessageIds: { } targets, Sources: { } fragments } } ||
@@ -143,7 +148,7 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
 
                     static bool SameClaim(Fact before, Fact after) =>
                         RelatedPersonRoute.SameEvidence(before, after) &&
-                        SourceQuoteMetadata.SameWholeQuote(before.Metadata, after.Metadata);
+                        SourceQuoteMetadata.SameVerifiedRange(before.Metadata, after.Metadata);
                 }
             }
             if (route.PossibleTargets is not null && rows.Any(row => row["independent"] is not true))

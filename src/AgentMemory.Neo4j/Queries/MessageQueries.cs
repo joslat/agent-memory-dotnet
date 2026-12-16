@@ -11,7 +11,9 @@ internal static class MessageQueries
 {
     // The edge alone can outlast replacement of a fact's sources. Recheck the page, the owning
     // conversation and the sole current source. A historic change and a decayed fact remain quotable.
-    internal const string WithdrawnStatements = """
+    internal const string WithdrawnStatements = WithdrawalCheck + " " + WithdrawalColumns;
+    internal const string WithdrawnWithIds = WithdrawalCheck + " f.id AS factId, " + WithdrawalColumns;
+    private const string WithdrawalCheck = """
         UNWIND $turns AS turn
         MATCH (m:Message {id:turn.id})<-[:HAS_MESSAGE]-(c:Conversation {id:turn.conversation, user_id:$ownerId})
         WHERE m.conversation_id = c.id AND c.session_id = turn.session AND m.session_id = turn.session
@@ -44,8 +46,67 @@ internal static class MessageQueries
           AND NOT EXISTS { (kept)-[:SUPERSEDED_BY]->() }
           AND size(kept.subject) <= 128 AND size(kept.predicate) <= 128
           AND size(kept.object) <= 256 AND size(coalesce(kept.metadata,'')) <= 4096)
-        RETURN m.id AS id, f.subject AS subject, f.predicate AS predicate, f.object AS object, f.metadata AS metadata,
+        RETURN m.id AS id,
+        """;
+    private const string WithdrawalColumns = """
+        f.subject AS subject, f.predicate AS predicate, f.object AS object, f.metadata AS metadata,
                kept {.subject, .predicate, .object, .metadata} AS retained, total = 1 AS sole
+        LIMIT 33
+        """;
+
+    // A withdrawn activity can cite just the end of a repeated role statement.
+    // Recheck the page, the later decision and the two independent endpoints
+    // together. The original role must still point at its earlier user turn.
+    internal const string WithdrawnRoleEvidence = $$"""
+        UNWIND $items AS item
+        MATCH (m:Message {id:item.id})<-[:HAS_MESSAGE]-(c:Conversation {id:item.conversation, user_id:$ownerId}),
+              (f:Fact {id:item.factId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(m)
+        WHERE m.content=item.text AND m.role='user' AND m.invalidated_at IS NULL AND m.conversation_id=c.id
+          AND m.session_id=item.session AND c.session_id=item.session AND m.timestamp<=datetime($now)
+          AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1 AND COUNT { (m)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId}) }=1
+          AND f.metadata=item.metadata AND f.source_message_ids=[m.id] AND f.derivation_key IS NULL
+          AND f.subject=item.actor AND f.predicate=item.verb AND f.object=item.value
+          AND f.invalidated_at<=datetime($now) AND (f.invalidated_reason='correction' OR
+              (f.invalidated_reason IS NULL AND (f.valid_until IS NULL OR f.valid_until>f.invalidated_at)
+               AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() }))
+          AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1 AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() }=1
+        MATCH (f)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Subject'})
+              -[:DECIDED_BY]->(d:IdentityDecision),
+              (b)-[:RESOLVES_TO]->(actor:Entity {owner_id:$ownerId}),
+              (d)-[:HAS_IDENTITY_REVISION]->(revision:IdentityDecisionRevision {identity_revision:1})
+        WHERE b.identity_source_ids=[m.id] AND b.identity_decision_id=d.id AND b.identity_observed_surface=f.subject
+          AND revision.owner_id=$ownerId AND revision.owner_scope=$scope AND size(revision.identity_record_json)<=65536
+          AND revision.identity_record_json CONTAINS 'repeatedRole'
+        CALL (item) {
+            MATCH (r:Fact {owner_id:$ownerId, subject_key:item.sourceKey, predicate_key:item.roleKey})
+            WHERE r.invalidated_at IS NULL AND r.derivation_key IS NULL AND r.created_at<=datetime($now)
+              AND coalesce(r.valid_from,r.occurred_on,r.valid_from_inferred,r.created_at)<=datetime($now)
+              AND (r.valid_until IS NULL OR r.valid_until>datetime($now))
+            WITH r LIMIT 2
+            WITH collect(r) AS roles WHERE size(roles)=1
+            RETURN head(roles) AS role
+        }
+        WITH item, m, f, b, d, actor, revision, role AS r
+        WHERE r.subject=item.source AND r.predicate=item.role AND r.object=item.actor
+          AND COUNT { (r)-[:HAS_IDENTITY_BINDING]->() }=2 AND COUNT { (r)-[:EXTRACTED_FROM]->() }=1
+          AND NOT {{CompetingRoleGuard.BeforeRole}}r{{CompetingRoleGuard.AfterRole}}
+        MATCH (r)-[:EXTRACTED_FROM]->(prior:Message)<-[:HAS_MESSAGE]-(other:Conversation {user_id:$ownerId}),
+              (r)-[:HAS_IDENTITY_BINDING]->(s:IdentityFactBinding {identity_fact_role:'Subject'})-[:DECIDED_BY]->(sd:IdentityDecision),
+              (r)-[:HAS_IDENTITY_BINDING]->(o:IdentityFactBinding {identity_fact_role:'Object'})-[:DECIDED_BY]->(od:IdentityDecision),
+              (s)-[:RESOLVES_TO]->(source:Entity {owner_id:$ownerId}), (o)-[:RESOLVES_TO]->(actor)
+        WHERE prior<>m AND prior.role='user' AND prior.invalidated_at IS NULL AND prior.timestamp<m.timestamp
+          AND prior.conversation_id=other.id AND COUNT { ()-[:HAS_MESSAGE]->(prior) }=1 AND size(prior.content)<=2048
+          AND r.source_message_ids=[prior.id] AND s.identity_source_ids=[prior.id] AND o.identity_source_ids=[prior.id]
+          AND s.identity_observed_surface=r.subject AND o.identity_observed_surface=r.object
+          AND s.identity_decision_id=sd.id AND o.identity_decision_id=od.id
+          AND all(n IN [s,o,b,sd,od,d] WHERE n.owner_id=$ownerId AND n.owner_scope=$scope)
+          AND all(x IN [s,o,b] WHERE COUNT { (x)-[:DECIDED_BY]->() }=1 AND COUNT { (x)-[:RESOLVES_TO]->() }=1)
+          AND all(x IN [sd,od,d] WHERE x.identity_revision=1 AND NOT EXISTS { (x)-[:POSSIBLE_SAME_AS]->() })
+          AND source<>actor AND all(x IN [source,actor] WHERE toUpper(x.type)='PERSON'
+              AND x.invalidated_at IS NULL AND x.merged_into IS NULL)
+        RETURN item.id AS id, f.id AS fact, b.id AS binding, d.id AS decision, actor.id AS actor,
+               revision.identity_record_json AS payload, prior.id AS earlier, prior.content AS introduction,
+               r.id AS role, sd.id AS sourceDecision, od.id AS actorDecision, source.id AS source
         LIMIT 33
         """;
 

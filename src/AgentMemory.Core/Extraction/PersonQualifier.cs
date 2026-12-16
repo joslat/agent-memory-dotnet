@@ -43,8 +43,9 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // writer proposed. Require a separate, accepted reference for that source.
     // The store still has to revalidate it and prove both original bindings.
     internal static (IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue)?
-        WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, bool repeated = false)
+        WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, RoleAssertion? assertion = null)
     {
+        bool repeated = assertion is not null;
         if (extraction is not { IdentityPlans: [var actor, var source],
                 RawEntities: [{ Reference: null } person,
                     { Type: "PERSON", Attributes.Count: 0, Aliases.Count: 0, Reference:
@@ -63,7 +64,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             actor.Decision.ObservationKey == confirmed.ObservationKey ||
             CurrentStatement(actor.Decision.Context) is not { } subject || subject.Text != current.Text) return null;
         var onlyActor = extraction with { RawEntities = [person], IdentityPlans = [actor] };
-        if (Find(onlyActor, actor, ownerId, maxBytes) is not { ByRole: { } named } cue ||
+        if (FindCore(onlyActor, actor, ownerId, maxBytes, assertion?.ActionQuoteStart ?? 0) is not { ByRole: { } named } cue ||
             named.Source != other.Name || cue.RequiredSourceId is { } required && required != id) return null;
         return (source, actor, cue with { RequiredSourceId = id });
     }
@@ -157,7 +158,10 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     }
 
     internal static PersonQualifier? Find(ExtractionStageResult extraction, IdentityDecisionWrite request,
-        string ownerId, int maxBytes)
+        string ownerId, int maxBytes) => FindCore(extraction, request, ownerId, maxBytes, 0);
+
+    private static PersonQualifier? FindCore(ExtractionStageResult extraction, IdentityDecisionWrite request,
+        string ownerId, int maxBytes, int quoteStart)
     {
         var d = request.Decision;
         if (extraction is not { Path: ExtractionPath.Writer, WrittenByWriter: true, IdentityPlans.Count: 1,
@@ -172,7 +176,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
                 Observation.SourceMessageIds: [var message] } || CurrentStatement(d.Context) is not { } current ||
             d.Observation.Name != person.Name || message != root || current.SourceId != root ||
             d.Diagnostics.Any(reason => reason != "embedding_unavailable") || IdentityPolicy.IntroducesNamesake(person, d.Context) ||
-            detail.SourceQuoteStart != 0 || detail.SourceQuoteEnd != current.Text.Length) return null;
+            detail.SourceQuoteStart != quoteStart || detail.SourceQuoteEnd != current.Text.Length) return null;
         var candidates = request.ExpectedCandidates.Where(c => d.PendingEntityIds.Contains(c.Entity.EntityId)).ToArray();
         if (candidates.Length != d.PendingEntityIds.Count ||
             candidates.Any(c => c.Entity.OwnerId != ownerId || c.Entity.Type != "PERSON") ||

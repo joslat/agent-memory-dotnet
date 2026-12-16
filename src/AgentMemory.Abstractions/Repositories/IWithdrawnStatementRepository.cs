@@ -8,6 +8,7 @@ internal sealed record WithdrawnStatement(string MessageId, string Subject, stri
     // No retained fact can also mean that several facts were closed.
     // Only the source lookup can distinguish that from a single claim.
     internal bool IsSoleClaim { get; init; }
+    internal bool VerifiedRepeat { get; init; }
 }
 
 /// <summary>One still-current fact supported only by the same message.</summary>

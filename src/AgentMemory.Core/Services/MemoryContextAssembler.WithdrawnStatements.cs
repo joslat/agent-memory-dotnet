@@ -72,6 +72,10 @@ internal sealed partial class MemoryContextAssembler
             return null;
         var sentence = $"{claim.Subject} {claim.Predicate} {claim.Object}";
         var start = text.IndexOf(sentence, StringComparison.Ordinal);
+        if (claim is { IsSoleClaim: true, VerifiedRepeat: true, Retained: null } &&
+            PersonQualifier.NamedRole(text, claim.Subject, claim.Predicate, claim.Object) is { } repeated &&
+            MatchesSourceOffsets(claim.Metadata, text.IndexOf(claim.Subject, StringComparison.Ordinal), text.Length, exact: true))
+            return text[..repeated.SubjectEnd] + " […]";
         if (MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true) &&
             (claim.Retained is { } other ? SourceQuoteMetadata.SameWholeQuote(claim.Metadata, other.Metadata) : claim.IsSoleClaim) &&
             SeparateRoleAndActivity(text, claim, claim.Retained) is { } excerpt) return excerpt;

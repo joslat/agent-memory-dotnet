@@ -326,7 +326,8 @@ internal sealed partial class MemoryContextAssembler
         {
             var live = answer.FirstOrDefault(f => f.FactId == hit.FactId);
             if (live is null || !seen.Add(hit.FactId) || !SameRankedEvidence(hit, live, owner, now) ||
-                !SourceQuoteMetadata.SameWholeQuote(hit.Metadata, live.Metadata)) return [];
+                !(live == role ? SourceQuoteMetadata.SameWholeQuote(hit.Metadata, live.Metadata) :
+                    SourceQuoteMetadata.SameVerifiedRange(hit.Metadata, live.Metadata))) return [];
         }
         var missing = answer.Where(f => !seen.Contains(f.FactId)).ToArray();
         return ContextBudgetEstimator.EstimateChars(missing) <= space ? missing : [];

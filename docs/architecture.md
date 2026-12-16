@@ -3140,7 +3140,8 @@ shortcut. A shared surname alone does not.
 opt-in under `ConfirmPeopleByPriorFact`. The ordinary atomic writer path
 can accept two operations from one user message in either order. One
 restates the exact directed role. The other gives the holder a new
-activity. Both must cover the entire message. The other person's implied
+activity. Each fact may cite the entire message. A verified return can
+also use two precise quotes as described below. The other person's implied
 reference must be confirmed independently. The store proves the original
 introduction and action using their own decisions, bindings and quotes
 before admitting the later statement. A new role cannot prove itself.
@@ -3157,6 +3158,27 @@ a colliding activity or a closed relationship in the recognized pair
 causes the atomic write to fail. Applied-once ingestion, corrections, dated claims, additional
 operations and shared scopes are outside this path. Disabled adds no query
 or change to writes or prompts.
+
+For a verified repeat only, the two ranges can meet on one occurrence
+of the holder's full name. The first quote begins at the start of the
+statement and ends after the name. The second begins at the name and
+continues through the final period. Together they must form a literal
+possessive role followed by that actor and one affirmative activity.
+The name can be set off with commas. The original introduction must
+still be independently grounded in whole-message quotes. Separate
+occurrences of the same name, a partial token or an extra clause fail
+this check. Competing assertions still require two whole quotes.
+
+Version 2 of the repeat receipt records both original ranges. Version 1
+retains its existing whole-statement representation. Binding, exact
+retry, ranked verification and complete activity recall compare the
+activity's own range with the receipt. The decision cites the complete
+statement as context. It cannot change the writer's quote. When
+`OmitWithdrawnStatements` is enabled, a matching split citation can add
+one bounded read for the page to verify the corrected action, its
+original decision, the earlier message and the live role endpoints.
+The excerpt keeps the shared name. Missing or disputed evidence keeps
+the original text in chat.
 
 **Competing role assertions.** A second user statement can repeat the
 same directed triple while naming a different person. Under these same
@@ -3184,8 +3206,8 @@ Ending the observation by ID
 or withdrawing its source releases that veto. This grants no new proof.
 The original must still qualify on its own. For this two-operation shape,
 collision detection precedes acceptance of the quote ranges. If the owner
-already has that exact role, a missing, shifted or shortened range on either
-fact fails the transaction. Neither the original role nor its two bindings
+already has that exact role, any incomplete range outside the verified
+overlap fails the transaction. Neither the original role nor its two bindings
 can be overwritten by that incomplete assertion. The new activity also
 remains unstored. This check alone does not reject a first relationship.
 A changed retry, a closed claim
@@ -3196,7 +3218,7 @@ Plain text search and recent messages can still quote a disputed statement.
 
 The first binding of a prior-fact confirmation is limited to one subject.
 The store reads the fact in the same transaction, checks its owner, exact
-source, whole quote and actor, then matches its action against the proof.
+source, exact quote and actor, then matches its action against the proof.
 Replaying that binding remains idempotent. A second fact or a different
 slot needs separate evidence even if it shares a message and spelling.
 For example, “Mila Ray, Nina Hart’s cousin, plays chess” repeats the

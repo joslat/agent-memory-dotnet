@@ -1,4 +1,5 @@
 using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
@@ -67,13 +68,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
     {
         if (actor is not { Version: 1, LatestReview: null, Observation.OwnerId: { } ownerId,
                 Context.Sources: [var current, var prior] } ||
-            proof is not { ByRole: { } named, Introduction: { } original, Reassertion: { Version: 1,
+            proof is not { ByRole: { } named, Introduction: { } original, Reassertion: {
                 QuoteStart: 0, Confidence: >= 0 and <= 1, ActionConfidence: >= 0 and <= 1 } claim } ||
             claim.MessageId != current.SourceId || current.SourceId == prior.SourceId ||
-            claim.QuoteEnd != current.Text.Length || actor.DecisionId == claim.SourceDecisionId ||
+            actor.DecisionId == claim.SourceDecisionId ||
             claim.SourceDecisionId == original.SourceDecisionId || current.OriginIds is not [var root] ||
-            root != current.SourceId || PersonQualifier.NamedRole(current.Text, actor.Observation.Name,
-                named.Predicate, named.Value) != named) return false;
+            root != current.SourceId || !claim.Covers(current, actor.Observation.Name, named)) return false;
 
         cancellationToken.ThrowIfCancellationRequested();
         var cursor = await runner.RunAsync(IdentityDecisionQueries.RepeatedRole, new
@@ -104,6 +104,38 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
     private static bool WholeQuote(Fact fact, string text) => SourceQuoteMetadata.SameWholeQuote(fact.Metadata,
         new Dictionary<string, object> { [SourceQuoteMetadata.StartKey] = 0, [SourceQuoteMetadata.EndKey] = text.Length });
 
+    internal static bool MatchesRepeatedActivity(IdentityDecision original, Fact fact)
+    {
+        if (!original.EvidenceJson.Contains("repeatedRole", StringComparison.Ordinal)) return true;
+        using var receipt = System.Text.Json.JsonDocument.Parse(original.EvidenceJson);
+        if (!receipt.RootElement.TryGetProperty("repeatedRole", out _)) return true;
+        return ReadContextualSnapshots(original, out var proof) is not null &&
+            proof is { Reassertion: { } claim, ByRole: { } named } &&
+            original.Observation.Name == fact.Subject && fact.Predicate == named.Predicate && fact.Object == named.Value &&
+            claim.MatchesActivity(fact);
+    }
+
+    // Both binding endpoints and their original message are read alongside
+    // the corrected fact. Only a backend receipt can authorize a split.
+    internal static bool ConfirmsWithdrawnRole(IRecord row, string ownerId, string text, WithdrawnStatement action)
+    {
+        var decision = IdentityDecisionPayload.Decode(row["payload"].As<string>());
+        if (decision is not { Version: 1, Status: IdentityDecisionKind.Confirmed, LatestReview: null,
+                Context.Sources: [var current, var prior], Observation.SourceMessageIds: [var root] } ||
+            decision.DecisionId != row["decision"].As<string>() || decision.Observation.OwnerId != ownerId ||
+            decision.Observation.Name != action.Subject || decision.ConfirmedEntityId != row["actor"].As<string>() ||
+            root != action.MessageId || current.SourceId != root || current.Text != text ||
+            prior.SourceId != row["earlier"].As<string>() || prior.Text != row["introduction"].As<string>() ||
+            row["binding"].As<string>() != BindingId(decision.DecisionId, row["fact"].As<string>(), "Subject") ||
+            ReadContextualSnapshots(decision, out var proof) is null ||
+            proof is not { Reassertion: { Version: 2, ActionQuoteStart: { } from, ActionQuoteEnd: { } end },
+                ByRole: { } named, Introduction: { } role }) return false;
+        return role.FactId == row["role"].As<string>() && role.SourceEntityId == row["source"].As<string>() &&
+            role.SourceDecisionId == row["sourceDecision"].As<string>() && proof.DecisionId == row["actorDecision"].As<string>() &&
+            named.Predicate == action.Predicate && named.Value == action.Object &&
+            SourceQuoteMetadata.MatchesRange(action.Metadata, from, end);
+    }
+
     private static async Task<RecordedRole> RecordedRoleAsync(IAsyncQueryRunner runner, IdentityDecision decision,
         PersonQualifier cue, bool replay, CancellationToken cancellationToken)
     {
@@ -127,7 +159,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
         {
             var fact = Neo4jFactRepository.MapToFact(row["f"].As<INode>(), null);
             if (row["bindingId"].As<string>() == BindingId(decision.DecisionId, fact.FactId, "Subject") &&
-                WholeQuote(fact, current.Text)) return new(role.FactId, fact.FactId);
+                claim.MatchesActivity(fact)) return new(role.FactId, fact.FactId);
         }
         throw new InvalidOperationException("The replayed role has no matching live activity and subject binding.");
     }

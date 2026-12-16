@@ -1,8 +1,11 @@
 using AgentMemory.Core.Stubs;
+using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Memory;
 using AgentMemory.Abstractions.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Neo4j.Infrastructure;
 using AgentMemory.Neo4j.Queries;
@@ -25,11 +28,12 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
         }).ToArray();
         async Task<IReadOnlyList<WithdrawnStatement>> ReadAsync(IAsyncQueryRunner runner)
         {
-            var cursor = await runner.RunAsync(MessageQueries.WithdrawnStatements,
+            var statement = _checkRepeatedRoles ? MessageQueries.WithdrawnWithIds : MessageQueries.WithdrawnStatements;
+            var cursor = await runner.RunAsync(statement,
                 new { turns, ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
             var records = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return records.Select(r =>
+            var statements = records.Select(r =>
             {
                 var kept = r["retained"]?.As<Dictionary<string, object>>();
                 return new WithdrawnStatement(r["id"].As<string>(), r["subject"].As<string>(),
@@ -38,10 +42,47 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                         kept["object"].As<string>(), DeserializeMetadata(kept["metadata"]?.As<string>())))
                     { IsSoleClaim = r["sole"].As<bool>() };
             }).ToArray();
+            if (!_checkRepeatedRoles || statements.Length is 0 or > 32) return statements;
+            var items = new List<object>();
+            for (int i = 0; i < statements.Length; i++)
+            {
+                var action = statements[i];
+                if (!action.IsSoleClaim || action.Retained is not null ||
+                    messages.FirstOrDefault(m => m.MessageId == action.MessageId) is not { } turn) continue;
+                int start = turn.Content.IndexOf(action.Subject, StringComparison.Ordinal);
+                if (start <= 0 || !SourceQuoteMetadata.MatchesRange(action.Metadata, start, turn.Content.Length) ||
+                    PersonQualifier.NamedRole(turn.Content, action.Subject, action.Predicate, action.Object) is not { } named)
+                    continue;
+                items.Add(new
+                {
+                    id = turn.MessageId, session = turn.SessionId, conversation = turn.ConversationId,
+                    text = turn.Content, factId = records[i]["factId"].As<string>(), metadata = records[i]["metadata"].As<string>(),
+                    actor = action.Subject, verb = action.Predicate, value = action.Object, source = named.Source, role = named.Role,
+                    sourceKey = MemoryTripleCanonicalizer.CanonicalValue(named.Source),
+                    roleKey = MemoryTripleCanonicalizer.Canonical(named.Role)
+                });
+            }
+            if (items.Count == 0) return statements;
+            var proof = await runner.RunAsync(MessageQueries.WithdrawnRoleEvidence,
+                new { items, ownerId, scope = "owned:" + ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
+            var rows = await proof.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (rows.Count > items.Count) return statements;
+            for (int i = 0; i < statements.Length; i++)
+            {
+                var action = statements[i];
+                if (rows.Where(row => row["id"].As<string>() == action.MessageId &&
+                        row["fact"].As<string>() == records[i]["factId"].As<string>()).ToArray() is not [var matched]) continue;
+                var text = messages.First(m => m.MessageId == action.MessageId).Content;
+                if (Neo4jIdentityDecisionRepository.ConfirmsWithdrawnRole(matched, ownerId, text, action))
+                    statements[i] = action with { VerifiedRepeat = true };
+            }
+            return statements;
         }
         return timeout is { } time
             ? await _tx.ReadAsync(ReadAsync, time, cancellationToken).ConfigureAwait(false)
-            : await _tx.ReadSingleAsync(ReadAsync, cancellationToken).ConfigureAwait(false);
+            : _checkRepeatedRoles ? await _tx.ReadAsync(ReadAsync, cancellationToken).ConfigureAwait(false)
+                : await _tx.ReadSingleAsync(ReadAsync, cancellationToken).ConfigureAwait(false);
     }
 
     // Unscoped searches filter after the global vector candidate pool (metadata filters, forgotten messages), so
@@ -56,6 +97,7 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
     private readonly INeo4jTransactionRunner _tx;
     private readonly ILogger<Neo4jMessageRepository> _logger;
     private readonly bool _useOptimizedMessageBatchWrites;
+    private readonly bool _checkRepeatedRoles;
     /// <summary>RVW-ERASE-CONVERSATIONS: the ambient owner a message is saved for (the Agent Framework providers and the
     /// MCP store tool set it). Absent or empty, a save stamps no owner, as before.</summary>
     private readonly IMemoryOwnerContext? _ownerContext;
@@ -65,11 +107,14 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
         ILogger<Neo4jMessageRepository> logger,
         IOptions<Neo4jOptions>? options = null,
         TimeProvider? clock = null,
-        IMemoryOwnerContext? ownerContext = null)
+        IMemoryOwnerContext? ownerContext = null,
+        IOptions<IdentityResolutionOptions>? identity = null)
     {
         _tx = tx;
         _logger = logger;
         _useOptimizedMessageBatchWrites = options?.Value.UseOptimizedMessageBatchWrites ?? true;
+        _checkRepeatedRoles = identity?.Value is { ConfirmPeopleByPriorFact: true, PreserveRepeatedRoles: true } &&
+            options?.Value.Extensions.Contains("identity-evidence") == true;
         _clock = clock ?? TimeProvider.System;
         _ownerContext = ownerContext;
     }

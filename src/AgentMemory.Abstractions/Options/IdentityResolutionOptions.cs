@@ -139,8 +139,10 @@ public sealed class IdentityResolutionOptions
     /// a confirmed source and an unresolved or separate holder, retain an eligible
     /// competing assertion as a separate relationship observation. A live competing
     /// assertion prevents verification through the original role. The original role
-    /// keeps its source, bindings, confidence and mention count. For an eligible
-    /// collision, an incomplete citation on either operation fails the entire
+    /// keeps its source, bindings, confidence and mention count. For a
+    /// verified return, two precise quotes may meet on a single full name in
+    /// a possessive role statement. For an eligible collision, an incomplete
+    /// citation outside that verified overlap fails the entire
     /// write. Off by default.
     /// Disabled adds no query, changes no write or prompt and calls no model.
     /// </summary>

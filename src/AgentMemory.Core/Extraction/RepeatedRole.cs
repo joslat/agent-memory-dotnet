@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Core.Resolution;
 
@@ -16,7 +17,37 @@ internal interface IRepeatedRoleStore : IQualifiedPersonStore
 // supplies the exact directed role and its original fact and endpoint IDs.
 // The decision supplies the actor, owner and both immutable user statements.
 internal sealed record RoleAssertion(int Version, string SourceDecisionId, string MessageId,
-    int QuoteStart, int QuoteEnd, double Confidence, double ActionConfidence);
+    int QuoteStart, int QuoteEnd, double Confidence, double ActionConfidence)
+{
+    // Version 1 cites the whole statement twice. Keep its JSON unchanged.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ActionQuoteStart { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ActionQuoteEnd { get; init; }
+
+    internal bool Covers(IdentitySourceFragment statement, string name, PersonQualifier.RoleReference named)
+    {
+        string text = statement.Text;
+        if (statement.SourceId != MessageId || QuoteStart != 0 || text.Length is 0 or > 2048 ||
+            PersonQualifier.NamedRole(text, name, named.Predicate, named.Value) != named) return false;
+        if (Version == 1) return QuoteEnd == text.Length && ActionQuoteStart is null && ActionQuoteEnd is null;
+        if (Version != 2 || ActionQuoteStart is not int from || ActionQuoteEnd != text.Length ||
+            from <= 0 || from != text.IndexOf(name, StringComparison.Ordinal) ||
+            from != text.LastIndexOf(name, StringComparison.OrdinalIgnoreCase) ||
+            QuoteEnd != from + name.Length || QuoteEnd >= text.Length || !text.EndsWith('.')) return false;
+        // The role and the literal terminal activity meet only at one full
+        // name. Do not combine separate mentions or absorb a qualifier.
+        var prefix = text[..from].Replace('’', '\'');
+        var possessive = $"{named.Source}'s {named.Role}";
+        var action = $" {named.Predicate} {named.Value}.";
+        return prefix == possessive + " " && text[QuoteEnd..] == action ||
+            prefix == possessive + ", " && text[QuoteEnd..] == "," + action;
+    }
+
+    internal bool MatchesActivity(Fact fact) =>
+        SourceQuoteMetadata.MatchesRange(fact.Metadata, ActionQuoteStart ?? QuoteStart, ActionQuoteEnd ?? QuoteEnd);
+}
 
 internal sealed record RecordedRole(string PersistedId, string? ReplayedActivityId, RoleCollision? Competition = null);
 
@@ -47,21 +78,25 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
         string ownerId, int maxBytes)
     {
         if (Pair(extraction, prepared) is not { } items || items.Role.SourceQuoteStart != 0 ||
-            items.Role.SourceQuoteEnd is not int end) return null;
+            items.Role.SourceQuoteEnd is not int end || items.Activity.Item.SourceQuoteStart is not int from ||
+            items.Activity.Item.SourceQuoteEnd is not int stop || extraction.IdentityPlans is not [_, var source] ||
+            extraction.SourceMessageIds is not [var root]) return null;
         var (role, activity) = items;
+        var assertion = new RoleAssertion(from == 0 ? 1 : 2, source.Decision.DecisionId, root, 0, end,
+            role.Confidence, activity.Item.Confidence);
+        if (from != 0) assertion = assertion with { ActionQuoteStart = from, ActionQuoteEnd = stop };
 
         // Only the activity requests a new binding. Verify the proposed
         // corroboration separately against the quoted role and both people.
         var single = extraction with { RawFacts = [activity.Item], FilteredFacts = [activity.Item] };
-        if (PersonQualifier.WithImpliedSource(single, ownerId, maxBytes, repeated: true) is not { } pair ||
+        if (PersonQualifier.WithImpliedSource(single, ownerId, maxBytes, assertion) is not { } pair ||
             pair.Cue.ByRole is not { } named || named.Source != role.Subject || named.Role != role.Predicate ||
-            PersonQualifier.CurrentStatement(pair.Source.Decision.Context) is not { } current || end != current.Text.Length ||
+            PersonQualifier.CurrentStatement(pair.Source.Decision.Context) is not { } current ||
+            !assertion.Covers(current, role.Object, named) ||
             pair.Actor.Decision.Observation.OwnerId != ownerId ||
-            pair.Actor.Decision.Observation.SourceMessageIds is not [var root] || root != current.SourceId ||
+            pair.Actor.Decision.Observation.SourceMessageIds is not [var target] || target != current.SourceId ||
             pair.Source.Decision.Observation.SourceMessageIds is not [var other] || other != root ||
             pair.Source.ExpectedCandidates.Any(c => !c.EvidenceComplete)) return null;
-        var assertion = new RoleAssertion(1, pair.Source.Decision.DecisionId, root, 0, end,
-            role.Confidence, activity.Item.Confidence);
         return new(pair.Source, pair.Actor, pair.Cue with { Reassertion = assertion }, role, activity);
     }
 

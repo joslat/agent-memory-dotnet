@@ -86,13 +86,16 @@ repeat the exact relationship and report the holder's new activity from
 the same statement. The original source remains attached to the role.
 The later decision records the repeat without earning another mention or
 increasing the role's confidence. This covers a single, fully quoted
-statement and an independently supported introduction. The repeated role
+statement and an independently supported introduction. Two quotes can
+cover the statement when they share exactly one occurrence of the full
+name in a possessive role description. The verified repeat keeps both
+ranges, including on retry and connected recall. The repeated role
 cannot establish the original relationship or grant another binding.
 
 With the same options a competing statement can be retained separately
 when the source is confirmed and the new actor is pending or separate.
 For a recognized collision with an existing relationship, a missing or
-partial quote on either fact now prevents both writes. The original source
+partial quote outside that verified overlap prevents both writes. The original source
 survives and the new activity needs a corrected submission.
 The earlier citation remains intact. A live competing assertion blocks a
 verified answer through the original role. It stays out of ordinary and

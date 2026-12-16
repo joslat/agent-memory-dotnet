@@ -43,11 +43,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         }).ConfigureAwait(false);
         if (await cursor.ToListAsync().ConfigureAwait(false) is not [var row]) return false;
         var fact = Neo4jFactRepository.MapToFact(row["f"].As<INode>(), null);
-        var quote = new Dictionary<string, object>
-        {
-            [SourceQuoteMetadata.StartKey] = 0, [SourceQuoteMetadata.EndKey] = source.Text.Length
-        };
-        if (!SourceQuoteMetadata.SameWholeQuote(fact.Metadata, quote)) return false;
+        if (proof.Reassertion is { } claim ? !claim.MatchesActivity(fact) :
+            !SourceQuoteMetadata.MatchesRange(fact.Metadata, 0, source.Text.Length)) return false;
         if (proof.ByRole is { } named)
             return PersonQualifier.NamedRole(source.Text, fact.Subject, fact.Predicate, fact.Object) == named;
         return PersonQualifier.Statement(source.Text, fact.Subject, fact.Predicate, fact.Object) is { } description &&
@@ -117,7 +114,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
     // revision/binding identities and the two ordered messages in one read.
     internal static async Task<bool> SupportsQualifiedActivityAsync(IAsyncQueryRunner runner, IdentityDecision later,
         string snapshot, Fact role, IdentityDecision source, IdentityDecision holder, Fact prior, string text,
-        PersonQualifier.RoleReference? named, DateTimeOffset nowUtc,
+        PersonQualifier.RoleReference? named, Fact activity, DateTimeOffset nowUtc,
         CancellationToken cancellationToken)
     {
         if (later is not { Version: 1, LatestReview: null, PendingEntityIds.Count: 0,
@@ -138,6 +135,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         {
             expected = ReadContextualSnapshots(later, out var proof);
             if (expected is null || expected[target] != snapshot || proof is null ||
+                (proof.Reassertion is { } claim ? !claim.MatchesActivity(activity) :
+                    !SourceQuoteMetadata.MatchesRange(activity.Metadata, 0, current.Text.Length)) ||
                 proof with { Reassertion = null } != new Support(prior.FactId, holder.DecisionId, prior.Predicate, prior.Object,
                     new(role.FactId, source.Observation.EntityId, source.DecisionId)) { ByRole = named }) return false;
             // Corroboration records a second writer operation. As in a turn

@@ -18,7 +18,7 @@ internal sealed partial class Neo4jFactRepository
         Func<Task<bool>> stillCurrent, CancellationToken cancellationToken)
     {
         var snapshots = new Dictionary<string, string>(StringComparer.Ordinal);
-        var qualified = new List<(IdentityDecision Decision, PersonQualifier.RoleReference? Role)>();
+        var qualified = new List<(IdentityDecision Decision, PersonQualifier.RoleReference? Role, Fact Activity)>();
         var messages = new HashSet<string>(StringComparer.Ordinal);
         bool personal = IdentityRelationCue.IsPersonalRole(role.Predicate);
         if (route.TargetId is not string holder || role.SourceMessageIds is not [var initial] ||
@@ -50,7 +50,7 @@ internal sealed partial class Neo4jFactRepository
                 if (named is null && (!personal || PersonQualifier.Statement(message, fact.Subject, fact.Predicate, fact.Object)
                         is not { } cue || !facts.Any(f => f.SourceMessageIds is [var root] && root == initial &&
                             f.Predicate == cue.Verb && f.Object == cue.Value))) return false;
-                qualified.Add((actor, named));
+                qualified.Add((actor, named, fact));
             }
             else if (actor.LatestReview?.Action != IdentityReviewAction.Confirm ||
                 message != $"{fact.Subject} {fact.Predicate} {fact.Object}.") return false;
@@ -70,11 +70,11 @@ internal sealed partial class Neo4jFactRepository
 
             async Task<bool> AllSupportedAsync()
             {
-                foreach (var (decision, named) in qualified)
+                foreach (var (decision, named, activity) in qualified)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!await Neo4jIdentityDecisionRepository.SupportsQualifiedActivityAsync(runner, decision,
-                            snapshots[decision.DecisionId], role, sourceDecision, first, prior, text, named, nowUtc,
+                            snapshots[decision.DecisionId], role, sourceDecision, first, prior, text, named, activity, nowUtc,
                             cancellationToken).ConfigureAwait(false)) return false;
                 }
                 return true;
@@ -100,7 +100,7 @@ internal sealed partial class Neo4jFactRepository
                 f.Metadata.ContainsKey("subject_surface") || f.Metadata.ContainsKey("object_surface")) return false;
             message = proof["text"].As<string>();
             if (message.Length is 0 or > 2048 || !message.EndsWith('.') || InstructionLikeContentDetector.IsMatch(message) ||
-                Offset(f, SourceQuoteMetadata.StartKey) != 0 || Offset(f, SourceQuoteMetadata.EndKey) != message.Length)
+                Offset(f, SourceQuoteMetadata.EndKey) != message.Length)
                 return false;
             decision = IdentityDecisionPayload.Decode(proof["payload"].As<string>());
             if (decision.DecisionId != proof["decision"].As<string>() || decision.Version != proof["version"].As<long>() ||
@@ -115,16 +115,19 @@ internal sealed partial class Neo4jFactRepository
             // Read-only turns in an original observation are not a later
             // confirmation. The statement itself must still prove both
             // endpoints and the complete activity from this one root.
+            bool whole = Offset(f, SourceQuoteMetadata.StartKey) == 0;
             if (decision.Status == IdentityDecisionKind.New)
-                return id == initial && decision.Version == 1 && decision.Observation.EntityId == entity;
+                return whole && id == initial && decision.Version == 1 && decision.Observation.EntityId == entity;
             if (decision.Context.Sources.Count != 1)
             {
                 if (f == role || id == initial || proof["later"] is not true ||
                     decision.Status != IdentityDecisionKind.Confirmed || decision.ConfirmedEntityId != entity ||
                     proof["snapshot"] is not string hash) return false;
+                // SupportsQualifiedActivityAsync checks the exact start from
+                // the typed receipt. All other cases require a whole quote.
                 return snapshots.TryAdd(decision.DecisionId, hash);
             }
-            return decision.Status == IdentityDecisionKind.Confirmed && decision.ConfirmedEntityId == entity &&
+            return whole && decision.Status == IdentityDecisionKind.Confirmed && decision.ConfirmedEntityId == entity &&
                 decision.LatestReview is { Action: IdentityReviewAction.Confirm } review &&
                 review.Version == decision.Version && review.CandidateEntityId == entity;
         }

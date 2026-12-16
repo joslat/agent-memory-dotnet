@@ -1319,14 +1319,19 @@ The store still verifies the original facts.
 
 If your writer also reports Nina's relationship to Mila in that statement,
 set `IdentityResolutionOptions.PreserveRepeatedRoles = true` alongside
-`ConfirmPeopleByPriorFact`. Both facts must quote the entire message.
+`ConfirmPeopleByPriorFact`. Both facts can quote the entire message.
+When the earlier relationship is independently verified, two quotes
+may also share exactly one name. In “Jo Patel’s sister Maya Patel
+builds boats.” the relationship can cite “Jo Patel’s sister Maya Patel”
+and the activity “Maya Patel builds boats.” The two quotes refer to the
+same occurrence. Repeating the name in separate sentences is insufficient.
 The original relationship keeps its source. Its write outcome is
 `AlreadyStored` and the new identity decision records the repetition.
 This option leaves the role's mention count and confidence unchanged.
 If the source is confirmed but the holder remains pending or separate,
 an eligible repeat produces a relationship observation and a fresh activity.
 For this pair of operations, incomplete quote ranges on an existing role
-or the proposed activity cause the whole write to fail. Supply the complete
+or the proposed activity outside that verified overlap cause the whole write to fail. Supply the complete
 current statement for both and retry. The failed write stores no activity.
 Apply the identity-evidence v7 migration. Keep the relationship outcome's
 `PersistedId` to inspect the separate claim with

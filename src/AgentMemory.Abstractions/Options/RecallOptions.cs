@@ -40,6 +40,7 @@ public sealed record RecallOptions
     /// when the activity sharing that subject was withdrawn.
     /// If only the activity was filed here, its full quote can also preserve a separate role
     /// sentence as written. The excerpt makes no identity decision.
+    /// Checking a split repeated-role quote can add one bounded Neo4j read per page.
     /// Disabled by default. When disabled, there is no evidence read and the original text is unchanged.
     /// </summary>
     public bool OmitWithdrawnStatements { get; init; }

@@ -12,6 +12,20 @@ namespace AgentMemory.Tests.Unit.Repositories;
 /// <summary>ILC-33: the person reads are bounded and refuse a store without identity storage before any query.</summary>
 public sealed class PersonDetailBoundaryTests
 {
+    [Fact]
+    public async Task Identity_storage_alone_keeps_the_single_statement_withdrawal_read()
+    {
+        var runner = Substitute.For<INeo4jTransactionRunner, INeo4jSingleStatementReader>();
+        var options = new Neo4jOptions();
+        options.Extensions.Add("identity-evidence");
+        var messages = new Neo4jMessageRepository(runner, NullLogger<Neo4jMessageRepository>.Instance, Options.Create(options));
+        var now = DateTimeOffset.UtcNow;
+        var turn = new Message { MessageId = "one", ConversationId = "conversation", SessionId = "session",
+            Role = "user", Content = "Mia Vale's coach Tess Rowe paints roses.", TimestampUtc = now };
+        await messages.ReadWithdrawnStatementsAsync([turn], "owner", now, null);
+        runner.ReceivedCalls().Select(call => call.GetMethodInfo().Name).Should().Equal("ReadSingleAsync");
+    }
+
     private static (Neo4jFactRepository Repository, INeo4jTransactionRunner Runner) Create(bool enabled = true)
     {
         var tx = Substitute.For<INeo4jTransactionRunner>(); var options = new Neo4jOptions();

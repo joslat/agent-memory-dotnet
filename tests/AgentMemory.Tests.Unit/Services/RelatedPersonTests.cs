@@ -82,6 +82,15 @@ public sealed class RelatedPersonTests
         foreach (var key in new[] { "source_quote_start", "source_quote_end", "subject_surface", "object_surface" })
             Missing(first with { Metadata = new Dictionary<string, object>(metadata) { [key] = 4 } }).Should().BeEmpty();
         MemoryContextAssembler.MissingActivities(role, [first, other], [first], "tenant", now, 1).Should().BeEmpty();
+
+        var exact = other with { SourceMessageIds = ["later"],
+            Metadata = new Dictionary<string, object>(metadata) { ["source_quote_start"] = 19 } };
+        IReadOnlyList<Fact> WithReturn(Fact hit) =>
+            MemoryContextAssembler.MissingActivities(role, [first, exact], [hit], "tenant", now, 999);
+        WithReturn(exact).Should().Equal(role, first);
+        WithReturn(exact with { Metadata = metadata }).Should().BeEmpty();
+        WithReturn(exact with { Metadata = new Dictionary<string, object>(metadata) { ["source_quote_start"] = 20 } })
+            .Should().BeEmpty();
     }
 
     [Fact]

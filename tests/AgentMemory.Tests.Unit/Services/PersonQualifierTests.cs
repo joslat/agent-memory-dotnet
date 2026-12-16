@@ -9,6 +9,32 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("Vera Lake's sister Lila North tends orchids.")]
+    [InlineData("Vera Lake’s sister, Lila North, tends orchids.")]
+    public void The_repeat_receipt_keeps_exactly_one_shared_name(string text)
+    {
+        var fragment = new IdentitySourceFragment { SourceId = "later", Text = text, OriginIds = ["later"] };
+        var role = PersonQualifier.NamedRole(text, Detail.Subject, Detail.Predicate, Detail.Object)!;
+        int start = text.IndexOf(Detail.Subject, StringComparison.Ordinal);
+        var claim = new RoleAssertion(2, "source", fragment.SourceId, 0, start + Detail.Subject.Length, 1, 1)
+            { ActionQuoteStart = start, ActionQuoteEnd = text.Length };
+        claim.Covers(fragment, Detail.Subject, role).Should().BeTrue();
+        foreach (var other in new[]
+        {
+            claim with { Version = 1 }, claim with { Version = 3 }, claim with { QuoteStart = 1 },
+            claim with { ActionQuoteStart = null }, claim with { ActionQuoteEnd = null },
+            claim with { ActionQuoteEnd = text.Length - 1 }, claim with { MessageId = "earlier" }
+        }) other.Covers(fragment, Detail.Subject, role).Should().BeFalse();
+        for (int i = -1; i <= text.Length + 1; i++)
+        {
+            (claim with { QuoteEnd = i }).Covers(fragment, Detail.Subject, role).Should().Be(i == claim.QuoteEnd);
+            (claim with { ActionQuoteStart = i }).Covers(fragment, Detail.Subject, role).Should().Be(i == start);
+        }
+        (claim with { Version = 1, QuoteEnd = text.Length, ActionQuoteStart = null, ActionQuoteEnd = null })
+            .Covers(fragment, Detail.Subject, role).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("Vera Lila North", "Lila North", false)]
     [InlineData("Líla North", "Vera Lila North", false)]
     [InlineData("Líla North", "Lila North", false)]

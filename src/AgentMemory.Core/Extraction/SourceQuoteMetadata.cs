@@ -18,18 +18,24 @@ internal static class SourceQuoteMetadata
     // The complete activity reader verifies whole user statements at the
     // last graph read. A ranked copy must still cite that same statement.
     internal static bool SameWholeQuote(IReadOnlyDictionary<string, object> left, IReadOnlyDictionary<string, object> right)
+        => Offset(left, StartKey) == 0 && SameVerifiedRange(left, right);
+
+    // Compare copies only after independently establishing support for the
+    // source ranges. Equal offsets alone cannot authorize a partial quote.
+    internal static bool SameVerifiedRange(IReadOnlyDictionary<string, object> left, IReadOnlyDictionary<string, object> right)
+        => Offset(left, StartKey) is int start && Offset(left, EndKey) is int end &&
+            MatchesRange(left, start, end) && MatchesRange(right, start, end);
+
+    internal static bool MatchesRange(IReadOnlyDictionary<string, object> data, int start, int end)
+        => start >= 0 && end > start && !data.ContainsKey("subject_surface") && !data.ContainsKey("object_surface") &&
+            Offset(data, StartKey) == start && Offset(data, EndKey) == end;
+
+    private static int? Offset(IReadOnlyDictionary<string, object> data, string key) => data.GetValueOrDefault(key) switch
     {
-        static int? Offset(IReadOnlyDictionary<string, object> data, string key) => data.GetValueOrDefault(key) switch
-        {
-            int n => n,
-            JsonElement { ValueKind: JsonValueKind.Number } j when j.TryGetInt32(out var n) => n,
-            _ => null
-        };
-        return !left.ContainsKey("subject_surface") && !left.ContainsKey("object_surface") &&
-            !right.ContainsKey("subject_surface") && !right.ContainsKey("object_surface") &&
-            Offset(left, StartKey) == 0 && Offset(right, StartKey) == 0 &&
-            Offset(left, EndKey) is int end && end > 0 && Offset(right, EndKey) == end;
-    }
+        int n => n,
+        JsonElement { ValueKind: JsonValueKind.Number } j when j.TryGetInt32(out var n) => n,
+        _ => null
+    };
 
     /// <summary>
     /// <paramref name="metadata"/> with the quote's offsets added. Without offsets of its own, any an earlier message left
