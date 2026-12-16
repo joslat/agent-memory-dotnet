@@ -2630,8 +2630,15 @@ alias. This guard uses the existing candidate list and leaves authoritative key 
 During identity planning, a pending person decision also checks the current source
 messages for an explicit introduction such as “another Nadia Perez”. A writer can
 quote the name alone and omit that distinction. The check covers a multi-word name
-immediately after “another”, “a second”, “a different” or “one more”. In that case
-the writer reference and automatic adjudication cannot settle the decision. An
+after “another”, “a second”, “a different”, “one more” or “the other”. It also
+recognizes a short description with a naming phrase (“another volunteer named
+Nadia Perez”), a direct distinction after the name (“Nadia Perez is not the same
+person”) and a contrast that repeats the full name (“Nadia Perez, not the Nadia
+Perez from work”). The description can contain up to three words within the
+preceding 128 normalized characters. An unrelated “another” elsewhere in the
+message does not establish a distinction. Ambiguous phrases such as “another
+volunteer called Nadia Perez” can defer a genuine repeat for review.
+In these cases the writer reference and automatic adjudication cannot settle the decision. An
 explicit observation stays open for review. A failed implicit reference is dropped
 under the usual extraction rule. The fact survives either way. This uses the
 existing bounded source context and does not change a verified key decision.

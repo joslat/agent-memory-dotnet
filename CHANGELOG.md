@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   open for review even if the writer supplied one candidate's full name.
   A pending full-name match also stays unconfirmed when the source introduces
   another person with that name, even if the writer quoted only the name.
+  The check now recognizes short descriptions before the name and explicit
+  distinctions immediately after it, including “a different person” in parentheses.
   Custom person policies that join a sole exact-name candidate respect the same distinction.
   The store-aware writer checks quoted fact endpoints in both ordinary and relationship syntax.
   Optional unresolved-mention recording can retain two distinct full names that share a word

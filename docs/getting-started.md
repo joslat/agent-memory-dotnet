@@ -1110,6 +1110,8 @@ The writer can already propose a reference for a quoted fact endpoint. The full-
 option covers a name the writer otherwise omitted. It leaves explicit entity operations
 alone. If a message introduces “another” person of the same full name, a pending
 decision needs review before the earlier person can receive that fact.
+This includes short introductions such as “another teacher named Ruth Lima”
+and explicit distinctions such as “Ruth Lima (a different person)”.
 This also applies when you enable `JoinSoleExactNameCandidate` for people.
 
 Host planning, receipt persistence and original-observation assertion indexing are verified for

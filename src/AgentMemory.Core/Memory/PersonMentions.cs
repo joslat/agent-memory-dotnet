@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace AgentMemory.Core.Memory;
 
@@ -305,6 +306,17 @@ internal static class PersonMentions
         return keys.Count != 0 && competing.Any(surface => Key(surface) is { } key && keys.Contains(key));
     }
 
+    // A description between the distinction and the name needs an explicit
+    // naming construction. "Another volunteer thanked X" does not name one.
+    private static readonly Regex DistinctIntroduction = new(
+        @"(?:^|[^\p{L}\p{N}])(?:another|a second|a different|one more|the other) " +
+        @"(?:(?:[\p{L}’'-]+ ){1,3}(?:named|called|by the name of) )?\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    private static readonly Regex DistinctDescription = new(
+        @"\A(?: is | *, | *[(]| [—–-] )(?:who is )?(?:a different person|not the same person)(?:$|[ ,.!?;)])",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
     /// <summary>
     /// A current introduction can explicitly distinguish someone from a stored
     /// namesake even when the writer quotes just the name. Preserve punctuation
@@ -318,19 +330,28 @@ internal static class PersonMentions
         var full = Fold(name);
         if (!full.Contains(' ')) return false;
         var source = Fold(text);
-        foreach (var cue in new[] { "another ", "a second ", "a different ", "one more " })
+        for (var start = source.IndexOf(full, StringComparison.Ordinal); start >= 0;
+             start = source.IndexOf(full, start + 1, StringComparison.Ordinal))
         {
-            var phrase = cue + full;
-            for (var start = source.IndexOf(phrase, StringComparison.Ordinal); start >= 0;
-                 start = source.IndexOf(phrase, start + 1, StringComparison.Ordinal))
-            {
-                var end = start + phrase.Length;
-                if ((start == 0 || !char.IsLetterOrDigit(source[start - 1])) &&
-                    (end == source.Length || (!char.IsLetterOrDigit(source[end]) && source[end] is not ('-' or '_'))))
-                    return true;
-            }
+            var end = start + full.Length;
+            if (!Boundary(source.AsSpan(end)) ||
+                (start > 0 && (char.IsLetterOrDigit(source[start - 1]) || source[start - 1] is '-' or '_'))) continue;
+            // Only inspect local wording. Keep the actual start boundary of
+            // the first word in the window, even in a long source.
+            var left = Math.Max(0, start - 128);
+            if (left > 0) left = source.IndexOf(' ', left, start - left);
+            var after = source.AsSpan(end);
+            if ((left >= 0 && DistinctIntroduction.IsMatch(source.AsSpan(left, start - left))) ||
+                DistinctDescription.IsMatch(after)) return true;
+            const string contrast = ", not the ";
+            if (after.StartsWith(contrast, StringComparison.Ordinal) &&
+                after[contrast.Length..].StartsWith(full, StringComparison.Ordinal) &&
+                Boundary(after[(contrast.Length + full.Length)..])) return true;
         }
         return false;
+
+        static bool Boundary(ReadOnlySpan<char> tail) =>
+            tail.IsEmpty || (!char.IsLetterOrDigit(tail[0]) && tail[0] is not ('-' or '_'));
     }
 
     internal static string? Key(string? surface)

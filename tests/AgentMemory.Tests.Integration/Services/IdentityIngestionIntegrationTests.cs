@@ -2507,11 +2507,13 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("add", true, false, false)]
     [InlineData("reference", false, false, true)]
     [InlineData("reference", false, true, false)]
+    [InlineData("fact", false, true, false, "I met another person named Ruth Lima. Ruth Lima teaches swimming.")]
+    [InlineData("reference", false, true, false, "Ruth Lima (a different person) teaches swimming.")]
     public async Task A_later_full_name_reaches_the_stored_person_only_with_supported_continuity(
-        string operation, bool fullNames, bool distinct, bool joined)
+        string operation, bool fullNames, bool distinct, bool joined, string? statement = null)
     {
         const string first = "Ruth Lima restores furniture.";
-        var later = distinct ? "Another Ruth Lima teaches swimming." : "Ruth Lima teaches swimming.";
+        var later = statement ?? (distinct ? "Another Ruth Lima teaches swimming." : "Ruth Lima teaches swimming.");
         await StoreTwoTurns(first, later);
         var client = Substitute.For<AI.IChatClient>();
         static AI.ChatResponse Reply(params object[] ops) =>

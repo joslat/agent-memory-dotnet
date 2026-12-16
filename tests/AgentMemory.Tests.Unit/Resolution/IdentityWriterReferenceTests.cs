@@ -169,6 +169,13 @@ public sealed class IdentityWriterReferenceTests
     [InlineData("We hired a different Nadia Perez this month.")]
     [InlineData("Another  Nádia\tPérez joined the choir.")]
     [InlineData("One more Nadia Perez signed up.")]
+    [InlineData("The other Nadia Perez also signed up.")]
+    [InlineData("I met another person named Nadia Perez at dinner.")]
+    [InlineData("A different tennis coach called Nádia Pérez teaches me now.")]
+    [InlineData("There is a second volunteer by the name of Nadia Perez.")]
+    [InlineData("Nadia Perez (a different person) runs the desk.")]
+    [InlineData("Nadia Perez is not the same person we met at dinner.")]
+    [InlineData("Nadia Perez, not the Nadia Perez from work, teaches art.")]
     public async Task An_implied_full_name_cannot_join_a_distinct_person(string text)
     {
         var target = Candidate("held", "Nadia Perez", "PERSON");
@@ -199,6 +206,13 @@ public sealed class IdentityWriterReferenceTests
     [InlineData("A second invitation for Nadia Perez arrived.")]
     [InlineData("Nadia Perez started a new role.")]
     [InlineData("Another Nadia Perezman joined. Nadia Perez left.")]
+    [InlineData("Another person named the boat. Nadia Perez gave the speech.")]
+    [InlineData("The other person named Nadia Perez-Smith came with Nadia Perez.")]
+    [InlineData("Nadia Perez is a different person's coach.")]
+    [InlineData("Nadia Perez is not the same person's coach.")]
+    [InlineData("Nadia Perez, not the other volunteer, runs the desk.")]
+    [InlineData("Another person asked whether Nadia Perez signed up.")]
+    [InlineData("Nadia Perez met another person named Martin Howe.")]
     public async Task A_new_role_or_a_different_person_elsewhere_keeps_the_supported_reference(string text)
     {
         var target = Candidate("held", "Nadia Perez", "PERSON");
