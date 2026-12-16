@@ -13,13 +13,15 @@ internal interface IQuotedPersonStore
         CancellationToken cancellationToken = default);
 }
 
-/// <summary>One quoted statement giving a role and an action to the same new person.</summary>
+/// <summary>One quoted statement giving a role and its actions to the same new person.</summary>
 internal static class QuotedRoleHolder
 {
+    internal const int MaxFacts = 5;
+
     internal static ExtractedEntity? Find(string text, IReadOnlyList<ExtractedFact> facts,
         IReadOnlyList<ExtractedEntity> mentions, double minimumConfidence, IdentityDecisionWrite? origin = null)
     {
-        if (mentions is not [{ Type: "PERSON" } source] || facts.Count != 2 || text.Length is 0 or > 2048 ||
+        if (mentions is not [{ Type: "PERSON" } source] || facts.Count is < 2 or > MaxFacts || text.Length is 0 or > 2048 ||
             !FullName(source.Name) || source.Confidence < minimumConfidence || !facts.All(Current)) return null;
         if (origin?.Decision.Status == IdentityDecisionKind.Confirmed)
         {
@@ -33,33 +35,29 @@ internal static class QuotedRoleHolder
                     string.Equals(c.Entity.Type, "PERSON", StringComparison.OrdinalIgnoreCase))) return null;
         }
         else if (source.Reference is not null || origin is { Decision.Status: not IdentityDecisionKind.New }) return null;
-        var (role, detail) = facts[0].Subject == source.Name ? (facts[0], facts[1]) : (facts[1], facts[0]);
+        if (facts.Where(f => f.Subject == source.Name).ToArray() is not [var role]) return null;
+        var actions = facts.Where(f => f.Subject != source.Name).ToArray();
         var name = role.Object;
-        if (role.Subject != source.Name || !IdentityRelationCue.IsPersonalRole(role.Predicate) ||
-            !FullName(name) || detail.Subject != name || !OccursOnce(text, name) || !OccursOnce(text, source.Name) ||
+        if (!IdentityRelationCue.IsPersonalRole(role.Predicate) ||
+            !FullName(name) || actions.Any(d => d.Subject != name) || !OccursOnce(text, name) || !OccursOnce(text, source.Name) ||
             source.Aliases.Append(source.Name).Any(s => PersonMentions.Key(s) == PersonMentions.Key(name))) return null;
 
-        // Both operations must account for the entire assertion. In particular,
+        // All operations must account for the entire assertion. In particular,
         // two separate occurrences of the name can refer to different people.
-        if (!Whole(role) || !Whole(detail))
+        if (!facts.All(Whole))
         {
-            if (origin?.Decision.Status != IdentityDecisionKind.Confirmed ||
-                !SharedMention(text, source.Name, name, role, detail)) return null;
+            if (origin?.Decision.Status != IdentityDecisionKind.Confirmed || actions.Length != 1 ||
+                !SharedMention(text, source.Name, name, role, actions[0])) return null;
         }
-        var action = detail.Predicate;
-        if (action.Length < 3 || !action.All(char.IsLower) || !action.EndsWith('s') ||
-            action is "does" or "was" or "has" or "seems" ||
-            !detail.Object.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-')) return null;
         var statement = text.Trim().Replace('’', '\'');
         if (statement.EndsWith('.')) statement = statement[..^1];
-        var claim = $" {action} {detail.Object}";
-        if (!statement.EndsWith(claim, StringComparison.Ordinal) ||
-            !NamesActor(statement[..^claim.Length], source.Name, role.Predicate, name)) return null;
+        if (ActorPhrase(statement, actions) is not { } phrase ||
+            !NamesActor(phrase, source.Name, role.Predicate, name)) return null;
 
         return new ExtractedEntity
         {
             Name = name, Type = "PERSON",
-            Confidence = Math.Min(source.Confidence, Math.Min(role.Confidence, detail.Confidence))
+            Confidence = Math.Min(source.Confidence, facts.Min(f => f.Confidence))
         };
 
         bool Whole(ExtractedFact fact) => fact.SourceQuoteStart == 0 &&
@@ -79,6 +77,62 @@ internal static class QuotedRoleHolder
             var first = canonical.IndexOf(key, StringComparison.Ordinal);
             return first >= 0 && first == canonical.LastIndexOf(key, StringComparison.Ordinal);
         }
+    }
+
+    // Work back from the end of the assertion, so writer order is irrelevant.
+    // Require each literal predicate and object exactly once and an explicit
+    // conjunction before the final action. Never skip words between actions.
+    private static string? ActorPhrase(string statement, ExtractedFact[] actions)
+    {
+        var pending = new List<string>(actions.Length);
+        var verbs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var detail in actions)
+        {
+            var verb = detail.Predicate;
+            if (verb.Length < 3 || !verb.All(char.IsLower) || !verb.EndsWith('s') ||
+                verb is "does" or "was" or "has" or "seems" || !verbs.Add(verb) ||
+                string.IsNullOrWhiteSpace(detail.Object) ||
+                !detail.Object.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-')) return null;
+            if (actions.Length > 1 && !SimpleObject(detail.Object)) return null;
+            pending.Add($" {verb} {detail.Object}");
+        }
+        while (pending.Count > 0)
+        {
+            if (pending.Where(s => statement.EndsWith(s, StringComparison.Ordinal)).ToArray() is not [var suffix])
+                return null;
+            statement = statement[..^suffix.Length];
+            pending.Remove(suffix);
+            if (pending.Count == 0) break;
+            if (statement.EndsWith(" and", StringComparison.Ordinal))
+            {
+                statement = statement[..^4];
+                if (pending.Count > 1 && statement.EndsWith(',')) statement = statement[..^1];
+            }
+            else if (pending.Count < actions.Length - 1 && statement.EndsWith(',')) statement = statement[..^1];
+            else return null;
+        }
+        return statement;
+    }
+
+    // For a coordinated list accept only a short lower-case object, optionally
+    // introduced by an article. A relative clause can switch actor unnoticed,
+    // and a prepositional fragment can turn a plural noun into a supposed verb.
+    private static bool SimpleObject(string value)
+    {
+        var words = value.Split(' ');
+        var start = words[0] is "a" or "an" or "the" ? 1 : 0;
+        if (words.Length - start is < 1 or > 2) return false;
+        for (var i = start; i < words.Length; i++)
+        {
+            var word = words[i];
+            if (word.Length < 2 || !word.All(char.IsLower) ||
+                word is "an" or "the" or "and" or "or" or "but" or "nor" or "not" or "no" or "never" or
+                    "who" or "whom" or "whose" or "which" or "that" or "while" or "when" or "if" or
+                    "he" or "she" or "it" or "they" or "we" or "you" or "someone" or "anyone" or
+                    "to" or "of" or "on" or "at" or "in" or "for" or "with" or "from" or "by" or "as" or
+                    "without" or "before" or "after" or "during" or "until" or "since") return false;
+        }
+        return true;
     }
 
     // Two shorter quotes can share one physical mention. The complete grammar

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Quoted actions.** The opt-in role observer can file up to four
+  coordinated actions under a single newly named person when the writer
+  quotes the full assertion on every fact.
+
 - **Role holders.** The additional opt-in `ObserveRoleHoldersForConfirmedSources`
   accepts an independently confirmed source and checks that both quoted facts
   refer to the same occurrence of a new person's name.

@@ -2702,7 +2702,7 @@ or prompt changes. When enabled the extra observation can affect later prompts.
 
 **First mentions inside a quoted role statement.** With
 `IdentityResolutionOptions.ObserveQuotedRoleHolders` on, the store-aware writer
-can supply two facts about a new person while omitting that person's entity.
+can supply a role and one to four actions while omitting the new person's entity.
 For example, “Eva Dale's brother, Hugo Lee, makes pottery” gives both the
 object of the role and the subject of the action. Extraction accepts a single
 user statement with one source person. By default the source must have a new,
@@ -2718,6 +2718,15 @@ by “who” immediately after the holder, or two predicates sharing that holder
 as subject. “B is the brother of A, who makes pottery” leaves the actor
 unclear and supplies no new observation. The recognized English roles and
 present-tense forms are deliberately limited.
+
+For several actions the writer must quote the entire assertion on every
+operation. The role and actions can arrive in any order. Each action needs
+a distinct present-tense verb and a short lower-case object. The parser
+consumes every literal verb and object, with an explicit “and” before the
+last action. It refuses separate subjects, recognized embedded clauses,
+duplicate predicates and unaccounted text. An omitted or changed fact during
+preparation prevents the optional observation. This is a conservative English
+pattern, with no general syntactic or semantic disambiguation.
 
 The additional plan has no reference or adjudication budget. Candidate lookup
 can use the configured embedding service. Only a new decision from a complete

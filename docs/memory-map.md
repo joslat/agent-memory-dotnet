@@ -61,7 +61,9 @@ General impact on linking and recall is unmeasured.
 
 **Filing a new role holder — BUILT and WIRED, opt-in.** With
 `IdentityResolutionOptions.ObserveQuotedRoleHolders`, a single quoted
-statement can supply a missing person for the role object and action subject.
+statement can supply a missing person for the role object and the subject
+of up to four coordinated actions, with all actions supported by the same
+literal assertion.
 The source must be new unless `ObserveRoleHoldersForConfirmedSources` also
 allows an independently confirmed person with earlier bound evidence.
 Broader filing can add irrelevant details on other questions. Only a small set of

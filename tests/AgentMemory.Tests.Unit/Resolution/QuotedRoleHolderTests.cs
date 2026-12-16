@@ -24,6 +24,85 @@ public sealed class QuotedRoleHolderTests
     }
 
     [Theory]
+    [InlineData("Elio Page's tutor, Zora Reyes, studies art and plays chess.")]
+    [InlineData("Zora Reyes is Elio Page’s tutor and plays chess and studies art.")]
+    [InlineData("Elio Page's tutor is Zora Reyes, who plays chess and studies art.")]
+    [InlineData("Zora Reyes, Elio Page's tutor, studies art, plays chess and keeps bees.", true)]
+    [InlineData("Zora Reyes, Elio Page's tutor, keeps bees, plays chess, and studies art.", true)]
+    public void Coordinated_actions_can_share_the_same_named_actor(string text, bool third = false)
+    {
+        var facts = Facts(text).ToList();
+        facts.Add(facts[1] with { Predicate = "plays", Object = "chess", Confidence = 0.8 });
+        if (third) facts.Add(facts[1] with { Predicate = "keeps", Object = "bees" });
+        foreach (var list in new[] { facts.ToArray(), facts.AsEnumerable().Reverse().ToArray() })
+        {
+            var person = QuotedRoleHolder.Find(text, list, [Person("Elio Page")], 0.6);
+            person.Should().NotBeNull();
+            person!.Name.Should().Be("Zora Reyes");
+            person.Confidence.Should().Be(0.8);
+        }
+    }
+
+    [Theory]
+    [InlineData("Elio Page's tutor, Zora Reyes, studies art and Evan Cruz plays chess.")]
+    [InlineData("Elio Page's tutor, Zora Reyes, studies art and never plays chess.")]
+    [InlineData("Elio Page's tutor, Zora Reyes, studies art or plays chess.")]
+    [InlineData("Elio Page's tutor, Zora Reyes, studies art and plays chess tomorrow.")]
+    [InlineData("Elio Page's tutor, Zora Reyes, studies art and plays chess?")]
+    [InlineData("Elio Page's tutor, Zora Reyes, studies art and plays chess and keeps bees.")]
+    [InlineData("Elio Page's tutor is Zora Reyes. Zora Reyes studies art and plays chess.")]
+    public void Coordinated_actions_cannot_drop_another_actor_or_a_qualifier(string text)
+    {
+        var pair = Facts(text);
+        var extra = pair[1] with { Predicate = "plays", Object = "chess" };
+        QuotedRoleHolder.Find(text, [.. pair, extra], [Person("Elio Page")], 0.6).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("a student who both writes essays")]
+    [InlineData("a student that writes essays")]
+    [InlineData("the class which writes essays")]
+    [InlineData("a pupil while he writes essays")]
+    [InlineData("a class but she writes essays")]
+    [InlineData("a student whose friend writes essays")]
+    [InlineData("someone who reads")]
+    [InlineData("Evan teaches")]
+    public void A_nested_subject_does_not_inherit_the_holders_identity(string complement)
+    {
+        var text = $"Elio Page's tutor, Zora Reyes, advises {complement} and studies music.";
+        var pair = Facts(text);
+        var advice = pair[1] with { Predicate = "advises", Object = complement };
+        var music = pair[1] with { Object = "music" };
+        QuotedRoleHolder.Find(text, [pair[0], advice, music], [Person("Elio Page")], 0.6).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_plural_noun_and_a_prepositional_phrase_are_not_another_action()
+    {
+        const string text = "Elio Page's tutor, Zora Reyes, sells paintings and prints of mountains.";
+        var pair = Facts(text);
+        var sells = pair[1] with { Predicate = "sells", Object = "paintings" };
+        var prints = pair[1] with { Predicate = "prints", Object = "of mountains" };
+        QuotedRoleHolder.Find(text, [pair[0], sells, prints], [Person("Elio Page")], 0.6).Should().BeNull();
+    }
+
+    [Fact]
+    public void Every_coordinated_operation_must_supply_complete_current_evidence()
+    {
+        const string text = "Elio Page's tutor, Zora Reyes, studies art and plays chess.";
+        var pair = Facts(text);
+        var extra = pair[1] with { Predicate = "plays", Object = "chess" };
+        void Reject(ExtractedFact fact) => QuotedRoleHolder.Find(text, [.. pair, fact],
+            [Person("Elio Page")], 0.6).Should().BeNull();
+        Reject(extra with { Subject = "Elio Page" });
+        Reject(extra with { SourceQuoteStart = 17 });
+        Reject(extra with { Confidence = 0.2 });
+        Reject(extra with { ValidUntil = DateTimeOffset.UtcNow });
+        Reject(extra with { Replaces = "go" });
+        Reject(extra with { Predicate = "studies" });
+    }
+
+    [Theory]
     [InlineData(Claim)]
     [InlineData("Zora Reyes, Elio Page’s tutor, studies art.")]
     [InlineData("Elio Page's tutor is Zora Reyes, who studies art.")]

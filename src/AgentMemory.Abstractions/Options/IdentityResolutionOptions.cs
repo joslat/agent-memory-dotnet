@@ -86,8 +86,9 @@ public sealed class IdentityResolutionOptions
     public bool DecideStoredFactEnds { get; set; }
 
     /// <summary>
-    /// Observe a previously unseen person named only in two quoted facts of a single user statement.
-    /// The statement must directly identify the person as the holder of a role and describe their action.
+    /// Observe a previously unseen person named only in quoted facts of a single user statement.
+    /// The statement must directly identify the person as the holder of a role and describe one
+    /// to four actions of that person. Coordinated actions require complete, matching quotes.
     /// Off by default, with no added matching, identity lookup, embedding or write. On, at most one
     /// additional observation uses the normal candidate checks, which may embed the name for lookup.
     /// The new observation has no stored embedding. Never adjudicates or confirms a previous identity.

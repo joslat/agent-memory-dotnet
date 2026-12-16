@@ -1143,7 +1143,10 @@ For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
 single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when
 both facts quote the full sentence and the writer added only Eva. The same
-check handles “Hugo Lee is Eva Dale's brother and makes pottery”. To extend
+check handles “Hugo Lee is Eva Dale's brother and makes pottery”. It also
+supports a single actor doing several things, as in “Eva Dale's brother,
+Hugo Lee, makes pottery and teaches drawing”. Each fact in a coordinated
+list must quote the complete statement. To extend
 this to a previously confirmed Eva, also set `ObserveRoleHoldersForConfirmedSources`.
 The writer needs a supported reference and a prior live bound fact for her.
 Here the two quotes may overlap on Hugo's full name in the same statement.

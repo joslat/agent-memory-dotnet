@@ -2758,11 +2758,17 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("original-option", false)]
     [InlineData("overlap", true)]
     [InlineData("no-overlap", false)]
+    [InlineData("coordinated", true)]
+    [InlineData("coordinated-edited", false)]
+    [InlineData("coordinated-off", false)]
+    [InlineData("coordinated-rival", false)]
     public async Task A_new_holder_can_be_filed_with_a_previously_confirmed_source_only_while_proof_survives(
         string setup, bool admit)
     {
         const string first = "Robin Lake studies geology.";
-        const string later = "Robin Lake's tutor, Leon Hill, collects records.";
+        bool coordinated = setup.StartsWith("coordinated", StringComparison.Ordinal);
+        var later = coordinated ? "Robin Lake's tutor, Leon Hill, collects records and designs posters."
+            : "Robin Lake's tutor, Leon Hill, collects records.";
         var client = Substitute.For<AI.IChatClient>();
         static AI.ChatResponse Reply(params object[] ops) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
@@ -2771,14 +2777,17 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             quote = setup is "overlap" or "no-overlap" ? "Robin Lake's tutor, Leon Hill" : later };
         var detail = new { op = "add", kind = "fact", text = "Leon Hill | collects | records",
             quote = setup switch { "overlap" => "Leon Hill, collects records.", "no-overlap" => "collects records.", _ => later } };
+        var additional = new { op = "add", kind = "fact", text = "Leon Hill | designs | posters", quote = later };
         client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
             .Returns(Reply(source, new { op = "add", kind = "fact", text = "Robin Lake | studies | geology", quote = first }),
+                coordinated ? Reply(additional, role, detail) :
                 setup == "pending" ? Reply(source, role, detail) : Reply(role, detail), Reply());
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
         vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
             call.Arg<string>().Contains("Leon Hill", StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
         await using var host = Host(conversationalPolicies: true, writerClient: client, observeRoles: setup != "off",
-            vectors: setup == "identical-vectors" ? null : vectors, confirmedSources: setup != "original-option");
+            vectors: setup == "identical-vectors" ? null : vectors,
+            confirmedSources: setup is not ("original-option" or "coordinated-off"));
         async Task<ExtractionStageResult> Stage(IServiceProvider services, string id, string text)
         {
             var turn = await services.GetRequiredService<IShortTermMemoryService>().AddMessageAsync(new Message
@@ -2813,14 +2822,17 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 input.Outcomes.Should().BeEmpty();
                 input.QuotedHolder.Should().NotBeNull();
             }
-            if (setup is "rival" or "alias")
+            if (setup is "rival" or "alias" or "coordinated-rival")
                 await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
                 {
-                    EntityId = "rival", Name = setup == "rival" ? "Robin Lake" : "Leo King",
+                    EntityId = "rival", Name = setup switch
+                    {
+                        "rival" => "Robin Lake", "coordinated-rival" => "Leon Hill", _ => "Leo King"
+                    },
                     Aliases = setup == "alias" ? ["Leon Hill"] : [], Type = "PERSON",
                     OwnerId = "pablito", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch
                 });
-            if (setup == "changed")
+            if (setup is "changed" or "coordinated-edited")
                 await fixture.TransactionRunner.WriteAsync(async runner =>
                     { await runner.RunAsync("MATCH (m:Message {id:'turn-2'}) SET m.content='Updated'"); });
             if (setup == "withdrawn")
@@ -2843,8 +2855,9 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         if (!admit) return;
         var holder = holders.Single();
         holder.Status.Should().Be(IdentityDecisionKind.New);
+        string[] expected = coordinated ? ["Leon Hill", "records", "posters"] : ["Leon Hill", "records"];
         (await facts.GetPersonDetailsAsync([holder.Observation.EntityId], [], 8, Scope))
-            .Select(f => f.Object).Should().BeEquivalentTo(["Leon Hill", "records"]);
+            .Select(f => f.Object).Should().BeEquivalentTo(expected);
         (await facts.GetPersonDetailsAsync([original], [], 8, Scope))
             .Select(f => f.Object).Should().BeEquivalentTo(["geology", "Leon Hill"]);
         const string question = "What does Robin Lake's tutor collect?";
@@ -2859,6 +2872,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             }
         });
         read.Context.RelevantFacts.Items.Select(f => f.Object).Should().Contain(["Leon Hill", "records"]);
+        if (coordinated) read.Context.RelevantFacts.Items.Select(f => f.Object).Should().NotContain("posters");
     }
 
     [Theory]

@@ -247,7 +247,8 @@ internal sealed partial class IdentityIngestion
         if (!ObserveQuotedRoleHolders || _repository is not IQuotedPersonStore store || ownerId is null ||
             extraction.QuotedHolder is not { } proposal || extraction.IdentityPlans is not [var origin] ||
             !AcceptsRoleSource(origin.Decision.Status) ||
-            extraction.SourceMessageIds is not [var root] || extraction.FilteredFacts.Count != 2) return extraction;
+            extraction.SourceMessageIds is not [var root] ||
+            extraction.FilteredFacts.Count is < 2 or > QuotedRoleHolder.MaxFacts) return extraction;
         var source = proposal.Decision.Context.Sources.SingleOrDefault(item => item.SourceId == root);
         var holder = proposal.Decision.Observation.Name;
         if (source is null || !await store.CanObserveAsync(ownerId, root, source.Text, origin.Decision.Observation.Name,
@@ -264,7 +265,8 @@ internal sealed partial class IdentityIngestion
         ExtractionStageResult extraction, PreparedEmbeddings prepared, string? ownerId, MemoryTrustLevel trust,
         List<IngestionItemOutcome> outcomes, CancellationToken cancellationToken)
     {
-        var checkHolder = extraction.QuotedHolder is not null && prepared.Facts.Count == 2;
+        var checkHolder = extraction.QuotedHolder is not null && prepared.Facts.Count == extraction.FilteredFacts.Count &&
+            prepared.Facts.Select(f => f.Item).SequenceEqual(extraction.FilteredFacts);
         if (checkHolder && extraction.IdentityPlans is [{ Decision.Status: IdentityDecisionKind.New }])
             extraction = await AdmitHolderAsync(extraction, ownerId, cancellationToken).ConfigureAwait(false);
         if (extraction.DistinctPerson is not null)
