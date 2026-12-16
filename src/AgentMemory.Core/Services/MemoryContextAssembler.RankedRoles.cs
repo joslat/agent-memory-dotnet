@@ -34,22 +34,49 @@ internal sealed partial class MemoryContextAssembler
         }
         var roles = ranked.Where(f => IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
             PersonQualifier.FullName(f.Subject) && PersonQualifier.FullName(f.Object) && AskedAbout(f)).ToArray();
-        if (roles.Length == 0 && proof.DirectActivityId is null) return result;
+        // A literal, unfamiliar role can have a durable dispute even
+        // though it can never supply an affirmative relationship route.
+        Fact[] possible = _identity?.CheckRepeatedRoles == true
+            ? ranked.Where(f => !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
+                f.Predicate.Length is >= 2 and <= 48 && f.Predicate.All(char.IsLower) &&
+                PersonQualifier.FullName(f.Subject) && PersonQualifier.FullName(f.Object) && AskedAbout(f)).ToArray()
+            : [];
+        if (roles.Length == 0 && possible.Length == 0 && proof.DirectActivityId is null) return result;
         cancellationToken.ThrowIfCancellationRequested();
         // A different verb can slip past the requested-action check. Nominate
         // hits by the holder's spelling but check each subject independently.
-        var holders = roles.Select(f => PersonMentions.Key(f.Object)).ToHashSet(StringComparer.Ordinal);
-        var actions = ranked.Where(f => f.FactId == proof.DirectActivityId
-            ? !roles.Any(role => role.FactId == f.FactId)
-            : !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
-              PersonQualifier.Action(f.Predicate, f.Object) && holders.Contains(PersonMentions.Key(f.Subject))).ToArray();
+        Fact[] Actions(Fact[] links)
+        {
+            var holders = links.Select(f => PersonMentions.Key(f.Object)).ToHashSet(StringComparer.Ordinal);
+            return ranked.Where(f => f.FactId == proof.DirectActivityId
+                ? !links.Any(role => role.FactId == f.FactId)
+                : !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
+                  PersonQualifier.Action(f.Predicate, f.Object) && holders.Contains(PersonMentions.Key(f.Subject))).ToArray();
+        }
+        var actions = Actions(roles);
         Fact[] candidates = actions.Length == 0 ? roles : [.. roles, .. actions];
-        if (candidates.Length > IRelatedPersonRepository.MaxRankedPersonHits || remaining <= TimeSpan.Zero)
-            return Withhold(candidates);
+        if (remaining <= TimeSpan.Zero) return Withhold([.. candidates, .. possible]);
 
         using var expiry = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (expiry is not null) expiry.CancelAfter(remaining!.Value);
         var token = expiry?.Token ?? cancellationToken;
+        if (possible.Length != 0)
+        {
+            // Until the store confirms an exact dispute, the holder's
+            // spelling must not bring other activities into this check.
+            var contested = await DisputesAsync().ConfigureAwait(false);
+            if (contested is null)
+            {
+                result = Withhold(possible);
+            }
+            else if (contested.Length != 0)
+            {
+                actions = Actions([.. roles, .. contested]);
+                candidates = [.. roles, .. contested, .. actions];
+            }
+        }
+        if (roles.Length == 0 && actions.Length == 0 ||
+            candidates.Length > IRelatedPersonRepository.MaxRankedPersonHits) return Withhold(candidates);
         try
         {
             var read = Observed(proof.Repository.ReadSettledPersonHitsAsync(roles.Select(f => f.FactId).ToArray(),
@@ -70,6 +97,30 @@ internal sealed partial class MemoryContextAssembler
             cancellationToken.ThrowIfCancellationRequested();
             RelatedOutcome("read_error");
             return Withhold(candidates);
+        }
+
+        async Task<Fact[]?> DisputesAsync()
+        {
+            if (possible.Length > IRelatedPersonRepository.MaxRankedPersonHits) return null;
+            try
+            {
+                var lookup = Observed(proof.Repository.ReadContestedRoleIdsAsync(possible.Select(f => f.FactId).ToArray(),
+                    owner, _clock.GetUtcNow(), token));
+                var ids = await lookup.WaitAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return possible.Where(f => ids.Contains(f.FactId, StringComparer.Ordinal)).ToArray();
+            }
+            catch (OperationCanceledException) when (expiry?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+            {
+                RelatedOutcome("read_timeout");
+                return null;
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                RelatedOutcome("read_error");
+                return null;
+            }
         }
 
         (IReadOnlyList<Fact> Added, Fact[] Removed) Withhold(Fact[] disputed)

@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   verbatim and preserving the original transcript. When only the activity
   was filed on this message, an exact full quote can still let the reader
   omit that activity without changing the separate relationship sentence.
+  With repeated-role preservation, a disputed holder can keep its exact
+  description when a corrected activity shares the name. Ranked person
+  verification also checks unfamiliar relationship words against stored
+  disputes before presenting the relationship as a fact.
 
 - **Ranked person verification.** Keep unrelated search hits when a
   question uses an activity word as a noun or asks what another person

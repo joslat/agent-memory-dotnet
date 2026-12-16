@@ -12,6 +12,22 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
 {
+    public async Task<IReadOnlyList<string>> ReadContestedRoleIdsAsync(IReadOnlyList<string> ids,
+        string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) ||
+            ids.Count is 0 or > IRelatedPersonRepository.MaxRankedPersonHits) return [];
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(PersonDetailQueries.ContestedRoles,
+                new { ids, ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return rows.Select(row => row["id"].As<string>()).ToArray();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<Fact>> ReadSettledPersonHitsAsync(IReadOnlyList<string> roleIds,
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
     {

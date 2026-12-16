@@ -76,6 +76,22 @@ internal sealed record RoleCollision(ExtractedFact Role, PreparedFact Activity,
             RoleAssertion.SharedName(text, holder, named, claim.QuoteEnd, claim.ActionQuoteStart, claim.ActionQuoteEnd);
     }
 
+    // Keep multi-sentence withdrawals on their existing independent path.
+    // This is a query filter only. The store supplies the actual claim.
+    internal static bool MayBeLiteral(string text, string holder, string predicate, string value)
+    {
+        var parts = text.Replace('’', '\'').Split("'s ", StringSplitOptions.None);
+        if (parts is not [var source, var phrase]) return false;
+        int end = phrase.IndexOf(' ');
+        return end > 0 && LiteralClaim(text, source, phrase[..end], holder, predicate, value);
+    }
+
+    // A v1 collision can record uncertainty about a much longer sentence.
+    // Only the literal possessive can justify cutting off the final action.
+    internal static bool TerminalClaim(CompetingRoleClaim claim, string text, string source, string role, string holder) =>
+        Covers(claim, text, source, role, holder) && (claim.Version == 2 ||
+            LiteralClaim(text, source, role, holder, claim.ActivityPredicate, claim.ActivityObject));
+
     // An unfamiliar role can collide with a stored triple. It can only
     // preserve a competing claim, never license an automatic identity join.
     private static bool LiteralClaim(string text, string source, string role, string holder, string predicate, string value) =>

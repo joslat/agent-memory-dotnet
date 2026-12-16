@@ -3767,6 +3767,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     {
         public int Interventions { get; private set; }
         public int ManagedInterventions { get; private set; }
+        public Func<IAsyncQueryRunner, IAsyncQueryRunner>? DecorateSingle { get; set; }
         public Func<IAsyncQueryRunner, IAsyncQueryRunner>? Decorate { get; set; }
         public bool? InWriteUnit => inner.InWriteUnit;
         public bool HasActiveWriteTransaction => ((INeo4jAtomicTransactionRunner)inner).HasActiveWriteTransaction;
@@ -3780,7 +3781,8 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                 await change();
                 Interventions++;
             }
-            return await ((INeo4jSingleStatementReader)inner).ReadSingleAsync(work, cancellationToken);
+            return await ((INeo4jSingleStatementReader)inner).ReadSingleAsync(
+                runner => work(DecorateSingle?.Invoke(runner) ?? runner), cancellationToken);
         }
 
         public async Task<T> ReadAsync<T>(Func<IAsyncQueryRunner, Task<T>> work, CancellationToken cancellationToken = default)

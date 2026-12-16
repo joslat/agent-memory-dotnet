@@ -1351,6 +1351,11 @@ This can use the same two overlapping quotes. The activity belongs to
 the new observation until the holder is settled. A fully quoted simple
 possessive with an unfamiliar relationship word can preserve an existing
 claim without making that word available for automatic linking.
+For current owner-only recall, enable `OmitWithdrawnStatements` to omit
+a corrected terminal activity from supported disputed statements in chat.
+The original history remains available. Use `VerifyRankedPersonActions`
+with person action recall to check search hits for a live dispute, even
+when the relationship word is unfamiliar. These checks are independent.
 For this pair of operations, incomplete quote ranges on an existing role
 or the proposed activity outside that verified overlap cause the whole write to fail. Supply the complete
 current statement for both and retry. The failed write stores no activity.

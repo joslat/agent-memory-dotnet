@@ -9,7 +9,11 @@ internal sealed record WithdrawnStatement(string MessageId, string Subject, stri
     // Only the source lookup can distinguish that from a single claim.
     internal bool IsSoleClaim { get; init; }
     internal bool VerifiedRepeat { get; init; }
+    // Two quotes can describe one occurrence while its identity is still disputed.
+    internal ContestedStatement? Contested { get; init; }
 }
+
+internal sealed record ContestedStatement(string Source, string Role, CompetingRoleClaim Claim);
 
 /// <summary>One still-current fact supported only by the same message.</summary>
 internal sealed record RetainedStatement(string Subject, string Predicate, string Object,

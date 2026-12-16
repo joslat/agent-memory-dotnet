@@ -41,7 +41,8 @@ public sealed record RecallOptions
     /// If only the activity was filed here, its full quote can also preserve a separate role
     /// sentence as written or the qualifier distinguishing a namesake.
     /// The excerpt makes no identity decision.
-    /// Checking a split repeated-role quote can add one bounded Neo4j read per page.
+    /// With repeated-role preservation, checking overlapping or disputed role quotes
+    /// can add one bounded Neo4j read per page. A disputed name stays unresolved.
     /// Disabled by default. When disabled, there is no evidence read and the original text is unchanged.
     /// </summary>
     public bool OmitWithdrawnStatements { get; init; }
@@ -389,6 +390,9 @@ public sealed record RecallOptions
     /// role is ranked, this costs one additional bounded Neo4j read.
     /// The original decision revision must contain each target message's
     /// unchanged text. Missing or edited statements can remove a hit.
+    /// With repeated-role preservation, an unfamiliar relationship word between
+    /// full names can add one bounded dispute lookup. A live dispute can require
+    /// the same ranked activity checks as a recognized role.
     /// For current, owner-only person recall with a positive related budget.
     /// Unverified hits are left out of the fact section. Messages are unchanged. Off by default with no
     /// additional matching, reads, calls or changed prompt bytes.

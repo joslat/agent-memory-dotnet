@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Neo4j.Queries;
@@ -10,6 +11,55 @@ namespace AgentMemory.Neo4j.Repositories;
 internal sealed partial class Neo4jIdentityDecisionRepository
 {
     private const string ConflictPrefix = "identity-competing-role-";
+
+    // Both first revisions must still refer to the same words. This check
+    // authorizes a transcript excerpt only. It never certifies the role.
+    internal static ContestedStatement? ReadContestedStatement(IRecord row, string ownerId, string text,
+        WithdrawnStatement action)
+    {
+        var data = row["dispute"].As<Dictionary<string, object>>();
+        var claim = IdentityRelationshipPayload.Decode(data["claim"].As<string>());
+        var actor = IdentityDecisionPayload.Decode(row["payload"].As<string>());
+        var source = IdentityDecisionPayload.Decode(data["origin"].As<string>());
+        string name = data["name"].As<string>(), role = data["label"].As<string>();
+        if (claim is not { EndedAtUtc: null, CompetingRole: { } citation, SourceMessageIds: [var root] } ||
+            claim.OwnerId != ownerId || claim.ObservationId != data["id"].As<string>() ||
+            root != action.MessageId || citation.FactId != row["role"].As<string>() ||
+            claim.SourceDecisionId != source.DecisionId || claim.TargetDecisionId != actor.DecisionId ||
+            claim.Observation.SourceEntity != name || claim.Observation.TargetEntity != action.Subject ||
+            claim.Observation.RelationshipType != role || actor.DecisionId != row["decision"].As<string>() ||
+            source.DecisionId != row["sourceDecision"].As<string>() ||
+            source is not { Status: IdentityDecisionKind.Confirmed, ConfirmedEntityId: not null } ||
+            actor.Status is not (IdentityDecisionKind.Pending or IdentityDecisionKind.New) ||
+            actor.ConfirmedEntityId is not null || actor.Observation.EntityId != row["actor"].As<string>() ||
+            row["binding"].As<string>() != BindingId(actor.DecisionId, row["fact"].As<string>(), "Subject") ||
+            !Original(actor, action.Subject) || !Original(source, name)) return null;
+        // A single rejection can leave this same observation separate.
+        // Check the revision that owns the current binding independently.
+        if (data["version"].As<long>() == 2)
+        {
+            var latest = IdentityDecisionPayload.Decode(data["latest"].As<string>());
+            if (latest is not { Version: 2, ConfirmedEntityId: null,
+                    Status: IdentityDecisionKind.New or IdentityDecisionKind.Pending,
+                    LatestReview: { Action: IdentityReviewAction.Reject, Version: 2, PreviousVersion: 1,
+                        CandidateEntityId: { } rejected } } ||
+                latest.DecisionId != actor.DecisionId || latest.ObservationKey != actor.ObservationKey ||
+                actor.Status != IdentityDecisionKind.Pending || !actor.PendingEntityIds.Contains(rejected) ||
+                latest.PendingEntityIds.Contains(rejected) ||
+                !IdentityDecisionPayload.Serialize(latest.Observation).AsSpan()
+                    .SequenceEqual(IdentityDecisionPayload.Serialize(actor.Observation)) ||
+                !IdentityDecisionPayload.Serialize(latest.Context).AsSpan()
+                    .SequenceEqual(IdentityDecisionPayload.Serialize(actor.Context))) return null;
+        }
+        return new(name, role, citation);
+
+        bool Original(IdentityDecision decision, string mention) =>
+            decision is { Version: 1, LatestReview: null, Observation.Type: "PERSON",
+                Observation.SourceMessageIds: [var id] } && id == action.MessageId &&
+            decision.Observation.OwnerId == ownerId && decision.Observation.Name == mention &&
+            PersonQualifier.CurrentStatement(decision.Context) is { } statement &&
+            statement.SourceId == id && statement.Text == text;
+    }
 
     // Both decisions were saved in this owner transaction. This observation
     // preserves a second assertion. It cannot confirm either endpoint.

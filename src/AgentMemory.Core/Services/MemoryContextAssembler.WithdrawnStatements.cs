@@ -72,6 +72,19 @@ internal sealed partial class MemoryContextAssembler
             return null;
         var sentence = $"{claim.Subject} {claim.Predicate} {claim.Object}";
         var start = text.IndexOf(sentence, StringComparison.Ordinal);
+        if (claim.Contested is { } disputed)
+        {
+            var citation = disputed.Claim;
+            if (!claim.IsSoleClaim || claim.Retained is not null || claim.VerifiedRepeat ||
+                citation.ActivityPredicate != claim.Predicate || citation.ActivityObject != claim.Object ||
+                !MatchesSourceOffsets(claim.Metadata, citation.ActionQuoteStart ?? citation.QuoteStart,
+                    citation.ActionQuoteEnd ?? citation.QuoteEnd, exact: true) ||
+                !RoleCollision.TerminalClaim(citation, text, disputed.Source, disputed.Role, claim.Subject)) return null;
+            // Both citation shapes cover exactly this suffix. Keep the
+            // complete disputed description, including its punctuation.
+            string suffix = $" {claim.Predicate} {claim.Object}.";
+            return text[..^suffix.Length] + " […]";
+        }
         if (claim is { IsSoleClaim: true, Retained: null } &&
             DistinctActorExcerpt(text, claim) is { } distinct) return distinct;
         if (claim is { IsSoleClaim: true, VerifiedRepeat: true, Retained: null } &&

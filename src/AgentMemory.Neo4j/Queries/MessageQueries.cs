@@ -98,7 +98,20 @@ internal static class MessageQueries
               (d)-[:HAS_IDENTITY_REVISION]->(revision:IdentityDecisionRevision {identity_revision:1})
         WHERE b.identity_source_ids=[m.id] AND b.identity_decision_id=d.id AND b.identity_observed_surface=f.subject
           AND revision.owner_id=$ownerId AND revision.owner_scope=$scope AND size(revision.identity_record_json)<=65536
-          AND revision.identity_record_json CONTAINS 'repeatedRole'
+        CALL (item,m,f,b,d,actor,revision) {
+            WITH item,m,f,b,d,actor,revision
+            WHERE item.source IS NOT NULL AND revision.identity_record_json CONTAINS 'repeatedRole'
+            {{VerifiedRole}}
+            UNION ALL
+            {{ContestedRole}}
+        }
+        RETURN item.id AS id, f.id AS fact, b.id AS binding, d.id AS decision, actor.id AS actor,
+               revision.identity_record_json AS payload, earlier, introduction, role, sourceDecision, actorDecision, source,
+               dispute
+        LIMIT 33
+        """;
+
+    private const string VerifiedRole = $$"""
         CALL (item) {
             MATCH (r:Fact {owner_id:$ownerId, subject_key:item.sourceKey, predicate_key:item.roleKey})
             WHERE r.invalidated_at IS NULL AND r.derivation_key IS NULL AND r.created_at<=datetime($now)
@@ -126,10 +139,43 @@ internal static class MessageQueries
           AND all(x IN [sd,od,d] WHERE x.identity_revision=1 AND NOT EXISTS { (x)-[:POSSIBLE_SAME_AS]->() })
           AND source<>actor AND all(x IN [source,actor] WHERE toUpper(x.type)='PERSON'
               AND x.invalidated_at IS NULL AND x.merged_into IS NULL)
-        RETURN item.id AS id, f.id AS fact, b.id AS binding, d.id AS decision, actor.id AS actor,
-               revision.identity_record_json AS payload, prior.id AS earlier, prior.content AS introduction,
-               r.id AS role, sd.id AS sourceDecision, od.id AS actorDecision, source.id AS source
-        LIMIT 33
+        RETURN prior.id AS earlier, prior.content AS introduction, r.id AS role, sd.id AS sourceDecision,
+               od.id AS actorDecision, source.id AS source, null AS dispute
+        """;
+
+    // A competing assertion describes the later turn only. Its actor must
+    // still be bound to the separate observation, never to the earlier holder.
+    private const string ContestedRole = """
+        MATCH (q:IdentityRelationshipObservation {owner_id:$ownerId, identity_role_root_id:m.id})
+        WHERE q.owner_scope=$scope AND q.identity_source_ids=[m.id] AND q.created_at<=datetime($now)
+          AND (q.valid_until IS NULL OR q.valid_until>datetime($now)) AND size(q.identity_record_json)<=65536
+          AND COUNT { (:IdentityRelationshipObservation {owner_id:$ownerId, identity_role_root_id:m.id}) }=1
+          AND q.identity_target_decision_id=d.id AND COUNT { (q)-[:TARGET_IDENTITY]->() }=1
+          AND COUNT { (q)-[:SOURCE_IDENTITY]->() }=1
+        MATCH (q)-[:TARGET_IDENTITY]->(d), (q)-[:SOURCE_IDENTITY]->(sd:IdentityDecision),
+              (sd)-[:HAS_IDENTITY_REVISION]->(sv:IdentityDecisionRevision {identity_revision:1}),
+              (d)-[:HAS_IDENTITY_REVISION]->(dv:IdentityDecisionRevision {identity_revision:d.identity_revision}),
+              (r:Fact {id:q.identity_role_fact_id, owner_id:$ownerId})-[:EXTRACTED_FROM]->(prior:Message)
+                <-[:HAS_MESSAGE]-(other:Conversation {user_id:$ownerId})
+        WHERE sd<>d AND sd.id=q.identity_source_decision_id AND size(sv.identity_record_json)<=65536
+          AND all(n IN [d,sd,sv,dv,b] WHERE n.owner_id=$ownerId AND n.owner_scope=$scope)
+          AND sd.identity_revision=1 AND COUNT { (sd)-[:HAS_IDENTITY_REVISION]->() }=1
+          AND d.identity_revision IN [1,2] AND COUNT { (d)-[:HAS_IDENTITY_REVISION]->() }=d.identity_revision
+          AND size(dv.identity_record_json)<=65536 AND d.identity_record_json=dv.identity_record_json
+          AND sd.identity_record_json=sv.identity_record_json
+          AND COUNT { (b)-[:DECIDED_BY]->() }=1 AND COUNT { (b)-[:RESOLVES_TO]->() }=1
+          AND COUNT { ()-[:HAS_IDENTITY_BINDING]->(b) }=1 AND actor.invalidated_at IS NULL
+          AND actor.merged_into IS NULL AND toUpper(actor.type)='PERSON'
+          AND r.source_message_ids=[prior.id] AND COUNT { (r)-[:EXTRACTED_FROM]->() }=1
+          AND r.invalidated_at IS NULL AND r.derivation_key IS NULL AND r.created_at<=datetime($now)
+          AND (r.valid_until IS NULL OR r.valid_until>datetime($now))
+          AND prior<>m AND prior.role='user' AND prior.invalidated_at IS NULL AND prior.timestamp<m.timestamp
+          AND prior.conversation_id=other.id AND COUNT { ()-[:HAS_MESSAGE]->(prior) }=1
+          AND r.object=f.subject AND r.predicate=q.relation_type AND size(r.subject)<=128 AND size(r.predicate)<=128
+        RETURN null AS earlier, null AS introduction, r.id AS role, sd.id AS sourceDecision,
+               null AS actorDecision, null AS source,
+               {id:q.id, claim:q.identity_record_json, origin:sv.identity_record_json, name:r.subject, label:r.predicate,
+                version:d.identity_revision, latest:dv.identity_record_json} AS dispute
         """;
 
     // ── AddAsync ───────────────────────────────────────────────────────

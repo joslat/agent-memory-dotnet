@@ -34,6 +34,11 @@ internal interface IRelatedPersonRepository
     // Recheck both ends of a role and the subject of each activity in one batch.
     const int MaxRankedPersonHits = 64;
 
+    // Unknown predicates are never proof of a relationship. A stored
+    // competing observation can still veto the exact ranked fact.
+    Task<IReadOnlyList<string>> ReadContestedRoleIdsAsync(IReadOnlyList<string> ids, string ownerId,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Fact>> ReadSettledPersonHitsAsync(IReadOnlyList<string> roleIds,
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
 

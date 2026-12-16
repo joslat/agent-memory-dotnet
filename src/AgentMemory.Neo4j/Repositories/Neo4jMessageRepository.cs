@@ -50,16 +50,22 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                 if (!action.IsSoleClaim || action.Retained is not null ||
                     messages.FirstOrDefault(m => m.MessageId == action.MessageId) is not { } turn) continue;
                 int start = turn.Content.IndexOf(action.Subject, StringComparison.Ordinal);
-                if (start <= 0 || !SourceQuoteMetadata.MatchesRange(action.Metadata, start, turn.Content.Length) ||
-                    PersonQualifier.NamedRole(turn.Content, action.Subject, action.Predicate, action.Object) is not { } named)
-                    continue;
+                if (start <= 0 || turn.Content.Length > 2048) continue;
+                var named = PersonQualifier.NamedRole(turn.Content, action.Subject, action.Predicate, action.Object);
+                if (named is null)
+                {
+                    if (!SourceQuoteMetadata.MatchesRange(action.Metadata, 0, turn.Content.Length) ||
+                        !RoleCollision.MayBeLiteral(turn.Content, action.Subject, action.Predicate, action.Object))
+                        continue;
+                }
+                else if (!SourceQuoteMetadata.MatchesRange(action.Metadata, start, turn.Content.Length)) continue;
                 items.Add(new
                 {
                     id = turn.MessageId, session = turn.SessionId, conversation = turn.ConversationId,
                     text = turn.Content, factId = records[i]["factId"].As<string>(), metadata = records[i]["metadata"].As<string>(),
-                    actor = action.Subject, verb = action.Predicate, value = action.Object, source = named.Source, role = named.Role,
-                    sourceKey = MemoryTripleCanonicalizer.CanonicalValue(named.Source),
-                    roleKey = MemoryTripleCanonicalizer.Canonical(named.Role)
+                    actor = action.Subject, verb = action.Predicate, value = action.Object, source = named?.Source, role = named?.Role,
+                    sourceKey = named is null ? null : MemoryTripleCanonicalizer.CanonicalValue(named.Source),
+                    roleKey = named is null ? null : MemoryTripleCanonicalizer.Canonical(named.Role)
                 });
             }
             if (items.Count == 0) return statements;
@@ -74,7 +80,12 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                 if (rows.Where(row => row["id"].As<string>() == action.MessageId &&
                         row["fact"].As<string>() == records[i]["factId"].As<string>()).ToArray() is not [var matched]) continue;
                 var text = messages.First(m => m.MessageId == action.MessageId).Content;
-                if (Neo4jIdentityDecisionRepository.ConfirmsWithdrawnRole(matched, ownerId, text, action))
+                if (matched["dispute"] is not null)
+                    statements[i] = action with
+                    {
+                        Contested = Neo4jIdentityDecisionRepository.ReadContestedStatement(matched, ownerId, text, action)
+                    };
+                else if (Neo4jIdentityDecisionRepository.ConfirmsWithdrawnRole(matched, ownerId, text, action))
                     statements[i] = action with { VerifiedRepeat = true };
             }
             return statements;

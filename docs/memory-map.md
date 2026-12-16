@@ -301,8 +301,13 @@ activity sentence repeating the holder's full name can be checked in
 either order. The reader can omit either withdrawn sentence. If only the
 activity is filed on this message, its exact full quote can also let the
 reader omit that activity and keep the independent role sentence as chat.
-This does not establish a link or confirm the role. Ambiguous
-clauses and competing claims keep the original message. The option defaults
+This does not establish a link or confirm the role. With repeated-role
+preservation enabled, a disputed holder can also keep its verbatim
+description when both original decisions and the separate activity binding
+still support the same literal statement. Ranked person verification can
+withhold the disputed relationship even when the relationship word is
+unfamiliar. Ambiguous wording can still leave the original text visible.
+The option defaults
 to off. It covers recent and relevant message copies. Original records,
 historical reads, independently supplied chat history and other context
 sections remain intact. Rewordings and ambiguous provenance can still

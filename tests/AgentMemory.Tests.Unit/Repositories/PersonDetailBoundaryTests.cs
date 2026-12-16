@@ -39,9 +39,16 @@ public sealed class PersonDetailBoundaryTests
         var (off, offTx) = Create(false);
         var now = DateTimeOffset.UtcNow;
         (await off.ReadSettledPersonHitsAsync(["a"], [], "owner", now)).Should().BeEmpty();
+        (await off.ReadContestedRoleIdsAsync(["a"], "owner", now)).Should().BeEmpty();
         offTx.ReceivedCalls().Should().BeEmpty();
         var (on, onTx) = Create();
         (await on.ReadSettledPersonHitsAsync([], [], "owner", now)).Should().BeEmpty();
+        (await on.ReadContestedRoleIdsAsync([], "owner", now)).Should().BeEmpty();
+        (await on.ReadContestedRoleIdsAsync(["a"], " ", now)).Should().BeEmpty();
+        (await on.ReadContestedRoleIdsAsync(Enumerable.Range(0, 65).Select(i => i.ToString()).ToArray(),
+            "owner", now)).Should().BeEmpty();
+        await on.Invoking(r => r.ReadContestedRoleIdsAsync(["a"], "owner", now, new CancellationToken(true)))
+            .Should().ThrowAsync<OperationCanceledException>();
         (await on.ReadSettledPersonHitsAsync(["a"], [], " ", now)).Should().BeEmpty();
         (await on.ReadSettledPersonHitsAsync(["role"], Enumerable.Range(0, 64).Select(i => "a" + i).ToArray(), "owner", now))
             .Should().BeEmpty();

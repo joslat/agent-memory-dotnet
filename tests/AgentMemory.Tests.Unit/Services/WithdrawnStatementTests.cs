@@ -1,3 +1,4 @@
+using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Services;
@@ -38,6 +39,27 @@ public sealed class WithdrawnStatementTests
 
     [Fact]
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
+
+    [Theory]
+    [InlineData("Bea Wells's bandmate Arlo Dean collects maps.", "bandmate", true)]
+    [InlineData("Bea Wells's coach Arlo Dean never collects maps.", "coach", false)]
+    [InlineData("Bea Wells's bandmate Dan West collects maps.", "bandmate", false)]
+    [InlineData("Bea Wells's bandmate Arlo Dean collects maps. Arlo Dean disagrees.", "bandmate", false)]
+    [InlineData("Bea Wells's bandmate Arlo Dean collects maps?", "bandmate", false)]
+    public void A_dispute_can_preserve_only_the_exact_literal_subject(string text, string role, bool literal)
+    {
+        var metadata = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var disputed = new ContestedStatement("Bea Wells", role, new CompetingRoleClaim(1, "role", 0, text.Length,
+            "collects", "maps", 1));
+        var claim = Claim with { Metadata = metadata, IsSoleClaim = true, Contested = disputed };
+        MemoryContextAssembler.StatementExcerpt(text, claim).Should().Be(literal ? "Bea Wells's bandmate Arlo Dean […]" : null);
+        MemoryContextAssembler.StatementExcerpt(text, claim with { IsSoleClaim = false }).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, claim with { VerifiedRepeat = true }).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, claim with { Contested = disputed with { Source = "Dan West" } })
+            .Should().BeNull();
+        metadata["source_quote_end"] = text.Length - 1;
+        MemoryContextAssembler.StatementExcerpt(text, claim).Should().BeNull();
+    }
 
     [Theory]
     [InlineData("Bea Wells's coach is Arlo Dean.", true)]

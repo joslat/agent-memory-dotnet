@@ -7,6 +7,13 @@ namespace AgentMemory.Neo4j.Queries;
 /// </summary>
 internal static class PersonDetailQueries
 {
+    internal const string ContestedRoles = $$"""
+        UNWIND $ids AS id
+        MATCH (f:Fact {id:id, owner_id:$ownerId})
+        WHERE {{CompetingRoleGuard.BeforeRole}}f{{CompetingRoleGuard.AfterRole}}
+        RETURN DISTINCT f.id AS id
+        """;
+
     // A hit on the relationship itself can bypass the walk to the holder.
     // Check both endpoint decisions against the CURRENT sources of the hit.
     // An unrelated incoming proposal about the same name does not invalidate

@@ -3206,8 +3206,8 @@ statement as context. It cannot change the writer's quote. When
 `OmitWithdrawnStatements` is enabled, a matching split citation can add
 one bounded read for the page to verify the corrected action, its
 original decision, the earlier message and the live role endpoints.
-The excerpt keeps the shared name. Missing or disputed evidence keeps
-the original text in chat.
+The excerpt keeps the shared name. A disputed role uses the separate
+check below. Insufficient evidence leaves the original message in chat.
 
 **Competing role assertions.** A second user statement can repeat the
 same directed triple while naming a different person. Under these same
@@ -3234,6 +3234,27 @@ directed triple. A fully quoted literal possessive with a single
 lowercase role word, one named holder and one simple affirmative activity
 can protect that earlier claim. This path supplies no identity evidence
 and does not extend the vocabulary for role-based answers.
+
+The current chat reader can verify a competing observation in the same
+bounded page read as a confirmed repetition. It checks the closed activity,
+the original role and the one live observation on the later user message.
+It compares that message with both initial decisions and verifies that the
+activity remains bound to its own separate actor. One rejected candidate
+can leave that observation intact. The new revision must reproduce the
+original words and context. A confirmation, further reviews, missing
+witness or conflicting owner cannot authorize this excerpt. The exact
+terminal activity can then be omitted from both message copies. Keeping
+the role wording makes no claim that the two people are the same.
+
+With current ranked person verification and repeated-role preservation,
+an unfamiliar lowercase predicate of two full names can trigger a separate
+lookup when the question names its holder or source and predicate. One
+batch checks up to 64 ranked IDs against live competing observations. An
+exact dispute vetoes that fact and brings the holder's ranked actions into
+the ordinary subject check. An unavailable lookup withholds the possible
+links without using the unverified spelling to reject other activities.
+A read-only host can make this check without running a writer. An unfamiliar
+word never creates a new traversal route.
 
 The observation stays outside general and period relationship projections
 and cannot authorize automatic closings. Current role verification, related
