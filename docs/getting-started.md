@@ -1250,8 +1250,6 @@ the new fact. Both people, their relationship and the earlier activity
 must still be unambiguous and current. You can leave
 `MemoryWriterFullNameMentions` on. If the scan picks up Nina, her
 reference must also be confirmed. This route cannot use a role alone.
-“Mila Ray (the cousin of Nina Hart) plays chess.” gives the same
-identification. Keep the whole subject and activity in the quoted turn.
 
 To keep a distinction such as “Another Lena Park repairs bicycles” for later
 review, enable `IdentityResolutionOptions.RetainDistinctPersonMentions`.

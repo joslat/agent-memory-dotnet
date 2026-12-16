@@ -71,9 +71,7 @@ the same personal role. Both ends of the role and a different action
 by the holder must be supported by the original user statement. An
 additional full-name reference to the other person must survive
 revalidation and identify the same source as the stored role. This
-handles a limited set of English subjects with full names. The role may
-appear inside a description such as “Mila Ray, who is Nina Hart’s cousin,”
-when the main action is Mila’s. The activity
+handles a limited set of English subjects with full names. The activity
 measurements below cover a different way of identifying the actor.
 
 **Repeat mentions qualified by a prior action — MEASURED on scripted writes, opt-in.**

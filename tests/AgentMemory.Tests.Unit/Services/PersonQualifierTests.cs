@@ -9,43 +9,6 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
-    [InlineData("Lila North, the cousin of Asha Bell,")]
-    [InlineData("Lila North (Asha Bell's cousin)")]
-    [InlineData("Lila North (the cousin of Asha Bell)")]
-    [InlineData("Lila North, who is Asha Bell’s cousin,")]
-    [InlineData("Lila North, who is the cousin of Asha Bell,")]
-    [InlineData("Lila North — Asha Bell's cousin —")]
-    [InlineData("Lila North—the cousin of Asha Bell—")]
-    [InlineData("The cousin of Asha Bell, Lila North,")]
-    public void The_identifying_description_names_the_subject_and_retains_its_end(string actor)
-    {
-        var parsed = PersonQualifier.Parse($"{actor} now tends orchids.", Detail, 256);
-        parsed!.ByRole.Should().Be(new PersonQualifier.RoleReference("Asha Bell", "cousin", "tends", "orchids", actor.Length));
-    }
-
-    [Theory]
-    [InlineData("Lila North, who was Asha Bell's cousin,")]
-    [InlineData("Lila North, who is not Asha Bell's cousin,")]
-    [InlineData("Lila North, who might be Asha Bell's cousin,")]
-    [InlineData("Another Lila North, the cousin of Asha Bell,")]
-    [InlineData("Lila North (another cousin of Asha Bell)")]
-    [InlineData("Lila North (Asha Bell's cousin) or Mila West")]
-    [InlineData("Lila North (Asha Bell's cousin), but Jess Reed")]
-    [InlineData("Asha Bell (Lila North's cousin)")]
-    [InlineData("Asha Bell, the cousin of Lila North,")]
-    [InlineData("Lila North (Asha Bell’s cousin’s friend)")]
-    [InlineData("Lila North (Asha Bell’s agency)")]
-    [InlineData("Lila North (Lila North’s cousin)")]
-    [InlineData("Lila North, the cousin of Asha Bell")]
-    [InlineData("Lila North — Asha Bell’s cousin)")]
-    [InlineData("Lila North, the cousin of Asha Bell, never")]
-    [InlineData("Lila North, the cousin of Asha Bell, who")]
-    [InlineData("If Lila North, the cousin of Asha Bell,")]
-    [InlineData("Lila North is the cousin of Asha Bell, who")]
-    public void An_unproven_description_cannot_identify_the_actor(string actor) =>
-        PersonQualifier.Parse($"{actor} tends orchids.", Detail, 256).Should().BeNull();
-
-    [Theory]
     [InlineData("Lila North met Asha Bell. She tends orchids.", true)]
     [InlineData("Asha Bell met Lila North. She tends orchids.", true)]
     [InlineData("Lila North met Asha Bell. Lila North tends orchids.", false)]

@@ -86,10 +86,6 @@ public sealed class WithdrawnStatementTests
     [InlineData("Arlo Dean who repairs clocks collects maps.", "Arlo Dean who repairs clocks […]")]
     [InlineData("Arlo Dean, the one who repairs clocks, also collects maps.", "Arlo Dean, the one who repairs clocks, […]")]
     [InlineData("The one who repairs clocks, Arlo Dean, collects maps.", "The one who repairs clocks, Arlo Dean, […]")]
-    [InlineData("Arlo Dean, the cousin of Bea Wells, collects maps.", "Arlo Dean, the cousin of Bea Wells, […]")]
-    [InlineData("Arlo Dean (Bea Wells's cousin) now collects maps.", "Arlo Dean (Bea Wells's cousin) […]")]
-    [InlineData("Arlo Dean, who is Bea Wells’s cousin, also collects maps.", "Arlo Dean, who is Bea Wells’s cousin, […]")]
-    [InlineData("Arlo Dean—the cousin of Bea Wells— collects maps.", "Arlo Dean—the cousin of Bea Wells— […]")]
     public void Preserve_the_qualifying_words_verbatim_when_withdrawing_the_main_action(string text, string expected)
     {
         MemoryContextAssembler.StatementExcerpt(text, Claim).Should().Be(expected);

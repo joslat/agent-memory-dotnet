@@ -91,22 +91,18 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         var relation = inverse ? other[prefix.Length..] :
             other.EndsWith(suffix, StringComparison.Ordinal) ? other[..^suffix.Length] : null;
         if (relation is null) return false;
-        introduction = Relationship(relation, name, inverse);
-        return introduction is not null;
-    }
 
-    private static (string Source, string Role)? Relationship(string relation, string name, bool lowerArticle)
-    {
         string source, role;
         if (relation.Replace('’', '\'').Split("'s ", StringSplitOptions.None) is [var owner, var possessive])
             (source, role) = (owner, possessive);
-        else if (relation.StartsWith(lowerArticle ? "the " : "The ", StringComparison.Ordinal) &&
+        else if (relation.StartsWith(inverse ? "the " : "The ", StringComparison.Ordinal) &&
                  relation[4..].Split(" of ", StringSplitOptions.None) is [var label, var person])
             (source, role) = (person, label);
-        else return null;
+        else return false;
         if (!FullName(source) || source == name || IdentityRelationCue.Relation(role) is null)
-            return null;
-        return (source, role);
+            return false;
+        introduction = (source, role);
+        return true;
     }
 
     // Both facts share a single mention. Use the same actor grammar as
@@ -242,35 +238,11 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         var phrase = body[..^action.Length];
         if (phrase.EndsWith(" also", StringComparison.Ordinal)) phrase = phrase[..^5];
         else if (phrase.EndsWith(" now", StringComparison.Ordinal)) phrase = phrase[..^4];
-        var subject = SharedActor(phrase + action, name, predicate, value) ?? IdentifyingClause(phrase, name);
-        if (subject is not { } actor ||
+        if (SharedActor(phrase + action, name, predicate, value) is not { } actor ||
             !IdentityRelationCue.IsPersonalRole(actor.Role) ||
             phrase.EndsWith(" who", StringComparison.Ordinal)) return null;
         int end = phrase.EndsWith(" and", StringComparison.Ordinal) ? phrase.Length - 4 : phrase.Length;
         return new(actor.Source, actor.Role, predicate, value, end);
-    }
-
-    // The full name and its description form a single subject. Match the
-    // paired delimiters before interpreting the relationship, so another
-    // clause, an uncertain introduction or an actor switch cannot be skipped.
-    private static (string Source, string Role)? IdentifyingClause(string phrase, string name)
-    {
-        var description = Between(name + ", ", ",") ?? Between(name + " (", ")") ??
-            Between(name + " — ", " —") ?? Between(name + "—", "—");
-        bool leading = description is null;
-        if (leading) description = Between("", ", " + name + ",");
-        if (description is null) return null;
-        if (!leading && description.StartsWith("who is ", StringComparison.Ordinal))
-            description = description[7..];
-        if (Relationship(description, name, !leading) is not { } link ||
-            link.Source.Contains(name, StringComparison.OrdinalIgnoreCase) ||
-            name.Contains(link.Source, StringComparison.OrdinalIgnoreCase) ||
-            PersonMentions.Key(name) == PersonMentions.Key(link.Source)) return null;
-        return link;
-
-        string? Between(string before, string after) =>
-            phrase.Length > before.Length + after.Length && phrase.StartsWith(before, StringComparison.Ordinal) &&
-            phrase.EndsWith(after, StringComparison.Ordinal) ? phrase[before.Length..^after.Length] : null;
     }
 
     // Both identity and message excerpts require the qualifier to describe
