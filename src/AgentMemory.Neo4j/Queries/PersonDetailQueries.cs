@@ -7,6 +7,43 @@ namespace AgentMemory.Neo4j.Queries;
 /// </summary>
 internal static class PersonDetailQueries
 {
+    // A hit on the relationship itself can bypass the walk to the holder.
+    // Check both endpoint decisions against the CURRENT sources of the hit.
+    // An unrelated incoming proposal about the same name does not invalidate
+    // an existing binding. An open proposal on either binding's own decision does.
+    public const string SettledRoles = $$"""
+        UNWIND $factIds AS id
+        MATCH (f:Fact {id:id, owner_id:$ownerId})
+        WHERE f.invalidated_at IS NULL AND f.created_at <= datetime($now)
+          AND coalesce(f.valid_from, f.occurred_on, f.valid_from_inferred, f.created_at) <= datetime($now)
+          AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
+          AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() } <= 64
+          AND size(f.source_message_ids) <= 64 AND COUNT { (f)-[:EXTRACTED_FROM]->() } <= 64
+        MATCH (f)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)
+        WHERE {{IdentityDecisionQueries.CurrentBinding}}
+        WITH f, collect(b) AS bindings WHERE size(bindings) = 2
+        UNWIND bindings AS binding
+        MATCH (binding)-[:DECIDED_BY]->(d:IdentityDecision),
+              (binding)-[:RESOLVES_TO]->(p:Entity {owner_id:$ownerId})
+        WHERE all(n IN [binding,d] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
+          AND binding.identity_decision_id = d.id AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+          AND size(binding.identity_source_ids) <= 64
+          AND all(source IN binding.identity_source_ids WHERE EXISTS {
+              MATCH (f)-[:EXTRACTED_FROM]->(m:Message)<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
+              WHERE m.id = source AND m.role = 'user' AND m.invalidated_at IS NULL
+                AND m.timestamp <= datetime($now) AND m.conversation_id = c.id
+                AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1
+          })
+          AND COUNT { (binding)-[:DECIDED_BY]->() } = 1 AND COUNT { (binding)-[:RESOLVES_TO]->() } = 1
+          AND binding.identity_observed_surface = CASE binding.identity_fact_role
+              WHEN 'Subject' THEN f.subject WHEN 'Object' THEN f.object END
+          AND toUpper(p.type) = 'PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS NULL
+        WITH f, count(DISTINCT binding.identity_fact_role) AS slots, count(DISTINCT p.id) AS people,
+             count(DISTINCT d.id) AS decisions
+        WHERE slots = 2 AND people = 2 AND decisions = 2
+        RETURN f {.*, embedding:null} AS f
+        """;
+
     /// <summary>
     /// RECALL-NAMESAKE-LEAK: who each recalled fact (bound by identity, or linked by ABOUT) and message (MENTIONS) is about,
     /// live and in scope, with each entity's facts that say what it is and, for the caller's own entities only, up to four

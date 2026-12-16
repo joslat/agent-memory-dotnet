@@ -434,10 +434,26 @@ internal sealed partial class MemoryContextAssembler
     {
         bool canAdd = space > 0 && ranked.Count < options.MaxFacts;
         bool check = options.VerifyRankedPersonActions && options.MaxRelatedPersonFacts > 0;
-        bool includeActivities = options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current;
         if ((!canAdd && !check) || !scope.HasOwnerFilter || scope.IncludeShared || options.NamesakeFilter ||
             options.NamesakeLineJudge || lookAhead.Ids.Count != 0 || !due.IsEmpty) return ([], []);
         bool direct = check && options.ValidTime == ValidTimeMode.Current && options.MaxPersonDetailFacts > 0;
+        // Keep the original ranking in view for the activity check. Removing a
+        // disputed role first could hide the reason to check a matching activity.
+        var proof = direct && ranked.Count > 0 && _longTerm is LongTermMemoryService { RelatedPeople: { } repository }
+            ? new RankedRoleCheck(repository) : null;
+        var result = await ReadActivityAsync(question, ranked, lookAhead, due, options, scope, space, budgetClock,
+            canAdd, check, direct, proof, cancellationToken).ConfigureAwait(false);
+        if (proof is null) return result;
+        return await CheckRankedRolesAsync(proof, question, ranked, result, scope.OwnerId!,
+            Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadActivityAsync(
+        string question, IReadOnlyList<Fact> ranked, LookAheadResult lookAhead, ProspectiveDueResult due,
+        RecallOptions options, MemoryScope scope, int space, Stopwatch? budgetClock, bool canAdd, bool check, bool direct,
+        RankedRoleCheck? proof, CancellationToken cancellationToken = default)
+    {
+        bool includeActivities = options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current;
         var parsed = PersonAction(question, includeActivities, direct);
         var directHits = direct && parsed is { } request ? RankedDirectActions(request, ranked) : [];
         bool verifyOnly = false;
@@ -496,6 +512,7 @@ internal sealed partial class MemoryContextAssembler
             Remaining(options.LatencyBudget, budgetClock), optionalRead: priorityOnly).ConfigureAwait(false);
 
         if (verifyOnly && route is not null) return ([], directHits);
+        if (proof is not null && route?.ActionScope is not null) proof.RoleId = route.FactId;
         if (priority && route is null && names is not null && details.Count < options.MaxPersonDetailFacts &&
             (directHits.Length == 0 || directHits is [var match] &&
                 string.Equals(match.Subject, ask.Subject, StringComparison.OrdinalIgnoreCase)))
@@ -518,8 +535,8 @@ internal sealed partial class MemoryContextAssembler
             {
                 var now = _clock.GetUtcNow();
                 var current = details.Where(f => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject))).ToArray();
-                if (SinglePersonAction(hit.Subject, ask.Verb, current, scope.OwnerId!, now) is { } proof &&
-                    SameRankedEvidence(hit, proof, scope.OwnerId!, now)) return ([], []);
+                if (SinglePersonAction(hit.Subject, ask.Verb, current, scope.OwnerId!, now) is { } supported &&
+                    SameRankedEvidence(hit, supported, scope.OwnerId!, now)) return ([], []);
             }
             return ([], directHits);
         }
@@ -548,6 +565,7 @@ internal sealed partial class MemoryContextAssembler
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (verified.Count == 0) return ([], []);
             var group = MissingActivities(role, verified, ranked, scope.OwnerId!, _clock.GetUtcNow(), space);
+            if (proof is not null && group.Count != 0) proof.Activities = verified;
             RelatedOutcome(group.Count == 0 ? "none_selected" : "added");
             return (group, []);
         }
@@ -556,6 +574,7 @@ internal sealed partial class MemoryContextAssembler
         // the space already occupied by the proposed action can be used.
         var verify = check ? RankedRoleActions(ask, ranked, subjects) : [];
         if (verify.Length > 1) return ([], verify);
+        if (proof?.RoleId is not null) proof.Activities = verify;
         if (roleGroup && (rolePriority || verify.Length == 1) &&
             route?.ActionScope is { } scopeCheck && subjects.Values.Distinct().Count() == 1 &&
             details.Count < options.MaxPersonDetailFacts)

@@ -54,7 +54,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // The writer can absorb a sentence opener or a capitalized negation
     // into a proposed name. Matching that same proposal in the graph cannot
     // turn the surrounding sentence into an assertion.
-    private static bool FullName(string name) => name.Split(' ') is { Length: >= 2 and <= 4 } words &&
+    internal static bool FullName(string name) => name.Split(' ') is { Length: >= 2 and <= 4 } words &&
         words.All(w => w.Length >= 2 && char.IsUpper(w[0]) && w.All(char.IsLetter) &&
             w.ToLowerInvariant() is not ("no" or "not" or "never" or "neither" or "nor" or "if" or "unless" or
                 "could" or "would" or "might" or "should" or "suppose" or "assuming" or "imagine" or "pretend" or

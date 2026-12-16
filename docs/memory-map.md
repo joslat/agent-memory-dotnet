@@ -165,6 +165,11 @@ and the graph cannot verify the pair. It recognizes a unique stored alias
 for the source and checks a pair that survives truncation. It can miss valid
 answers and cannot repair incorrect assignments or old conversation text.
 The activity must name the holder using the spelling in the role.
+For recognized relationships between two full names, a question about the
+role or holder also triggers a Neo4j check on the relationship itself.
+An unresolved endpoint or lost source can withhold the role and an answer
+that depends on it. This does not restore an earlier source replaced by
+a later write or decide whether competing people are the same person.
 If a second activity by the same person ranks alongside the answer, a
 successful check of the complete group keeps both activities in place.
 A named role with an adjacent activity inside a longer request can

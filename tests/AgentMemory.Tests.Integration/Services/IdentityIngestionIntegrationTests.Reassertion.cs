@@ -24,6 +24,8 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("coordinated", false)]
     [InlineData("parentheses", true)]
     [InlineData("parentheses", false)]
+    [InlineData("different-holder", true)]
+    [InlineData("different-holder", false)]
     [InlineData("disabled", false)]
     [InlineData("no-introduction", true)]
     [InlineData("edited", true)]
@@ -46,6 +48,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             "appositive" => "Pat Dale, Bea Wells's cousin, repairs clocks.",
             "coordinated" => "Pat Dale is the cousin of Bea Wells and repairs clocks.",
             "parentheses" => "Pat Dale (the cousin of Bea Wells) repairs clocks.",
+            "different-holder" => "Another Pat Dale (Bea Wells's cousin) repairs clocks.",
             _ => "Bea Wells's cousin Pat Dale repairs clocks."
         };
         await StoreTwoTurns(first, later);
@@ -141,6 +144,40 @@ public sealed partial class IdentityIngestionIntegrationTests
         if (!eligible)
         {
             stored.Status.Should().Be(IdentityDecisionKind.Pending);
+            if (mode == "different-holder")
+            {
+                var contested = (await store.FindByTripleAsync("Bea Wells", "cousin", "Pat Dale", Scope))!;
+                contested.SourceMessageIds.Should().Equal("turn-2");
+                await using var verifyScope = host.CreateAsyncScope();
+                async Task<string[]> Ranked(string question, bool verify, int related = 1, int limit = 1)
+                {
+                    var result = await verifyScope.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+                    {
+                        UserId = Scope.OwnerId, SessionId = "later", Question = question, Query = question, QueryEmbedding = [1, 0, 0, 0],
+                        Options = new RecallOptions { Scope = Scope, PersonDetails = true, PersonActionOnly = true,
+                            VerifyRankedPersonActions = verify, ValidTime = ValidTimeMode.Current, IncludeDiagnostics = true,
+                            MinSimilarityScore = 0.99, MaxRelatedPersonFacts = related, MaxRelevantMessages = 0, MaxRecentMessages = 0,
+                            MaxFacts = limit, MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
+                    });
+                    var section = result.Context.RelevantFacts;
+                    section.RankedItems.Select(r => r.ItemId).Should().Equal(section.Items.Select(f => f.FactId));
+                    section.RankedItems.Select(r => r.ContextRank).Should().Equal(Enumerable.Range(1, section.Items.Count));
+                    return section.Items.Select(f => f.FactId).ToArray();
+                }
+                const string question = "What does Bea Wells's cousin repair?";
+                (await Ranked(question, false)).Should().Equal(contested.FactId);
+                (await Ranked(question, true, 0)).Should().Equal(contested.FactId);
+                (await Ranked(question, true)).Should().BeEmpty();
+                (await Ranked("What does Pat Dale repair?", true)).Should().BeEmpty();
+                (await Ranked("What does Amy Cook play?", true)).Should().Equal(contested.FactId);
+                var other = await store.UpsertAsync(new()
+                {
+                    FactId = "other", OwnerId = Scope.OwnerId, Subject = "Amy Cook", Predicate = "plays", Object = "piano",
+                    Confidence = 1, CreatedAtUtc = DateTimeOffset.UtcNow, Embedding = [1, 0.1f, 0, 0]
+                });
+                (await Ranked(question, false, limit: 2)).Should().Equal(contested.FactId, other.FactId);
+                (await Ranked(question, true, limit: 2)).Should().Equal(other.FactId);
+            }
             if (mode == "disabled")
                 (await store.FindByTripleAsync("Bea Wells", "cousin", "Pat Dale", Scope))!.SourceMessageIds.Should().Equal("turn-2");
             return;
@@ -220,6 +257,10 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await Ask("do")).Should().BeEquivalentTo(["Pat Dale", "masks", "clocks"]);
         (await Ask("repair")).Should().Equal("Pat Dale", "clocks");
         (await Ask("carve")).Should().Equal("Pat Dale", "masks");
+        var roles = (IRelatedPersonRepository)store;
+        var supported = (await roles.ReadSettledRolesAsync([original!.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow)).Single();
+        RelatedPersonRoute.SameEvidence(original, supported).Should().BeTrue();
+        (await roles.ReadSettledRolesAsync([original.FactId], "another-owner", DateTimeOffset.UtcNow)).Should().BeEmpty();
         if (mode == "parentheses" && roleFirst)
         {
             var owners = services.GetRequiredService<IMemoryOwnerDataService>();
@@ -244,7 +285,35 @@ public sealed partial class IdentityIngestionIntegrationTests
         await stale.Should().ThrowAsync<MemoryIngestionException>();
         (await Ask("repair")).Should().BeEmpty();
         (await Ask("carve")).Should().Equal("Pat Dale", "masks");
+        if (mode == "coordinated")
+        {
+            async Task<string[]> Pair(bool verify)
+            {
+                const string question = "What does Bea Wells's cousin carve?";
+                var answer = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+                {
+                    UserId = Scope.OwnerId, SessionId = "pair", Question = question, Query = question, QueryEmbedding = [1, 1, 0, 0],
+                    Options = new RecallOptions { Scope = Scope, PersonDetails = true, PersonActionOnly = true,
+                        VerifyRankedPersonActions = verify, ValidTime = ValidTimeMode.Current, MinSimilarityScore = 0.1,
+                        MaxRelatedPersonFacts = 1, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxFacts = 2,
+                        MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
+                });
+                return answer.Context.RelevantFacts.Items.Select(f => f.Object).ToArray();
+            }
+            (await Pair(true)).Should().BeEquivalentTo(["Pat Dale", "masks"]);
+            if (roleFirst)
+                (await services.GetRequiredService<IMessageRepository>().InvalidateAsync("turn-1")).Should().BeTrue();
+            else
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (m:Message {id:'turn-1'})
+                    CREATE (:Conversation {id:'other', user_id:'another-owner'})-[:HAS_MESSAGE]->(m)
+                    """));
+            (await Pair(false)).Should().BeEquivalentTo(["Pat Dale", "masks"]);
+            (await Pair(true)).Should().BeEmpty();
+            (await roles.ReadSettledRolesAsync([original.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow)).Should().BeEmpty();
+        }
         (await store.InvalidateAsync(original!.FactId, Scope)).Should().BeTrue();
+        (await roles.ReadSettledRolesAsync([original.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow)).Should().BeEmpty();
         await stale.Should().ThrowAsync<MemoryIngestionException>();
         (await Ask("carve")).Should().BeEmpty();
     }

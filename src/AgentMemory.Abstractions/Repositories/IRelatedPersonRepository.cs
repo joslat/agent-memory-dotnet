@@ -31,6 +31,12 @@ internal sealed record RelatedPersonRoute(string FactId, string SourceId, string
 /// <summary>Optional live read. The store verifies the complete route before returning subject facts.</summary>
 internal interface IRelatedPersonRepository
 {
+    // Recheck the endpoints of hits already ranked, including a role in the last slot.
+    const int MaxRankedRoles = 64;
+
+    Task<IReadOnlyList<Fact>> ReadSettledRolesAsync(IReadOnlyList<string> factIds, string ownerId,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Fact>> ReadRelatedPersonAsync(RelatedPersonRoute route, string ownerId,
         DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
 }

@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Current person recall.** With `VerifyRankedPersonActions` enabled,
+  Neo4j also checks a ranked relationship between two full names when
+  the question identifies the role or its holder. An open endpoint or
+  a missing source can withhold the relationship even in a one-fact result.
+
 - **Person identity.** Enable `PreserveRepeatedRoles` alongside
   `ConfirmPeopleByPriorFact` to preserve an established relationship's
   original citation when a writer repeats it alongside a new activity.

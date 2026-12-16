@@ -377,9 +377,10 @@ public sealed record RecallOptions
     /// A complete present-tense request about a role can also retrieve a
     /// proven pair. Without a recognized action, a ranked relationship can
     /// trigger a bounded name check for ambiguous activities by its holder.
-    /// For current, owner-only
-    /// person recall with a positive related budget. Unverified activities are left
-    /// out of the fact section. Messages are unchanged. Off by default with no
+    /// With the Neo4j identity store, a ranked relationship between two full names
+    /// mentioned by role or holder also needs settled endpoints and a live source.
+    /// For current, owner-only person recall with a positive related budget.
+    /// Unverified hits are left out of the fact section. Messages are unchanged. Off by default with no
     /// additional matching, reads, calls or changed prompt bytes.
     /// </summary>
     public bool VerifyRankedPersonActions { get; init; }

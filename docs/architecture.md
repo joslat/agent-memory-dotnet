@@ -2631,7 +2631,7 @@ action by its holder rank independently, the reader sets the action aside
 and uses its space for the same bounded evidence check. The ranked role
 and the action must both match the independently read evidence. If the
 check fails or several actions compete, the reader omits those matching
-actions. It keeps the role and unrelated hits in order, preserves scores
+actions. It keeps supported roles and unrelated hits in order, preserves scores
 and never fills the freed space with a different claim. This check can
 withhold a valid action. The source can be named by a unique alias returned
 by the same owner-scoped person lookup. Without such evidence the check
@@ -2640,6 +2640,18 @@ and a recognized verb form. If budgeting trimmed other items, the check
 still applies to a surviving pair but cannot add facts. It cannot detect
 a mistaken confirmed assignment or edit
 messages. When disabled it performs no matching, reads or prompt changes.
+
+Ordinary search can also rank a relationship alone. When the request
+names the holder or identifies a recognized role between two full names,
+the Neo4j reader rechecks the ranked relationship in one bounded batch.
+Each end needs its own settled decision resolving to a distinct live
+person in the same owner scope. The current binding sources must still
+have live user messages belonging to that owner. An open proposal on a
+different observation of the same name does not negate this evidence.
+An expired budget, failed read or more than 64 candidate roles withholds
+the affected roles. The reader also withholds answers that relied on a
+rejected role. This can omit a valid relationship whose original sources
+are unavailable. It cannot reconstruct an overwritten citation.
 
 A second activity by the same person can also rank alongside the pair.
 For a specific role question the verifier can check the entire set of up

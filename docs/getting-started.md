@@ -999,6 +999,11 @@ add `VerifyRankedPersonActions = true` to those options. This asks the
 reader to verify the pair even when both facts already fit. It can leave
 out the activity if the evidence is incomplete. A known, unique alias for
 the person in the question can identify the source. It leaves messages alone.
+With the Neo4j identity store, this setting also checks a ranked relationship
+between two full names if you ask about the role or name its holder directly.
+Even a single search hit can disappear when one end is unresolved or the
+supporting message has been withdrawn. Keep the original messages with
+their owner if you need this evidence after a data transfer.
 A request such as “I forgot what Jo Patel's mentor teaches” can trigger
 verification when the role and answer already appear in search. It cannot
 use that wording to retrieve a missing activity.

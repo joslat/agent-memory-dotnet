@@ -20,6 +20,23 @@ public sealed class PersonDetailBoundaryTests
     }
 
     [Fact]
+    public async Task Ranked_relations_need_an_owner_an_enabled_store_and_a_bounded_set_before_reading()
+    {
+        var (off, offTx) = Create(false);
+        var now = DateTimeOffset.UtcNow;
+        (await off.ReadSettledRolesAsync(["a"], "owner", now)).Should().BeEmpty();
+        offTx.ReceivedCalls().Should().BeEmpty();
+        var (on, onTx) = Create();
+        (await on.ReadSettledRolesAsync([], "owner", now)).Should().BeEmpty();
+        (await on.ReadSettledRolesAsync(["a"], " ", now)).Should().BeEmpty();
+        (await on.ReadSettledRolesAsync(Enumerable.Range(0, 65).Select(i => "a" + i).ToArray(), "owner", now))
+            .Should().BeEmpty();
+        await on.Invoking(r => r.ReadSettledRolesAsync(["a"], "owner", now, new CancellationToken(true)))
+            .Should().ThrowAsync<OperationCanceledException>();
+        onTx.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Out_of_range_inputs_fail_before_a_query()
     {
         var (repository, tx) = Create();

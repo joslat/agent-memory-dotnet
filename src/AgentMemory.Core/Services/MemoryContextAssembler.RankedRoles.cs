@@ -1,0 +1,77 @@
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Memory;
+using AgentMemory.Core.Resolution;
+
+namespace AgentMemory.Core.Services;
+
+internal sealed partial class MemoryContextAssembler
+{
+    // At most one graph route can supply the requested answer. Track that
+    // route and the hits it verified, including those already in the prompt.
+    private sealed class RankedRoleCheck(IRelatedPersonRepository repository)
+    {
+        internal IRelatedPersonRepository Repository { get; } = repository;
+        internal string? RoleId { get; set; }
+        internal IReadOnlyList<Fact> Activities { get; set; } = [];
+    }
+
+    private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> CheckRankedRolesAsync(
+        RankedRoleCheck proof, string question, IReadOnlyList<Fact> ranked,
+        (IReadOnlyList<Fact> Added, Fact[] Removed) result, string owner, TimeSpan? remaining,
+        CancellationToken cancellationToken = default)
+    {
+        string? words = null;
+        bool AskedAbout(Fact f)
+        {
+            if (f.FactId == proof.RoleId) return true;
+            words ??= " " + string.Join(' ', PersonMentions.Tokens(question).Take(512).Select(t => t.Word)) + " ";
+            return words.Contains(" " + PersonMentions.Key(f.Object) + " ", StringComparison.Ordinal) ||
+                words.Contains(" " + PersonMentions.Key(f.Subject) + " ", StringComparison.Ordinal) &&
+                words.Contains(" " + PersonMentions.Key(f.Predicate) + " ", StringComparison.Ordinal);
+        }
+        var roles = ranked.Where(f => IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
+            PersonQualifier.FullName(f.Subject) && PersonQualifier.FullName(f.Object) && AskedAbout(f)).ToArray();
+        if (roles.Length == 0) return result;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (roles.Length > IRelatedPersonRepository.MaxRankedRoles || remaining <= TimeSpan.Zero)
+            return Withhold(roles);
+
+        using var expiry = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (expiry is not null) expiry.CancelAfter(remaining!.Value);
+        var token = expiry?.Token ?? cancellationToken;
+        try
+        {
+            var read = Observed(proof.Repository.ReadSettledRolesAsync(roles.Select(f => f.FactId).ToArray(),
+                owner, _clock.GetUtcNow(), token));
+            var settled = (await read.WaitAsync(token).ConfigureAwait(false)).ToDictionary(f => f.FactId, StringComparer.Ordinal);
+            token.ThrowIfCancellationRequested();
+            var now = _clock.GetUtcNow();
+            return Withhold(roles.Where(f => !settled.TryGetValue(f.FactId, out var live) ||
+                !SameRankedEvidence(f, live, owner, now)).ToArray());
+        }
+        catch (OperationCanceledException) when (expiry?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        {
+            RelatedOutcome("read_timeout");
+            return Withhold(roles);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RelatedOutcome("read_error");
+            return Withhold(roles);
+        }
+
+        (IReadOnlyList<Fact> Added, Fact[] Removed) Withhold(Fact[] disputed)
+        {
+            if (disputed.Length == 0) return result;
+            if (!disputed.Any(f => f.FactId == proof.RoleId))
+                return (result.Added, [.. result.Removed, .. disputed]);
+            // Withdraw the answer only for this exact route. A separate
+            // direct answer cannot be attributed by a shared name alone.
+            var dependent = ranked.Where(hit => proof.Activities.Any(a => a.FactId == hit.FactId));
+            return ([], [.. result.Removed, .. disputed, .. dependent]);
+        }
+    }
+}
