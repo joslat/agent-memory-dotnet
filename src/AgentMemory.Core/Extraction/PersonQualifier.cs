@@ -1,5 +1,7 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using AgentMemory.Abstractions.Domain;
+using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Security;
 
@@ -113,6 +115,71 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             d.Diagnostics.Any(reason => reason != "embedding_unavailable") || IdentityPolicy.IntroducesNamesake(person, d.Context) ||
             detail.SourceQuoteStart != 0 || detail.SourceQuoteEnd != current.Text.Length) return null;
         return Parse(current.Text, detail, maxBytes);
+    }
+
+    // A reference can bind every matching subject in this message. Check
+    // for a competing actor even when the writer quoted only the action.
+    internal static bool ConflictingAction(string text, string name, IReadOnlyList<ExtractedFact> facts)
+    {
+        if (!FullName(name)) return false;
+        var key = MemoryTripleCanonicalizer.CanonicalValue(name);
+        foreach (var fact in facts)
+        {
+            if (MemoryTripleCanonicalizer.CanonicalValue(fact.Subject) != key || !Action(fact.Predicate, fact.Object))
+                continue;
+            // Do not infer the actor from a paraphrase. Require a whole,
+            // unique literal occurrence to locate a proposed action.
+            var action = $"{fact.Predicate} {fact.Object}";
+            int verbAt = -1;
+            for (int i = text.IndexOf(action, StringComparison.Ordinal); i >= 0;
+                 i = text.IndexOf(action, i + 1, StringComparison.Ordinal))
+            {
+                int end = i + action.Length;
+                if (i > 0 && Part(text[i - 1]) || end < text.Length && Part(text[end])) continue;
+                if (verbAt >= 0) return true;
+                verbAt = i;
+            }
+            if (verbAt < 0) continue;
+            if (fact.SourceQuoteStart is not null || fact.SourceQuoteEnd is not null)
+            {
+                if (fact.SourceQuoteStart is not int from || fact.SourceQuoteEnd is not int to ||
+                    from < 0 || from > verbAt || to < verbAt + action.Length || to > text.Length) return true;
+            }
+            int start = text.AsSpan(0, verbAt).LastIndexOfAny(".!?;") + 1;
+            var actor = text.AsSpan(start, verbAt - start).Trim();
+            int named = actor.LastIndexOf(name, StringComparison.Ordinal);
+            if (named >= 0)
+            {
+                var after = actor[(named + name.Length)..];
+                if (after.StartsWith("'s ", StringComparison.Ordinal) || after.StartsWith("’s ", StringComparison.Ordinal))
+                    return true;
+            }
+            if (actor.EndsWith(" also", StringComparison.Ordinal)) actor = actor[..^5];
+            else if (actor.EndsWith(" now", StringComparison.Ordinal)) actor = actor[..^4];
+            if (actor.EndsWith(" who", StringComparison.Ordinal)) actor = actor[..^4].TrimEnd(',');
+            var subject = actor[(actor.LastIndexOf(' ') + 1)..];
+            bool pronoun = subject.Equals("he", StringComparison.OrdinalIgnoreCase) ||
+                subject.Equals("she", StringComparison.OrdinalIgnoreCase) ||
+                subject.Equals("they", StringComparison.OrdinalIgnoreCase);
+            // A second name makes an independent pronoun unsafe. This
+            // check never confirms the antecedent of a lone pronoun.
+            var search = pronoun ? text.AsSpan() : actor;
+            foreach (var run in ActorNames.Pattern.EnumerateMatches(search))
+            {
+                if (!pronoun && run.Index + run.Length != actor.Length) continue;
+                var other = search.Slice(run.Index, run.Length).ToString();
+                if (FullName(other) && other != name) return true;
+            }
+        }
+        return false;
+
+        static bool Part(char c) => char.IsLetterOrDigit(c) || c is '-' or '_';
+    }
+
+    private static class ActorNames
+    {
+        internal static readonly Regex Pattern = new(@"\b\p{Lu}\p{L}+(?: \p{Lu}\p{L}+){1,3}\b",
+            RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
     }
 
     internal static PersonQualifier? Parse(string text, ExtractedFact detail, int maxBytes)

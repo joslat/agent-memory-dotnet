@@ -61,7 +61,8 @@ internal sealed partial class IdentityIngestion
     internal IdentityAdjudicationBudget CreateAdjudicationBudget() => new(_configuration.MaxAdjudicationsPerIngestion);
 
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
-        MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null)
+        MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
+        IReadOnlyList<ExtractedFact>? facts = null)
     {
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -138,7 +139,9 @@ internal sealed partial class IdentityIngestion
             plan.Result.Decision == IdentityDecisionKind.Pending &&
             string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
             plan.Context.Sources.Any(s => roots.Contains(s.SourceId, StringComparer.Ordinal) &&
-                PersonMentions.UncertainReference(s.Text, mention.Name)))
+                (PersonMentions.UncertainReference(s.Text, mention.Name) ||
+                 facts is { Count: > 0 } && window.Targets is [{ Role: "user" }] &&
+                 PersonQualifier.ConflictingAction(s.Text, mention.Name, facts))))
         {
             // Neither the gated reader nor fallback adjudication should
             // confirm on the same uncertain occurrence.

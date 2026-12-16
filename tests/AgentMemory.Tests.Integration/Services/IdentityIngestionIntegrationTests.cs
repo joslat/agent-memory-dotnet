@@ -4007,6 +4007,43 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         else decisions.Should().ContainSingle(d => d.ConfirmedEntityId == person);
     }
 
+    [Theory]
+    [InlineData(true, true, "Tomás Luna paints signs. Ariel Lane repairs bicycles.", false)]
+    [InlineData(true, false, "Tomás Luna paints signs. Ariel Lane repairs bicycles.", false)]
+    [InlineData(true, true, "Tomás Luna paints signs while Ariel Lane repairs bicycles.", false)]
+    [InlineData(true, false, "Tomás Luna met Ariel Lane. He repairs bicycles.", false)]
+    [InlineData(true, false, "Tomás Luna repairs bicycles. Ariel Lane repairs bicycles.", false)]
+    [InlineData(true, true, "Tomás Luna repairs bicycles. Ariel Lane paints signs.", true)]
+    [InlineData(true, false, "Tomás Luna, who paints signs, repairs bicycles.", true)]
+    [InlineData(false, false, "Tomás Luna paints signs. Ariel Lane repairs bicycles.", true)]
+    [InlineData(false, true, "Tomás Luna paints signs. Ariel Lane repairs bicycles.", true)]
+    public async Task Uncertain_person_action_does_not_transfer_another_named_actors_activity(
+        bool guard, bool implied, string text, bool attached)
+    {
+        const string name = "Tomás Luna";
+        await using var host = Host(conversationalPolicies: true,
+            configure: services => services.Configure<IdentityResolutionOptions>(o => o.DeferUncertainPersonReferences = guard));
+        await using var scope = host.CreateAsyncScope();
+        var (services, person) = await TomasMetBefore(scope, text, name);
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = name, Type = "PERSON", Confidence = 1,
+                Reference = new() { EntityId = person, Quote = name, Implied = implied } }],
+            Facts = [new() { Subject = name, Predicate = "repairs", Object = "bicycles", Confidence = 1,
+                SourceQuoteStart = 0, SourceQuoteEnd = text.Length }]
+        }, messageId: "turn-2", content: text);
+
+        const string fact = "(:Fact {object:'bicycles'})";
+        (await Count(fact)).Should().Be(1);
+        (await Count(fact + $"-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {{id:'{person}'}})"))
+            .Should().Be(attached ? 1 : 0);
+        var decisions = await StoredDecisions();
+        if (attached) decisions.Should().ContainSingle(d => d.ConfirmedEntityId == person);
+        else if (implied) decisions.Should().ContainSingle();
+        else decisions.Should().ContainSingle(d => d.Status == IdentityDecisionKind.Pending &&
+            d.Diagnostics.Contains("writer_reference_uncertain_source"));
+    }
+
     private async Task<(IServiceProvider Services, string Tomas)> TomasMetBefore(IServiceScope scope, string later, string name = "Tomás")
     {
         var services = scope.ServiceProvider;

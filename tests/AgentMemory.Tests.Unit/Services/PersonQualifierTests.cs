@@ -9,6 +9,59 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("Lila North met Asha Bell. She tends orchids.", true)]
+    [InlineData("Asha Bell met Lila North. She tends orchids.", true)]
+    [InlineData("Lila North met Asha Bell. Lila North tends orchids.", false)]
+    [InlineData("Lila North paints signs. She tends orchids.", false)]
+    [InlineData("My neighbor is Lila North. She tends orchids.", false)]
+    [InlineData("Lila North, my neighbor, liked London. She tends orchids.", false)]
+    [InlineData("Lila North met Al. Someone tends orchids.", false)]
+    [InlineData("Asha Bell tends orchids. Lila North tends orchids.", true)]
+    [InlineData("Lila North paints signs. Nora Lila North tends orchids.", true)]
+    [InlineData("Asha Bell tends orchids weekly. Lila North attends classes.", true)]
+    [InlineData("Lila North tends orchids. Lila North tends orchidstalks.", false)]
+    public void Competing_full_names_and_pronouns_have_different_evidence_from_a_lone_mention(string text, bool conflict) =>
+        PersonQualifier.ConflictingAction(text, Detail.Subject, [Detail]).Should().Be(conflict);
+
+    [Fact]
+    public void One_three_part_name_does_not_create_two_possible_people()
+    {
+        var detail = Detail with { Subject = "Lila May North" };
+        PersonQualifier.ConflictingAction("Lila May North paints. She tends orchids.", detail.Subject, [detail]).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Lila North sings. Mara Dean tends orchids.", true)]
+    [InlineData("Lila North sings. Mara Dean also tends orchids.", true)]
+    [InlineData("Lila North sings with Mara Dean, who tends orchids.", true)]
+    [InlineData("Lila North’s manager tends orchids.", true)]
+    [InlineData("Lila North tends orchids. Mara Dean tends orchids.", true)]
+    [InlineData("Mara Dean sings. Lila North tends orchids.", false)]
+    [InlineData("Mara Dean sings and Lila North also tends orchids.", false)]
+    [InlineData("Lila North tends orchids. Mara Dean waters mint.", false)]
+    [InlineData("Lila North, who weaves scarves, also tends orchids.", false)]
+    public void A_full_name_reference_cannot_transfer_another_named_persons_action(string text, bool conflict) =>
+        PersonQualifier.ConflictingAction(text, Detail.Subject, [Detail]).Should().Be(conflict);
+
+    [Fact]
+    public void A_short_writer_quote_cannot_conceal_an_explicit_change_of_actor()
+    {
+        const string text = "Lila North weaves scarves. Mara Dean tends orchids.";
+        var detail = Detail with { SourceQuoteStart = text.IndexOf("tends", StringComparison.Ordinal), SourceQuoteEnd = text.Length };
+        var first = Detail with { Predicate = "weaves", Object = "scarves" };
+        PersonQualifier.ConflictingAction(text, Detail.Subject, [first, detail]).Should().BeTrue();
+        PersonQualifier.ConflictingAction(text, Detail.Subject, [first, detail with { Subject = "Mara Dean" }]).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_name_only_quote_cannot_support_an_action_outside_the_quote()
+    {
+        const string text = "Lila North weaves scarves. Mara Dean tends orchids.";
+        var detail = Detail with { SourceQuoteStart = 0, SourceQuoteEnd = Detail.Subject.Length };
+        PersonQualifier.ConflictingAction(text, Detail.Subject, [detail]).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("Lila North weaves scarves.", true)]
     [InlineData("Lila North weaves scarves", true)]
     [InlineData("Maya Hall's coach is Lila North. Lila North weaves scarves.", true)]

@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Person identity.** The new `DeferUncertainPersonReferences` option can
   keep a writer’s full-name reference from assigning a fact to a known
-  person when the current message questions, denies or quotes the claim.
+  person when the current message questions, denies or quotes the claim
+  or attributes a simple activity to another named person.
   The option defaults off and does not remove the fact.
 
 - **Connected recall.** With `PersonActionOnly` enabled, a question can end

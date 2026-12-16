@@ -2824,6 +2824,19 @@ settled identities are outside this check. A custom sole-name join can
 settle the identity earlier. The option defaults off. It adds no queries,
 writer instructions, model calls or storage fields.
 
+For one user message the same option checks simple subject actions before
+confirming the reference. Binding later uses the same decision for every
+matching subject, so a conflict on one action can defer the whole proposal.
+For example, “Lila North sings. Mara Dean tends orchids.” cannot support
+the proposed fact that Lila tends orchids. The check looks at the full
+source even if the writer quoted only the action. It covers a different
+full name directly before a verb, a possessive, a repeated action, or a
+third-person pronoun with a competing name. If the writer supplied offsets,
+they must cover the literal action. It applies to simple lower-case verbs
+ending in s and short plain objects. Names use two to four capitalized
+words. A paraphrase, a lone pronoun or a more complex phrase may still
+be misassigned. The check does not establish who a pronoun refers to.
+
 **Identifying a person by a prior action.** With
 `IdentityResolutionOptions.ConfirmPeopleByPriorFact` enabled, a writer can
 propose a full name without an entity reference and still have the new fact
