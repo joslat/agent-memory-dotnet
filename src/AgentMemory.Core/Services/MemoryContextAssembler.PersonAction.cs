@@ -72,13 +72,33 @@ internal sealed partial class MemoryContextAssembler
         CurrentOwnedDetail(hit, owner, now) && CurrentOwnedDetail(role, owner, now) &&
         RelatedPersonRoute.SameEvidence(hit, role);
 
+    // Reuse one verified copy of the role. Check every other ranked item,
+    // including duplicates, against both endpoints before appending anything.
+    internal static int? RequiredActionSlots(IReadOnlyList<Fact> ranked, Fact role, IReadOnlyList<string> endpointKeys,
+        string owner, DateTimeOffset now)
+    {
+        bool seen = false;
+        foreach (var hit in ranked)
+        {
+            if (hit.FactId == role.FactId)
+            {
+                if (seen || !SameRankedRole(hit, role, owner, now)) return null;
+                seen = true;
+            }
+            else if (!CurrentOwnedDetail(hit, owner, now) ||
+                     endpointKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(hit.Subject)) ||
+                     endpointKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(hit.Object))) return null;
+        }
+        return seen ? 1 : 2;
+    }
+
     // Ordinary search, namesake handling, reranking and budgeting go first.
     // Reuse the bounded person lookup without treating a search hit as proof.
     private async Task<IReadOnlyList<Fact>> ReadPersonActionAsync(string question, IReadOnlyList<Fact> original,
         LookAheadResult lookAhead, ProspectiveDueResult due, RecallOptions options, MemoryScope scope,
         int space, Stopwatch? budgetClock, CancellationToken cancellationToken = default)
     {
-        if (space <= 0 || !scope.HasOwnerFilter || scope.IncludeShared || options.NamesakeFilter ||
+        if (space <= 0 || original.Count >= options.MaxFacts || !scope.HasOwnerFilter || scope.IncludeShared || options.NamesakeFilter ||
             options.NamesakeLineJudge || lookAhead.Ids.Count != 0 || !due.IsEmpty ||
             PersonAction(question) is not { } ask) return [];
         var canonical = $"what does {ask.Subject} {ask.Verb}";
@@ -100,9 +120,10 @@ internal sealed partial class MemoryContextAssembler
         }
 
         var role = details.Single(f => f.FactId == route.FactId);
-        bool alreadyShown = original is [var hit] && options.MaxFacts >= 2 && SameRankedRole(hit, role, owner, now);
-        if (!alreadyShown && original.Any(f => IsSource(f) || f.FactId == role.FactId ||
-            string.Equals(f.Subject, role.Object, StringComparison.OrdinalIgnoreCase))) return [];
+        if (route.VetoSubjectKeys is not { Count: > 0 } keys ||
+            RequiredActionSlots(original, role, keys, owner, now) is not { } slots ||
+            slots > options.MaxFacts - original.Count) return [];
+        bool alreadyShown = slots == 1;
         int remaining = alreadyShown ? space : space - ContextBudgetEstimator.EstimateItemChars(role);
         var answer = await ReadRelatedAsync(route with { SingleAction = true }, details, lookAhead, due, scope,
             canonical, 1, remaining, true,

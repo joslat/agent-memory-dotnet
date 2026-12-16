@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the original subject binding before accepting the link.
 
 - **Connected recall.** With `PersonActionOnly` enabled, a verified
-  relationship found by search can now lead to its missing action when
-  it is the only retained fact and there is room for both. The reader
-  preserves the ranked fact and checks the relationship independently.
+  relationship found by search can now lead to its missing action even
+  alongside unrelated results. The reader preserves the ranked facts
+  and checks the relationship independently. Direct and related action
+  additions must fit within `MaxFacts` as well as the character budget.
   Both action-only paths that follow a relationship skip additions if
   the final binding read finds different supporting evidence or a
   recognized withdrawal filed separately for either person under the

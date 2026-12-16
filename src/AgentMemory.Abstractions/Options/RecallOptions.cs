@@ -360,6 +360,8 @@ public sealed record RecallOptions
     /// Restrict optional live person details to a single present action. Require
     /// an owned, unique subject and an answer that fits, including the verified
     /// role for a related person. Does not filter ordinary search or messages.
+    /// Counts retained facts and additions together against <see cref="MaxFacts"/>.
+    /// A verified role already in the results needs only one more fact slot.
     /// A trailing current-time phrase can qualify the requested action.
     /// Off by default, with no extra reads, filtering or changed prompt bytes.
     /// </summary>

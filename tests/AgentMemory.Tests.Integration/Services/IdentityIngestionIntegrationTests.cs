@@ -2868,7 +2868,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var role = (await store.FindByTripleAsync("Cory Lake", "coach", "Cora Hale", Scope))!;
         var answer = (await store.FindByTripleAsync("Cora Hale", "sews", "coats", Scope))!;
         var room = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(new[] { role, answer });
-        async Task<string[]> Ask(int? budget, bool strict = true)
+        async Task<string[]> Ask(int? budget, bool strict = true, int maxFacts = 4)
         {
             await using var view = Host(conversationalPolicies: true, contextBudget: new() { MaxCharacters = budget });
             await using var read = view.CreateAsyncScope();
@@ -2878,13 +2878,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 Options = new RecallOptions
                 {
                     Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
-                    MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true, MaxRelatedPersonFacts = 1,
+                    MaxTraces = 0, MaxFacts = maxFacts, EventDetails = false, PersonDetails = true, MaxRelatedPersonFacts = 1,
                     FocusRelatedPersonFacts = true, PrioritizeRelatedPair = true, PersonActionOnly = strict
                 }
             });
             return response.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
         }
         (await Ask(null, false)).Should().Contain(role.FactId);
+        (await Ask(null, maxFacts: 1)).Should().BeEmpty();
         string[] expected = supported ? [role.FactId, answer.FactId] : [];
         (await Ask(null)).Should().Equal(expected);
         (await Ask(room)).Should().Equal(expected);
@@ -2899,8 +2900,15 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("What does Cory Lake's coach paint?", false)]
     [InlineData("What does Cory Lake's coach not sew?", false)]
     [InlineData("What does Cory Lake's coach sew?", false, true)]
+    [InlineData("What does Cory Lake's coach sew?", true, false, "first")]
+    [InlineData("What does Cory Lake's coach sew?", true, false, "last")]
+    [InlineData("What does Cory Lake's coach sew?", false, false, "source")]
+    [InlineData("What does Cory Lake's coach sew?", false, false, "holder")]
+    [InlineData("What does Cory Lake's coach sew?", false, false, "alias")]
+    [InlineData("What does Cory Lake's coach sew?", false, false, "withdrawal")]
+    [InlineData("What does Cory Lake's coach sew?", false, true, "last")]
     public async Task A_ranked_relationship_can_support_an_action_without_repeating_the_relationship(
-        string question, bool supported, bool withdrawn = false)
+        string question, bool supported, bool withdrawn = false, string? companion = null)
     {
         var first = "Cory Lake's coach is Cora Hale. Cora Hale sews coats." +
             (withdrawn ? " Cory Lake no longer has as coach Cora Hale." : "");
@@ -2916,14 +2924,16 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             claims.Add(new() { Subject = "Cory Lake", Predicate = "no longer has as coach", Object = "Cora Hale" });
         await Ingest(write.ServiceProvider, new UnifiedExtractionResult
         {
-            Entities = [new() { Name = "Cory Lake", Type = "PERSON" }, new() { Name = "Cora Hale", Type = "PERSON" }],
+            Entities = [new() { Name = "Cory Lake", Type = "PERSON" },
+                new() { Name = "Cora Hale", Type = "PERSON", Aliases = ["Corey Hale"] }],
             Facts = claims
         }, messageId: "turn-1", content: first);
         var store = write.ServiceProvider.GetRequiredService<IFactRepository>();
         var role = (await store.FindByTripleAsync("Cory Lake", "coach", "Cora Hale", Scope))!;
         var answer = (await store.FindByTripleAsync("Cora Hale", "sews", "coats", Scope))!;
         float[] query = [0, 1, 0, 0];
-        await store.UpsertAsync(role with { Embedding = query });
+        float[] near = [0.1f, 1, 0, 0];
+        await store.UpsertAsync(role with { Embedding = companion == "last" ? near : query });
         var room = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(new[] { role, answer });
         async Task<string[]> Ask(int budget, int allowance = 1, int maxFacts = 2)
         {
@@ -2942,6 +2952,33 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             return response.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
         }
 
+        if (companion is not null)
+        {
+            var other = await store.UpsertAsync(new Fact
+            {
+                FactId = "other", OwnerId = Scope.OwnerId, CreatedAtUtc = role.CreatedAtUtc, Confidence = 1,
+                Subject = companion switch
+                {
+                    "source" => role.Subject,
+                    "holder" => role.Object,
+                    "alias" => "Corey  Hale",
+                    _ => "Rachel Flynn"
+                },
+                Predicate = companion == "withdrawal" ? "no longer designs" : "designs",
+                Object = companion == "withdrawal" ? role.Subject : "gardens",
+                Embedding = companion == "last" ? query : near
+            });
+            room += AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateItemChars(other);
+            string[] ranked = companion == "last" ? [other.FactId, role.FactId] : [role.FactId, other.FactId];
+            (await Ask(room, 0, 3)).Should().Equal(ranked);
+            (await Ask(room, maxFacts: 2)).Should().Equal(ranked);
+            (await Ask(room - 1, maxFacts: 3)).Should().Equal(ranked);
+            string[] expanded = supported ? [.. ranked, answer.FactId] : ranked;
+            (await Ask(room, maxFacts: 3)).Should().Equal(expanded);
+            (await store.InvalidateAsync(answer.FactId, Scope)).Should().BeTrue();
+            (await Ask(room, maxFacts: 3)).Should().Equal(ranked);
+            return;
+        }
         (await Ask(room, 0)).Should().Equal(role.FactId);
         (await Ask(room, maxFacts: 1)).Should().Equal(role.FactId);
         (await Ask(room - 1)).Should().Equal(role.FactId);

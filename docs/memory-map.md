@@ -94,9 +94,10 @@ See [eligibility and costs](architecture.md).
 **One supported person action — BUILT and WIRED, opt-in.** For narrow
 present-action questions, `PersonActionOnly` can add a single current detail
 or a verified role and detail together. A question can end in a present
-time phrase such as “now”. When search already returns just
-that role and the independent evidence still matches it, the reader can
-add the missing action without repeating the role. A change to the relationship
+time phrase such as “now”. When search returns one verified copy of the
+role alongside unrelated hits, the reader can add the missing action
+without repeating the role or removing the other hits. The addition must
+fit both the character budget and `MaxFacts`. A change to the relationship
 evidence observed in the final binding read prevents adding the action.
 So does a recognized withdrawal filed separately under the same owner
 and a known spelling of either person. The check can also suppress a valid

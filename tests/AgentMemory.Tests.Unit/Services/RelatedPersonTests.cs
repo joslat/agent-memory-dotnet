@@ -60,6 +60,29 @@ public sealed class RelatedPersonTests
     }
 
     [Fact]
+    public void Only_one_verified_role_can_be_exempt_from_the_ranked_conflict_check()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(2);
+        var role = Link with { SourceMessageIds = ["role-source"] };
+        var other = role with { FactId = "other", Subject = "Marta Soto", Predicate = "plays", Object = "chess" };
+        string[] keys = ["livia cruz", "liv", "tomás luna", "tom"];
+        int? Slots(params Fact[] facts) => MemoryContextAssembler.RequiredActionSlots(facts, role, keys, "tenant", now);
+        Slots().Should().Be(2);
+        Slots(other).Should().Be(2);
+        Slots(other, role).Should().Be(1);
+        Slots(role, other).Should().Be(1);
+        Slots(role, role).Should().BeNull();
+        Slots(role, role with { SourceMessageIds = ["stale"] }).Should().BeNull();
+        Slots(other, role with { SourceMessageIds = ["stale"] }).Should().BeNull();
+        Slots(role, other with { Subject = " LIV " }).Should().BeNull();
+        Slots(role, other with { Subject = "Tom" }).Should().BeNull();
+        Slots(role, other with { Object = "Tomás   Luna" }).Should().BeNull();
+        Slots(role, other with { OwnerId = "another" }).Should().BeNull();
+        Slots(role, other with { InvalidatedAtUtc = now }).Should().BeNull();
+        Slots(role, other with { ValidFrom = now.AddHours(1) }).Should().BeNull();
+    }
+
+    [Fact]
     public void Focusing_is_off_by_default()
     {
         RecallOptions.Default.FocusRelatedPersonFacts.Should().BeFalse();

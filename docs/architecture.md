@@ -2549,13 +2549,17 @@ Ordinary retrieval still sees the complete question. This check does not
 infer what someone is doing at this instant. It cannot determine
 the meaning of arbitrary paraphrases or withdrawals written in prose.
 
-If the only retained fact is already the requested relationship and
-`MaxFacts` allows at least two facts, the reader can reuse that line.
+The reader counts ordinary facts and action additions together against
+`MaxFacts`. A direct action needs one remaining slot. A relationship
+and action need two, or one if exactly one ranked hit already supplies
+the requested relationship. Unrelated hits can precede or follow it.
 The independent person read must return the same live owned fact with
 the same triple, source IDs, confidence, trust level and dates. The related read
-still verifies the bindings and the current action. The existing ranked
-fact keeps its place and score. Only the missing detail uses additional
-space. A different or conflicting source fact still prevents enrichment.
+still verifies the bindings and the current action. Every ranked fact
+keeps its place and score. Only the missing detail uses additional space
+when the relationship is already present. A duplicate role, an expired
+or out-of-scope hit, or another hit naming either person as its subject
+or object under a known spelling prevents this addition.
 On either action-only route through a relationship, the final binding
 query returns one copy of the relationship without its embedding alongside
 the ordered details. If the owner, triple, source IDs, confidence, trust level,

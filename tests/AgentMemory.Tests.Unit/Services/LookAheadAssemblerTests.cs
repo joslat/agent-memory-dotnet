@@ -251,6 +251,11 @@ public sealed class LookAheadAssemblerTests
         var result = await Sut().AssembleContextAsync(request);
         Fact[] expected = answer ? [original, detail] : [original];
         result.RelevantFacts.Items.Should().Equal(expected);
+        if (answer)
+        {
+            var full = await Sut().AssembleContextAsync(request with { Options = request.Options! with { MaxFacts = 1 } });
+            full.RelevantFacts.Items.Should().Equal(original);
+        }
         var ordinary = await AskAboutPersonAsync(question, true);
         ordinary.RelevantFacts.Items.Should().Equal(original, incoming, detail);
     }
