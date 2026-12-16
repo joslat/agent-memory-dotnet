@@ -1226,6 +1226,9 @@ storage and the conversational person policy, then set
 `JoinSoleExactNameCandidate` off for people. The new action must be quoted
 as a single user statement and the earlier action must already be bound to
 that exact person. A bare name or an uncertain match still needs review.
+So does a match with a live business or place using either person's name
+under the same owner. The store also defers if it cannot check the full
+list within the [name lookup limits](architecture.md).
 This option is off by default and adds no model call.
 
 To keep a distinction such as “Another Lena Park repairs bicycles” for later

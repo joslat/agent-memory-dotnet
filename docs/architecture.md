@@ -2932,6 +2932,16 @@ same message. The two bindings must identify the named source and the
 holder of the earlier action, whose original decision must match. A known
 hypothetical opener, a quoted example or an extra sentence blocks confirmation.
 
+After those checks, one bounded read looks for another live entity type
+under the same owner using the person's name or the introducer's name.
+This includes canonical names, aliases and observed spellings, using the
+same word and accent folding as person recall. A conflict or incomplete
+page leaves a new assignment pending. The store declines to rely on an
+old receipt under the same conditions. The page must contain fewer than
+1,000 live non-person entities, each with a name, at most 64 aliases and
+64 observed spellings, and no spelling longer than 256 characters.
+This read cannot prevent a competing name from being added later.
+
 The action must still be the sole current value
 for that subject and predicate, with a matching direct subject binding,
 original source and first observation. A previous contextual join cannot

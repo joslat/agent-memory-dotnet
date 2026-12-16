@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Its live bindings must agree with the text. The same check applies when
   replaying earlier experimental receipts. A later statement may identify
   the person with a description on either side of the name.
+  A live name conflict with another entity type under the same owner now
+  blocks automatic placement and replay without rewriting earlier decisions.
 
 - **Connected recall.** With `PersonActionOnly` enabled, a verified
   relationship or activity found by search can now be completed with

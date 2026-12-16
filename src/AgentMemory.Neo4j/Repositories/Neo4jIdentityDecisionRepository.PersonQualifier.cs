@@ -87,20 +87,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
 
-        if (PersonMentions.Key(role.Subject) is not { } sourceKey || PersonMentions.Key(role.Object) is not { } holderKey)
+        if (later.Observation.OwnerId is not string owner ||
+            !await NoCompetingTypeAsync(runner, owner, role.Object, role.Subject, cancellationToken).ConfigureAwait(false))
             return false;
-        var others = await runner.RunAsync(IdentityDecisionQueries.ActivityOtherNames, new
-        {
-            ownerId = later.Observation.OwnerId, limit = PersonMentions.MaxPeopleRead
-        }).ConfigureAwait(false);
-        int count = 0;
-        while (await others.FetchAsync().ConfigureAwait(false))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (++count >= PersonMentions.MaxPeopleRead || others.Current["names"] is null ||
-                others.Current["names"].As<List<string>>().Any(name =>
-                    PersonMentions.Key(name) is { } key && (key == holderKey || key == sourceKey))) return false;
-        }
 
         // Rehydrate the same candidates without taking any of the writer's locks.
         var query = Query(later, includeShared: false);
@@ -111,6 +100,27 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             await Neo4jIdentityEvidenceRepository.Hydrate(runner, query, [.. expected.Keys],
                 new Dictionary<string, double>(), cancellationToken).ConfigureAwait(false);
         return MatchesSnapshots(candidates, expected, later.Policy);
+    }
+
+    private static async Task<bool> NoCompetingTypeAsync(IAsyncQueryRunner runner, string ownerId, string name,
+        string? introducer, CancellationToken cancellationToken)
+    {
+        var sourceKey = PersonMentions.Key(introducer);
+        if (PersonMentions.Key(name) is not { } holderKey || (introducer is not null && sourceKey is null))
+            return false;
+        var others = await runner.RunAsync(IdentityDecisionQueries.ActivityOtherNames, new
+        {
+            ownerId, limit = PersonMentions.MaxPeopleRead
+        }).ConfigureAwait(false);
+        int count = 0;
+        while (await others.FetchAsync().ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (++count >= PersonMentions.MaxPeopleRead || others.Current["names"] is null ||
+                others.Current["names"].As<List<string>>().Any(surface =>
+                    PersonMentions.Key(surface) is { } key && (key == holderKey || key == sourceKey))) return false;
+        }
+        return true;
     }
 
     private static string PriorQuote(string text, string name, string predicate, string value)
@@ -184,6 +194,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 role["objectBinding"].As<string>() != BindingId(d.DecisionId, roleId, "Object")) return null;
             roleProof = new(roleId, role["source"].As<string>(), sourceDecision);
         }
+        if (!await NoCompetingTypeAsync(runner, ownerId, name, introduction?.Source, cancellationToken).ConfigureAwait(false))
+            return null;
         return (new(factId, d.DecisionId, predicate, value, roleProof), source);
     }
 }

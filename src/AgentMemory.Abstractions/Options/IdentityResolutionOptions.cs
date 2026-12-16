@@ -120,7 +120,9 @@ public sealed class IdentityResolutionOptions
     /// <summary>
     /// Allow a single pending person to be identified by a qualifying clause
     /// repeating an independently bound current fact. Requires an owner-only
-    /// scope and contextual confirmation. Off by default, with no additional
+    /// scope and contextual confirmation. Verifying a supported action includes
+    /// one bounded read for conflicting non-person names under this owner.
+    /// Off by default, with no additional
     /// query, change of decision, prompt or model call when disabled.
     /// </summary>
     public bool ConfirmPeopleByPriorFact { get; set; }

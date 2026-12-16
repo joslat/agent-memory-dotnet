@@ -73,6 +73,9 @@ commit. If the earlier message introduces a relationship, either sentence
 can come first. A single statement may also give both the role and the
 activity to the same named person. The store checks the relationship
 and its two bindings. The new action can then be reached through the role.
+If another live entity type shares either name, the store defers the
+assignment and refuses to reuse a previous automatic decision. A separate
+owner's records and retired names do not block it.
 This covers narrow English statements. Bare names, paraphrases and
 ambiguous matches may still need review. A later change to the supporting
 fact blocks new reliance on that receipt without reversing the earlier link.

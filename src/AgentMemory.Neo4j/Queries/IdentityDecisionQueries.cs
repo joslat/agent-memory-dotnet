@@ -111,7 +111,7 @@ internal static class IdentityDecisionQueries
         """;
 
     // The person page cannot rule out the same spelling on another type.
-    // Run this veto only for an otherwise verified prior-action read.
+    // Check an otherwise supported prior action on confirmation, replay and broad recall.
     internal const string ActivityOtherNames = """
         MATCH (e:Entity {owner_id:$ownerId})
         WHERE e.invalidated_at IS NULL AND e.merged_into IS NULL

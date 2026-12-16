@@ -4403,6 +4403,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
 
     [Theory]
     [InlineData("qualified", true)]
+    [InlineData("type-exact", false)]
+    [InlineData("type-alias", false)]
+    [InlineData("type-introducer", false)]
+    [InlineData("type-overflow", false)]
+    [InlineData("type-other-owner", true)]
+    [InlineData("type-unrelated", true)]
+    [InlineData("type-retired", true)]
+    [InlineData("type-replay", true)]
     [InlineData("broad-qualified", true)]
     [InlineData("broad-parentheses", true)]
     [InlineData("broad-same-clause", true)]
@@ -4548,6 +4556,27 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var proposed = extraction.IdentityPlans.Should().ContainSingle().Which.Decision;
         proposed.Status.Should().Be(IdentityDecisionKind.Pending);
         proposed.PendingEntityIds.Should().Contain(id);
+        async Task CompetingType()
+        {
+            string[] aliases = mode switch
+            {
+                "type-alias" or "type-replay" => ["PÁT   DALE"],
+                "type-introducer" => ["Béa Wells"],
+                "type-overflow" => Enumerable.Range(0, 65).Select(n => $"Branch {n}").ToArray(),
+                _ => []
+            };
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                CREATE (n:Entity {id:'store', owner_id:$owner, type:'ORGANIZATION', name:$name, aliases:$aliases})
+                FOREACH (x IN CASE WHEN $retired THEN [1] ELSE [] END | SET n.invalidated_at=datetime())
+                """, new
+            {
+                owner = mode == "type-other-owner" ? "another" : Scope.OwnerId,
+                name = mode is "type-exact" or "type-other-owner" or "type-retired" ? "Pat Dale" : "Repair shop",
+                aliases, retired = mode == "type-retired"
+            }));
+        }
+        bool typeCheck = mode.StartsWith("type-", StringComparison.Ordinal);
+        if (typeCheck && mode != "type-replay") await CompetingType();
         if (mode == "withdrawn") (await store.InvalidateAsync(anchor.FactId, Scope)).Should().BeTrue();
         if (mode is "role-withdrawn" or "role-proof-changed" or "same-clause-withdrawn" or "same-clause-rebound")
         {
@@ -4588,11 +4617,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         stored.Status.Should().Be(join ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
         var current = (await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope))!;
         (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Any(f => f.FactId == current.FactId).Should().Be(join);
-        if (!join) return;
-        stored.ContextualEvidence!.Citations.Select(q => q.SourceId).Should().BeEquivalentTo(["turn-1", "turn-2"]);
-        var quote = stored.ContextualEvidence.Citations.Single(q => q.SourceId == "turn-1").Quote;
-        quote.Should().Be(mode is "same-clause" or "broad-same-clause" or "coordinated" ? first : "Pat Dale carves masks");
-        first.Contains(quote, StringComparison.Ordinal).Should().BeTrue();
+        if (!join && !typeCheck) return;
+        if (join)
+        {
+            stored.ContextualEvidence!.Citations.Select(q => q.SourceId).Should().BeEquivalentTo(["turn-1", "turn-2"]);
+            var quote = stored.ContextualEvidence.Citations.Single(q => q.SourceId == "turn-1").Quote;
+            quote.Should().Be(mode is "same-clause" or "broad-same-clause" or "coordinated" ? first : "Pat Dale carves masks");
+            first.Contains(quote, StringComparison.Ordinal).Should().BeTrue();
+        }
         await using var read = host.CreateAsyncScope();
         string question = $"What does Bea Wells's {relation} repair?";
         var recalled = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
@@ -4602,6 +4634,11 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 MaxRelatedPersonFacts = 1, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxFacts = 4,
                 MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
         });
+        if (!join)
+        {
+            recalled.Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == current.FactId);
+            return;
+        }
         recalled.Context.RelevantFacts.Items.Select(f => f.Object).Should().Equal("Pat Dale", "clocks");
         async Task<string[]> Broad(bool enabled = true, int room = 2)
         {
@@ -4632,6 +4669,15 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             return;
         }
         var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
+        if (mode == "type-replay")
+        {
+            await CompetingType();
+            Func<Task> retry = () => decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
+            await retry.Should().ThrowAsync<InvalidOperationException>().WithMessage("*re-evaluation*");
+            (await decisions.GetHistoryAsync(stored.DecisionId, Scope.OwnerId)).Should().ContainSingle()
+                .Which.ConfirmedEntityId.Should().Be(id);
+            return;
+        }
         if (mode is "legacy" or "broad-legacy")
         {
             var receipt = System.Text.Json.Nodes.JsonNode.Parse(stored.EvidenceJson)!.AsObject();
