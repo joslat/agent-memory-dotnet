@@ -2863,8 +2863,11 @@ also distinguish a different person or retract a claim. A change of speaker afte
 occur more than once, so every current occurrence is checked. A deferred
 reference carries the existing “uncertain” review reason. These cues
 can miss indirect speech and defer valid mentions in a complicated sentence.
-Short forms, a pronoun alone, an unreferenced proposal and previously
-settled identities are outside this check. A custom sole-name join can
+When a writer adds a person without a stored reference, the same source
+check runs before a pending name can reach the contextual model. Without
+an available adjudicator or remaining call budget, this path is unchanged.
+Short forms, a pronoun alone and previously settled identities are
+outside this check. A replay retains its stored decision. A custom sole-name join can
 settle the identity earlier. The option defaults off. It adds no queries,
 writer instructions, model calls or storage fields.
 

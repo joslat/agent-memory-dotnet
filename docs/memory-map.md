@@ -56,7 +56,10 @@ unmeasured. See [identity evidence](extensions/identity-evidence.md).
 person’s name inside a question or denial. `DeferUncertainPersonReferences`
 checks the current sentence before a pending explicit or implied reference
 can confirm that full name. An explicit proposal can remain open. A refused
-implicit proposal is dropped. It also checks for another named actor
+implicit proposal is dropped. The same check runs before a contextual
+model can decide a pending name supplied without a reference. A clear
+sentence alone cannot establish that two names refer to one person.
+The option also checks for another named actor
 performing a simple action in the same message. A stored fact may still
 be found by text. A lone pronoun can remain unresolved by this check.
 This English-language check does not validate the fact itself. It cannot

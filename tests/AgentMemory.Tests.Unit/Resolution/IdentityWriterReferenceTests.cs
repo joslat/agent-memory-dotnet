@@ -45,7 +45,7 @@ public sealed class IdentityWriterReferenceTests
     private async Task<IdentityDecision> Plan(ExtractedEntityReference? reference, IdentityCandidate[] found,
         bool allowContextualConfirmation = true, bool withModel = true, string type = "EVENT", string text = CurrentText,
         IIdentityDecisionRepository? store = null, string name = EventName, string[]? aliases = null, IdentityCandidate[]? approximate = null,
-        bool deferUncertain = false)
+        bool deferUncertain = false, IdentityAdjudicationBudget? budget = null)
     {
         var candidates = Substitute.For<IIdentityCandidateProvider>();
         candidates.Capabilities.Returns(new IdentityCandidateCapabilities { BoundedReads = true, CalendarValueLookup = true, VerifiedKeyLookup = true });
@@ -68,7 +68,7 @@ public sealed class IdentityWriterReferenceTests
         var plan = await ingestion.PlanAsync(new() { Name = name, Type = type, Confidence = 1, Reference = reference, Aliases = aliases ?? [] },
             new() { Targets = [new() { MessageId = "current", Content = text, Role = "user", SessionId = "s",
                 ConversationId = "c", TimestampUtc = DateTimeOffset.UnixEpoch }] },
-            MemoryScope.For("bruna", false), default);
+            MemoryScope.For("bruna", false), default, budget);
         return plan.Decision;
     }
 
@@ -112,6 +112,49 @@ public sealed class IdentityWriterReferenceTests
     [InlineData("Nadia Perez", "Nadia Perez called. What did I miss?", false)]
     public void Uncertain_person_check_respects_names_and_sentence_boundaries(string name, string text, bool expected) =>
         AgentMemory.Core.Memory.PersonMentions.UncertainReference(text, name).Should().Be(expected);
+
+    [Fact]
+    public async Task Unreferenced_person_with_spent_budget_preserves_the_budget_diagnostic()
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        var decision = await Plan(null, [target], type: "PERSON", text: "Did Nadia Perez call?",
+            name: target.Entity.Name, deferUncertain: true, budget: new IdentityAdjudicationBudget(0));
+        decision.Status.Should().Be(IdentityDecisionKind.Pending);
+        decision.Diagnostics.Should().Contain("contextual_call_budget").And.NotContain("writer_reference_uncertain_source");
+        _modelCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Unreferenced_person_without_adjudication_keeps_the_same_diagnostics()
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        Task<IdentityDecision> Read(bool guard) => Plan(null, [target], withModel: false, type: "PERSON",
+            text: "Did Nadia Perez call?", name: target.Entity.Name, deferUncertain: guard);
+        var before = await Read(false);
+        var after = await Read(true);
+        after.Status.Should().Be(IdentityDecisionKind.Pending);
+        after.Diagnostics.Should().Equal(before.Diagnostics);
+        after.PendingEntityIds.Should().Equal(before.PendingEntityIds);
+        _modelCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true, "Did Nadia Perez call?", false)]
+    [InlineData(true, "Nadia Perez never called.", false)]
+    [InlineData(true, "If Nadia Perez called, tell me.", false)]
+    [InlineData(true, "A witness claimed that Nadia Perez called.", false)]
+    [InlineData(true, "Nadia Perez called.", true)]
+    [InlineData(false, "Did Nadia Perez call?", true)]
+    public async Task Unreferenced_person_requires_a_certain_source_before_adjudication(bool guard, string text, bool ask)
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        var decision = await Plan(null, [target], type: "PERSON", text: text,
+            name: target.Entity.Name, deferUncertain: guard);
+        _modelCalls.Should().Be(ask ? 1 : 0);
+        decision.Status.Should().Be(IdentityDecisionKind.Pending);
+        decision.PendingEntityIds.Should().Equal("held");
+        decision.Diagnostics.Should().Contain(ask ? "contextual_uncertain" : "writer_reference_uncertain_source");
+    }
 
     [Fact]
     public async Task Uncertain_person_check_is_off_by_default()

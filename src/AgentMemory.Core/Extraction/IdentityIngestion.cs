@@ -135,16 +135,19 @@ internal sealed partial class IdentityIngestion
                 Diagnostics = [.. plan.Diagnostics, "writer_reference_ambiguous"]
             };
         }
-        else if (_configuration.DeferUncertainPersonReferences && mention.Reference is not null &&
+        else if (_configuration.DeferUncertainPersonReferences &&
             plan.Result.Decision == IdentityDecisionKind.Pending &&
+            (mention.Reference is not null || _contextual is not null && plan.Result.CanAdjudicate &&
+                (budget is null || budget.HasRemaining(_configuration.MaxAdjudicationsPerIngestion))) &&
             string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
             plan.Context.Sources.Any(s => roots.Contains(s.SourceId, StringComparer.Ordinal) &&
                 (PersonMentions.UncertainReference(s.Text, mention.Name) ||
                  facts is { Count: > 0 } && window.Targets is [{ Role: "user" }] &&
                  PersonQualifier.ConflictingAction(s.Text, mention.Name, facts))))
         {
-            // Neither the gated reader nor fallback adjudication should
-            // confirm on the same uncertain occurrence.
+            // A writer can add a person without naming a stored candidate.
+            // Contextual adjudication must respect the same uncertain source
+            // on that path as on an explicit or implied reference.
             plan = plan with
             {
                 Result = plan.Result with { CanAdjudicate = false },
