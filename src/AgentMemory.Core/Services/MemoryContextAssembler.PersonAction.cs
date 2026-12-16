@@ -271,7 +271,7 @@ internal sealed partial class MemoryContextAssembler
             ranked.Count is >= 2 and <= 64 && options.MaxFacts >= 2 &&
             (ask.Subject.Contains("'s ", StringComparison.Ordinal) ||
              ask.Subject.StartsWith("the ", StringComparison.Ordinal) && ask.Subject.Contains(" of ", StringComparison.Ordinal)) &&
-            ranked.Any(role => IdentityRelationCue.IsPersonalRole(role.Predicate) &&
+            ranked.Any(role => IdentityRelationCue.CanDescribeKnownPerson(role.Predicate) &&
                 ranked.Any(f => f.Subject == role.Object && PersonQualifier.Action(f.Predicate, f.Object) &&
                     !PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb)));
         bool rolePriority = prefer && roleGroup;

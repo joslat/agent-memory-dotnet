@@ -67,11 +67,14 @@ override a host policy that already confirmed the person by name.
 
 **Repeating a relationship to identify a person — BUILT and WIRED, opt-in.**
 With `ConfirmPeopleByPriorFact`, a later action may name both people and
-the same personal role. Both ends of the role and a different action
+the same personal role. An individual occupation such as coach can also
+qualify when both people are independently established. This does not
+infer a new person from a job title. Both ends of the role and a different action
 by the holder must be supported by the original user statement. An
 additional full-name reference to the other person must survive
 revalidation and identify the same source as the stored role. This
-handles a limited set of English subjects with full names. The activity
+handles a limited set of English subjects with full names. A prior-fact
+confirmation cannot authorize an additional fact on replay. The activity
 measurements below cover a different way of identifying the actor.
 
 **Repeat mentions qualified by a prior action — MEASURED on scripted writes, opt-in.**

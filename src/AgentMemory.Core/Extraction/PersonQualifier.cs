@@ -239,7 +239,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         if (phrase.EndsWith(" also", StringComparison.Ordinal)) phrase = phrase[..^5];
         else if (phrase.EndsWith(" now", StringComparison.Ordinal)) phrase = phrase[..^4];
         if (SharedActor(phrase + action, name, predicate, value) is not { } actor ||
-            !IdentityRelationCue.IsPersonalRole(actor.Role) ||
+            !IdentityRelationCue.CanDescribeKnownPerson(actor.Role) ||
             phrase.EndsWith(" who", StringComparison.Ordinal)) return null;
         int end = phrase.EndsWith(" and", StringComparison.Ordinal) ? phrase.Length - 4 : phrase.Length;
         return new(actor.Source, actor.Role, predicate, value, end);

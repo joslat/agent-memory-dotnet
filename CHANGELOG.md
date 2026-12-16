@@ -65,6 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Its live bindings must agree with the text. The same check applies when
   replaying earlier experimental receipts. A later statement may identify
   the person with a description on either side of the name.
+  An explicit occupation such as coach can describe a pair of existing
+  people without supplying a new person's type.
+  Replaying automatic confirmation by prior fact cannot attach a second
+  fact or change which participant the decision applies to.
   A live name conflict with another entity type under the same owner now
   blocks automatic placement and replay without rewriting earlier decisions.
 

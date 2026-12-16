@@ -23,7 +23,7 @@ internal sealed partial class Neo4jFactRepository
         if (route.TargetId is not string holder || role.SourceMessageIds is not [var initial] ||
             route.ExpectedRole is not { } expected || !SourceQuoteMetadata.SameWholeQuote(expected.Metadata, role.Metadata) ||
             facts.Length is < 2 or > 8 || facts.Select(f => f.FactId).Distinct().Count() != facts.Length ||
-            !IdentityRelationCue.IsPersonalRole(role.Predicate) ||
+            !IdentityRelationCue.CanDescribeKnownPerson(role.Predicate) ||
             !Evidence(role, "Subject", route.SourceId, role.Subject, out var sourceDecision, out var text) ||
             !Evidence(role, "Object", holder, role.Object, out var first, out var introduction) ||
             text != introduction || first.Status != IdentityDecisionKind.New) return false;
@@ -51,6 +51,9 @@ internal sealed partial class Neo4jFactRepository
             else if (actor.LatestReview?.Action != IdentityReviewAction.Confirm ||
                 message != $"{fact.Subject} {fact.Predicate} {fact.Object}.") return false;
         }
+        // An occupation qualifies this set only when the returning actor
+        // repeated that role. A matching activity alone is insufficient.
+        if (named is null && !IdentityRelationCue.IsPersonalRole(role.Predicate)) return false;
         if (together.Count == 2 && PersonQualifier.TryPriorAssertion(text, role.Object,
                 together[1].Predicate, together[1].Object, out var linked) &&
             linked is { } pair && pair.Source == role.Subject && pair.Role == role.Predicate)

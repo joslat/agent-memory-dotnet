@@ -9,6 +9,26 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("coach", true)]
+    [InlineData("engineer", true)]
+    [InlineData("lawyer", true)]
+    [InlineData("parents", false)]
+    [InlineData("horse", false)]
+    [InlineData("agency", false)]
+    [InlineData("customer", false)]
+    public void Only_an_individual_role_can_describe_the_returning_actor(string role, bool accepted)
+    {
+        var text = $"Lila North, Maya Hall's {role}, tends orchids.";
+        var mention = PersonQualifier.NamedRole(text, Detail.Subject, Detail.Predicate, Detail.Object);
+        (mention is not null).Should().Be(accepted);
+        if (accepted)
+        {
+            mention!.Source.Should().Be("Maya Hall");
+            mention.Role.Should().Be(role);
+        }
+    }
+
+    [Theory]
     [InlineData("Lila North met Asha Bell. She tends orchids.", true)]
     [InlineData("Asha Bell met Lila North. She tends orchids.", true)]
     [InlineData("Lila North met Asha Bell. Lila North tends orchids.", false)]

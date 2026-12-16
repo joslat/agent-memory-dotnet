@@ -2,6 +2,7 @@ using System.Text.Json;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Security;
 using Microsoft.Extensions.Logging;
 
@@ -87,7 +88,8 @@ internal sealed partial class MemoryContextAssembler
         }
         if (claim.Retained is null && text.EndsWith('.') &&
             MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&
-            PersonQualifier.NamedRole(text, claim.Subject, claim.Predicate, claim.Object) is { } named)
+            PersonQualifier.NamedRole(text, claim.Subject, claim.Predicate, claim.Object) is { } named &&
+            (IdentityRelationCue.IsPersonalRole(named.Role) || MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true)))
             return text[..named.SubjectEnd] + " […]";
         if (start < 0 && claim.Retained is null && text.EndsWith('.') &&
             MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&

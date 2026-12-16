@@ -1260,7 +1260,9 @@ under the same owner. The store also defers if it cannot check the full
 list within the [name lookup limits](architecture.md).
 This option is off by default and adds no model call.
 
-The same option can use a relationship stated in both turns. For example,
+The same option can use a relationship stated in both turns. This includes
+some occupations such as coach when both names are already verified people.
+For example,
 start with “Nina Hart’s cousin is Mila Ray. Mila Ray fixes clocks.”
 Later, “Mila Ray, Nina Hart’s cousin, plays chess.” can identify Mila
 if the writer proposes her full name and quotes that whole turn for

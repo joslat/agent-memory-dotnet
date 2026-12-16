@@ -4590,8 +4590,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [Theory]
     [InlineData("qualified", true)]
     [InlineData("by-role-holder", true)]
+    [InlineData("by-role-binding-replay", true)]
     [InlineData("by-role-priority", true)]
     [InlineData("by-role-priority-role", true)]
+    [InlineData("by-role-job-coach", true)]
+    [InlineData("by-role-job-architect", true)]
+    [InlineData("by-role-job-therapist", true)]
+    [InlineData("by-role-job-disabled", false)]
+    [InlineData("by-role-job-withdrawn", false)]
+    [InlineData("by-role-job-organization", false)]
+    [InlineData("by-role-job-namesake", false)]
+    [InlineData("by-role-job-swapped", false)]
+    [InlineData("by-role-job-other", false)]
     [InlineData("by-role-full-name", true)]
     [InlineData("by-role-full-name-off", false)]
     [InlineData("by-role-full-name-withdrawn", false)]
@@ -4694,11 +4704,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         bool byRole = mode.StartsWith("by-role-", StringComparison.Ordinal);
         bool fullNames = mode.StartsWith("by-role-full-name", StringComparison.Ordinal);
         bool broadCase = mode.StartsWith("broad-", StringComparison.Ordinal) || byRole;
-        string relation = broadCase ? "cousin" : "coach";
+        bool occupation = mode.StartsWith("by-role-job-", StringComparison.Ordinal);
+        string relation = mode switch
+        {
+            "by-role-job-architect" => "architect",
+            "by-role-job-therapist" => "therapist",
+            _ when occupation || !broadCase => "coach",
+            _ => "cousin"
+        };
         var first = mode switch
         {
             "broad-same-clause" => "Bea Wells's cousin is Pat Dale, who carves masks.",
-            _ when broadCase => "Bea Wells's cousin is Pat Dale. Pat Dale carves masks.",
+            _ when broadCase => $"Bea Wells's {relation} is Pat Dale. Pat Dale carves masks.",
             "false-claim" => "Bea Wells's coach is Pat Dale. The following claim is false. Pat Dale carves masks.",
             "hypothetical" => "Suppose Bea Wells's coach is Pat Dale. Pat Dale carves masks.",
             "denied-source" => "Pat Dale is Not Bea Wells's coach. Pat Dale carves masks.",
@@ -4725,7 +4742,10 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             "by-role-uncertain" => "Maybe Pat Dale, Bea Wells's cousin, repairs clocks.",
             "by-role-new" => "Bea Wells has a cousin called Pat Dale who repairs clocks.",
             "by-role-other" => "Pat Dale, Gia Lake's cousin, repairs clocks.",
-            _ when byRole => "Pat Dale, Bea Wells's cousin, repairs clocks.",
+            "by-role-job-namesake" => "Another Pat Dale, Bea Wells's coach, repairs clocks.",
+            "by-role-job-swapped" => "Bea Wells, Pat Dale's coach, repairs clocks.",
+            "by-role-job-other" => "Pat Dale, Bea Wells's architect, repairs clocks.",
+            _ when byRole => $"Pat Dale, Bea Wells's {relation}, repairs clocks.",
             "parentheses" or "broad-parentheses" => "Pat Dale (the one who carves masks) repairs clocks.",
             "appositive" => "Pat Dale, the one who carves masks, repairs clocks.",
             "preposed" => "The one who carves masks, Pat Dale, repairs clocks.",
@@ -4757,7 +4777,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             fullNameMentions: fullNames,
             vectors: mode == "identical-vectors" ? null : vectors,
             configure: services => services.Configure<IdentityResolutionOptions>(o =>
-                o.ConfirmPeopleByPriorFact = mode is not ("off" or "by-role-disabled" or "by-role-full-name-off")));
+                o.ConfirmPeopleByPriorFact = mode is not ("off" or "by-role-disabled" or "by-role-full-name-off" or "by-role-job-disabled")));
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
         // Even a writer that mistakes a denial for part of a name must
@@ -4809,17 +4829,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         }
         bool typeCheck = mode.StartsWith("type-", StringComparison.Ordinal);
         if (typeCheck && mode != "type-replay") await CompetingType();
-        if (mode is "by-role-organization" or "by-role-ambiguous-holder" or "by-role-ambiguous-source")
+        if (mode is "by-role-organization" or "by-role-job-organization" or "by-role-ambiguous-holder" or "by-role-ambiguous-source")
             await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
             {
-                EntityId = "conflict", Name = "Joy Bean", Type = mode == "by-role-organization" ? "ORGANIZATION" : "PERSON",
-                Aliases = [mode == "by-role-ambiguous-holder" ? "Pat Dale" : "Béa Wells"],
+                EntityId = "conflict", Name = "Joy Bean",
+                Type = mode is "by-role-organization" or "by-role-job-organization" ? "ORGANIZATION" : "PERSON",
+                Aliases = [mode is "by-role-ambiguous-holder" or "by-role-job-organization" ? "Pat Dale" : "Béa Wells"],
                 OwnerId = Scope.OwnerId, CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
             });
-        if (mode is "by-role-withdrawn" or "by-role-competing" or "by-role-folded" or "by-role-full-name-withdrawn")
+        if (mode is "by-role-withdrawn" or "by-role-competing" or "by-role-folded" or "by-role-full-name-withdrawn" or "by-role-job-withdrawn")
         {
             var roleFact = (await store.FindByTripleAsync("Bea Wells", relation, "Pat Dale", Scope))!;
-            if (mode is "by-role-withdrawn" or "by-role-full-name-withdrawn")
+            if (mode is "by-role-withdrawn" or "by-role-full-name-withdrawn" or "by-role-job-withdrawn")
                 (await store.InvalidateAsync(roleFact.FactId, Scope)).Should().BeTrue();
             else await store.UpsertAsync(roleFact with
             {
@@ -5081,6 +5102,26 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         {
             var replayed = await decisions.SaveAsync(actorPlan, Scope.OwnerId);
             replayed.ConfirmedEntityId.Should().Be(id);
+            if (mode is "by-role-binding-replay" or "by-role-job-architect")
+            {
+                Task<IdentityDecision> Bind(Fact fact, IdentityFactRole slot) =>
+                    decisions.SaveAsync(actorPlan with { Bindings = [new() { FactId = fact.FactId, Role = slot }] }, Scope.OwnerId);
+                (await Bind(current, IdentityFactRole.Subject)).ConfirmedEntityId.Should().Be(id);
+                var sibling = await store.UpsertAsync(current with
+                {
+                    FactId = "sibling", Predicate = "makes", Object = "bricks"
+                });
+                var reverse = await store.UpsertAsync(current with
+                {
+                    FactId = "reverse", Subject = "Avery Hall", Predicate = "knows", Object = "Pat Dale"
+                });
+                Func<Task> extra = () => Bind(sibling, IdentityFactRole.Subject);
+                Func<Task> otherSlot = () => Bind(reverse, IdentityFactRole.Object);
+                await extra.Should().ThrowAsync<InvalidOperationException>().WithMessage("*binding*");
+                await otherSlot.Should().ThrowAsync<InvalidOperationException>().WithMessage("*binding*");
+                (await Bind(current, IdentityFactRole.Subject)).ConfirmedEntityId.Should().Be(id);
+                return;
+            }
             if (mode is "by-role-missing-proof" or "by-role-later-ambiguity")
             {
                 if (mode == "by-role-missing-proof") await ChangePriorEvidence("broad-missing-proof", stored);

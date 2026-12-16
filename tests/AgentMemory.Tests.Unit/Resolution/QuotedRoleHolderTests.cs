@@ -17,6 +17,8 @@ public sealed class QuotedRoleHolderTests
     ];
 
     [Theory]
+    [InlineData("coach", "Zora Reyes", "studies", "art")]
+    [InlineData("architect", "Zora Reyes", "studies", "art")]
     [InlineData("doctor", "Northside Medical Group", "accepts", "new patients")]
     [InlineData("dentist", "Cedar Hill Clinic", "offers", "implants")]
     [InlineData("teacher", "Riverside Academy", "teaches", "drawing")]

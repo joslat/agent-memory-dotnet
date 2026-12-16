@@ -27,6 +27,30 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             this == (Legacy ? verified with { Legacy = true, Introduction = null } : verified);
     }
 
+    private static async Task<bool> MatchesQualifiedBindingAsync(IAsyncQueryRunner runner, IdentityDecision decision,
+        string factId, CancellationToken cancellationToken)
+    {
+        if (decision.Observation.OwnerId is not string ownerId ||
+            decision.Context.Sources is not [var source, _] ||
+            ReadContextualSnapshots(decision, out var proof) is null || proof is null) return false;
+        cancellationToken.ThrowIfCancellationRequested();
+        var cursor = await runner.RunAsync(IdentityDecisionQueries.QualifiedBindingFact, new
+        {
+            factId, ownerId, name = decision.Observation.Name, messageId = source.SourceId
+        }).ConfigureAwait(false);
+        if (await cursor.ToListAsync().ConfigureAwait(false) is not [var row]) return false;
+        var fact = Neo4jFactRepository.MapToFact(row["f"].As<INode>(), null);
+        var quote = new Dictionary<string, object>
+        {
+            [SourceQuoteMetadata.StartKey] = 0, [SourceQuoteMetadata.EndKey] = source.Text.Length
+        };
+        if (!SourceQuoteMetadata.SameWholeQuote(fact.Metadata, quote)) return false;
+        if (proof.ByRole is { } named)
+            return PersonQualifier.NamedRole(source.Text, fact.Subject, fact.Predicate, fact.Object) == named;
+        return PersonQualifier.Statement(source.Text, fact.Subject, fact.Predicate, fact.Object) is { } description &&
+            description.Verb == proof.Predicate && description.Value == proof.Value;
+    }
+
     public Task<IdentityDecision> SaveQualifiedPersonAsync(IdentityDecisionWrite request, PersonQualifier cue,
         string ownerId, CancellationToken cancellationToken = default) =>
         SaveCoreAsync(request, ownerId, HasActiveWriteTransaction ? cue : null, cancellationToken);

@@ -291,6 +291,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             var ids = bindings.Select(binding => BindingId(current.DecisionId, binding)).ToArray();
             if (previousIds.Union(ids, StringComparer.Ordinal).Count() > IdentityDecisionPayload.MaxBindings)
                 throw new InvalidOperationException("The decision exceeds its durable fact-binding bound.");
+            // A prior fact confirms the actor of just one quoted action. A
+            // shared message and spelling do not authorize a sibling claim.
+            if (current is { Status: IdentityDecisionKind.Confirmed, LatestReview: null, ContextualEvidence: not null } &&
+                current.Diagnostics.Contains(QualifiedByFact) && ids.Any(id => !previousIds.Contains(id)) &&
+                (previousIds.Count != 0 || bindings is not [{ Role: IdentityFactRole.Subject } action] ||
+                 !await MatchesQualifiedBindingAsync(runner, current, action.FactId, cancellationToken).ConfigureAwait(false)))
+                throw new InvalidOperationException("A qualified binding must identify the original action and subject.");
             for (var index = 0; index < bindings.Length; index++)
             {
                 var binding = bindings[index];

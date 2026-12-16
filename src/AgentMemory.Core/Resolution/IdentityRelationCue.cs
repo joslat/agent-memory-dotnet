@@ -57,6 +57,15 @@ internal static class IdentityRelationCue
         "wife" or "husband" or "friend" or "neighbor" or "roommate" or "colleague" or "teammate" or "boss" or
         "teacher" or "tutor" or "student" or "mentor" or "doctor" or "dentist" or "nurse";
 
+    // An occupation can describe the holder of a proven relationship between
+    // two people. A title alone cannot establish that its holder is a person.
+    internal static bool CanDescribeKnownPerson(string word) =>
+        !string.Equals(word, "parents", StringComparison.OrdinalIgnoreCase) &&
+        (IsPersonalRole(word) || Relation(word) is
+            "manager" or "coach" or "therapist" or "lawyer" or "accountant" or "designer" or
+            "developer" or "engineer" or "architect" or "analyst" or "consultant" or "director" or
+            "recruiter" or "intern" or "founder" or "ceo" or "cto");
+
     private static readonly Regex Token = new(@"[\p{L}\p{M}][\p{L}\p{M}'’-]*", RegexOptions.CultureInvariant);
 
     /// <summary>

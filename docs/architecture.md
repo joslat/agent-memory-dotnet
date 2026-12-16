@@ -2986,6 +2986,22 @@ namesake introductions, distinct aliases for the same spelling, multiple
 eligible candidates, reduced evidence and shared scopes cannot qualify.
 
 Another supported subject names both people and their exact personal role.
+For an already established pair of people this can include an individual
+occupation such as coach, lawyer or architect. The same role must occur
+in the original introduction. It can qualify the new statement only after
+the normal person, activity and binding checks. It does not extend the
+roles that can supply a missing person's type. Replay, full activity
+verification and withdrawal excerpts recognize the same description.
+For these additional occupations the activity set requires that same
+role in the later statement. A prior activity alone cannot qualify it.
+For an occupational description without a separately retained relationship,
+an excerpt requires both offsets to cover the full statement.
+
+The first binding of a prior-fact confirmation is limited to one subject.
+The store reads the fact in the same transaction, checks its owner, exact
+source, whole quote and actor, then matches its action against the proof.
+Replaying that binding remains idempotent. A second fact or a different
+slot needs separate evidence even if it shares a message and spelling.
 For example, “Mila Ray, Nina Hart’s cousin, plays chess” repeats the
 relationship, even though it does not repeat the earlier activity. The
 writer must propose just the later actor and one action. If the full-name

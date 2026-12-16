@@ -77,6 +77,19 @@ public sealed class WithdrawnStatementTests
     }
 
     [Theory]
+    [InlineData("Arlo Dean, Lia Ray’s lawyer, also collects maps.", "Arlo Dean, Lia Ray’s lawyer, […]")]
+    [InlineData("Arlo Dean is Bea Wells's coach and collects maps.", "Arlo Dean is Bea Wells's coach […]")]
+    public void A_professional_description_without_a_retained_role_requires_the_whole_source(string text, string expected)
+    {
+        WithdrawnStatement Quoted(int start, int end) => Claim with { Metadata = new Dictionary<string, object>
+            { ["source_quote_start"] = start, ["source_quote_end"] = end } };
+        MemoryContextAssembler.StatementExcerpt(text, Quoted(0, text.Length)).Should().Be(expected);
+        MemoryContextAssembler.StatementExcerpt(text, Claim).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, Quoted(1, text.Length)).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, Quoted(0, text.Length - 1)).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("Arlo Dean, who repairs clocks, also collects maps.", "Arlo Dean, who repairs clocks, […]")]
     [InlineData("Arlo Dean, Lia Ray’s cousin, also collects maps.", "Arlo Dean, Lia Ray’s cousin, […]")]
     [InlineData("Lia Ray's cousin Arlo Dean collects maps.", "Lia Ray's cousin Arlo Dean […]")]

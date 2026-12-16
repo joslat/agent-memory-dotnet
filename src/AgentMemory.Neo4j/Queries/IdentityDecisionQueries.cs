@@ -303,6 +303,12 @@ internal static class IdentityDecisionQueries
         RETURN count(e) AS linked
         """;
 
+    internal const string QualifiedBindingFact = """
+        MATCH (f:Fact {id: $factId, owner_id: $ownerId})
+        WHERE f.invalidated_at IS NULL AND f.subject = $name AND f.source_message_ids = [$messageId]
+        RETURN f
+        """;
+
     internal const string BindingIds = """
         MATCH (b:IdentityFactBinding {identity_decision_id: $decisionId, owner_scope: $ownerScope})
         RETURN b.id AS id ORDER BY id LIMIT $limit

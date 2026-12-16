@@ -91,7 +91,7 @@ internal sealed partial class MemoryContextAssembler
         if (!subjects.TryGetValue(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject), out var actorId) ||
             subjects.Values.Any(id => id != actorId) ||
             details.Where(f => string.Equals(f.Object, ask.Subject, StringComparison.OrdinalIgnoreCase) &&
-                IdentityRelationCue.IsPersonalRole(f.Predicate)).Take(2).ToArray() is not [var role] ||
+                IdentityRelationCue.CanDescribeKnownPerson(f.Predicate)).Take(2).ToArray() is not [var role] ||
             !CurrentOwnedDetail(role, owner, now)) return ([], []);
 
         var actions = details.Where(f => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject))).ToArray();
