@@ -293,7 +293,7 @@ internal sealed partial class IdentityIngestion
             extraction = await AdmitDistinctPersonAsync(extraction, prepared.Facts, ownerId, cancellationToken).ConfigureAwait(false);
 
         var saved = new List<(IdentityDecision Decision, Entity Entity)>();
-        async Task SaveAsync(IdentityDecisionWrite plan)
+        async Task SaveAsync(IdentityDecisionWrite plan, PersonQualifier? paired = null)
         {
             var observation = prepared.Entities.GetValueOrDefault(plan.Decision.Observation.EntityId) ?? plan.Decision.Observation;
             observation = observation with { Metadata = observation.Metadata.WithTrustLevel(
@@ -302,7 +302,7 @@ internal sealed partial class IdentityIngestion
             var decision = _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
                 _repository is IQualifiedPersonStore store && ownerId is not null &&
                 prepared.Facts is [var detail] && extraction.FilteredFacts is [var fact] && fact == detail.Item &&
-                PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes) is { } cue
+                (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes)) is { } cue
                     ? await store.SaveQualifiedPersonAsync(request, cue, ownerId, cancellationToken).ConfigureAwait(false)
                     : await _repository!.SaveAsync(request, ownerId, cancellationToken).ConfigureAwait(false);
             var entity = decision.Observation with { EntityId = decision.ConfirmedEntityId ?? decision.Observation.EntityId };
@@ -310,8 +310,23 @@ internal sealed partial class IdentityIngestion
             PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Entity, decision.Observation.Name, entity.EntityId,
                 decision.Status == IdentityDecisionKind.Confirmed ? MemoryWriteEffect.AlreadyStored : MemoryWriteEffect.Unreported);
         }
-        foreach (var plan in extraction.IdentityPlans.DistinctBy(plan => plan.Decision.ObservationKey))
-            await SaveAsync(plan).ConfigureAwait(false);
+        if (_configuration.ConfirmPeopleByPriorFact && _hostContext is null && ownerId is not null &&
+            _repository is IQualifiedPersonStore && prepared.Facts is [var preparedAction] &&
+            extraction.FilteredFacts is [var selected] && selected == preparedAction.Item &&
+            PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes) is { } pair)
+        {
+            // A proposed source may be downgraded during the write. Only its
+            // committed identity can be checked against the prior relationship.
+            await SaveAsync(pair.Source).ConfigureAwait(false);
+            var source = saved[0].Decision;
+            await SaveAsync(pair.Actor, source.Status == IdentityDecisionKind.Confirmed &&
+                source.ConfirmedEntityId == pair.Cue.RequiredSourceId ? pair.Cue : null).ConfigureAwait(false);
+        }
+        else
+        {
+            foreach (var plan in extraction.IdentityPlans.DistinctBy(plan => plan.Decision.ObservationKey))
+                await SaveAsync(plan).ConfigureAwait(false);
+        }
 
         // A planned confirmation can be downgraded during the write. Use the
         // committed decision inside this transaction before adding its new holder.

@@ -4413,6 +4413,9 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [Theory]
     [InlineData("qualified", true)]
     [InlineData("by-role-holder", true)]
+    [InlineData("by-role-full-name", true)]
+    [InlineData("by-role-full-name-off", false)]
+    [InlineData("by-role-full-name-withdrawn", false)]
     [InlineData("by-role-first", true)]
     [InlineData("by-role-comma", true)]
     [InlineData("by-role-coordinated", true)]
@@ -4510,6 +4513,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     public async Task A_person_qualified_by_a_prior_fact_requires_current_independent_evidence(string mode, bool join)
     {
         bool byRole = mode.StartsWith("by-role-", StringComparison.Ordinal);
+        bool fullNames = mode.StartsWith("by-role-full-name", StringComparison.Ordinal);
         bool broadCase = mode.StartsWith("broad-", StringComparison.Ordinal) || byRole;
         string relation = broadCase ? "cousin" : "coach";
         var first = mode switch
@@ -4535,6 +4539,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var later = mode switch
         {
             "by-role-first" => "Bea Wells's cousin Pat Dale repairs clocks.",
+            _ when fullNames => "Bea Wells's cousin Pat Dale repairs clocks.",
             "by-role-comma" => "Bea Wells’s cousin, Pat Dale, also repairs clocks.",
             "by-role-coordinated" => "Pat Dale is the cousin of Bea Wells and repairs clocks.",
             "by-role-reverse" => "Bea Wells, Pat Dale's cousin, repairs clocks.",
@@ -4570,9 +4575,10 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
             call.Arg<string>().StartsWith("Pat Dale", StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
         await using var host = Host(conversationalPolicies: true, writerClient: client,
+            fullNameMentions: fullNames,
             vectors: mode == "identical-vectors" ? null : vectors,
             configure: services => services.Configure<IdentityResolutionOptions>(o =>
-                o.ConfirmPeopleByPriorFact = mode is not ("off" or "by-role-disabled")));
+                o.ConfirmPeopleByPriorFact = mode is not ("off" or "by-role-disabled" or "by-role-full-name-off")));
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
         // Even a writer that mistakes a denial for part of a name must
@@ -4592,7 +4598,15 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var turn = new Message { MessageId = "turn-2", ConversationId = "conversation", SessionId = "scenario",
             Role = "user", Content = later, TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) };
         var extraction = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
-        var proposed = extraction.IdentityPlans.Should().ContainSingle().Which.Decision;
+        extraction.IdentityPlans.Should().HaveCount(fullNames ? 2 : 1);
+        var actorPlan = extraction.IdentityPlans.Single(p => p.Decision.Observation.Name == "Pat Dale");
+        var proposed = actorPlan.Decision;
+        if (fullNames)
+        {
+            var other = extraction.IdentityPlans.Single(p => p.Decision.Observation.Name == source);
+            other.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+            other.Decision.Diagnostics.Should().Contain("writer_reference_full_name");
+        }
         proposed.Status.Should().Be(IdentityDecisionKind.Pending);
         proposed.PendingEntityIds.Should().Contain(id);
         async Task CompetingType()
@@ -4623,10 +4637,11 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 Aliases = [mode == "by-role-ambiguous-holder" ? "Pat Dale" : "Béa Wells"],
                 OwnerId = Scope.OwnerId, CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
             });
-        if (mode is "by-role-withdrawn" or "by-role-competing" or "by-role-folded")
+        if (mode is "by-role-withdrawn" or "by-role-competing" or "by-role-folded" or "by-role-full-name-withdrawn")
         {
             var roleFact = (await store.FindByTripleAsync("Bea Wells", relation, "Pat Dale", Scope))!;
-            if (mode == "by-role-withdrawn") (await store.InvalidateAsync(roleFact.FactId, Scope)).Should().BeTrue();
+            if (mode is "by-role-withdrawn" or "by-role-full-name-withdrawn")
+                (await store.InvalidateAsync(roleFact.FactId, Scope)).Should().BeTrue();
             else await store.UpsertAsync(roleFact with
             {
                 FactId = "other", Object = "Jude Wade", Subject = mode == "by-role-folded" ? "Béa Wells" : roleFact.Subject
@@ -4731,7 +4746,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
         if (byRole)
         {
-            var replayed = await decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
+            var replayed = await decisions.SaveAsync(actorPlan, Scope.OwnerId);
             replayed.ConfirmedEntityId.Should().Be(id);
             if (mode is "by-role-missing-proof" or "by-role-later-ambiguity")
             {
@@ -4776,7 +4791,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             : anchor;
         (await store.InvalidateAsync(withdrawn.FactId, Scope)).Should().BeTrue();
         if (positive) (await Broad()).Should().BeEmpty();
-        Func<Task> replay = () => decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
+        Func<Task> replay = () => decisions.SaveAsync(actorPlan, Scope.OwnerId);
         await replay.Should().ThrowAsync<InvalidOperationException>().WithMessage("*re-evaluation*");
     }
 

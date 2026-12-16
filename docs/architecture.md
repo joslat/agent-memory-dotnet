@@ -2923,7 +2923,11 @@ eligible candidates, reduced evidence and shared scopes cannot qualify.
 Another supported subject names both people and their exact personal role.
 For example, “Mila Ray, Nina Hart’s cousin, plays chess” repeats the
 relationship, even though it does not repeat the earlier activity. The
-writer must propose just the later actor and one action. A bare role,
+writer must propose just the later actor and one action. If the full-name
+scan appends a reference to the other person, the store saves that
+reference first and requires its confirmed identity to match the
+original source binding. A downgraded reference cannot authorize the
+actor. A bare role,
 an introduction of another relative or a change of actor is insufficient.
 The directory must uniquely resolve both names under this owner. Only a
 first-hand introduction with one independently bound activity is eligible.

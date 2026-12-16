@@ -18,6 +18,36 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
 {
     internal sealed record RoleReference(string Source, string Role, string Predicate, string Value, int SubjectEnd);
     internal RoleReference? ByRole { get; init; }
+    internal string? RequiredSourceId { get; init; }
+
+    // The full-name scan may append the named source to the actor that the
+    // writer proposed. Require a separate, accepted reference for that source.
+    // The store still has to revalidate it and prove both original bindings.
+    internal static (IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue)?
+        WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes)
+    {
+        if (extraction is not { IdentityPlans: [var actor, var source],
+                RawEntities: [{ Reference: null } person,
+                    { Type: "PERSON", Attributes.Count: 0, Aliases.Count: 0, Reference:
+                        { FullName: true, Implied: true, Gated: false, Offered: false, FactEnd: false } reference } other],
+                SourceMessageIds: [var root] } || source.IncludeShared ||
+            source.Decision is not { Status: IdentityDecisionKind.Confirmed, ConfirmedEntityId: { } id,
+                PendingEntityIds.Count: 0, Observation.Type: "PERSON",
+                Context: { SourceMessageIds: [var message], Sources: [var current] } } confirmed ||
+            root != message || current.SourceId != root || confirmed.Observation.OwnerId != ownerId ||
+            confirmed.Observation.Name != other.Name || reference.Quote != other.Name || reference.EntityId != id ||
+            !confirmed.Diagnostics.Contains("writer_reference_confirmed") ||
+            !confirmed.Diagnostics.Contains("writer_reference_full_name") ||
+            !source.ExpectedCandidates.Any(c => c.Entity.EntityId == id && c.Entity.OwnerId == ownerId &&
+                c.Entity.Type == "PERSON" && c.Entity.Name == other.Name && c.EvidenceComplete) ||
+            actor.Decision.ObservationKey == confirmed.ObservationKey ||
+            actor.Decision.Context.Sources is not [var subject] || subject.Text != current.Text) return null;
+        var onlyActor = extraction with { RawEntities = [person], IdentityPlans = [actor] };
+        if (Find(onlyActor, actor, ownerId, maxBytes) is not { ByRole: { } named } cue ||
+            named.Source != other.Name) return null;
+        return (source, actor, cue with { RequiredSourceId = id });
+    }
+
 
     // The writer can absorb a sentence opener or a capitalized negation
     // into a proposed name. Matching that same proposal in the graph cannot

@@ -43,7 +43,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 cancellationToken).ConfigureAwait(false)
             : await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
                 cue.Predicate, cue.Value, clock, cancellationToken).ConfigureAwait(false);
-        if (support is not { } found || Encoding.UTF8.GetByteCount(found.Source.Text) > cue.RemainingBytes) return null;
+        if (support is not { } found || Encoding.UTF8.GetByteCount(found.Source.Text) > cue.RemainingBytes ||
+            cue.RequiredSourceId is { } sourceId && found.Proof.Introduction?.SourceEntityId != sourceId) return null;
         // A shared subject may not be adjacent to the activity. Cite the
         // verified statement verbatim instead of synthesizing a quotation.
         var quote = cue.ByRole is null

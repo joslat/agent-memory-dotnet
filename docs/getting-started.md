@@ -1239,7 +1239,9 @@ start with “Nina Hart’s cousin is Mila Ray. Mila Ray fixes clocks.”
 Later, “Mila Ray, Nina Hart’s cousin, plays chess.” can identify Mila
 if the writer proposes her full name and quotes that whole turn for
 the new fact. Both people, their relationship and the earlier activity
-must still be unambiguous and current. This route cannot use a role alone.
+must still be unambiguous and current. You can leave
+`MemoryWriterFullNameMentions` on. If the scan picks up Nina, her
+reference must also be confirmed. This route cannot use a role alone.
 
 To keep a distinction such as “Another Lena Park repairs bicycles” for later
 review, enable `IdentityResolutionOptions.RetainDistinctPersonMentions`.
