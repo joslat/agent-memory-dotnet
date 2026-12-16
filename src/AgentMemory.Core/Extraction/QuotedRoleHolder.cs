@@ -164,7 +164,7 @@ internal static class QuotedRoleHolder
     // Keep the direction of the role and the subject of the action explicit.
     // In "B is the brother of A, who ..." the relative clause may describe A.
     // Only coordination with B as the grammatical subject works in that order.
-    private static bool NamesActor(string phrase, string source, string role, string holder)
+    internal static bool NamesActor(string phrase, string source, string role, string holder)
     {
         var possessive = $"{source}'s {role}";
         if (phrase == $"{possessive}, {holder}," || phrase == $"{holder}, {possessive}," ||

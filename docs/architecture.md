@@ -2798,16 +2798,25 @@ filed under an existing person. Extraction leaves the proposal pending.
 This path needs a single owner, one user turn, one unambiguous pending
 PERSON with exactly the same name, a policy permitting contextual confirmation,
 and one fully quoted present-tense action. An explicit qualifier on the subject
-must repeat a different action. Bare repetitions, host identity contexts,
+must repeat a different action. A relative clause can modify the full name,
+or an apposition can put the identifying description before or after it.
+The new action must have that same grammatical subject. A pronoun in a
+following sentence could refer to someone else and cannot supply this proof.
+The withdrawal filter uses the same subject boundary when making excerpts.
+Bare repetitions, host identity contexts,
 namesake introductions, distinct aliases for the same spelling, multiple
 eligible candidates, reduced evidence and shared scopes cannot qualify.
 
 The Neo4j store checks fresh policy and candidate snapshots and the owned
 name roster inside the write transaction. It locks and verifies both user
 messages and the earlier fact. The prior assertion must stand alone or
-share the message with one direct role introduction. The two sentences
-can appear in either order. The action must be a complete literal statement
-with an optional final period. An introduction requires a separate check
+share the message with one direct role introduction. Two separate sentences
+can appear in either order. In a single sentence, the actor must satisfy
+the role and activity grammar used by holder capture. This includes a named
+holder followed by a relative clause or a holder who performs both actions.
+The final period is optional. When the holder and activity are separated
+by other words, the citation preserves the entire original statement.
+An introduction requires a separate check
 under the same write lock. The current relationship must come from the
 same message. The two bindings must identify the named source and the
 holder of the earlier action, whose original decision must match. A known

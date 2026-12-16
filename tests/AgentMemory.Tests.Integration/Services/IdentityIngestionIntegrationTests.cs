@@ -4001,6 +4001,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("role-proof-changed", false)]
     [InlineData("role-after-confirmation", true)]
     [InlineData("denied-source", false)]
+    [InlineData("same-clause", true)]
+    [InlineData("coordinated", true)]
+    [InlineData("same-clause-withdrawn", false)]
+    [InlineData("same-clause-rebound", false)]
+    [InlineData("other-antecedent", false)]
+    [InlineData("switched-actor", false)]
+    [InlineData("wrong-role-source", false)]
+    [InlineData("appositive", true)]
+    [InlineData("preposed", true)]
+    [InlineData("reminder", false)]
+    [InlineData("other-pronoun", false)]
+    [InlineData("different-name", false)]
     [InlineData("legacy", true)]
     [InlineData("reverse", true)]
     [InlineData("activity-first", true)]
@@ -4034,6 +4046,11 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             "denied-source" => "Pat Dale is Not Bea Wells's coach. Pat Dale carves masks.",
             "other-introduction" => "Gia Lake's coach is Pat Dale. Pat Dale carves masks.",
             "activity-first" => "Pat Dale carves masks. Bea Wells's coach is Pat Dale.",
+            "same-clause" or "same-clause-withdrawn" or "same-clause-rebound" => "Bea Wells’s coach is Pat Dale, who carves masks.",
+            "coordinated" => "Pat Dale is Bea Wells's coach and carves masks.",
+            "other-antecedent" => "Pat Dale is the coach of Bea Wells, who carves masks.",
+            "switched-actor" => "Pat Dale is Bea Wells's coach and Gia Lake carves masks.",
+            "wrong-role-source" => "Gia Lake's coach is Pat Dale, who carves masks.",
             "reverse" => "Pat Dale is Bea Wells's coach. Pat Dale carves masks.",
             "of-role" => "The coach of Bea Wells is Pat Dale. Pat Dale carves masks.",
             "line-break" => "Bea Wells's coach is Pat Dale.\nPat Dale carves masks.",
@@ -4043,6 +4060,11 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var later = mode switch
         {
             "parentheses" => "Pat Dale (the one who carves masks) repairs clocks.",
+            "appositive" => "Pat Dale, the one who carves masks, repairs clocks.",
+            "preposed" => "The one who carves masks, Pat Dale, repairs clocks.",
+            "reminder" => "Remember Pat Dale, who carves masks? He repairs clocks.",
+            "other-pronoun" => "Remember Pat Dale, who carves masks? His friend repairs clocks.",
+            "different-name" => "The other Pat Dale who carves masks repairs clocks.",
             "unqualified" => "Pat Dale repairs clocks.",
             "uncertain" => "Maybe Pat Dale, who carves masks, repairs clocks.",
             "namesake" => "A different Pat Dale, who carves masks, repairs clocks.",
@@ -4088,10 +4110,10 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         proposed.Status.Should().Be(IdentityDecisionKind.Pending);
         proposed.PendingEntityIds.Should().Contain(id);
         if (mode == "withdrawn") (await store.InvalidateAsync(anchor.FactId, Scope)).Should().BeTrue();
-        if (mode is "role-withdrawn" or "role-proof-changed")
+        if (mode is "role-withdrawn" or "role-proof-changed" or "same-clause-withdrawn" or "same-clause-rebound")
         {
             var role = (await store.FindByTripleAsync("Bea Wells", "coach", "Pat Dale", Scope))!;
-            if (mode == "role-withdrawn") (await store.InvalidateAsync(role.FactId, Scope)).Should().BeTrue();
+            if (mode is "role-withdrawn" or "same-clause-withdrawn") (await store.InvalidateAsync(role.FactId, Scope)).Should().BeTrue();
             else await store.UpsertAsync(role with { SourceMessageIds = ["another"] });
         }
         if (mode.EndsWith("-competitor", StringComparison.Ordinal))
@@ -4129,6 +4151,9 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Any(f => f.FactId == current.FactId).Should().Be(join);
         if (!join) return;
         stored.ContextualEvidence!.Citations.Select(q => q.SourceId).Should().BeEquivalentTo(["turn-1", "turn-2"]);
+        var quote = stored.ContextualEvidence.Citations.Single(q => q.SourceId == "turn-1").Quote;
+        quote.Should().Be(mode is "same-clause" or "coordinated" ? first : "Pat Dale carves masks");
+        first.Contains(quote, StringComparison.Ordinal).Should().BeTrue();
         await using var read = host.CreateAsyncScope();
         const string question = "What does Bea Wells's coach repair?";
         var recalled = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
@@ -4154,7 +4179,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             var intact = await decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
             intact.ConfirmedEntityId.Should().Be(id);
         }
-        var withdrawn = mode is "role-after-confirmation" or "legacy"
+        var withdrawn = mode is "role-after-confirmation" or "legacy" or "same-clause"
             ? (await store.FindByTripleAsync("Bea Wells", "coach", "Pat Dale", Scope))!
             : anchor;
         (await store.InvalidateAsync(withdrawn.FactId, Scope)).Should().BeTrue();

@@ -18,9 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can file a new activity under an existing person when the user identifies
   them by a previously recorded action. Neo4j checks both user messages and
   the original subject binding before accepting the link. A role introduction
-  can precede or follow that action in a separate sentence. Its live bindings
-  must agree with the text. The same check applies when replaying earlier
-  experimental receipts.
+  can share the subject of that action or appear in a separate sentence.
+  Its live bindings must agree with the text. The same check applies when
+  replaying earlier experimental receipts. A later statement may identify
+  the person with a description on either side of the name.
 
 - **Connected recall.** With `PersonActionOnly` enabled, a verified
   relationship or activity found by search can now be completed with

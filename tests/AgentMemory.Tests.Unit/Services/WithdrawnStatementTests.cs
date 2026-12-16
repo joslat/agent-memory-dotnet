@@ -17,6 +17,9 @@ public sealed class WithdrawnStatementTests
     [InlineData("Arlo Dean, who repairs clocks, also collects maps.", "Arlo Dean, who repairs clocks, […]")]
     [InlineData("Arlo Dean (the one who repairs clocks) collects maps.", "Arlo Dean (the one who repairs clocks) […]")]
     [InlineData("The same Arlo Dean who repairs clocks collects maps.", "The same Arlo Dean who repairs clocks […]")]
+    [InlineData("Arlo Dean who repairs clocks collects maps.", "Arlo Dean who repairs clocks […]")]
+    [InlineData("Arlo Dean, the one who repairs clocks, also collects maps.", "Arlo Dean, the one who repairs clocks, […]")]
+    [InlineData("The one who repairs clocks, Arlo Dean, collects maps.", "The one who repairs clocks, Arlo Dean, […]")]
     public void Preserve_the_qualifying_words_verbatim_when_withdrawing_the_main_action(string text, string expected)
     {
         MemoryContextAssembler.StatementExcerpt(text, Claim).Should().Be(expected);
@@ -37,6 +40,13 @@ public sealed class WithdrawnStatementTests
     [InlineData("Arlo Dean, who repairs clocks, collects maps. They matter.")]
     [InlineData("Arlo Dean, who repairs clocks, never collects maps.")]
     [InlineData("Arlo Dean, who repairs clocks, collects maps or photos.")]
+    [InlineData("Do you remember if Arlo Dean repairs clocks? He collects maps.")]
+    [InlineData("The one who repairs clocks is Arlo Dean. Sam collects maps.")]
+    [InlineData("Arlo Dean who repairs clocks now collects maps.")]
+    [InlineData("Remember Arlo Dean, who coaches my brother? He collects maps.")]
+    [InlineData("Remember Arlo Dean, who repairs clocks? He also collects maps.")]
+    [InlineData("The one who repairs clocks is Arlo Dean. He collects maps.")]
+    [InlineData("The one who mentors the florist is Arlo Dean. He collects maps.")]
     public void Keep_the_original_when_the_main_claim_is_unclear(string text) =>
         MemoryContextAssembler.StatementExcerpt(text, Claim).Should().BeNull();
 

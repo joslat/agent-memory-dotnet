@@ -57,7 +57,8 @@ unmeasured. See [identity evidence](extensions/identity-evidence.md).
 when the user explicitly repeats an independently filed action in a qualifying
 clause. The store checks the two messages and the earlier subject binding at
 commit. If the earlier message introduces a relationship, either sentence
-can come first. The reader of that evidence also checks the relationship
+can come first. A single statement may also give both the role and the
+activity to the same named person. The store checks the relationship
 and its two bindings. The new action can then be reached through the role.
 This covers narrow English statements. Bare names, paraphrases and
 ambiguous matches may still need review. A later change to the supporting
@@ -69,7 +70,11 @@ All six gains survived withdrawal and restatement in a fresh session. In
 the original conversation all 16 still exposed the old wording. This test
 measured the formatted input to the reader, without generating answers.
 In a different set of 24 histories, before the introduction checks changed,
-the same option linked none of 16 genuine repeats. No general rate is known.
+the same option linked none of 16 genuine repeats. With the two-sentence
+checks in place, a separate comparison still linked none of 24 genuine
+repeats. All had a candidate but none of the follow-up statements were
+recognized. The later single-sentence and apposition changes have only
+development evidence. No general rate is known.
 
 **Distinct people named only in facts — BUILT and WIRED, opt-in.**
 `RetainDistinctPersonMentions` can preserve an explicit distinction from a

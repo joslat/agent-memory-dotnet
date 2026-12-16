@@ -39,6 +39,11 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         var body = text.EndsWith('.') ? text[..^1] : text;
         if (body == assertion) return true;
         int split = body.IndexOf('.');
+        if (split < 0)
+        {
+            introduction = SharedActor(body, name, predicate, value);
+            return introduction is not null;
+        }
         if (split <= 0 || split + 1 >= body.Length || !char.IsWhiteSpace(body[split + 1]) ||
             body.IndexOf('.', split + 1) >= 0) return false;
         var first = body[..split];
@@ -63,6 +68,29 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             return false;
         introduction = (source, role);
         return true;
+    }
+
+    // Both facts share a single mention. Use the same actor grammar as
+    // capture, then require the actual relationship and both live bindings.
+    private static (string Source, string Role)? SharedActor(string body, string name, string predicate, string value)
+    {
+        var action = $" {predicate} {value}";
+        if (!Action(predicate, value) || !body.EndsWith(action, StringComparison.Ordinal)) return null;
+        var phrase = body[..^action.Length].Replace('’', '\'');
+        int index = phrase.IndexOf(name, StringComparison.Ordinal);
+        if (index < 0 || index != phrase.LastIndexOf(name, StringComparison.OrdinalIgnoreCase)) return null;
+
+        // These tokens only nominate the other endpoint and the role.
+        // NamesActor must account for the complete original phrase, including
+        // punctuation, direction and the antecedent of a relative clause.
+        var tokens = phrase.Remove(index, name.Length).Replace("'s ", " ", StringComparison.Ordinal)
+            .Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
+        var source = string.Join(' ', tokens.Where(w => char.IsUpper(w[0])));
+        if (!FullName(source) || name.Contains(source, StringComparison.OrdinalIgnoreCase) ||
+            source.Contains(name, StringComparison.OrdinalIgnoreCase) ||
+            tokens.Where(w => char.IsLower(w[0]) && IdentityRelationCue.Relation(w) is not null).ToArray()
+                is not [var role]) return null;
+        return QuotedRoleHolder.NamesActor(phrase, source, role, name) ? (source, role) : null;
     }
 
     internal static PersonQualifier? Find(ExtractionStageResult extraction, IdentityDecisionWrite request,
@@ -109,19 +137,34 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         if (subject.EndsWith(" also", StringComparison.Ordinal)) subject = subject[..^5];
         else if (subject.EndsWith(" now", StringComparison.Ordinal)) subject = subject[..^4];
 
-        var prior = Inside(name + ", who ", ",") ?? Inside(name + " (the one who ", ")") ??
-            Inside(name + " (who ", ")") ?? Inside("The same " + name + " who ", "");
+        var prior = Description(subject, name);
         if (prior is null || prior.Split(' ', 2) is not [var verb, var value] ||
             verb == predicate || !Action(verb, value)) return null;
         return (verb, value, subject.Length);
-
-        string? Inside(string prefix, string end) =>
-            subject.Length > prefix.Length + end.Length && subject.StartsWith(prefix, StringComparison.Ordinal) &&
-            subject.EndsWith(end, StringComparison.Ordinal) ? subject[prefix.Length..^end.Length] : null;
-
-        static bool Action(string verb, string value) =>
-            verb.Length >= 3 && verb.All(char.IsLower) && verb.EndsWith('s') &&
-            verb is not ("does" or "was" or "has" or "seems" or "perhaps" or "sometimes" or "always") &&
-            QuotedRoleHolder.SimpleObject(value) && !value.Split(' ').Any(w => w is "unless" or "neither" or "either" or "maybe");
     }
+
+    // Separate the identification from the main assertion. The same
+    // boundary lets recall omit the action without editing the description.
+    private static string? Description(string phrase, string name)
+    {
+        // Keep the description and name within one grammatical subject.
+        // A later pronoun can refer to the object of the earlier activity.
+        return Between(phrase, name + ", who ", ",") ??
+            Between(phrase, name + ", the one who ", ",") ??
+            Between(phrase, name + ", the person who ", ",") ??
+            Between(phrase, name + " who ", "") ?? Between(phrase, "The " + name + " who ", "") ??
+            Between(phrase, "The same " + name + " who ", "") ??
+            Between(phrase, name + " (the one who ", ")") ?? Between(phrase, name + " (who ", ")") ??
+            Between(phrase, "The one who ", ", " + name + ",") ??
+            Between(phrase, "The person who ", ", " + name + ",");
+
+        static string? Between(string text, string prefix, string suffix) =>
+            text.Length > prefix.Length + suffix.Length && text.StartsWith(prefix, StringComparison.Ordinal) &&
+            text.EndsWith(suffix, StringComparison.Ordinal) ? text[prefix.Length..^suffix.Length] : null;
+    }
+
+    private static bool Action(string verb, string value) =>
+        verb.Length >= 3 && verb.All(char.IsLower) && verb.EndsWith('s') &&
+        verb is not ("does" or "was" or "has" or "seems" or "perhaps" or "sometimes" or "always") &&
+        QuotedRoleHolder.SimpleObject(value) && !value.Split(' ').Any(w => w is "unless" or "neither" or "either" or "maybe");
 }

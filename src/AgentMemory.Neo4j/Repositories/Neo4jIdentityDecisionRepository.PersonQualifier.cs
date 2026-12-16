@@ -38,6 +38,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         var support = await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
             cue.Predicate, cue.Value, clock, cancellationToken).ConfigureAwait(false);
         if (support is not { } found || Encoding.UTF8.GetByteCount(found.Source.Text) > cue.RemainingBytes) return null;
+        // A shared subject may not be adjacent to the activity. Cite the
+        // verified statement verbatim instead of synthesizing a quotation.
+        var action = $"{decision.Observation.Name} {cue.Predicate} {cue.Value}";
+        var quote = found.Source.Text.Contains(action, StringComparison.Ordinal) ? action : found.Source.Text;
         var joined = decision with
         {
             Status = IdentityDecisionKind.Confirmed, ConfirmedEntityId = target, PendingEntityIds = [],
@@ -48,7 +52,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             {
                 Verdict = IdentityAdjudicationVerdict.Same, CandidateId = target,
                 Citations = [new() { SourceId = current.SourceId, Quote = current.Text },
-                    new() { SourceId = found.Source.SourceId, Quote = $"{decision.Observation.Name} {cue.Predicate} {cue.Value}" }]
+                    new() { SourceId = found.Source.SourceId, Quote = quote }]
             }
         };
         return await ValidateContextualSources(runner, joined, false, cancellationToken).ConfigureAwait(false)
