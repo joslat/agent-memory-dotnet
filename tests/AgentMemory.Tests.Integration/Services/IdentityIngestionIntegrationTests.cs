@@ -3976,6 +3976,37 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Ask(1, "no_single_target", focus: true)).Should().Equal("Tomás Luna");
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Uncertain_person_reference_retains_the_fact_without_assigning_it_to_the_known_person(bool guard, bool implied)
+    {
+        const string name = "Tomás Luna";
+        const string text = "Tomás Luna scored a hat trick, but not the one I mentioned earlier.";
+        await using var host = Host(conversationalPolicies: true,
+            configure: services => services.Configure<IdentityResolutionOptions>(o => o.DeferUncertainPersonReferences = guard));
+        await using var scope = host.CreateAsyncScope();
+        var (services, person) = await TomasMetBefore(scope, text, name);
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = name, Type = "PERSON", Confidence = 1,
+                Reference = new() { EntityId = person, Quote = name, Implied = implied } }],
+            Facts = [new() { Subject = name, Predicate = "scored", Object = "a hat trick", Confidence = 1 }]
+        }, messageId: "turn-2", content: text);
+
+        const string fact = "(:Fact {object:'a hat trick'})";
+        (await Count(fact)).Should().Be(1);
+        (await Count(fact + $"-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(:Entity {{id:'{person}'}})"))
+            .Should().Be(guard ? 0 : 1);
+        var decisions = await StoredDecisions();
+        if (guard && implied) decisions.Should().ContainSingle();
+        else if (guard) decisions.Should().ContainSingle(d => d.Status == IdentityDecisionKind.Pending &&
+            d.Diagnostics.Contains("writer_reference_uncertain_source"));
+        else decisions.Should().ContainSingle(d => d.ConfirmedEntityId == person);
+    }
+
     private async Task<(IServiceProvider Services, string Tomas)> TomasMetBefore(IServiceScope scope, string later, string name = "Tomás")
     {
         var services = scope.ServiceProvider;

@@ -134,6 +134,20 @@ internal sealed partial class IdentityIngestion
                 Diagnostics = [.. plan.Diagnostics, "writer_reference_ambiguous"]
             };
         }
+        else if (_configuration.DeferUncertainPersonReferences && mention.Reference is not null &&
+            plan.Result.Decision == IdentityDecisionKind.Pending &&
+            string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
+            plan.Context.Sources.Any(s => roots.Contains(s.SourceId, StringComparer.Ordinal) &&
+                PersonMentions.UncertainReference(s.Text, mention.Name)))
+        {
+            // Neither the gated reader nor fallback adjudication should
+            // confirm on the same uncertain occurrence.
+            plan = plan with
+            {
+                Result = plan.Result with { CanAdjudicate = false },
+                Diagnostics = [.. plan.Diagnostics, "writer_reference_uncertain_source"]
+            };
+        }
         // LINK-SLICE: a gated candidate is never confirmed on the writer's word; the reader decides it (IdentityIngestion.Gated).
         else if (mention.Reference is { Gated: true })
         {

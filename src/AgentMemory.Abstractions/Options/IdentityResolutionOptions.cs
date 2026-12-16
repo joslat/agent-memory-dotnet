@@ -126,6 +126,15 @@ public sealed class IdentityResolutionOptions
     public bool ConfirmPeopleByPriorFact { get; set; }
 
     /// <summary>
+    /// Hold a pending full-name person reference for review when its current sentence
+    /// contains signs of uncertainty, quotation or denial. Applies to explicit and
+    /// implied writer references. A refused implied reference is dropped as usual.
+    /// This English-language check does not override deterministic confirmations.
+    /// Off by default, with no extra source scan, query, prompt or model call.
+    /// </summary>
+    public bool DeferUncertainPersonReferences { get; set; }
+
+    /// <summary>
     /// AREAS-P1-FILE; opt-in, for the store only. Today a fact is placed with an identity only where its subject or object
     /// is the decided name (a binding). When set, each fact of a turn is also filed under the turn's identity decision whose
     /// name it says: a word of three letters or more of the decision's name (without a possessive's owner or the place it is

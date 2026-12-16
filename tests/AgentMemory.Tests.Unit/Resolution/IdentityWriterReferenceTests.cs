@@ -44,7 +44,8 @@ public sealed class IdentityWriterReferenceTests
 
     private async Task<IdentityDecision> Plan(ExtractedEntityReference? reference, IdentityCandidate[] found,
         bool allowContextualConfirmation = true, bool withModel = true, string type = "EVENT", string text = CurrentText,
-        IIdentityDecisionRepository? store = null, string name = EventName, string[]? aliases = null, IdentityCandidate[]? approximate = null)
+        IIdentityDecisionRepository? store = null, string name = EventName, string[]? aliases = null, IdentityCandidate[]? approximate = null,
+        bool deferUncertain = false)
     {
         var candidates = Substitute.For<IIdentityCandidateProvider>();
         candidates.Capabilities.Returns(new IdentityCandidateCapabilities { BoundedReads = true, CalendarValueLookup = true, VerifiedKeyLookup = true });
@@ -60,6 +61,7 @@ public sealed class IdentityWriterReferenceTests
         embeddings.EmbedEntityAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<float>());
         var ids = Substitute.For<IIdGenerator>(); ids.GenerateId().Returns("temporary");
         var options = new IdentityResolutionOptions { Enabled = true, MaxCandidates = 4, MaxAdjudicationsPerIngestion = withModel ? 2 : 0 };
+        if (deferUncertain) options.DeferUncertainPersonReferences = true;
         options.Policies[type] = new() { AllowContextualConfirmation = allowContextualConfirmation };
         var ingestion = new IdentityIngestion(IdentityConfiguration.Capture(options), TimeProvider.System,
             candidates, store, embeddings, ids, adjudicator: withModel ? _model : null);
@@ -68,6 +70,109 @@ public sealed class IdentityWriterReferenceTests
                 ConversationId = "c", TimestampUtc = DateTimeOffset.UnixEpoch }] },
             MemoryScope.For("bruna", false), default);
         return plan.Decision;
+    }
+
+    [Theory]
+    [InlineData("May Chen", "May Chen called.", false)]
+    [InlineData("Said Azar", "Said Azar buys fruit.", false)]
+    [InlineData("May Chen", "May Chen may leave.", true)]
+    [InlineData("Nadia Perez", "Nobody saw Dr. Nadia Perez arrive.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called, allegedly.", true)]
+    [InlineData("Nadia Perez", "The sign reads 'open'. Nadia Perez called.", false)]
+    [InlineData("Nadia Perez", "The players’ bench is here. Nadia Perez called.", false)]
+    [InlineData("Nadia Perez", "Nadia Perez? No idea.", true)]
+    [InlineData("Nadia Perez", "I am not sure whether NÁDIA PÉREZ called.", true)]
+    [InlineData("Nadia Perez", "What did Nadia Perez-Soto say? Nadia Perez called.", false)]
+    [InlineData("Nadia Perez", "Could Nadia Perez have called？", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called？", true)]
+    [InlineData("Nadia M. Perez", "Did Nadia M. Perez call?", true)]
+    [InlineData("Nadia Perez", "I was told Nadia Perez called.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called the project “Atlas”.", false)]
+    [InlineData("Nadia Perez", "They named 'Nadia Perez' in a play.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez said the lease was ready.", false)]
+    [InlineData("Nadia Perez", "A witness said Nadia Perez called.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called, but I couldn’t answer.", false)]
+    [InlineData("Nadia Perez", "I couldn’t confirm Nadia Perez called.", true)]
+    [InlineData("Nadia Perez", "Nobody else called, but Nadia Perez called.", false)]
+    [InlineData("Nadia Perez", "Nadia Perez called, but that was false.", true)]
+    [InlineData("Nadia Perez", "I doubt Nadia Perez called, but I answered.", true)]
+    [InlineData("Nadia Perez", "What if Nadia Perez called, but I didn't hear?", true)]
+    [InlineData("Nadia Perez", "Nadia Perez sends postcards. I meant a different person.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called. She isn't the one who works here.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called. I may have mixed them up.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called. The one I mentioned collects coins.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called. That was only an example.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called. I don't think that was true.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called, but I didn't mean my supervisor.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called. Someone else collects coins.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called. I went to another shop.", false)]
+    [InlineData("Nadia Perez", "Nadia Perez called. I enjoyed our conversation.", false)]
+    [InlineData("Nadia Perez", "Nadia Perez called. Someone else picked up the phone.", true)]
+    [InlineData("Nadia Perez", "Nadia Perez called. I didn't have time to answer.", false)]
+    [InlineData("Nadia Perez", "Nadia Perez called. What did I miss?", false)]
+    public void Uncertain_person_check_respects_names_and_sentence_boundaries(string name, string text, bool expected) =>
+        AgentMemory.Core.Memory.PersonMentions.UncertainReference(text, name).Should().Be(expected);
+
+    [Fact]
+    public async Task Uncertain_person_check_is_off_by_default()
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        var decision = await Plan(new() { EntityId = "held", Quote = target.Entity.Name }, [target],
+            type: "PERSON", text: "If Nadia Perez called, tell me.", name: target.Entity.Name);
+        decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        decision.Diagnostics.Should().Contain("writer_reference_confirmed");
+    }
+
+    [Theory]
+    [InlineData("Did Nadia Perez call?")]
+    [InlineData("I didn't say Nadia Perez called.")]
+    [InlineData("Nadia Perez never called.")]
+    [InlineData("If Nadia Perez called, tell me.")]
+    [InlineData("Imagine Nadia Perez called.")]
+    [InlineData("A witness claimed that Nadia Perez called.")]
+    [InlineData("They wrote “Nadia Perez called.”")]
+    [InlineData("They wrote \"An update. Nadia Perez called. End of story.\"")]
+    [InlineData("Nadia Perez called. Did Nadia Perez leave?")]
+    [InlineData("It wasn't Nadia Perez who called.")]
+    [InlineData("Nadia Perez might have called.")]
+    [InlineData("Nadia Perez, a different Nadia from the one here, called.")]
+    public async Task Uncertain_person_reference_cannot_confirm_or_ask_again(string text)
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        _model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            _modelCalls++;
+            return """{"decision":"same","candidateId":"held","evidence":[{"sourceId":"current","quote":"Nadia Perez"}]}""";
+        });
+        foreach (var (implied, gated) in new[] { (false, false), (true, false), (true, true) })
+        {
+            var decision = await Plan(new() { EntityId = "held", Quote = target.Entity.Name,
+                Implied = implied, FullName = implied && !gated, Gated = gated }, [target],
+                type: "PERSON", text: text, name: target.Entity.Name, deferUncertain: true);
+            decision.Status.Should().Be(IdentityDecisionKind.Pending);
+            decision.PendingEntityIds.Should().Equal("held");
+            decision.Diagnostics.Should().Contain("writer_reference_uncertain_source");
+            decision.ContextualEvidence.Should().BeNull();
+        }
+        _modelCalls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("Could you remind me? Nadia Perez called.")]
+    [InlineData("Nadia Perez called. She didn't stay.")]
+    [InlineData("The sign read “closed”. Nadia Perez called.")]
+    [InlineData("Nadia Perez, who repairs clocks, called.")]
+    [InlineData("Nadia Perez celebrated with another volunteer.")]
+    public async Task Uncertain_person_check_preserves_assertions_in_other_sentences(string text)
+    {
+        var target = Candidate("held", "Nadia Perez", "PERSON");
+        foreach (var implied in new[] { true, false })
+        {
+            var decision = await Plan(new() { EntityId = "held", Quote = target.Entity.Name, Implied = implied, FullName = implied },
+                [target], type: "PERSON", text: text, name: target.Entity.Name, deferUncertain: true);
+            decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        }
+        _modelCalls.Should().Be(0);
     }
 
     [Fact]

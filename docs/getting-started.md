@@ -1175,6 +1175,15 @@ This includes short introductions such as “another teacher named Ruth Lima”
 and explicit distinctions such as “Ruth Lima (a different person)”.
 This also applies when you enable `JoinSoleExactNameCandidate` for people.
 
+To keep a writer’s bare name quote from resolving a person in a question
+such as “Did Nadia Perez call?”, set
+`IdentityResolutionOptions.DeferUncertainPersonReferences = true`.
+Use the conversational person policy and leave `JoinSoleExactNameCandidate`
+off for people. This optional English check covers explicit and implied
+full-name references. A deferred explicit reference needs review. The
+original fact can still be stored, including when a check drops an
+implied reference. The option defaults off.
+
 If a user says “Lila North, who weaves scarves, also tends orchids”, the
 writer might propose Lila again even though the earlier action is on file.
 To allow that reference to identify her, use owner-only Neo4j identity

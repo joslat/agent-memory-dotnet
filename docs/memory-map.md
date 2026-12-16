@@ -52,6 +52,14 @@ It also protects a custom exact-name policy for people.
 These checks cover specific ingestion and correction cases. General linking and recall gains remain
 unmeasured. See [identity evidence](extensions/identity-evidence.md).
 
+**Uncertain person references — WIRED, opt-in.** A writer may quote a
+person’s name inside a question or denial. `DeferUncertainPersonReferences`
+checks the current sentence before a pending explicit or implied reference
+can confirm that full name. An explicit proposal can remain open. A refused
+implicit proposal is dropped. A stored fact may still be found by text.
+This English-language check does not validate the fact itself. It cannot
+override a host policy that already confirmed the person by name.
+
 **Repeat mentions qualified by a prior action — MEASURED on scripted writes, opt-in.**
 `ConfirmPeopleByPriorFact` can link one pending person to an existing identity
 when the user explicitly repeats an independently filed action in a qualifying

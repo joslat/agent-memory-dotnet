@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person identity.** The new `DeferUncertainPersonReferences` option can
+  keep a writer’s full-name reference from assigning a fact to a known
+  person when the current message questions, denies or quotes the claim.
+  The option defaults off and does not remove the fact.
+
 - **Connected recall.** With `PersonActionOnly` enabled, a question can end
   in “now”, “currently”, “at present” or “nowadays” without the reader losing
   the requested action.

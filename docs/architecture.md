@@ -2799,6 +2799,31 @@ existing bounded source context and does not change a verified key decision.
 The same veto runs before a custom person policy can confirm a sole exact-name
 candidate. The built-in option for joining things does not enable that policy for people.
 
+**Uncertain references to people.** A writer can return an exact name
+from a question, denial, quotation or conditional. A fact can imply that
+reference even when the writer never asks for a merge. With
+`IdentityResolutionOptions.DeferUncertainPersonReferences` enabled, a
+pending person reference is checked against the current source messages
+before writer confirmation, the gated reader and contextual adjudication.
+If any matching occurrence is uncertain, an explicit observation remains
+pending with diagnostic `writer_reference_uncertain_source`. An implied
+one is dropped by the existing rule. The extracted fact can still be
+stored and found by text. The check cannot verify a claim or make a join.
+
+The check uses whole multi-word names, ignoring case, accents and extra
+space. It masks the name itself before inspecting the surrounding English
+sentence. It recognizes question marks, quoted names and common expressions
+of denial, doubt, condition or reported speech. Later sentences can
+also distinguish a different person or retract a claim. A change of speaker after
+“but” can separate a negation from the name. An ambiguous bare quote can
+occur more than once, so every current occurrence is checked. A deferred
+reference carries the existing “uncertain” review reason. These cues
+can miss indirect speech and defer valid mentions in a complicated sentence.
+Short forms, a pronoun alone, an unreferenced proposal and previously
+settled identities are outside this check. A custom sole-name join can
+settle the identity earlier. The option defaults off. It adds no queries,
+writer instructions, model calls or storage fields.
+
 **Identifying a person by a prior action.** With
 `IdentityResolutionOptions.ConfirmPeopleByPriorFact` enabled, a writer can
 propose a full name without an entity reference and still have the new fact
