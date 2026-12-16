@@ -2845,6 +2845,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("rank-wrong-actor", false)]
     [InlineData("late-activity-offset", false)]
     [InlineData("late-activity-root", false)]
+    [InlineData("late-activity-root-unverified", false)]
     [InlineData("pending", false)]
     [InlineData("changed", false)]
     [InlineData("assistant", false)]
@@ -2871,6 +2872,10 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     public async Task Broad_person_activities_need_the_whole_live_answer(string mode, bool complete,
         string question = "What does Robin Grey's cousin do?")
     {
+        // Keep the unverified control in a separate fixture. The intervention
+        // changes the graph between the initial ranking and the broad read.
+        bool verification = mode != "late-activity-root-unverified";
+        if (!verification) mode = "late-activity-root";
         bool separate = mode is "review" or "pending" or "wrong-actor" or "rank-reviewed" or "rank-pending" or "rank-wrong-actor";
         const string prefix = "Robin Grey's cousin is Lara Nash, who builds boats";
         bool extra = mode == "three-activities";
@@ -3005,6 +3010,25 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             var section = result.Context.RelevantFacts;
             var ids = section.Items.Select(f => f.FactId).ToArray();
             section.Diagnostics!.Returned.Should().Be(ids.Length);
+            if (verify && mode is ("foreign" or "invalid" or "assistant"))
+            {
+                // The only ranked hit depends on the unusable source.
+                ids.Should().BeEmpty();
+                section.RankedItems.Should().BeEmpty();
+                AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result).Should()
+                    .NotContain("Lara Nash").And.NotContain("builds boats").And.NotContain("carves spoons");
+                return ids;
+            }
+            if (verify && enabled && mode == "late-activity-root")
+            {
+                // The activity now cites a different root. The independently
+                // retrieved relationship keeps its original score and rank.
+                ids.Should().Equal(role.FactId);
+                section.RankedItems.Should().Equal(originalRank!.Take(1));
+                AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result).Should()
+                    .Contain("Lara Nash").And.NotContain("builds boats").And.NotContain("carves spoons");
+                return ids;
+            }
             if (mode == "rank-pending" && verify)
             {
                 // Verification alone protects the unresolved namesake, even
@@ -3042,15 +3066,29 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             (await Ask(true)).Should().Equal(role.FactId);
             return;
         }
-        var before = await Ask(false);
+        if (mode is "foreign" or "invalid" or "assistant")
+        {
+            (await Ask(false, verify: false)).Should().Equal(role.FactId);
+            (await Ask(true, verify: false)).Should().Equal(role.FactId);
+            (await Ask(false)).Should().BeEmpty();
+            (await Ask(true)).Should().BeEmpty();
+            return;
+        }
+        var before = await Ask(false, verification);
         before.Should().BeEquivalentTo(ranked);
-        var result = await Ask(mode != "role-only");
-        result.Take(before.Length).Should().Equal(before);
+        var result = await Ask(mode != "role-only", verification);
         if (mode.StartsWith("late-", StringComparison.Ordinal))
         {
             late.Interventions.Should().Be(1);
             late.ManagedInterventions.Should().Be(1);
         }
+        if (mode == "late-activity-root" && verification)
+        {
+            before.Should().Equal(role.FactId, one.FactId);
+            result.Should().Equal(role.FactId);
+            return;
+        }
+        result.Take(before.Length).Should().Equal(before);
         if (complete) result.Should().BeEquivalentTo([role.FactId, one.FactId, two.FactId]);
         else result.Should().Equal(before);
     }
