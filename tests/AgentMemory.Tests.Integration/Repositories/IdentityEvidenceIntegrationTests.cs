@@ -91,7 +91,8 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
             })
                 await runner.RunAsync("""
                     MATCH (e:Entity {id: $entityId})
-                    CREATE (f:Fact {id: $fact, owner_id: 'pablito', subject: 'Esi', predicate: 'swears by', object: 'Woodin'})
+                    CREATE (f:Fact {id: $fact, owner_id: 'pablito', subject: 'Esi', predicate: 'swears by', object: 'Woodin',
+                        source_message_ids: $sources})
                     SET f.invalidated_at = CASE WHEN $invalidated THEN datetime() ELSE null END
                     CREATE (b:IdentityFactBinding {id: 'b-' + $fact, owner_scope: $scope, identity_source_ids: $sources,
                         created_at: datetime('2026-11-27T10:00:00Z') + duration({minutes: $minutes})})
@@ -102,6 +103,10 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
         var candidate = (await _identity.FindExactCandidatesAsync(Query("Esi"))).Candidates.Should().ContainSingle().Subject;
 
         candidate.BoundSourceIds.Should().Equal("m7", "m6", "m5", "m2");
+        await _fixture.TransactionRunner.WriteAsync(runner => runner.RunAsync(
+            "MATCH (f:Fact {id:'f7'}) SET f.source_message_ids = ['replacement']"));
+        var current = (await _identity.FindExactCandidatesAsync(Query("Esi"))).Candidates.Should().ContainSingle().Subject;
+        current.BoundSourceIds.Should().Equal("m6", "m5", "m2", "m1");
     }
 
     /// <summary>
@@ -123,6 +128,7 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
                 await runner.RunAsync("""
                     MATCH (e:Entity {id: $entityId})
                     CREATE (f:Fact {id: $fact, owner_id: 'pablito', subject: 'Kofi', predicate: $predicate, object: $object,
+                        source_message_ids: ['m-' + $fact],
                         created_at: datetime('2026-12-03T01:00:00Z') + duration({minutes: $minutes})})
                     SET f.invalidated_at = CASE WHEN $invalidated THEN datetime() ELSE null END
                     CREATE (b:IdentityFactBinding {id: 'b-' + $fact, owner_scope: $scope, identity_source_ids: ['m-' + $fact],
@@ -138,6 +144,13 @@ public sealed class IdentityEvidenceIntegrationTests : IAsyncLifetime
 
         candidate.KnownFacts.Should().Equal("Kofi | coaches | the under-12s", "Kofi | lives in | Leeds");
         candidate.SourceTexts.Should().BeEmpty("the seeded entity names no source message");
+        await _fixture.TransactionRunner.WriteAsync(runner => runner.RunAsync("""
+            MATCH (f:Fact {id:'k2'}), (e:Entity {id:$id})
+            SET f.source_message_ids = ['replacement']
+            CREATE (f)-[:ABOUT]->(e)
+            """, new { id = kofi.EntityId }));
+        var current = (await _identity.FindExactCandidatesAsync(Query("Kofi"))).Candidates.Should().ContainSingle().Subject;
+        current.KnownFacts.Should().Equal("Kofi | lives in | Leeds");
     }
 
     [Fact]

@@ -141,7 +141,7 @@ internal static class IdentityEvidenceQueries
 
     internal const string Hydrate = """
         MATCH (e:Entity) WHERE e.id IN $ids AND
-        """ + Visible + " AND " + Typed + """
+        """ + Visible + " AND " + Typed + $$"""
         WITH e ORDER BY toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
         CALL {
             WITH e
@@ -158,11 +158,13 @@ internal static class IdentityEvidenceQueries
                 WITH e
                 MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(e)
                 WHERE f.invalidated_at IS NULL AND b.owner_scope IN $evidenceScopes
+                  AND {{IdentityDecisionQueries.CurrentBinding}}
                 RETURN f
                 UNION
                 WITH e
                 MATCH (f:Fact)-[:ABOUT]->(e)
                 WHERE f.invalidated_at IS NULL AND
+                    NOT EXISTS { (f)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(e) } AND
                     (($ownerId IS NULL AND f.owner_id IS NULL) OR ($ownerId IS NOT NULL AND (f.owner_id = $ownerId OR ($includeShared AND f.owner_id IS NULL))))
                 RETURN f
             }
@@ -191,8 +193,9 @@ internal static class IdentityEvidenceQueries
             WITH e
             OPTIONAL MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(e)
             WHERE f.invalidated_at IS NULL AND b.owner_scope IN $evidenceScopes
+              AND {{IdentityDecisionQueries.CurrentBinding}}
             WITH b ORDER BY b.created_at DESC, b.identity_observed_surface, b.id
-            WITH collect(coalesce(b.identity_source_ids, [])) AS lists
+            WITH collect(b.identity_source_ids) AS lists
             WITH reduce(ids = [], list IN lists | ids + [id IN list WHERE id IS NOT NULL AND NOT id IN ids]) AS ids
             RETURN ids[..4] AS boundSources
         }

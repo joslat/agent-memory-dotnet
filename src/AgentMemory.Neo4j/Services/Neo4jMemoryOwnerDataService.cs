@@ -811,8 +811,8 @@ internal sealed class Neo4jMemoryOwnerDataService(
         var decisionRoots = state.Nodes.Where(node => node.Label == "IdentityDecision").ToDictionary(node => node.Key, node =>
         {
             var decision = IdentityDecisionPayload.Decode(node.Properties["identity_record_json"].Text!);
-            return decision.Context.SourceMessageIds.Concat(decision.Observation.SourceMessageIds)
-                .Concat(decision.Context.Sources.SelectMany(source => source.OriginIds.Append(source.SourceId))).ToHashSet(StringComparer.Ordinal);
+            // Match the source set used by SaveAsync. A fragment id alone cannot attest a binding.
+            return decision.Context.SourceMessageIds.Concat(decision.Observation.SourceMessageIds).ToHashSet(StringComparer.Ordinal);
         }, StringComparer.Ordinal);
         var invalid = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in state.Nodes.Where(node => node.Label == "IdentityFactBinding"))
@@ -823,7 +823,9 @@ internal sealed class Neo4jMemoryOwnerDataService(
                 map.ContainsKey(boundFact.From) &&
                 node.Properties.TryGetValue("identity_decision_id", out var decided) && decided.Text is { } decisionKey &&
                 decisionRoots.TryGetValue(decisionKey, out var roots) &&
-                node.Properties.TryGetValue("identity_source_ids", out var sources) && (sources.Items ?? []).Any(item => item.Text is { } id && roots.Contains(id)) &&
+                node.Properties.TryGetValue("identity_source_ids", out var sources) && sources.Kind == OwnerGraphValue.List &&
+                sources.Items is { Count: > 0 } && sources.Items.All(item =>
+                    item.Kind == OwnerGraphValue.String && item.Text is { Length: > 0 } id && roots.Contains(id)) &&
                 node.Properties.TryGetValue("identity_observed_surface", out var surface) && surface.Text is { } observed &&
                 node.Properties.TryGetValue("identity_fact_role", out var role) && role.Text is "Subject" or "Object" &&
                 AgentMemory.Core.Memory.MemoryTripleCanonicalizer.CanonicalValue(role.Text == "Object" ? fact.Object : fact.Subject) ==
@@ -841,6 +843,9 @@ internal sealed class Neo4jMemoryOwnerDataService(
             foreach (var (name, value) in properties)
                 if (declared.Contains(name)) values[name] = OwnerIdentityPortability.FromValue(remap.Value(name, value));
                 else dropped++;
+            if (node.Label == "IdentityFactBinding")
+                values["identity_source_ids"] = node.Properties["identity_source_ids"].Items!
+                    .Select(item => messages.GetValueOrDefault(item.Text!, item.Text!)).Distinct(StringComparer.Ordinal).ToArray();
             if (node.Label is "IdentityDecision" or "IdentityDecisionRevision" or "IdentityRelationshipObservation" &&
                 values.GetValueOrDefault("identity_record_json") is string record)
                 values["identity_record_json"] = Owned(node, record);

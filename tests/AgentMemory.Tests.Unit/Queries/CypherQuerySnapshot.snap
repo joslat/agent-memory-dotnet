@@ -428,6 +428,7 @@ WHERE seed.invalidated_at IS NULL AND (seed.valid_until IS NULL OR seed.valid_un
   AND (NOT $hasOwner OR seed.owner_id=$ownerId OR ($includeShared AND seed.owner_id IS NULL))
   // P231A-PART4: as lists, so a binding is reached from its fact, never from the bindings' index.
   AND [sb.identity_decision_id, sb.owner_scope]=[sd.id, sd.owner_scope]
+  AND size(sb.identity_source_ids) > 0 AND all(source IN sb.identity_source_ids WHERE source IN seed.source_message_ids)
   AND sb.owner_scope=CASE WHEN seed.owner_id IS NULL THEN 'shared' ELSE 'owned:'+seed.owner_id END
   AND ((seed.owner_id IS NULL AND sb.owner_id IS NULL AND sd.owner_id IS NULL) OR
        (seed.owner_id=sb.owner_id AND seed.owner_id=sd.owner_id))
@@ -447,6 +448,7 @@ WHERE NOT f.id IN $excludeIds AND NOT f.id IN $seedIds AND f.invalidated_at IS N
   AND (f.valid_until IS NULL OR f.valid_until >= datetime($now))
   AND (NOT $hasOwner OR f.owner_id=$ownerId OR ($includeShared AND f.owner_id IS NULL))
   AND [b.identity_decision_id, b.owner_scope]=[d.id, d.owner_scope]
+  AND size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN f.source_message_ids)
   AND b.owner_scope=CASE WHEN f.owner_id IS NULL THEN 'shared' ELSE 'owned:'+f.owner_id END
   AND ((f.owner_id IS NULL AND b.owner_id IS NULL AND d.owner_id IS NULL) OR
        (f.owner_id=b.owner_id AND f.owner_id=d.owner_id))
@@ -1240,17 +1242,21 @@ WITH p, EXISTS {
   // starts from this person. As two equalities it let the planner scan every binding in the store and join them
   // back, for each person (with index samples from a smaller store: minutes for 1,000 people).
   WHERE [b.identity_decision_id, b.owner_scope]=[d.id, d.owner_scope]
+    AND EXISTS { MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b)
+                 WHERE size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN f.source_message_ids) }
     AND (NOT $hasOwner OR b.owner_id=$ownerId OR ($includeShared AND b.owner_id IS NULL))
     AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() } } AS confirmed
 CALL {
   WITH p
   CALL {
     WITH p
-    MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(p)
+    MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(p)
+    WHERE size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN f.source_message_ids)
     RETURN f
     UNION
     WITH p
     MATCH (f:Fact)-[:ABOUT]->(p)
+    WHERE NOT EXISTS { (f)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(p) }
     RETURN f
   }
   WITH f WHERE f.invalidated_at IS NULL AND (NOT $hasOwner OR f.owner_id=$ownerId OR ($includeShared AND f.owner_id IS NULL))
@@ -1313,6 +1319,8 @@ WITH p, bound, EXISTS {
   // starts from this person. As two equalities it let the planner scan every binding in the store and join them
   // back, for each person (with index samples from a smaller store: minutes for 1,000 people).
   WHERE [b.identity_decision_id, b.owner_scope]=[d.id, d.owner_scope]
+    AND EXISTS { MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b)
+                 WHERE size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN f.source_message_ids) }
     AND (NOT $hasOwner OR b.owner_id=$ownerId OR ($includeShared AND b.owner_id IS NULL))
     AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() } } AS confirmed
 WITH p, confirmed, [spelling IN [p.name] + coalesce(p.aliases, []) + bound WHERE spelling IS NOT NULL] AS spellings
@@ -1335,6 +1343,8 @@ WHERE toUpper(p.type)='PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS
   // starts from this person. As two equalities it let the planner scan every binding in the store and join them
   // back, for each person (with index samples from a smaller store: minutes for 1,000 people).
   WHERE [b.identity_decision_id, b.owner_scope]=[d.id, d.owner_scope]
+    AND EXISTS { MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b)
+                 WHERE size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN f.source_message_ids) }
     AND (NOT $hasOwner OR b.owner_id=$ownerId OR ($includeShared AND b.owner_id IS NULL))
     AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() } }
 WITH candidateRank, p.id AS id ORDER BY candidateRank LIMIT 3
@@ -1359,6 +1369,7 @@ WHERE NOT f.id IN $excludeIds AND f.invalidated_at IS NULL
   AND (f.valid_until IS NULL OR f.valid_until >= datetime($now))
   AND (NOT $hasOwner OR f.owner_id=$ownerId OR ($includeShared AND f.owner_id IS NULL))
   AND [b.identity_decision_id, b.owner_scope]=[d.id, d.owner_scope]
+  AND size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN f.source_message_ids)
   AND b.owner_scope=CASE WHEN f.owner_id IS NULL THEN 'shared' ELSE 'owned:'+f.owner_id END
   AND ((f.owner_id IS NULL AND b.owner_id IS NULL AND d.owner_id IS NULL) OR
        (f.owner_id=b.owner_id AND f.owner_id=d.owner_id))
@@ -1478,6 +1489,7 @@ WHERE NOT f.id IN $excludeIds AND f.invalidated_at IS NULL
   AND (f.valid_until IS NULL OR f.valid_until >= datetime($now))
   AND (NOT $hasOwner OR f.owner_id=$ownerId OR ($includeShared AND f.owner_id IS NULL))
   AND [b.identity_decision_id, b.owner_scope]=[d.id, d.owner_scope]
+  AND size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN f.source_message_ids)
   AND b.owner_scope=CASE WHEN f.owner_id IS NULL THEN 'shared' ELSE 'owned:'+f.owner_id END
   AND ((f.owner_id IS NULL AND b.owner_id IS NULL AND d.owner_id IS NULL) OR
        (f.owner_id=b.owner_id AND f.owner_id=d.owner_id))

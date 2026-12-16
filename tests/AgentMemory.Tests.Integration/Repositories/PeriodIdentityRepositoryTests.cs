@@ -62,7 +62,7 @@ public sealed class PeriodIdentityRepositoryTests : IAsyncLifetime
 
     private async Task<IdentityDecision> BindAsync(Fact? fact, string name, string kind = "PERSON",
         IdentityFactRole role = IdentityFactRole.Subject, string? alias = null, DateTimeOffset? at = null,
-        IdentityDecision? proposal = null, Fact? additionalSubject = null)
+        IdentityDecision? proposal = null, Fact? additionalSubject = null, string[]? observationSources = null)
     {
         var owner = fact is null ? "amy" : fact.OwnerId;
         var created = at ?? Start;
@@ -82,7 +82,7 @@ public sealed class PeriodIdentityRepositoryTests : IAsyncLifetime
                 Observation = new()
                 {
                     EntityId = Guid.NewGuid().ToString("N"), OwnerId = owner, Name = name, Type = kind,
-                    Aliases = alias is null ? [] : [alias], SourceMessageIds = ["source"], Confidence = 1, CreatedAtUtc = created
+                    Aliases = alias is null ? [] : [alias], SourceMessageIds = observationSources ?? ["source"], Confidence = 1, CreatedAtUtc = created
                 },
                 Policy = new(), CreatedAtUtc = created, UpdatedAtUtc = created
             },
@@ -96,6 +96,31 @@ public sealed class PeriodIdentityRepositoryTests : IAsyncLifetime
     private async Task<IReadOnlyList<PeriodIdentityFact>> ReadAsync(bool eventsOnly = false, DateTimeOffset? knownAt = null,
         MemoryScope? scope = null, int limit = 1025) =>
         await _facts.ReadPeriodIdentitiesAsync(Start, End, knownAt ?? Reviewed, eventsOnly, limit, scope ?? Owner) ?? [];
+
+    [Fact]
+    public async Task A_legacy_binding_with_multiple_possible_roots_needs_all_of_them()
+    {
+        var fact = await _facts.UpsertAsync(Make("Robin"));
+        await BindAsync(fact, fact.Subject, observationSources: ["source", "elsewhere"]);
+        await _fixture.TransactionRunner.WriteAsync(runner => runner.RunAsync(
+            "MATCH (b:IdentityFactBinding {owner_id:'amy'}) SET b.identity_source_ids = ['source', 'elsewhere']"));
+        (await ReadAsync()).Should().BeEmpty("legacy bindings did not record which of the decision's turns supplied the fact");
+        await _facts.UpsertAsync(fact with { SourceMessageIds = ["source", "elsewhere"] });
+        (await ReadAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_fact_cannot_inherit_support_from_another_turn_in_the_same_decision()
+    {
+        var fact = await _facts.UpsertAsync(Make("Robin"));
+        var decision = await BindAsync(fact, fact.Subject, observationSources: ["source", "elsewhere"]);
+        var id = decision.Observation.EntityId;
+        (await ReadAsync()).Should().ContainSingle();
+        (await _facts.GetPersonHoldersAsync([id], Owner)).Should().ContainSingle().Which.Confirmed.Should().BeTrue();
+        await _facts.UpsertAsync(fact with { SourceMessageIds = ["elsewhere"] });
+        (await ReadAsync()).Should().BeEmpty();
+        (await _facts.GetPersonHoldersAsync([id], Owner)).Should().ContainSingle().Which.Confirmed.Should().BeFalse();
+    }
 
     [Theory]
     [InlineData(2023, false, false)]

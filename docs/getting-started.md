@@ -997,6 +997,10 @@ This needs the `identity-evidence` extension, an owner, a unique person and a li
 with both ends bound. It covers simple English possessive questions. It skips historical
 recall and requests using `NamesakeFilter`. No additional model is needed.
 
+If you repeat a fact under a new source, supply identity evidence for that assertion.
+A bare fact upsert leaves the earlier decision available for review. It cannot transfer
+that decision to another message just because the words match.
+
 To spend those slots only on the action named in the question, use
 `options with { FocusRelatedPersonFacts = true }`. For “Where does Jo Patel's mentor live?”
 this can keep a current residence and skip an unrelated recommendation. A verb with no

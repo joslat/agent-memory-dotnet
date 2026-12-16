@@ -3,6 +3,11 @@ namespace AgentMemory.Neo4j.Queries;
 /// <summary>Decision-owned, reversible support. These queries never create generic ABOUT or SAME_AS.</summary>
 internal static class IdentityDecisionQueries
 {
+    // Historical bindings may list the decision's entire context. With only partial overlap we cannot
+    // tell which source originally supported the fact. New bindings keep just the overlap at creation.
+    internal const string CurrentBinding =
+        "size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN f.source_message_ids)";
+
     internal const string EnsureScope = """
         MERGE (s:IdentityEvidenceScopeLock {owner_scope: $ownerScope})
         ON CREATE SET s.identity_lock_version = 0, s.owner_id = CASE WHEN $ownerScope STARTS WITH 'owned:' THEN substring($ownerScope, 6) ELSE null END
@@ -175,7 +180,9 @@ internal static class IdentityDecisionQueries
                 ($ownerId IS NOT NULL AND (t.owner_id = $ownerId OR ($includeShared AND t.owner_id IS NULL))))
         MERGE (b:IdentityFactBinding {id: $bindingId})
         ON CREATE SET b.identity_decision_id = $decisionId, b.owner_scope = $ownerScope, b.owner_id = $ownerId, b.identity_fact_role = $role,
-            b.identity_observed_surface = $surface, b.identity_source_ids = $sourceIds, b.created_at = datetime($createdAt)
+            // Only the messages that also support this fact can attest the binding. Do not refresh them on review.
+            b.identity_observed_surface = $surface, b.created_at = datetime($createdAt),
+            b.identity_source_ids = [source IN $sourceIds WHERE source IN f.source_message_ids]
         WITH d, f, t, b
         WHERE b.identity_decision_id = $decisionId AND b.owner_scope = $ownerScope AND b.identity_fact_role = $role AND b.identity_observed_surface = $surface
         MERGE (f)-[:HAS_IDENTITY_BINDING]->(b)

@@ -50,6 +50,7 @@ internal static class PeriodIdentityQueries
         WITH item, e, f, b, d
         WHERE d.id = item.id AND d.owner_scope = $ownerScope AND d.owner_id = $ownerId
           AND b.owner_id = $ownerId AND b.created_at <= datetime($knownAt)
+          AND {{IdentityDecisionQueries.CurrentBinding}}
           AND (d.identity_revision > item.version OR EXISTS { MATCH (b)-[:RESOLVES_TO]->(e) })
           AND {{PeriodFactQueries.Visible}}
         RETURN item.id AS id, b.identity_fact_role AS role, b.id AS bindingId, f

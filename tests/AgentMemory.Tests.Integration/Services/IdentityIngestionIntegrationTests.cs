@@ -1352,6 +1352,36 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     }
 
     [Fact]
+    public async Task Imported_binding_must_not_add_an_unrelated_source_to_a_real_one()
+    {
+        using var host = Host();
+        using var scope = host.CreateScope();
+        var services = scope.ServiceProvider;
+        await Ingest(services, Input());
+        var file = await ExportFile(services);
+        var state = file.IdentityState!;
+        var bindings = state.Nodes.Count(n => n.Label == "IdentityFactBinding");
+        bindings.Should().BePositive();
+        var edited = file with
+        {
+            Facts = [.. file.Facts.Select(f => f with { SourceMessageIds = ["source", "different"] })],
+            IdentityState = state with
+            {
+                Nodes = [.. state.Nodes.Select(n => n.Label != "IdentityFactBinding" ? n : n with
+                {
+                    Properties = new Dictionary<string, OwnerGraphValue>(n.Properties)
+                    {
+                        ["identity_source_ids"] = new() { Kind = OwnerGraphValue.List, Items = [GraphText("source"), GraphText("different")] }
+                    }
+                })]
+            }
+        };
+        var result = await services.GetRequiredService<IMemoryOwnerDataService>().ImportAsync(edited, "copy-owner");
+        result.Written.Should().Contain("identity:bindings-dropped", bindings);
+        (await Count("(:IdentityFactBinding {owner_id:'copy-owner'})")).Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_binding_that_does_not_fit_its_fact_or_decision_is_left_out()
     {
         // REV2-9: a binding ties a fact said about its observed name to a decision whose sources it shares; one that does
@@ -2592,6 +2622,109 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Ask(narrow, true)).Should().Equal("ceramics");
         (await Ask("Tell me about Nia Young.", true)).Should().Equal(baseline);
         (await Ask("What does Nia Young drive?", true)).Should().Equal(baseline);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Repeated_fact_requires_the_latest_sources_binding_for_direct_and_related_reads(bool role, bool rebind)
+    {
+        const string first = "Lyn Dale's mentor is Tom Wood. Tom Wood teaches glassblowing.";
+        const string person = "Tom Wood";
+        const string student = "Lyn Dale";
+        var later = role ? "Lyn Dale's mentor is Tom Wood." : "Tom Wood teaches glassblowing.";
+        await StoreTwoTurns(first, later);
+        await using var host = Host(conversationalPolicies: true);
+        await using var write = host.CreateAsyncScope();
+        var services = write.ServiceProvider;
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = student, Type = "PERSON", Confidence = 1 },
+                new() { Name = person, Type = "PERSON", Confidence = 1 }],
+            Facts = [new() { Subject = student, Predicate = "mentor", Object = person, Confidence = 1 },
+                new() { Subject = person, Predicate = "teaches", Object = "glassblowing", Confidence = 1 }]
+        }, messageId: "turn-1", content: first);
+        var store = services.GetRequiredService<IFactRepository>();
+        var people = await store.GetPersonIdentitiesAsync(1000, Scope);
+        var lyn = people.Single(p => p.Surfaces.Contains(student)).EntityId;
+        var tom = people.Single(p => p.Surfaces.Contains(person)).EntityId;
+        var original = (await ExportFile(services)).Facts.Single(f => f.Predicate == (role ? "mentor" : "teaches"));
+
+        async Task<string[]> Ask()
+        {
+            await using var read = host.CreateAsyncScope();
+            const string question = "What does Lyn Dale's mentor teach?";
+            var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = "pablito", SessionId = "scenario", Query = question, Question = question, QueryEmbedding = [],
+                Options = new RecallOptions
+                {
+                    MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true,
+                    MaxRelatedPersonFacts = 1, FocusRelatedPersonFacts = true
+                }
+            });
+            return result.Context.RelevantFacts.Items.Select(f => f.Object).ToArray();
+        }
+
+        (await Ask()).Should().Equal(person, "glassblowing");
+        if (rebind)
+        {
+            var teacher = new ExtractedEntity { Name = person, Type = "PERSON", Confidence = 1,
+                Reference = new() { EntityId = tom, Quote = person } };
+            await Ingest(services, new UnifiedExtractionResult
+            {
+                Entities = role ? [teacher, new() { Name = student, Type = "PERSON", Confidence = 1,
+                    Reference = new() { EntityId = lyn, Quote = student } }] : [teacher],
+                Facts = [new() { Subject = original.Subject, Predicate = original.Predicate, Object = original.Object, Confidence = 1 }]
+            }, messageId: "turn-2", content: later);
+        }
+        else
+        {
+            await store.UpsertAsync(original with { SourceMessageIds = ["turn-2"] });
+        }
+        var latest = (await ExportFile(services)).Facts.Single(f => f.Predicate == original.Predicate);
+        latest.FactId.Should().Be(original.FactId);
+        latest.SourceMessageIds.Should().Equal("turn-2");
+        if (rebind)
+        {
+            (await Ask()).Should().Equal([person, "glassblowing"], "a checked repeat should still have exactly one current path");
+            var second = (await StoredDecisions()).Single(d => d.ConfirmedEntityId == tom);
+            await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
+            {
+                DecisionId = second.DecisionId, OperationId = "withdraw-teacher", ExpectedVersion = second.Version,
+                Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "The later source describes a namesake"
+            }, "pablito");
+        }
+        (await Ask()).Should().NotContain("glassblowing", "an old binding cannot authorise the latest assertion");
+        (await store.GetPersonDetailsAsync([tom], [], 8, Scope)).Should().NotContain(f => f.FactId == original.FactId);
+        (await store.GetNamedPersonDetailsAsync([tom], [], 8, Scope)).Facts.Should().NotContain(f => f.FactId == original.FactId);
+        if (role && !rebind)
+            (await store.GetPersonDetailsAsync([lyn], [], 8, Scope)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Repeated_event_facts_require_current_support_on_the_seed_and_each_detail()
+    {
+        using var host = Host();
+        using var scope = host.CreateScope();
+        var services = scope.ServiceProvider;
+        await Ingest(services, Input() with { Facts = [
+            new() { Subject = "Acme go live", Predicate = "is scheduled", Object = "December 12, 2026", Confidence = 1,
+                OccurredOn = DateTimeOffset.Parse("2026-12-12T00:00:00Z") },
+            new() { Subject = "Acme go live", Predicate = "location", Object = "Porto", Confidence = 1 },
+            new() { Subject = "Acme go live", Predicate = "attendance", Object = "optional", Confidence = 1 }
+        ] });
+        var facts = services.GetRequiredService<IFactRepository>();
+        var stored = await facts.GetBySubjectAsync("Acme go live", Scope);
+        var seed = stored.Single(f => f.Predicate == "is scheduled");
+        (await facts.GetEventDetailsAsync([seed.FactId], [], 8, Scope)).Should().HaveCount(2);
+        await facts.UpsertAsync(stored.Single(f => f.Predicate == "location") with { SourceMessageIds = ["another"] });
+        (await facts.GetEventDetailsAsync([seed.FactId], [], 8, Scope)).Should().ContainSingle().Which.Predicate.Should().Be("attendance");
+        await facts.UpsertAsync(seed with { SourceMessageIds = ["another"] });
+        (await facts.GetEventDetailsAsync([seed.FactId], [], 8, Scope)).Should().BeEmpty();
     }
 
     [Fact]

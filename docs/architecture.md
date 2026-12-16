@@ -2520,6 +2520,15 @@ records by origin plus `self`, `no_span`, `covered`, `no_fit`, `too_long`, `no_n
 increments `empty`. Exclude failed reads from this reconciliation. The counts describe
 proposals entering the recording step and cannot identify names the writer missed.
 
+**Identity support after a repeated fact.** Neo4j can keep a fact's ID when the same
+owner writes the same triple again. The new assertion supplies the current source IDs.
+On creation a binding records only the sources shared by the fact and the decision.
+Review can rewire a historical binding, but cannot refresh its proof. For a read to use
+that binding, its source list must be nonempty and every listed source must still occur
+on the fact. Older bindings sometimes list the entire decision context. A partial match
+cannot establish which turn supported the fact, so the reader skips it. This can reduce
+recall until the fact is bound again with current evidence.
+
 **Selecting one person's details.** Live recall can opt into `RecallOptions.FocusPersonDetails`
 when person enrichment is enabled. The assembler records just the IDs appended by
 the person lookup. They remain in the full pool through value handover, namesake

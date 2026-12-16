@@ -7,6 +7,72 @@ namespace AgentMemory.Neo4j.Queries;
 /// </summary>
 internal static class PersonDetailQueries
 {
+    /// <summary>
+    /// RECALL-NAMESAKE-LEAK: who each recalled fact (bound by identity, or linked by ABOUT) and message (MENTIONS) is about,
+    /// live and in scope, with each entity's facts that say what it is and, for the caller's own entities only, up to four
+    /// of its source messages. One statement.
+    /// </summary>
+    internal const string RecalledItemEntities = $$"""
+        UNWIND $items AS item
+        CALL {
+          WITH item
+          OPTIONAL MATCH (f:Fact {id: item.id})-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(holder:Entity)
+          WHERE item.kind = 'fact' AND {{IdentityDecisionQueries.CurrentBinding}}
+            AND (NOT $hasOwner OR f.owner_id = $ownerId OR ($includeShared AND f.owner_id IS NULL))
+          OPTIONAL MATCH (linked:Fact {id: item.id})-[:ABOUT]->(a:Entity)
+          WHERE item.kind = 'fact'
+            AND (NOT $hasOwner OR linked.owner_id = $ownerId OR ($includeShared AND linked.owner_id IS NULL))
+            AND NOT EXISTS { (linked)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(a) }
+          OPTIONAL MATCH (:Message {id: item.id})-[:MENTIONS]->(n:Entity)
+          WHERE item.kind = 'message'
+          WITH collect(DISTINCT holder) + collect(DISTINCT a) + collect(DISTINCT n) AS found
+          UNWIND found AS e
+          RETURN DISTINCT e
+        }
+        WITH item.id AS itemId, e
+        WHERE e.invalidated_at IS NULL AND e.merged_into IS NULL
+          AND (NOT $hasOwner OR e.owner_id = $ownerId OR ($includeShared AND e.owner_id IS NULL))
+        WITH collect({item: itemId, id: e.id}) AS pairs, collect(DISTINCT e)[..$maxEntities] AS entities
+        UNWIND entities AS e
+        CALL {
+          WITH e
+          OPTIONAL MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(e)
+          WHERE f.invalidated_at IS NULL AND (NOT $hasOwner OR f.owner_id = $ownerId OR ($includeShared AND f.owner_id IS NULL))
+            AND {{IdentityDecisionQueries.CurrentBinding}}
+          RETURN f
+          UNION
+          WITH e
+          OPTIONAL MATCH (f:Fact)-[:ABOUT]->(e)
+          WHERE f.invalidated_at IS NULL AND (NOT $hasOwner OR f.owner_id = $ownerId OR ($includeShared AND f.owner_id IS NULL))
+            AND NOT EXISTS { (f)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(e) }
+          RETURN f
+        }
+        WITH pairs, e, f ORDER BY f.created_at DESC
+        WITH pairs, e, [x IN collect(f) WHERE x IS NOT NULL][..16] AS facts
+        CALL {
+          WITH e
+          OPTIONAL MATCH (m:Message) WHERE $hasOwner AND e.owner_id = $ownerId AND m.id IN coalesce(e.source_message_ids, [])[..4]
+          RETURN [t IN collect(left(coalesce(m.content, ''), 1024)) WHERE t <> ''] AS texts
+        }
+        RETURN pairs, e {.id, .name, .type, .owner_id, .canonical_name, .description, .subtype,
+                confidence: coalesce(e.confidence, 1.0), .created_at,
+                aliases: coalesce(e.aliases, [])[..32], source_message_ids: coalesce(e.source_message_ids, [])[..32]} AS entity,
+               coalesce(e.identity_surfaces, [])[..32] AS kept,
+               [x IN facts | {subject: coalesce(x.subject, ''), predicate: coalesce(x.predicate, ''), object: coalesce(x.object, '')}] AS known,
+               texts,
+               // R9-JUDGE-IDENTITY: the others an open decision has not yet told apart from this entity, either way round.
+               [(e)<-[:RESOLVES_TO]-(:IdentityDecision)-[:POSSIBLE_SAME_AS]->(o:Entity)
+                    WHERE o.id <> e.id AND o.invalidated_at IS NULL AND o.merged_into IS NULL
+                      AND (NOT $hasOwner OR o.owner_id = $ownerId OR ($includeShared AND o.owner_id IS NULL))
+                    | o.name + ' (' + coalesce(o.type, '') + ')']
+               + [(e)<-[:POSSIBLE_SAME_AS]-(:IdentityDecision)-[:RESOLVES_TO]->(o:Entity)
+                    WHERE o.id <> e.id AND o.invalidated_at IS NULL AND o.merged_into IS NULL
+                      AND (NOT $hasOwner OR o.owner_id = $ownerId OR ($includeShared AND o.owner_id IS NULL))
+                    | o.name + ' (' + coalesce(o.type, '') + ')'] AS undecided
+        """;
+
+    // A repeat keeps the fact id and replaces its sources. Historical bindings stay for review.
+    // Only a binding supported by a current source can establish a path or count toward its uniqueness.
     // The question names X. Only the fact already in context can establish X -> Y.
     // Inspect bounded adjacency lists, including competing claims outside the recalled
     // page. Refuse an incomplete list. No similarity or owner-wide name lookup here.
@@ -41,18 +107,23 @@ internal static class PersonDetailQueries
         UNWIND claims AS item
         WITH link, item.binding AS a, item.fact AS claim
         WHERE claim.owner_id = $ownerId AND claim.predicate_key = link.predicate_key
+          AND size(a.identity_source_ids) > 0 AND all(source IN a.identity_source_ids WHERE source IN claim.source_message_ids)
           AND claim.invalidated_at IS NULL AND claim.created_at <= datetime($now)
           AND coalesce(claim.valid_from, claim.occurred_on, claim.created_at) <= datetime($now)
           AND (claim.valid_until IS NULL OR claim.valid_until > datetime($now))
         WITH link, collect(claim) AS matches, collect(a) AS bindings
         WHERE size(matches) = 1 AND matches[0] = link
-          AND COUNT { (link)-[:HAS_IDENTITY_BINDING]->() } = 2
+          AND COUNT { (link)-[:HAS_IDENTITY_BINDING]->() } <= 64
+          AND COUNT { MATCH (link)-[:HAS_IDENTITY_BINDING]->(candidate)
+                      WHERE size(candidate.identity_source_ids) > 0
+                        AND all(source IN candidate.identity_source_ids WHERE source IN link.source_message_ids) } = 2
         WITH link, bindings[0] AS a
         MATCH (a)-[:DECIDED_BY]->(sd:IdentityDecision),
               (link)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Object'}),
               (b)-[:DECIDED_BY]->(td:IdentityDecision),
               (b)-[:RESOLVES_TO]->(y:Entity {id:$targetId, owner_id:$ownerId})
         WHERE toUpper(y.type) = 'PERSON' AND y.invalidated_at IS NULL AND y.merged_into IS NULL
+          AND size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN link.source_message_ids)
           AND a.identity_decision_id = sd.id AND b.identity_decision_id = td.id
           AND all(n IN [a,b,sd,td] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
           AND NOT EXISTS { (sd)-[:POSSIBLE_SAME_AS]->() }
@@ -72,7 +143,11 @@ internal static class PersonDetailQueries
           AND c.owner_scope = $ownerScope AND d.owner_scope = $ownerScope
           AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
           AND COUNT { (c)-[:RESOLVES_TO]->() } = 1
-          AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_fact_role:'Subject'}) } = 1
+          AND size(c.identity_source_ids) > 0 AND all(source IN c.identity_source_ids WHERE source IN f.source_message_ids)
+          AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() } <= 64
+          AND COUNT { MATCH (f)-[:HAS_IDENTITY_BINDING]->(candidate:IdentityFactBinding {identity_fact_role:'Subject'})
+                      WHERE size(candidate.identity_source_ids) > 0
+                        AND all(source IN candidate.identity_source_ids WHERE source IN f.source_message_ids) } = 1
           AND f.owner_id = $ownerId AND f.derivation_key IS NULL
           AND f.invalidated_at IS NULL AND f.created_at <= datetime($now)
           AND coalesce(f.valid_from, f.occurred_on, f.created_at) <= datetime($now)
@@ -152,13 +227,15 @@ internal static class PersonDetailQueries
     /// Whether facts are bound to person <c>p</c> through a decided identity: <see cref="Identities"/> reads it for every
     /// person, <see cref="Named"/> for the candidates only.
     /// </summary>
-    private const string Confirmed = """
+    private const string Confirmed = $$"""
         EXISTS {
           MATCH (p)<-[:RESOLVES_TO]-(b:IdentityFactBinding)-[:DECIDED_BY]->(d:IdentityDecision)
           // P231A-PART4: compared as lists, the binding's decision cannot be looked up in the bindings' index, so the check
           // starts from this person. As two equalities it let the planner scan every binding in the store and join them
           // back, for each person (with index samples from a smaller store: minutes for 1,000 people).
           WHERE [b.identity_decision_id, b.owner_scope]=[d.id, d.owner_scope]
+            AND EXISTS { MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b)
+                         WHERE {{IdentityDecisionQueries.CurrentBinding}} }
             AND (NOT $hasOwner OR b.owner_id=$ownerId OR ($includeShared AND b.owner_id IS NULL))
             AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() } }
         """;
@@ -174,16 +251,18 @@ internal static class PersonDetailQueries
         MATCH (p:Entity {id: holderId})
         WHERE p.invalidated_at IS NULL AND p.merged_into IS NULL
           AND (NOT $hasOwner OR p.owner_id=$ownerId OR ($includeShared AND p.owner_id IS NULL))
-        """ + "\nWITH p, " + Confirmed + " AS confirmed\n" + """
+        """ + "\nWITH p, " + Confirmed + " AS confirmed\n" + $$"""
         CALL {
           WITH p
           CALL {
             WITH p
-            MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(p)
+            MATCH (f:Fact)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(p)
+            WHERE {{IdentityDecisionQueries.CurrentBinding}}
             RETURN f
             UNION
             WITH p
             MATCH (f:Fact)-[:ABOUT]->(p)
+            WHERE NOT EXISTS { (f)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)-[:RESOLVES_TO]->(p) }
             RETURN f
           }
           WITH f WHERE f.invalidated_at IS NULL AND (NOT $hasOwner OR f.owner_id=$ownerId OR ($includeShared AND f.owner_id IS NULL))
@@ -257,7 +336,7 @@ internal static class PersonDetailQueries
     /// The facts <see cref="Read"/> returns, from the person at <c>personId</c> of rank <c>personRank</c> to the ordered,
     /// bounded <c>f</c> rows.
     /// </summary>
-    private const string BoundFacts = """
+    private const string BoundFacts = $$"""
         MATCH (p:Entity {id:personId})
         WHERE toUpper(p.type)='PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS NULL
           AND (NOT $hasOwner OR p.owner_id=$ownerId OR ($includeShared AND p.owner_id IS NULL))
@@ -275,6 +354,7 @@ internal static class PersonDetailQueries
           AND (f.valid_until IS NULL OR f.valid_until >= datetime($now))
           AND (NOT $hasOwner OR f.owner_id=$ownerId OR ($includeShared AND f.owner_id IS NULL))
           AND [b.identity_decision_id, b.owner_scope]=[d.id, d.owner_scope]
+          AND {{IdentityDecisionQueries.CurrentBinding}}
           AND b.owner_scope=CASE WHEN f.owner_id IS NULL THEN 'shared' ELSE 'owned:'+f.owner_id END
           AND ((f.owner_id IS NULL AND b.owner_id IS NULL AND d.owner_id IS NULL) OR
                (f.owner_id=b.owner_id AND f.owner_id=d.owner_id))

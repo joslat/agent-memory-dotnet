@@ -68,6 +68,11 @@ The controlled integration test covers a correction. Sampled recall spans expose
 the limit applies. A vocabulary match alone cannot authorize a hop. The filter can miss
 paraphrases, and direct items can still include unrelated facts. General recall impact is unmeasured.
 
+**Repeated facts — BUILT.** When a write replaces the source of a fact, identity-aware
+reads in Neo4j ignore bindings supported only by earlier messages. A freshly verified
+repeat can still supply the role or its detail. The earlier bindings remain available
+for review. A fact can still appear independently through text or semantic search.
+
 **Nickname attribution — BUILT.** In the identity-aware writer, two person observations
 can combine when the source explicitly assigns a nickname to one holder. A shared
 nickname stays separate. This does not resolve an unsupported short name in a later turn.

@@ -305,6 +305,15 @@ owner, so that read grows with the bindings to that person; a shared node never 
 invented similarity score and share the context budget and the latency allowance. Choosing between two people with the
 same name from the question's context, and questions that name nobody ("what does she like?"), are out of scope.
 
+For a repeated triple, a binding records the source IDs shared by its decision and the
+fact when the binding was created. Its original sources stay fixed through review.
+Person, event, period and candidate reads require all of those IDs to remain on the
+fact, with at least one ID. Older bindings may list more than the original overlap.
+If the current sources cover only part of that list, the reader abstains. A parallel
+`ABOUT` edge to the same holder cannot restore a stale binding. An imported binding
+that claims a source outside its decision is dropped and counted. A valid historical
+binding can still be imported and reviewed after the fact's sources have changed.
+
 On a revocation or a changed confirmation, the review transaction updates `identity_surfaces` on
 the former owned target after moving the decision's bindings. It preserves any affected spelling
 that still has an owned binding or another current confirmation, including a confirmation without

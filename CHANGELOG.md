@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Repeated facts.** Neo4j identity reads now skip earlier bindings when a later
+  assertion replaces the supporting source. Verified repeats can still answer
+  questions through a person’s role. Earlier decisions remain reviewable.
 - **Identity corrections.** Revoking or redirecting a confirmation now removes its unsupported names from
   the former person's lookup in Neo4j. Independent confirmations and bindings retain their names.
   The writer now checks who was given a nickname in a shared introduction and leaves

@@ -32,6 +32,20 @@ public sealed class LineIdentityRecordsIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_recalled_item_cannot_name_an_old_holder_via_a_binding_or_parallel_about_edge()
+    {
+        await RunAsync("""
+            CREATE (person:Entity {id:'jules', name:'Jules', type:'PERSON', owner_id:'o'}),
+                   (f:Fact {id:'role', owner_id:'o', subject:'Jules', predicate:'is', object:'a guide', source_message_ids:['first']}),
+                   (f)-[:ABOUT]->(person),
+                   (f)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_source_ids:['first']})-[:RESOLVES_TO]->(person)
+            """);
+        (await Facts.GetRecalledItemEntitiesAsync(["role"], [], MemoryScope.For("o"))).Should().ContainSingle();
+        await RunAsync("MATCH (f:Fact {id:'role'}) SET f.source_message_ids = ['replacement']");
+        (await Facts.GetRecalledItemEntitiesAsync(["role"], [], MemoryScope.For("o"))).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_recalled_facts_entity_lists_the_others_an_open_decision_has_not_told_apart_from_it()
     {
         await RunAsync("""
