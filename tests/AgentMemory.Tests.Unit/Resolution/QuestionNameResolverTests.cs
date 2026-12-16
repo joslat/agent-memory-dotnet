@@ -22,6 +22,20 @@ public sealed class QuestionNameResolverTests
             holders.ToDictionary(h => h.Entity.EntityId, StringComparer.Ordinal));
 
     [Fact]
+    public void A_partial_holder_set_cannot_establish_a_unique_title_or_relation()
+    {
+        var asked = new PersonMentions.ContestedName("ana", ["ruiz", "gomez"], "aunt", 0);
+        var present = new Dictionary<string, QuestionNameResolver.Holder>
+        {
+            ["ruiz"] = H("ruiz", ["aunt"], aliases: ["Aunt Ana"])
+        };
+        var result = QuestionNameResolver.Resolve("Where does Aunt Ana live?", asked, present);
+        result.Chosen.Should().BeNull();
+        result.Different.Should().BeEmpty();
+        result.Code.Should().Be(QuestionNameResolver.Skipped);
+    }
+
+    [Fact]
     public void A_relation_one_holder_is_known_by_picks_them_and_rules_out_the_one_known_otherwise()
     {
         var r = Resolve("Where does my sister Ana live?", null, H("ruiz", ["sister"]), H("gomez", ["colleague"]));

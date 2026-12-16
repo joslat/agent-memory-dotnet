@@ -144,7 +144,9 @@ internal sealed partial class MemoryContextAssembler
                 .SelectMany(name => name.HolderIds).Distinct(StringComparer.Ordinal).Take(12).ToList();
             IReadOnlyList<PersonHolder> read = ids.Count == 0 ? [] : await TimedAsync("memory.recall.question_resolve",
                 () => _longTerm.GetPersonHoldersAsync(ids, scope, token)).ConfigureAwait(false);
-            var holders = read.GroupBy(h => h.Entity.EntityId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            // A repeated id can carry competing descriptions. Treat it as unreadable for every name it holds.
+            var holders = read.GroupBy(h => h.Entity.EntityId, StringComparer.Ordinal)
+                .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single(), StringComparer.Ordinal);
             var weighed = holders.ToDictionary(pair => pair.Key, pair => new QuestionNameResolver.Holder(pair.Value.Entity, pair.Value.Confirmed,
                 IdentityRelationCue.Known(pair.Value.Entity, pair.Value.KnownAs), pair.Value.PairedWith), StringComparer.Ordinal);
             var names = contested.Select(name => QuestionNameResolver.Resolve(question, name, weighed)).ToList();

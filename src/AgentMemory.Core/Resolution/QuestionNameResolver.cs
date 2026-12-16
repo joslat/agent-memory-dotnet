@@ -60,7 +60,9 @@ internal static class QuestionNameResolver
     {
         var none = (IReadOnlySet<string>)new HashSet<string>(StringComparer.Ordinal);
         if (name.HolderIds.Count > MaxHolders) return new(name.Name, TooMany, null, [], none);
-        var present = name.HolderIds.Where(holders.ContainsKey).Select(id => (Id: id, Holder: holders[id])).ToList();
+        // The name page and holder details are separate reads. A missing rival is not proof of uniqueness.
+        if (name.HolderIds.Any(id => !holders.ContainsKey(id))) return new(name.Name, Skipped, null, [], none);
+        var present = name.HolderIds.Select(id => (Id: id, Holder: holders[id])).ToList();
         if (present.Count == 0) return new(name.Name, NoEvidence, null, [], none);
 
         var title = name.Title is { } t && TitleFold.TryGetValue(t, out var folded) ? folded : null;

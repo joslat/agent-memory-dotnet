@@ -68,6 +68,10 @@ The controlled integration test covers a correction. Sampled recall spans expose
 the limit applies. A vocabulary match alone cannot authorize a hop. The filter can miss
 paraphrases, and direct items can still include unrelated facts. General recall impact is unmeasured.
 
+**Contested names — BUILT.** The optional question resolver skips a shared name
+when the second read returns missing or duplicate holder records. This prevents a
+partial response from making one person look like the only match.
+
 **Repeated facts — BUILT.** When a write replaces the source of a fact, identity-aware
 reads in Neo4j ignore bindings supported only by earlier messages. A freshly verified
 repeat can still supply the role or its detail. The earlier bindings remain available

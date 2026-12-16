@@ -2529,6 +2529,11 @@ on the fact. Older bindings sometimes list the entire decision context. A partia
 cannot establish which turn supported the fact, so the reader skips it. This can reduce
 recall until the fact is bound again with current evidence.
 
+**Contested names.** With `ResolveContestedNames` enabled, the lookup needs one
+holder record per candidate on the name page. If a candidate disappears or returns
+more than once, the resolver skips that name. It can still resolve other names with
+complete evidence from the same read.
+
 **Selecting one person's details.** Live recall can opt into `RecallOptions.FocusPersonDetails`
 when person enrichment is enabled. The assembler records just the IDs appended by
 the person lookup. They remain in the full pool through value handover, namesake

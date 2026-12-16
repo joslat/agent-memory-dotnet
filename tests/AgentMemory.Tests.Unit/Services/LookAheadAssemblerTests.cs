@@ -362,6 +362,28 @@ public sealed class LookAheadAssemblerTests
         context.RelevantFacts.Items.Select(f => f.FactId).Contains("monitoring").Should().Be(on);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_incomplete_or_conflicting_holder_read_cannot_make_a_name_unique(bool conflicting)
+    {
+        People(Person("ruiz", "Ana"), Person("gomez", "Ana"));
+        var sibling = Holder("ruiz", "is the user's sister");
+        if (conflicting)
+            Holders(sibling, Holder("gomez", "is the user's colleague"), Holder("gomez", "is the user's sister"));
+        else
+            Holders(sibling);
+        _personDetails = [Monitoring];
+
+        var context = await AskAsync("Where does my sister Ana live?", RecallOptions.Default with
+        {
+            PersonDetails = true, ResolveContestedNames = true
+        });
+
+        context.RelevantFacts.Items.Select(f => f.FactId).Should().NotContain("monitoring");
+        await _longTerm.DidNotReceiveWithAnyArgs().GetNamedPersonDetailsAsync(default!, default!, default, default, default);
+    }
+
     [Fact]
     public async Task A_failed_holder_read_leaves_recall_as_without_the_option()
     {
