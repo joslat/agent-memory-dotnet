@@ -9,6 +9,34 @@ namespace AgentMemory.Neo4j.Queries;
 /// </summary>
 internal static class MessageQueries
 {
+    // The edge alone can outlast replacement of a fact's sources. Recheck the page, the owning
+    // conversation and the sole current source. A historic change and a decayed fact remain quotable.
+    internal const string WithdrawnStatements = """
+        UNWIND $turns AS turn
+        MATCH (m:Message {id:turn.id})<-[:HAS_MESSAGE]-(c:Conversation {id:turn.conversation, user_id:$ownerId})
+        WHERE m.conversation_id = c.id AND c.session_id = turn.session AND m.session_id = turn.session
+          AND m.role = 'user' AND m.invalidated_at IS NULL AND m.content = turn.content
+          AND NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(m) WHERE other <> c }
+        CALL (m) {
+          MATCH (m)<-[:EXTRACTED_FROM]-(f:Fact {owner_id:$ownerId})
+          WITH f LIMIT 33
+          RETURN collect(f) AS claims
+        }
+        WITH m, claims WHERE size(claims) <= 32
+        UNWIND claims AS f
+        WITH m, f, claims
+        WHERE f.owner_id = $ownerId AND f.derivation_key IS NULL AND f.source_message_ids = [m.id]
+          AND f.invalidated_at <= datetime($now)
+          AND (f.invalidated_reason = 'correction' OR
+               (f.invalidated_reason IS NULL AND (f.valid_until IS NULL OR f.valid_until > f.invalidated_at)
+                AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() }))
+          AND size(f.subject) <= 128 AND size(f.predicate) <= 128
+          AND size(f.object) <= 256 AND size(coalesce(f.metadata,'')) <= 4096
+          AND none(other IN claims WHERE other <> f AND other.invalidated_at IS NULL)
+        RETURN m.id AS id, f.subject AS subject, f.predicate AS predicate, f.object AS object, f.metadata AS metadata
+        LIMIT 33
+        """;
+
     // ── AddAsync ───────────────────────────────────────────────────────
 
     /// <summary>Create a message, persist its optional embedding, and maintain its conversation/order

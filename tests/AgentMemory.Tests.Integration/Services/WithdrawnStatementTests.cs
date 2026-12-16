@@ -1,0 +1,219 @@
+using System.Diagnostics;
+using AgentMemory.Abstractions.Diagnostics;
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Abstractions.Services;
+using AgentMemory.Core;
+using AgentMemory.Core.Services;
+using AgentMemory.Neo4j.Infrastructure;
+using AgentMemory.Neo4j.Services;
+using AgentMemory.Tests.Integration.Fixtures;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+
+namespace AgentMemory.Tests.Integration.Services;
+
+[Collection("Neo4j Integration")]
+[Trait("Category", "Integration")]
+public sealed class WithdrawnStatementTests(Neo4jIntegrationFixture fixture) : IAsyncLifetime
+{
+    public Task InitializeAsync() => fixture.CleanDatabaseAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private ServiceProvider Host(INeo4jTransactionRunner? runner = null, IShortTermMemoryService? history = null)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<INeo4jTransactionRunner>(runner ?? fixture.TransactionRunner);
+        services.AddSingleton(Substitute.For<IEmbeddingOrchestrator>());
+        services.AddAgentMemoryCore(_ => { });
+        services.AddNeo4jAgentMemory(o =>
+        {
+            o.Uri = "bolt://unused.test:7687";
+            o.Username = "unused";
+            o.Password = "unused";
+        });
+        if (history is not null) services.AddSingleton(history);
+        return services.BuildServiceProvider();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_slow_read_honors_the_caller_and_the_remaining_budget(bool cancel)
+    {
+        var runner = Substitute.For<INeo4jTransactionRunner>();
+        var stalled = new TaskCompletionSource<IReadOnlyList<WithdrawnStatement>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        runner.ReadAsync(Arg.Any<Func<global::Neo4j.Driver.IAsyncQueryRunner, Task<IReadOnlyList<WithdrawnStatement>>>>(),
+                Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(call => { started.TrySetResult(call.Arg<TimeSpan>()); return stalled.Task; });
+        var history = Substitute.For<IShortTermMemoryService>();
+        var message = new Message
+        {
+            MessageId = "one", ConversationId = "talk", SessionId = "visit", Role = "user",
+            Content = "The gate is open.", TimestampUtc = DateTimeOffset.UtcNow
+        };
+        history.GetRecentMessagesAsync("visit", Arg.Any<int?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Message>>([message]));
+        await using var host = Host(runner, history);
+        await using var unit = host.CreateAsyncScope();
+        var reader = unit.ServiceProvider.GetRequiredService<IMemoryService>();
+        var budget = cancel ? TimeSpan.FromSeconds(30) : TimeSpan.FromMilliseconds(500);
+        var request = new RecallRequest
+        {
+            UserId = "local", SessionId = "visit", Query = "Which gate?", QueryEmbedding = [],
+            Options = new RecallOptions
+            {
+                Scope = MemoryScope.For("local", false), MaxRecentMessages = 1, MaxRelevantMessages = 0,
+                MaxFacts = 0, MaxEntities = 0, MaxPreferences = 0, MaxTraces = 0, LatencyBudget = budget,
+                ValidTime = ValidTimeMode.Current, OmitWithdrawnStatements = true
+            }
+        };
+        using var caller = new CancellationTokenSource();
+        var read = reader.RecallAsync(request, caller.Token);
+        try
+        {
+            var limit = await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            limit.Should().BePositive().And.BeLessThanOrEqualTo(budget);
+            if (cancel)
+            {
+                caller.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(3)));
+            }
+            else
+            {
+                var result = await read.WaitAsync(TimeSpan.FromSeconds(3));
+                result.Context.RecentMessages.Items.Single().Should().BeSameAs(message);
+            }
+        }
+        finally
+        {
+            stalled.TrySetResult([]);
+        }
+    }
+
+    [Theory]
+    [InlineData("invalidated", true)]
+    [InlineData("corrected", true)]
+    [InlineData("live", false)]
+    [InlineData("changed", false)]
+    [InlineData("foreign", false)]
+    [InlineData("missing-edge", false)]
+    [InlineData("different-source", false)]
+    [InlineData("assistant", false)]
+    [InlineData("shared", false)]
+    [InlineData("source-quotes", false)]
+    [InlineData("unrestricted-time", false)]
+    [InlineData("other-conversation-owner", false)]
+    [InlineData("two-sources", false)]
+    [InlineData("wrong-offset", false)]
+    [InlineData("quote", true)]
+    [InlineData("future-end", true)]
+    [InlineData("normalized", false)]
+    [InlineData("co-sourced", false)]
+    public async Task Current_recall_preserves_the_other_sentence_and_the_original_record(string mode, bool omit)
+    {
+        await using var host = Host();
+        await using var unit = host.CreateAsyncScope();
+        var services = unit.ServiceProvider;
+        var scope = MemoryScope.For("local", false);
+        var messages = services.GetRequiredService<IMessageRepository>();
+        var facts = services.GetRequiredService<IFactRepository>();
+        var reader = services.GetRequiredService<IMemoryService>();
+        const string original = "The event begins early. Hana Drew collects whistles.";
+        var created = DateTimeOffset.UtcNow.AddMinutes(-20);
+        var turn = new Message
+        {
+            MessageId = "initial", SessionId = "visit", ConversationId = "talk",
+            Content = original, Role = mode == "assistant" ? "assistant" : "user",
+            TimestampUtc = created, Embedding = [1, 0, 0, 0]
+        };
+        services.GetRequiredService<IWritableMemoryOwnerContext>().UserId =
+            mode == "other-conversation-owner" ? "another" : "local";
+        // Upsert links all already-stored sources automatically.
+        if (mode != "missing-edge") await messages.AddAsync(turn);
+        await messages.AddAsync(turn with
+        {
+            MessageId = "later", Role = "user", TimestampUtc = created.AddMinutes(2),
+            Content = "Hana Drew collects badges."
+        });
+        var prior = await facts.UpsertAsync(new Fact
+        {
+            FactId = "prior", OwnerId = mode == "foreign" ? "elsewhere" : "local",
+            Subject = "Hana Drew", Predicate = "collects", Object = "whistles", Confidence = 1,
+            CreatedAtUtc = created, SourceMessageIds = mode == "two-sources" ? ["initial", "later"] :
+                [mode == "different-source" ? "later" : "initial"],
+            ValidUntil = mode == "future-end" ? created.AddDays(1) : null,
+            Metadata = mode == "normalized" ? new Dictionary<string, object> { ["subject_surface"] = "Drew" } :
+                mode is "wrong-offset" or "quote" ? new Dictionary<string, object>
+            {
+                ["source_quote_start"] = mode == "quote" ? original.IndexOf("Hana", StringComparison.Ordinal) : 0,
+                ["source_quote_end"] = original.Length
+            } : new Dictionary<string, object>()
+        });
+        if (mode == "missing-edge") await messages.AddAsync(turn);
+        if (mode == "co-sourced")
+            await facts.UpsertAsync(prior with { FactId = "ambiguous", Predicate = "keeps", Object = "instruments" });
+        if (mode == "different-source") await facts.CreateExtractedFromRelationshipAsync(prior.FactId, "initial");
+        var current = await facts.UpsertAsync(prior with
+        {
+            FactId = "current", OwnerId = "local", Object = "badges", SourceMessageIds = ["later"],
+            CreatedAtUtc = created.AddMinutes(2), Embedding = [1, 0, 0, 0]
+        });
+        if (mode is "changed" or "corrected")
+            (await facts.SupersedeAsync(prior.FactId, current.FactId,
+                mode == "changed" ? FactClosureReason.Change : FactClosureReason.Correction, null, scope)).Should().BeTrue();
+        else if (mode != "live")
+            (await facts.InvalidateAsync(prior.FactId, MemoryScope.For(prior.OwnerId!, false))).Should().BeTrue();
+
+        var request = new RecallRequest
+        {
+            UserId = "local", SessionId = "visit", Query = "What does Hana Drew collect?", QueryEmbedding = [1, 0, 0, 0],
+            Options = new RecallOptions
+            {
+                Scope = mode == "shared" ? MemoryScope.For("local") : scope, MaxRecentMessages = 3,
+                MaxRelevantMessages = 3, MaxFacts = 2, MaxEntities = 0, MaxPreferences = 0, MaxTraces = 0,
+                IncludeDiagnostics = true, ValidTime = mode == "unrestricted-time" ? ValidTimeMode.Ignore : ValidTimeMode.Current,
+                Projection = new MemoryProjectionOptions { AttachSourceQuotes = mode == "source-quotes" }
+            }
+        };
+        int checks = 0;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = s => s == AgentMemoryDiagnostics.Source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = span =>
+            {
+                if (span.OperationName == "memory.recall.withdrawn-statements") Interlocked.Increment(ref checks);
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+        var all = await reader.RecallAsync(request);
+        checks.Should().Be(0);
+        var enabled = request with { Options = request.Options with { OmitWithdrawnStatements = true } };
+        var result = await reader.RecallAsync(enabled);
+        var expectedChecks = mode is "shared" or "unrestricted-time" or "source-quotes" ? 0 : 1;
+        checks.Should().Be(expectedChecks);
+        result.Context.RelevantFacts.Items.Select(f => f.FactId).Should().Equal(all.Context.RelevantFacts.Items.Select(f => f.FactId));
+        foreach (var section in new[] { all.Context.RecentMessages, all.Context.RelevantMessages })
+            section.Items.Single(m => m.MessageId == "initial").Content.Should().Be(original);
+        foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })
+        {
+            var copy = section.Items.Single(m => m.MessageId == "initial");
+            copy.Content.Should().Be(omit ? "The event begins early. […]" : original);
+            copy.TimestampUtc.Should().BeCloseTo(created, TimeSpan.FromMilliseconds(1));
+            if (omit) copy.Embedding.Should().BeNull();
+            section.Items.Single(m => m.MessageId == "later").Content.Should().Be("Hana Drew collects badges.");
+        }
+        var rendered = MemoryContextFormatter.FormatRecallResult(result);
+        rendered.Should().Contain("The event begins early.").And.Contain("Hana Drew collects badges");
+        if (omit) rendered.Should().NotContain("whistles");
+        (await messages.GetByIdAsync("initial"))!.Content.Should().Be(original);
+        var historic = await reader.RecallAsOfAsync(enabled, created.AddMinutes(1));
+        checks.Should().Be(expectedChecks);
+        historic.Context.RecentMessages.Items.Single().Content.Should().Be(original);
+    }
+}

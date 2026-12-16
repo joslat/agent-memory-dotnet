@@ -2588,6 +2588,33 @@ vocabulary. A historical surface cannot match solely by belonging to the same fa
 A missing match adds nothing. The direct result is untouched. This live-only filter
 defaults to false and adds no store read, model request or change to prompt bytes when off.
 
+**Current conversation excerpts.** A fact can leave the live graph while
+its source sentence still appears in recent and relevant messages.
+`RecallOptions.OmitWithdrawnStatements` is off by default. Off incurs no new
+read and preserves prompt bytes. When enabled with `ValidTimeMode.Current`
+and a single owner excluding shared memory, the assembler checks the
+selected message IDs together after budgeting, reranking and role selection.
+Shorter text therefore cannot introduce a new candidate. Both sections
+receive the same excerpt. Identity, trust metadata, order and time stay
+intact, and the copy loses the embedding of the original text.
+
+The optional Neo4j read checks conversation ownership, session, unchanged
+user text, one source ID and the matching `EXTRACTED_FROM` edge. Accept an
+explicit correction or an invalidated, unexpired fact with no closure
+reason and no successor. A change or decay is insufficient. A second live
+fact linked to the turn, competing withdrawals, normalized names or
+conflicting quote offsets prevent the edit. The reader matches a unique
+literal subject, predicate and object as one terminated sentence. It
+preserves ambiguous boundaries and common follow-up references. This
+English wording check cannot establish general semantic independence.
+
+The read handles at most 32 distinct messages, 4,096 characters per
+eligible message and 32 linked owner facts per message. It uses the
+remaining latency budget. Unavailable proof, a timeout or a store failure
+keeps the original. As-of and resolved period reads keep the transcript.
+Source quotes and the namesake line judge independently reread raw sources,
+so either option disables excerpts for that request.
+
 **Budget for a role and one answer.** With `PrioritizeRelatedPair`, a bounded
 built-in oldest-first budget can keep the role together with a verified answer.
 This requires a unique source and holder, an owner, focused related facts and a

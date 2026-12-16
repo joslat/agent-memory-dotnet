@@ -136,6 +136,8 @@ public sealed class AsOfRecallDivergenceTests
         "ResolveRelatedByBinding",
         "FocusPersonDetails",
         "PersonActionOnly",
+        // A later withdrawal must never rewrite the conversation seen at a prior instant.
+        "OmitWithdrawnStatements",
         // RECALL-NAMESAKE-LEAK, live path only. What an entity is known as is read from its facts and messages as they are now,
         // so inside a reconstruction of March it could drop an item by a role learned later. Recorded here until those reads
         // take the two clocks.

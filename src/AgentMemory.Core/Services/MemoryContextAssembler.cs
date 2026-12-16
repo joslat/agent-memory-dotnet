@@ -1404,6 +1404,18 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 ? await _workingMemory.GetAsync(scope!.OwnerId!, cancellationToken).ConfigureAwait(false)
                 : null;
 
+        // Use the final page. Shortening a quotation must never free room to introduce another
+        // fact or change a disambiguation decision. Other source readers need the original text.
+        if (recallOpts.OmitWithdrawnStatements && currentAt is { } instant &&
+            scope is { HasOwnerFilter: true, IncludeShared: false } &&
+            !projectionOpts.AttachSourceQuotes && !recallOpts.NamesakeLineJudge)
+        {
+            var charsBefore = ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages);
+            (recentMessages, relevantMessages) = await OmitWithdrawnAsync(recentMessages, relevantMessages,
+                scope.OwnerId!, instant, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+            estimatedChars += ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages) - charsBefore;
+        }
+
         // 30.2. After truncation AND after reranking, so projection describes exactly the items that
         // reach the prompt in the order they will be rendered. Null unless a feature is enabled.
         var projection = await ProjectAsync(

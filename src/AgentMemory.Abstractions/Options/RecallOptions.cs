@@ -34,6 +34,12 @@ public sealed record RecallOptions
     /// <summary>Maximum semantically relevant messages to include.</summary>
     public int MaxRelevantMessages { get; init; } = 5;
 
+    /// <summary>
+    /// In owner-only current recall, mark exact withdrawn statements in user messages with an ellipsis.
+    /// Disabled by default. When disabled, there is no evidence read and the original text is unchanged.
+    /// </summary>
+    public bool OmitWithdrawnStatements { get; init; }
+
     /// <summary>Maximum entities to include.</summary>
     public int MaxEntities { get; init; } = 10;
 

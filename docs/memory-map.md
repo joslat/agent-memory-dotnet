@@ -95,6 +95,14 @@ The controlled integration test covers a correction. Sampled recall spans expose
 the limit applies. A vocabulary match alone cannot authorize a hop. The filter can miss
 paraphrases, and direct items can still include unrelated facts. General recall impact is unmeasured.
 
+**Withdrawn user statements — BUILT.** In owner-only current Neo4j recall,
+`OmitWithdrawnStatements` can replace a single literal withdrawn assertion
+with `[…]` while preserving the other sentences. The option defaults to
+off. It covers recent and relevant message copies. Original records,
+historical reads, independently supplied chat history and other context
+sections remain intact. Rewordings and ambiguous provenance can still
+surface obsolete text. This feature offers no erasure guarantee.
+
 **Space for a connected answer — BUILT.** With `PrioritizeRelatedPair`, a
 fact-only lookup can prefer a verified role and its single requested detail
 over unrelated additions about the source when both fit. This needs a focused

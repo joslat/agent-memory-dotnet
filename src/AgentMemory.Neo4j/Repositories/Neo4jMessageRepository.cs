@@ -11,8 +11,32 @@ using static AgentMemory.Neo4j.Repositories.Neo4jRecordMapper;
 
 namespace AgentMemory.Neo4j.Repositories;
 
-internal sealed class Neo4jMessageRepository : IMessageRepository
+internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnStatementRepository
 {
+    public async Task<IReadOnlyList<WithdrawnStatement>> ReadWithdrawnStatementsAsync(
+        IReadOnlyList<Message> messages, string ownerId, DateTimeOffset nowUtc, TimeSpan? timeout,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (messages.Count is 0 or > 32 || string.IsNullOrWhiteSpace(ownerId)) return [];
+        var turns = messages.Select(m => new
+        {
+            id = m.MessageId, conversation = m.ConversationId, session = m.SessionId, content = m.Content
+        }).ToArray();
+        async Task<IReadOnlyList<WithdrawnStatement>> ReadAsync(IAsyncQueryRunner runner)
+        {
+            var cursor = await runner.RunAsync(MessageQueries.WithdrawnStatements,
+                new { turns, ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return records.Select(r => new WithdrawnStatement(r["id"].As<string>(), r["subject"].As<string>(),
+                r["predicate"].As<string>(), r["object"].As<string>(), DeserializeMetadata(r["metadata"].As<string?>()))).ToArray();
+        }
+        return timeout is { } time
+            ? await _tx.ReadAsync(ReadAsync, time, cancellationToken).ConfigureAwait(false)
+            : await _tx.ReadSingleAsync(ReadAsync, cancellationToken).ConfigureAwait(false);
+    }
+
     // Unscoped searches filter after the global vector candidate pool (metadata filters, forgotten messages), so
     // they over-fetch and then take `limit`. Session-scoped searches use an exact in-session query instead.
     private const int ScopedOverFetchFactor = 5;

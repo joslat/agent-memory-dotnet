@@ -1009,6 +1009,25 @@ If you repeat a fact under a new source, supply identity evidence for that asser
 A bare fact upsert leaves the earlier decision available for review. It cannot transfer
 that decision to another message just because the words match.
 
+To keep a withdrawn sentence out of an otherwise useful conversation turn,
+set the following options on the live recall request.
+
+```csharp
+var current = options with
+{
+    Scope = MemoryScope.For(userId, includeShared: false),
+    ValidTime = ValidTimeMode.Current,
+    OmitWithdrawnStatements = true
+};
+```
+
+Neo4j checks the original user message against the withdrawn fact and
+marks an exact sentence with `[…]` in recent and relevant results. Keep
+source quotes and the namesake line judge off for this request. If the
+reader cannot verify the sentence, it returns the original. Use the
+ordinary history APIs for the complete transcript. An application can
+still send its own copy of the conversation independently of recall.
+
 If two people have the same name, a role can sometimes identify which one supplied
 the detail. For a live, facts-only request, use
 `options with { FocusRelatedPersonFacts = true, ResolveRelatedByBinding = true }`.
