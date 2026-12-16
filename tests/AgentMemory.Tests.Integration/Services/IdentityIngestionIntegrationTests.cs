@@ -3019,7 +3019,11 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         before.Should().BeEquivalentTo(ranked);
         var result = await Ask(mode != "role-only");
         result.Take(before.Length).Should().Equal(before);
-        if (mode.StartsWith("late-", StringComparison.Ordinal)) late.Interventions.Should().Be(1);
+        if (mode.StartsWith("late-", StringComparison.Ordinal))
+        {
+            late.Interventions.Should().Be(1);
+            late.ManagedInterventions.Should().Be(1);
+        }
         if (complete) result.Should().BeEquivalentTo([role.FactId, one.FactId, two.FactId]);
         else result.Should().Equal(before);
     }
@@ -3408,6 +3412,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         : INeo4jTransactionRunner, INeo4jAtomicTransactionRunner, INeo4jSingleStatementReader
     {
         public int Interventions { get; private set; }
+        public int ManagedInterventions { get; private set; }
         public bool? InWriteUnit => inner.InWriteUnit;
         public bool HasActiveWriteTransaction => ((INeo4jAtomicTransactionRunner)inner).HasActiveWriteTransaction;
         public Task<T> ExecuteAtomicWriteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default) =>
@@ -3423,8 +3428,16 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             return await ((INeo4jSingleStatementReader)inner).ReadSingleAsync(work, cancellationToken);
         }
 
-        public Task<T> ReadAsync<T>(Func<IAsyncQueryRunner, Task<T>> work, CancellationToken cancellationToken = default) =>
-            inner.ReadAsync(work, cancellationToken);
+        public async Task<T> ReadAsync<T>(Func<IAsyncQueryRunner, Task<T>> work, CancellationToken cancellationToken = default)
+        {
+            if (Activity.Current?.OperationName == "memory.recall.related-person")
+            {
+                await change();
+                Interventions++;
+                ManagedInterventions++;
+            }
+            return await inner.ReadAsync(work, cancellationToken);
+        }
 
         public Task ReadAsync(Func<IAsyncQueryRunner, Task> work, CancellationToken cancellationToken = default) =>
             inner.ReadAsync(work, cancellationToken);
@@ -4390,6 +4403,28 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
 
     [Theory]
     [InlineData("qualified", true)]
+    [InlineData("broad-qualified", true)]
+    [InlineData("broad-parentheses", true)]
+    [InlineData("broad-same-clause", true)]
+    [InlineData("broad-legacy", true)]
+    [InlineData("broad-missing-proof", true)]
+    [InlineData("broad-other-action", true)]
+    [InlineData("broad-other-role", true)]
+    [InlineData("broad-other-source", true)]
+    [InlineData("broad-reordered", true)]
+    [InlineData("broad-changed", true)]
+    [InlineData("broad-owner", true)]
+    [InlineData("broad-type", true)]
+    [InlineData("broad-namesake", true)]
+    [InlineData("broad-binding", true)]
+    [InlineData("broad-spoof", true)]
+    [InlineData("broad-alias", true)]
+    [InlineData("broad-folded", true)]
+    [InlineData("broad-overflow", true)]
+    [InlineData("broad-elsewhere", true)]
+    [InlineData("broad-snapshot", true)]
+    [InlineData("broad-surface", true)]
+    [InlineData("broad-edited-target", true)]
     [InlineData("parentheses", true)]
     [InlineData("identical-vectors", false)]
     [InlineData("false-claim", false)]
@@ -4437,8 +4472,12 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("assistant", false)]
     public async Task A_person_qualified_by_a_prior_fact_requires_current_independent_evidence(string mode, bool join)
     {
+        bool broadCase = mode.StartsWith("broad-", StringComparison.Ordinal);
+        string relation = broadCase ? "cousin" : "coach";
         var first = mode switch
         {
+            "broad-same-clause" => "Bea Wells's cousin is Pat Dale, who carves masks.",
+            _ when broadCase => "Bea Wells's cousin is Pat Dale. Pat Dale carves masks.",
             "false-claim" => "Bea Wells's coach is Pat Dale. The following claim is false. Pat Dale carves masks.",
             "hypothetical" => "Suppose Bea Wells's coach is Pat Dale. Pat Dale carves masks.",
             "denied-source" => "Pat Dale is Not Bea Wells's coach. Pat Dale carves masks.",
@@ -4457,7 +4496,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         };
         var later = mode switch
         {
-            "parentheses" => "Pat Dale (the one who carves masks) repairs clocks.",
+            "parentheses" or "broad-parentheses" => "Pat Dale (the one who carves masks) repairs clocks.",
             "appositive" => "Pat Dale, the one who carves masks, repairs clocks.",
             "preposed" => "The one who carves masks, Pat Dale, repairs clocks.",
             "reminder" => "Remember Pat Dale, who carves masks? He repairs clocks.",
@@ -4495,8 +4534,10 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         await Ingest(services, new UnifiedExtractionResult
         {
             Entities = [new() { Name = source, Type = "PERSON" }, new() { Name = "Pat Dale", Type = "PERSON" }],
-            Facts = [new() { Subject = source, Predicate = "coach", Object = "Pat Dale" },
-                new() { Subject = "Pat Dale", Predicate = "carves", Object = "masks" }]
+            Facts = [new() { Subject = source, Predicate = relation, Object = "Pat Dale",
+                SourceQuoteStart = 0, SourceQuoteEnd = first.Length },
+                new() { Subject = "Pat Dale", Predicate = "carves", Object = "masks",
+                    SourceQuoteStart = 0, SourceQuoteEnd = first.Length }]
         }, messageId: "turn-1", content: first);
         var store = services.GetRequiredService<IFactRepository>();
         var id = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains("Pat Dale")).EntityId;
@@ -4550,10 +4591,10 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         if (!join) return;
         stored.ContextualEvidence!.Citations.Select(q => q.SourceId).Should().BeEquivalentTo(["turn-1", "turn-2"]);
         var quote = stored.ContextualEvidence.Citations.Single(q => q.SourceId == "turn-1").Quote;
-        quote.Should().Be(mode is "same-clause" or "coordinated" ? first : "Pat Dale carves masks");
+        quote.Should().Be(mode is "same-clause" or "broad-same-clause" or "coordinated" ? first : "Pat Dale carves masks");
         first.Contains(quote, StringComparison.Ordinal).Should().BeTrue();
         await using var read = host.CreateAsyncScope();
-        const string question = "What does Bea Wells's coach repair?";
+        string question = $"What does Bea Wells's {relation} repair?";
         var recalled = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
         {
             UserId = Scope.OwnerId, SessionId = "another", Question = question, Query = question, QueryEmbedding = [],
@@ -4562,8 +4603,36 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
         });
         recalled.Context.RelevantFacts.Items.Select(f => f.Object).Should().Equal("Pat Dale", "clocks");
+        async Task<string[]> Broad(bool enabled = true, int room = 2)
+        {
+            string broad = $"What does Bea Wells's {relation} do?";
+            var answer = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "another", Question = broad, Query = broad, QueryEmbedding = [],
+                Options = new RecallOptions { Scope = Scope, PersonDetails = true, PersonActionOnly = true,
+                    IncludeRelatedActivities = enabled, VerifyRankedPersonActions = true, ValidTime = ValidTimeMode.Current,
+                    MaxRelatedPersonFacts = room, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxFacts = 3,
+                    MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
+            });
+            return answer.Context.RelevantFacts.Items.Select(f => f.Object).ToArray();
+        }
+        if (mode == "broad-elsewhere") await ChangePriorEvidence(mode, stored);
+        bool positive = mode is "broad-qualified" or "broad-same-clause" or "broad-parentheses" or "broad-elsewhere";
+        if (positive)
+        {
+            (await Broad(false)).Should().BeEmpty();
+            (await Broad(room: 1)).Should().BeEmpty();
+            (await Broad()).Should().BeEquivalentTo(["Pat Dale", "masks", "clocks"]);
+        }
+        if (mode == "qualified") (await Broad()).Should().BeEmpty();
+        if (broadCase && !positive && mode != "broad-legacy")
+        {
+            await ChangePriorEvidence(mode, stored);
+            (await Broad()).Should().BeEmpty();
+            return;
+        }
         var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
-        if (mode == "legacy")
+        if (mode is "legacy" or "broad-legacy")
         {
             var receipt = System.Text.Json.Nodes.JsonNode.Parse(stored.EvidenceJson)!.AsObject();
             receipt["priorAction"]!.AsObject().Remove("Introduction").Should().BeTrue();
@@ -4576,13 +4645,62 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 """, new { id = stored.DecisionId, payload }));
             var intact = await decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
             intact.ConfirmedEntityId.Should().Be(id);
+            (await Broad()).Should().BeEmpty();
         }
-        var withdrawn = mode is "role-after-confirmation" or "legacy" or "same-clause"
-            ? (await store.FindByTripleAsync("Bea Wells", "coach", "Pat Dale", Scope))!
+        var withdrawn = mode is "role-after-confirmation" or "legacy" or "broad-legacy" or "same-clause" or "broad-same-clause"
+            ? (await store.FindByTripleAsync("Bea Wells", relation, "Pat Dale", Scope))!
             : anchor;
         (await store.InvalidateAsync(withdrawn.FactId, Scope)).Should().BeTrue();
+        if (positive) (await Broad()).Should().BeEmpty();
         Func<Task> replay = () => decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
         await replay.Should().ThrowAsync<InvalidOperationException>().WithMessage("*re-evaluation*");
+    }
+
+    private async Task ChangePriorEvidence(string mode, IdentityDecision decision)
+    {
+        if (mode is "broad-missing-proof" or "broad-spoof" or "broad-other-action" or "broad-other-role" or "broad-other-source")
+        {
+            var receipt = System.Text.Json.Nodes.JsonNode.Parse(decision.EvidenceJson)!.AsObject();
+            var proof = receipt["priorAction"]!.AsObject();
+            if (mode is "broad-missing-proof" or "broad-spoof")
+            {
+                receipt.Remove("priorAction").Should().BeTrue();
+                if (mode == "broad-spoof") receipt["suppliedReceipt"] = new System.Text.Json.Nodes.JsonObject { ["priorAction"] = proof };
+            }
+            else if (mode == "broad-other-action") proof["FactId"] = "another";
+            else proof["Introduction"]![mode == "broad-other-role" ? "FactId" : "SourceDecisionId"] = "another";
+            var payload = AgentMemory.Core.Resolution.IdentityDecisionPayload.Encode(decision with { EvidenceJson = receipt.ToJsonString() });
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (d:IdentityDecision {id:$id})-[:HAS_IDENTITY_REVISION]->(revision:IdentityDecisionRevision)
+                WHERE revision.identity_revision = d.identity_revision
+                SET d.identity_record_json = $payload, revision.identity_record_json = $payload
+                """, new { id = decision.DecisionId, payload }));
+            return;
+        }
+        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+            MATCH (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})<-[:HAS_MESSAGE]-(c:Conversation),
+                  (f:Fact {predicate:'repairs'})-[:HAS_IDENTITY_BINDING]->(s:IdentityFactBinding)-[:RESOLVES_TO]->(p:Entity),
+                  (s)-[:DECIDED_BY]->(d:IdentityDecision)
+            SET a.timestamp = CASE WHEN $mode='broad-reordered' THEN b.timestamp ELSE a.timestamp END,
+                a.content = CASE WHEN $mode='broad-changed' THEN 'Removed.' ELSE a.content END,
+                c.user_id = CASE WHEN $mode='broad-owner' THEN 'elsewhere' ELSE c.user_id END,
+                s.id = CASE WHEN $mode='broad-binding' THEN 'unrelated' ELSE s.id END,
+                s.identity_observed_surface = CASE WHEN $mode='broad-surface' THEN 'Other' ELSE s.identity_observed_surface END,
+                d.identity_target_snapshot = CASE WHEN $mode='broad-snapshot' THEN 'Other' ELSE d.identity_target_snapshot END,
+                p.description = CASE WHEN $mode='broad-edited-target' THEN 'Changed' ELSE p.description END
+            FOREACH (n IN CASE WHEN $mode='broad-alias' THEN [1] ELSE [] END |
+                CREATE (:Entity {id:'alias', owner_id:$owner, name:'Branch', aliases:['PAT DALE'], type:'ORGANIZATION'}))
+            FOREACH (n IN CASE WHEN $mode='broad-folded' THEN [1] ELSE [] END |
+                CREATE (:Entity {id:'folded', owner_id:$owner, name:'Branch', aliases:['Pát   Dalé'], type:'ORGANIZATION'}))
+            FOREACH (n IN CASE WHEN $mode='broad-overflow' THEN [1] ELSE [] END |
+                CREATE (:Entity {id:'overflow', owner_id:$owner, name:'Branch', type:'ORGANIZATION',
+                    aliases:[i IN range(0, 64) | toString(i)]}))
+            FOREACH (n IN CASE WHEN $mode='broad-elsewhere' THEN [1] ELSE [] END |
+                CREATE (:Entity {id:'elsewhere', owner_id:'other', name:'Pat Dale', type:'ORGANIZATION'}))
+            FOREACH (n IN CASE WHEN $mode IN ['broad-namesake','broad-type'] THEN [1] ELSE [] END |
+                CREATE (:Entity {id:'other', owner_id:$owner, name:'Pat Dale',
+                    type:CASE WHEN $mode='broad-namesake' THEN 'PERSON' ELSE 'ORGANIZATION' END}))
+            """, new { mode, owner = Scope.OwnerId }));
     }
 
     private async Task StoreTwoTurns(string first, string later)

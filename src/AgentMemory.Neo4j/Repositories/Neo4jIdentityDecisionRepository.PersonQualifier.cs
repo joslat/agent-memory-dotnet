@@ -40,8 +40,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (support is not { } found || Encoding.UTF8.GetByteCount(found.Source.Text) > cue.RemainingBytes) return null;
         // A shared subject may not be adjacent to the activity. Cite the
         // verified statement verbatim instead of synthesizing a quotation.
-        var action = $"{decision.Observation.Name} {cue.Predicate} {cue.Value}";
-        var quote = found.Source.Text.Contains(action, StringComparison.Ordinal) ? action : found.Source.Text;
+        var quote = PriorQuote(found.Source.Text, decision.Observation.Name, cue.Predicate, cue.Value);
         var joined = decision with
         {
             Status = IdentityDecisionKind.Confirmed, ConfirmedEntityId = target, PendingEntityIds = [],
@@ -57,6 +56,67 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         };
         return await ValidateContextualSources(runner, joined, false, cancellationToken).ConfigureAwait(false)
             ? (joined, found.Proof) : null;
+    }
+
+    // The writer's proof is a pointer to live evidence, not a second manual
+    // confirmation. The caller has already checked the complete assertions,
+    // revision/binding identities and the two ordered messages in one read.
+    internal static async Task<bool> SupportsQualifiedActivityAsync(IAsyncQueryRunner runner, IdentityDecision later,
+        string snapshot, Fact role, IdentityDecision source, IdentityDecision holder, Fact prior, string text,
+        CancellationToken cancellationToken)
+    {
+        if (later is not { Version: 1, LatestReview: null, PendingEntityIds.Count: 0,
+                ConfirmedEntityId: { } target, Context.Sources: [var current, var earlier],
+                ContextualEvidence.Citations: [var currentCitation, var priorCitation] } ||
+            !ContextualTarget(later) || !later.Diagnostics.Contains(QualifiedByFact) ||
+            source is not { Status: IdentityDecisionKind.New, Version: 1 } ||
+            holder.Observation.EntityId != target || holder.ConfirmedEntityId is not null ||
+            holder.PendingEntityIds.Count != 0 || prior.SourceMessageIds is not [var initial] ||
+            earlier.SourceId != initial || earlier.Text != text || earlier.OriginIds is not [var origin] || origin != initial ||
+            currentCitation.SourceId != current.SourceId || currentCitation.Quote != current.Text ||
+            priorCitation.SourceId != initial || priorCitation.Quote != PriorQuote(text, prior.Subject, prior.Predicate, prior.Object))
+            return false;
+
+        Dictionary<string, string>? expected;
+        try
+        {
+            expected = ReadContextualSnapshots(later, out var proof);
+            if (expected is null || expected[target] != snapshot ||
+                proof != new Support(prior.FactId, holder.DecisionId, prior.Predicate, prior.Object,
+                    new(role.FactId, source.Observation.EntityId, source.DecisionId))) return false;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
+
+        if (PersonMentions.Key(role.Subject) is not { } sourceKey || PersonMentions.Key(role.Object) is not { } holderKey)
+            return false;
+        var others = await runner.RunAsync(IdentityDecisionQueries.ActivityOtherNames, new
+        {
+            ownerId = later.Observation.OwnerId, limit = PersonMentions.MaxPeopleRead
+        }).ConfigureAwait(false);
+        int count = 0;
+        while (await others.FetchAsync().ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (++count >= PersonMentions.MaxPeopleRead || others.Current["names"] is null ||
+                others.Current["names"].As<List<string>>().Any(name =>
+                    PersonMentions.Key(name) is { } key && (key == holderKey || key == sourceKey))) return false;
+        }
+
+        // Rehydrate the same candidates without taking any of the writer's locks.
+        var query = Query(later, includeShared: false);
+        var exact = await Neo4jIdentityEvidenceRepository.FindExact(runner, query, cancellationToken).ConfigureAwait(false);
+        if (!exact.ExactIdentityLookupComplete || exact.Candidates.Any(c => !expected.ContainsKey(c.Entity.EntityId)) ||
+            !exact.Candidates.Any(c => c.Entity.EntityId == target && c.EvidenceComplete)) return false;
+        var candidates = exact.Candidates.Count == expected.Count ? exact.Candidates :
+            await Neo4jIdentityEvidenceRepository.Hydrate(runner, query, [.. expected.Keys],
+                new Dictionary<string, double>(), cancellationToken).ConfigureAwait(false);
+        return MatchesSnapshots(candidates, expected, later.Policy);
+    }
+
+    private static string PriorQuote(string text, string name, string predicate, string value)
+    {
+        var action = $"{name} {predicate} {value}";
+        return text.Contains(action, StringComparison.Ordinal) ? action : text;
     }
 
     private static async Task<bool> VerifyPriorFactAsync(IAsyncQueryRunner runner, IdentityDecision decision,

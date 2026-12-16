@@ -1005,8 +1005,13 @@ For “What does Jo Patel's sister do?”, use an owner-only scope with
 `PersonActionOnly = true`, `IncludeRelatedActivities = true`,
 `MaxRelatedPersonFacts = 2` and `MaxFacts = 3`. That allows the role
 and two verified activities. The initial message must introduce the
-holder and at least one action. A later action in its own message needs
-an explicit identity review. Preserve whole-message source quotes.
+holder and at least one action. Preserve whole-message source quotes.
+Later actions normally need an explicit identity review. For a second
+activity, a message such as “Lara Nash, who builds boats, also carves
+spoons.” can qualify if the initial statement introduced Lara Nash as
+Jo Patel's sister and said she builds boats. This requires a stored
+confirmation from `ConfirmPeopleByPriorFact` at ingestion. Recall
+rechecks the original evidence before adding the group.
 Search may already have returned one or more of these facts. The reader
 verifies them and adds only the remaining items, preserving the original
 rank. The option defaults off. If an unrelated hit competes or the set is

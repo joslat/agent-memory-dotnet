@@ -2628,9 +2628,23 @@ claims, both bindings of the role, each activity binding and its current
 decision revision. Each fact requires a sole live owned user message,
 whole-message quote offsets and matching decision text. The initial
 statement must establish a new holder, the relationship and at least one
-activity. Further messages each need a literal named action and an
-explicitly reviewed confirmation for that holder. A writer reference
-alone is insufficient. A second bounded name page checks that the source
+activity. Further messages normally need a literal named action and an
+explicitly reviewed confirmation for that holder.
+
+For exactly two activities, a second message can instead identify the
+holder by the first activity. This requires an existing confirmation
+from `ConfirmPeopleByPriorFact`. The reader checks the stored receipt
+against the original role, first activity, bindings, message order and
+both source statements. It rechecks current candidate evidence without
+locking or modifying records and rejects a conflicting name on another
+entity type. The broad verification uses a managed read transaction.
+Only a qualifying confirmation adds candidate reads and a page of
+other entity spellings. That page uses the same name folding as person
+lookup and refuses 1,000 or more live non-person entities, over 64
+aliases or retained surfaces per list, or names over 256 characters.
+A writer reference or contextual verdict alone is insufficient.
+
+A second bounded name page checks that the source
 and holder still identify the same unique pair. The read is conservative
 and can decline valid answers. It does not repair earlier assignments or
 edit transcript text. The option defaults off, with no change to query

@@ -168,11 +168,13 @@ internal static class PersonDetailQueries
     private const string ActivityProofs = """
         WITH link, details, active, source, holder
         WHERE size(details) >= 2 AND size(details) <= 8 AND source.name = link.subject AND holder.name = link.object
-          AND none(p IN [source,holder] WHERE EXISTS { (:IdentityDecision)-[:POSSIBLE_SAME_AS]->(p) })
+          AND all(p IN [source,holder] WHERE toUpper(p.type) = 'PERSON'
+              AND NOT EXISTS { (:IdentityDecision)-[:POSSIBLE_SAME_AS]->(p) })
           AND all(detail IN details WHERE detail.subject = link.object AND detail.subject_key IN $holderKeys
               AND any(s IN active WHERE s.id = detail.id))
           AND all(s IN active WHERE NOT s.subject_key IN $holderKeys OR any(detail IN details WHERE s.id = detail.id))
         CALL (link, details) {
+            MATCH (link)-[:EXTRACTED_FROM]->(intro:Message)
             UNWIND [link.id] + [item IN details | item.id] AS factId
             MATCH (claim:Fact {id:factId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(m:Message)
                   <-[:HAS_MESSAGE]-(conversation:Conversation {user_id:$ownerId}),
@@ -182,6 +184,8 @@ internal static class PersonDetailQueries
               AND m.timestamp <= datetime($now) AND m.conversation_id = conversation.id
               AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1 AND COUNT { (claim)-[:EXTRACTED_FROM]->() } = 1
               AND claim.source_message_ids = [m.id] AND b.identity_source_ids = [m.id]
+              AND b.identity_observed_surface = CASE b.identity_fact_role WHEN 'Subject' THEN claim.subject
+                  WHEN 'Object' THEN claim.object END
               AND coalesce(claim.valid_from, claim.occurred_on, claim.valid_from_inferred, claim.created_at) <= datetime($now)
               AND COUNT { (claim)-[:HAS_IDENTITY_BINDING]->() } = CASE WHEN claim = link THEN 2 ELSE 1 END
               AND COUNT { (b)-[:DECIDED_BY]->() } = 1 AND COUNT { (b)-[:RESOLVES_TO]->() } = 1
@@ -189,8 +193,9 @@ internal static class PersonDetailQueries
               AND all(n IN [b,d,revision] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
               AND revision.identity_revision = d.identity_revision AND revision.identity_record_json = d.identity_record_json
               AND size(d.identity_record_json) <= 32768
-            WITH claim, b, d, p, m LIMIT 11
+            WITH claim, b, d, p, m, intro LIMIT 11
             RETURN collect({id:claim.id, slot:b.identity_fact_role, entity:p.id, decision:d.id,
+                binding:b.id, later:m.timestamp > intro.timestamp, snapshot:d.identity_target_snapshot,
                 payload:d.identity_record_json, version:d.identity_revision, message:m.id, text:m.content}) AS proofs
         }
         WITH link, details, active, source, holder, proofs

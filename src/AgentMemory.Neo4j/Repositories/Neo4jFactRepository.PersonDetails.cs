@@ -23,7 +23,13 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
         }
         else if (string.IsNullOrWhiteSpace(route.TargetId)) return [];
         if ((route.ExpectedRole is null) != (route.ActionScope is null)) return [];
-        return await _tx.ReadSingleAsync<IReadOnlyList<Fact>>(async runner =>
+        // A qualified activity can require additional identity checks. Only the
+        // other paths are guaranteed to run exactly one statement.
+        return route.ActionScope?.CompleteActivities == true
+            ? await _tx.ReadAsync(ReadAsync, cancellationToken).ConfigureAwait(false)
+            : await _tx.ReadSingleAsync(ReadAsync, cancellationToken).ConfigureAwait(false);
+
+        async Task<IReadOnlyList<Fact>> ReadAsync(IAsyncQueryRunner runner)
         {
             var statement = route.ActionScope?.CompleteActivities == true ? PersonDetailQueries.RelatedActivities :
                 route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
@@ -58,14 +64,14 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 if (!RelatedPersonRoute.SameEvidence(expected, currentRole)) return Array.Empty<Fact>();
                 var details = rows[0]["details"].As<List<object>>()
                     .Select(item => MapToFact(item.As<Dictionary<string, object>>(), null)).ToArray();
-                if (scope.CompleteActivities && !SupportedActivities(route, ownerId, currentRole, details,
-                        rows[0]["proofs"].As<List<Dictionary<string, object>>>())) return [];
+                if (scope.CompleteActivities && !await SupportedActivitiesAsync(runner, route, ownerId, currentRole, details,
+                        rows[0]["proofs"].As<List<Dictionary<string, object>>>(), cancellationToken).ConfigureAwait(false)) return [];
                 return details;
             }
             if (route.PossibleTargets is not null && rows.Any(row => row["independent"] is not true))
                 return Array.Empty<Fact>();
             return rows.Select(row => MapToFact(row["f"].As<Dictionary<string, object>>(), null)).ToArray();
-        }, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async Task<IReadOnlyList<PersonIdentity>> GetPersonIdentitiesAsync(int limit, MemoryScope? scope,

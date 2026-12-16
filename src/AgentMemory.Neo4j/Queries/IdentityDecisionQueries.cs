@@ -110,6 +110,20 @@ internal static class IdentityDecisionQueries
           } AS valid
         """;
 
+    // The person page cannot rule out the same spelling on another type.
+    // Run this veto only for an otherwise verified prior-action read.
+    internal const string ActivityOtherNames = """
+        MATCH (e:Entity {owner_id:$ownerId})
+        WHERE e.invalidated_at IS NULL AND e.merged_into IS NULL
+          AND toUpper(coalesce(e.type,'')) <> 'PERSON'
+        WITH e LIMIT $limit
+        WITH CASE WHEN e.name IS NOT NULL AND size(coalesce(e.aliases,[])) <= 64
+                AND size(coalesce(e.identity_surfaces,[])) <= 64
+            THEN [s IN [e.name,e.canonical_name] + coalesce(e.aliases,[]) + coalesce(e.identity_surfaces,[])
+                WHERE s IS NOT NULL] END AS names
+        RETURN CASE WHEN all(s IN names WHERE size(s) <= 256) THEN names END AS names
+        """;
+
     // A second sentence can identify the subject through a role. Do not
     // infer the introducer from capitalization. Verify both bound endpoints
     // from the same user message as the action, under the owner lock.
