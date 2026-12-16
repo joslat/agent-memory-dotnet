@@ -53,7 +53,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         };
         await StoreTwoTurns(first, later);
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
-            MATCH (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
+            MATCH (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'}), (prior:Message {id:'source'})
+            SET prior.role='user', prior.timestamp=datetime()-duration('PT3M')
             SET a.role='user', b.role='user', a.timestamp=datetime()-duration('PT2M'), b.timestamp=datetime()-duration('PT1M')
             """));
         object actor = new { op = "add", kind = "entity", text = "Pat Dale (PERSON)", quote = "Pat Dale" };
@@ -149,17 +150,22 @@ public sealed partial class IdentityIngestionIntegrationTests
                 var contested = (await store.FindByTripleAsync("Bea Wells", "cousin", "Pat Dale", Scope))!;
                 contested.SourceMessageIds.Should().Equal("turn-2");
                 await using var verifyScope = host.CreateAsyncScope();
-                async Task<string[]> Ranked(string question, bool verify, int related = 1, int limit = 1)
+                IReadOnlyList<MemoryContextRankedItem> ranks = [];
+                string prompt = "";
+                async Task<string[]> Ranked(string question, bool verify, int related = 1, int limit = 1, bool chat = false)
                 {
                     var result = await verifyScope.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
                     {
-                        UserId = Scope.OwnerId, SessionId = "later", Question = question, Query = question, QueryEmbedding = [1, 0, 0, 0],
+                        UserId = Scope.OwnerId, SessionId = chat ? "scenario" : "later",
+                        Question = question, Query = question, QueryEmbedding = [1, 0, 0, 0],
                         Options = new RecallOptions { Scope = Scope, PersonDetails = true, PersonActionOnly = true,
                             VerifyRankedPersonActions = verify, ValidTime = ValidTimeMode.Current, IncludeDiagnostics = true,
-                            MinSimilarityScore = 0.99, MaxRelatedPersonFacts = related, MaxRelevantMessages = 0, MaxRecentMessages = 0,
+                            MinSimilarityScore = 0.99, MaxRelatedPersonFacts = related, MaxRelevantMessages = 0, MaxRecentMessages = chat ? 4 : 0,
                             MaxFacts = limit, MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
                     });
                     var section = result.Context.RelevantFacts;
+                    prompt = AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result);
+                    ranks = section.RankedItems;
                     section.RankedItems.Select(r => r.ItemId).Should().Equal(section.Items.Select(f => f.FactId));
                     section.RankedItems.Select(r => r.ContextRank).Should().Equal(Enumerable.Range(1, section.Items.Count));
                     return section.Items.Select(f => f.FactId).ToArray();
@@ -177,6 +183,38 @@ public sealed partial class IdentityIngestionIntegrationTests
                 });
                 (await Ranked(question, false, limit: 2)).Should().Equal(contested.FactId, other.FactId);
                 (await Ranked(question, true, limit: 2)).Should().Equal(other.FactId);
+                // The two users of this spelling have different activities.
+                // Neither the question's verb nor rank order decides which
+                // facts have an open subject decision.
+                var previous = (await store.FindByTripleAsync("Pat Dale", "carves", "masks", Scope))!;
+                await store.UpsertAsync(current with { Embedding = roleFirst ? [1, .07f, 0, 0] : [1, 0, 0, 0] });
+                await store.UpsertAsync(contested with { Embedding = roleFirst ? [1, 0, 0, 0] : [1, .07f, 0, 0] });
+                await store.UpsertAsync(previous with { Embedding = [1, .04f, 0, 0] });
+                const string direct = "What does Pat Dale paint?";
+                var baseline = await Ranked(direct, false, limit: 4);
+                var originalRanks = ranks.ToDictionary(r => r.ItemId);
+                prompt.Should().Contain("clocks");
+                baseline.Should().BeEquivalentTo([contested.FactId, previous.FactId, current.FactId, other.FactId]);
+                baseline[0].Should().Be(roleFirst ? contested.FactId : current.FactId);
+                (await Ranked("What does Amy Cook play?", true, limit: 4)).Should().Equal(baseline);
+                var kept = baseline.Where(f => f == previous.FactId || f == other.FactId).ToArray();
+                var named = await Ranked(direct, true, limit: 4);
+                prompt.Should().Contain("masks").And.Contain("piano").And.NotContain("clocks");
+                named.Should().NotContain(current.FactId);
+                foreach (var hit in ranks)
+                    hit.Should().Be(originalRanks[hit.ItemId] with { ContextRank = hit.ContextRank });
+                var byRole = await Ranked("What does Bea Wells's cousin carve?", true, limit: 4);
+                prompt.Should().NotContain("clocks");
+                var indirect = await Ranked("I was wondering what the cousin of Bea Wells carves?", true, limit: 4);
+                prompt.Should().NotContain("clocks");
+                // Verification affects ranked facts. The unedited conversation
+                // remains a separate source of the original statement.
+                (await Ranked(direct, true, limit: 4, chat: true)).Should().Equal(kept);
+                prompt.Should().Contain(later);
+                using var checks = new FluentAssertions.Execution.AssertionScope();
+                named.Should().Equal(kept);
+                byRole.Should().NotContain(current.FactId).And.Contain(other.FactId);
+                indirect.Should().NotContain(current.FactId).And.Contain(other.FactId);
             }
             if (mode == "disabled")
                 (await store.FindByTripleAsync("Bea Wells", "cousin", "Pat Dale", Scope))!.SourceMessageIds.Should().Equal("turn-2");
@@ -258,9 +296,9 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await Ask("repair")).Should().Equal("Pat Dale", "clocks");
         (await Ask("carve")).Should().Equal("Pat Dale", "masks");
         var roles = (IRelatedPersonRepository)store;
-        var supported = (await roles.ReadSettledRolesAsync([original!.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow)).Single();
+        var supported = (await roles.ReadSettledPersonHitsAsync([original!.FactId], [], Scope.OwnerId!, DateTimeOffset.UtcNow)).Single();
         RelatedPersonRoute.SameEvidence(original, supported).Should().BeTrue();
-        (await roles.ReadSettledRolesAsync([original.FactId], "another-owner", DateTimeOffset.UtcNow)).Should().BeEmpty();
+        (await roles.ReadSettledPersonHitsAsync([original.FactId], [], "another-owner", DateTimeOffset.UtcNow)).Should().BeEmpty();
         if (mode == "parentheses" && roleFirst)
         {
             var owners = services.GetRequiredService<IMemoryOwnerDataService>();
@@ -310,10 +348,10 @@ public sealed partial class IdentityIngestionIntegrationTests
                     """));
             (await Pair(false)).Should().BeEquivalentTo(["Pat Dale", "masks"]);
             (await Pair(true)).Should().BeEmpty();
-            (await roles.ReadSettledRolesAsync([original.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow)).Should().BeEmpty();
+            (await roles.ReadSettledPersonHitsAsync([original.FactId], [], Scope.OwnerId!, DateTimeOffset.UtcNow)).Should().BeEmpty();
         }
         (await store.InvalidateAsync(original!.FactId, Scope)).Should().BeTrue();
-        (await roles.ReadSettledRolesAsync([original.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow)).Should().BeEmpty();
+        (await roles.ReadSettledPersonHitsAsync([original.FactId], [], Scope.OwnerId!, DateTimeOffset.UtcNow)).Should().BeEmpty();
         await stale.Should().ThrowAsync<MemoryIngestionException>();
         (await Ask("carve")).Should().BeEmpty();
     }

@@ -11,16 +11,16 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
 {
-    public async Task<IReadOnlyList<Fact>> ReadSettledRolesAsync(IReadOnlyList<string> factIds, string ownerId,
-        DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<Fact>> ReadSettledPersonHitsAsync(IReadOnlyList<string> roleIds,
+        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) ||
-            factIds.Count is 0 or > IRelatedPersonRepository.MaxRankedRoles) return [];
+        if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) || roleIds.Count == 0 ||
+            (long)roleIds.Count + activityIds.Count > IRelatedPersonRepository.MaxRankedPersonHits) return [];
         return await _tx.ReadSingleAsync(async runner =>
         {
-            var cursor = await runner.RunAsync(PersonDetailQueries.SettledRoles,
-                new { factIds, ownerId, ownerScope = "owned:" + ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
+            var cursor = await runner.RunAsync(PersonDetailQueries.SettledPersonHits,
+                new { roleIds, activityIds, ownerId, ownerScope = "owned:" + ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return rows.Select(row => MapToFact(row["f"].As<Dictionary<string, object>>(), null)).ToArray();

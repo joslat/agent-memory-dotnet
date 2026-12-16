@@ -11,8 +11,10 @@ internal static class PersonDetailQueries
     // Check both endpoint decisions against the CURRENT sources of the hit.
     // An unrelated incoming proposal about the same name does not invalidate
     // an existing binding. An open proposal on either binding's own decision does.
-    public const string SettledRoles = $$"""
-        UNWIND $factIds AS id
+    // Activities under the same spelling independently require a settled
+    // subject. An object binding cannot substitute for that subject.
+    public const string SettledPersonHits = $$"""
+        UNWIND ($roleIds + $activityIds) AS id
         MATCH (f:Fact {id:id, owner_id:$ownerId})
         WHERE f.invalidated_at IS NULL AND f.created_at <= datetime($now)
           AND coalesce(f.valid_from, f.occurred_on, f.valid_from_inferred, f.created_at) <= datetime($now)
@@ -21,7 +23,9 @@ internal static class PersonDetailQueries
           AND size(f.source_message_ids) <= 64 AND COUNT { (f)-[:EXTRACTED_FROM]->() } <= 64
         MATCH (f)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)
         WHERE {{IdentityDecisionQueries.CurrentBinding}}
-        WITH f, collect(b) AS bindings WHERE size(bindings) = 2
+          AND (f.id IN $roleIds OR b.identity_fact_role = 'Subject')
+        WITH f, collect(b) AS bindings, CASE WHEN f.id IN $roleIds THEN 2 ELSE 1 END AS needed
+        WHERE size(bindings) = needed
         UNWIND bindings AS binding
         MATCH (binding)-[:DECIDED_BY]->(d:IdentityDecision),
               (binding)-[:RESOLVES_TO]->(p:Entity {owner_id:$ownerId})
@@ -38,9 +42,9 @@ internal static class PersonDetailQueries
           AND binding.identity_observed_surface = CASE binding.identity_fact_role
               WHEN 'Subject' THEN f.subject WHEN 'Object' THEN f.object END
           AND toUpper(p.type) = 'PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS NULL
-        WITH f, count(DISTINCT binding.identity_fact_role) AS slots, count(DISTINCT p.id) AS people,
+        WITH f, needed, count(DISTINCT binding.identity_fact_role) AS slots, count(DISTINCT p.id) AS people,
              count(DISTINCT d.id) AS decisions
-        WHERE slots = 2 AND people = 2 AND decisions = 2
+        WHERE slots = needed AND people = needed AND decisions = needed
         RETURN f {.*, embedding:null} AS f
         """;
 

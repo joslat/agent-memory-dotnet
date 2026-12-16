@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Neo4j also checks a ranked relationship between two full names when
   the question identifies the role or its holder. An open endpoint or
   a missing source can withhold the relationship even in a one-fact result.
+  Ranked activities under the holder's name also need a supported subject,
+  even if the question asks about a different activity.
 
 - **Person identity.** Enable `PreserveRepeatedRoles` alongside
   `ConfirmPeopleByPriorFact` to preserve an established relationship's

@@ -24,14 +24,14 @@ public sealed class PersonDetailBoundaryTests
     {
         var (off, offTx) = Create(false);
         var now = DateTimeOffset.UtcNow;
-        (await off.ReadSettledRolesAsync(["a"], "owner", now)).Should().BeEmpty();
+        (await off.ReadSettledPersonHitsAsync(["a"], [], "owner", now)).Should().BeEmpty();
         offTx.ReceivedCalls().Should().BeEmpty();
         var (on, onTx) = Create();
-        (await on.ReadSettledRolesAsync([], "owner", now)).Should().BeEmpty();
-        (await on.ReadSettledRolesAsync(["a"], " ", now)).Should().BeEmpty();
-        (await on.ReadSettledRolesAsync(Enumerable.Range(0, 65).Select(i => "a" + i).ToArray(), "owner", now))
+        (await on.ReadSettledPersonHitsAsync([], [], "owner", now)).Should().BeEmpty();
+        (await on.ReadSettledPersonHitsAsync(["a"], [], " ", now)).Should().BeEmpty();
+        (await on.ReadSettledPersonHitsAsync(["role"], Enumerable.Range(0, 64).Select(i => "a" + i).ToArray(), "owner", now))
             .Should().BeEmpty();
-        await on.Invoking(r => r.ReadSettledRolesAsync(["a"], "owner", now, new CancellationToken(true)))
+        await on.Invoking(r => r.ReadSettledPersonHitsAsync(["a"], [], "owner", now, new CancellationToken(true)))
             .Should().ThrowAsync<OperationCanceledException>();
         onTx.ReceivedCalls().Should().BeEmpty();
     }

@@ -2648,8 +2648,13 @@ Each end needs its own settled decision resolving to a distinct live
 person in the same owner scope. The current binding sources must still
 have live user messages belonging to that owner. An open proposal on a
 different observation of the same name does not negate this evidence.
-An expired budget, failed read or more than 64 candidate roles withholds
-the affected roles. The reader also withholds answers that relied on a
+The same batch checks ranked activities with the holder's name, including
+activities the question did not ask for. Each needs its own settled subject
+and live source. A match on spelling only selects a hit for verification.
+It cannot establish that the actor holds the role. A supported activity can
+survive rejection of a relationship if it was retrieved independently.
+An expired budget, failed read or more than 64 combined candidates withholds
+the affected hits. The reader also withholds answers that relied on a
 rejected role. This can omit a valid relationship whose original sources
 are unavailable. It cannot reconstruct an overwritten citation.
 

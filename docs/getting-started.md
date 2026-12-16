@@ -1002,7 +1002,9 @@ the person in the question can identify the source. It leaves messages alone.
 With the Neo4j identity store, this setting also checks a ranked relationship
 between two full names if you ask about the role or name its holder directly.
 Even a single search hit can disappear when one end is unresolved or the
-supporting message has been withdrawn. Keep the original messages with
+supporting message has been withdrawn. If search also finds other activities
+under the holder's name, the reader checks each activity's subject in the
+same request, even when you asked about a different verb. Keep the original messages with
 their owner if you need this evidence after a data transfer.
 A request such as “I forgot what Jo Patel's mentor teaches” can trigger
 verification when the role and answer already appear in search. It cannot

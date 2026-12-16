@@ -170,6 +170,9 @@ role or holder also triggers a Neo4j check on the relationship itself.
 An unresolved endpoint or lost source can withhold the role and an answer
 that depends on it. This does not restore an earlier source replaced by
 a later write or decide whether competing people are the same person.
+The same check covers ranked activities under that holder's name. Each
+needs a current subject with its own evidence even when its verb differs
+from the question. This check depends on the relationship appearing in search.
 If a second activity by the same person ranks alongside the answer, a
 successful check of the complete group keeps both activities in place.
 A named role with an adjacent activity inside a longer request can

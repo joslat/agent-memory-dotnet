@@ -35,32 +35,38 @@ internal sealed partial class MemoryContextAssembler
             PersonQualifier.FullName(f.Subject) && PersonQualifier.FullName(f.Object) && AskedAbout(f)).ToArray();
         if (roles.Length == 0) return result;
         cancellationToken.ThrowIfCancellationRequested();
-        if (roles.Length > IRelatedPersonRepository.MaxRankedRoles || remaining <= TimeSpan.Zero)
-            return Withhold(roles);
+        // A different verb can slip past the requested-action check. Nominate
+        // hits by the holder's spelling but check each subject independently.
+        var holders = roles.Select(f => PersonMentions.Key(f.Object)).ToHashSet(StringComparer.Ordinal);
+        var actions = ranked.Where(f => !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
+            PersonQualifier.Action(f.Predicate, f.Object) && holders.Contains(PersonMentions.Key(f.Subject))).ToArray();
+        Fact[] candidates = actions.Length == 0 ? roles : [.. roles, .. actions];
+        if (candidates.Length > IRelatedPersonRepository.MaxRankedPersonHits || remaining <= TimeSpan.Zero)
+            return Withhold(candidates);
 
         using var expiry = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (expiry is not null) expiry.CancelAfter(remaining!.Value);
         var token = expiry?.Token ?? cancellationToken;
         try
         {
-            var read = Observed(proof.Repository.ReadSettledRolesAsync(roles.Select(f => f.FactId).ToArray(),
-                owner, _clock.GetUtcNow(), token));
+            var read = Observed(proof.Repository.ReadSettledPersonHitsAsync(roles.Select(f => f.FactId).ToArray(),
+                actions.Select(f => f.FactId).ToArray(), owner, _clock.GetUtcNow(), token));
             var settled = (await read.WaitAsync(token).ConfigureAwait(false)).ToDictionary(f => f.FactId, StringComparer.Ordinal);
             token.ThrowIfCancellationRequested();
             var now = _clock.GetUtcNow();
-            return Withhold(roles.Where(f => !settled.TryGetValue(f.FactId, out var live) ||
+            return Withhold(candidates.Where(f => !settled.TryGetValue(f.FactId, out var live) ||
                 !SameRankedEvidence(f, live, owner, now)).ToArray());
         }
         catch (OperationCanceledException) when (expiry?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
         {
             RelatedOutcome("read_timeout");
-            return Withhold(roles);
+            return Withhold(candidates);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             cancellationToken.ThrowIfCancellationRequested();
             RelatedOutcome("read_error");
-            return Withhold(roles);
+            return Withhold(candidates);
         }
 
         (IReadOnlyList<Fact> Added, Fact[] Removed) Withhold(Fact[] disputed)
