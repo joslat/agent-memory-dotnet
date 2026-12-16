@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The check now recognizes short descriptions before the name and explicit
   distinctions immediately after it, including “a different person” in parentheses.
   Custom person policies that join a sole exact-name candidate respect the same distinction.
+- Added `IdentityResolutionOptions.RetainDistinctPersonMentions` to preserve an
+  explicit distinction from a quoted fact as a pending identity. This can prevent
+  later updates from going to the original namesake. Off by default.
 - Added `IdentityResolutionOptions.ObserveQuotedRoleHolders` for a new person
   named in two facts of one fully quoted role statement. This includes an action
   attributed to the same person through “who” or “and”. The option defaults off.

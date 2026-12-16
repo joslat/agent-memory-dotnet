@@ -23,7 +23,7 @@ internal sealed partial class IdentityIngestion
     public bool Enabled => _configuration.Enabled;
     public int MaxMentions => _configuration.MaxMentionsPerIngestion;
     public bool ObserveQuotedRoleHolders => _configuration.ObserveQuotedRoleHolders &&
-        _repository is IQuotedRoleHolderStore && _hostContext is null &&
+        _repository is IQuotedPersonStore && _hostContext is null &&
         !_configuration.PolicyFor("PERSON").JoinSoleExactNameCandidate;
 
     public IdentityIngestion(IdentityConfiguration configuration, TimeProvider clock,
@@ -240,7 +240,7 @@ internal sealed partial class IdentityIngestion
     internal async Task<ExtractionStageResult> AdmitHolderAsync(ExtractionStageResult extraction,
         string? ownerId, CancellationToken cancellationToken = default)
     {
-        if (!ObserveQuotedRoleHolders || _repository is not IQuotedRoleHolderStore store || ownerId is null ||
+        if (!ObserveQuotedRoleHolders || _repository is not IQuotedPersonStore store || ownerId is null ||
             extraction.QuotedHolder is not { } proposal || extraction.IdentityPlans is not [var origin] ||
             extraction.SourceMessageIds is not [var root] || extraction.FilteredFacts.Count != 2) return extraction;
         var source = proposal.Decision.Context.Sources.SingleOrDefault(item => item.SourceId == root);

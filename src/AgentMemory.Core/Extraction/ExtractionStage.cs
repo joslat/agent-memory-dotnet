@@ -518,6 +518,32 @@ internal sealed class ExtractionStage : IExtractionStage
             })
             .ToList();
 
+        // A distinction in a quoted fact can outlive the fact itself. Keep it
+        // separately until the user turn and the original person are rechecked.
+        IdentityDecisionWrite? distinctPerson = null;
+        if (_identity is { Enabled: true, RetainDistinctPersonMentions: true } &&
+            identityPlans.Count < _identity.MaxMentions && quotedHolder is null &&
+            scope is { OwnerId: { Length: > 0 } owner, IncludeShared: false } &&
+            written is { } turnOutput && turnOutput.Outcomes.Count == 0 &&
+            turnOutput.Result.Outcomes.Count == 0 && turnOutput.Result.Relationships.Count == 0 &&
+            messages is [{ Role: "user", Content: { } wording }] &&
+            IdentityIngestion.FindDistinctPerson(wording, filteredFacts, identityPlans) is { } distinct &&
+            EntityValidator.IsValid(distinct, _options.Validation))
+        {
+            try
+            {
+                var proposal = await _identity.PlanAsync(distinct, window, scope, cancellationToken,
+                    new IdentityAdjudicationBudget(0)).ConfigureAwait(false);
+                if (IdentityIngestion.IsDistinctProposal(proposal, distinct.Name, owner))
+                    distinctPerson = proposal;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Skipped optional namesake observation after candidate lookup failed.");
+            }
+        }
+
         // 4. Confidence-filter preferences.
         var filteredPrefs = validPreferences
             .Where(p =>
@@ -606,6 +632,7 @@ internal sealed class ExtractionStage : IExtractionStage
             ResolvedEntityMap = resolvedEntityMap,
             IdentityPlans = identityPlans,
             QuotedHolder = quotedHolder,
+            DistinctPerson = distinctPerson,
             IdentityRelationships = _identity?.Enabled == true
                 ? IdentityIngestion.WithRelationshipEndpoints(identityRelationships, identityPlans) : [],
             IdentityIncludeSharedSources = _identity?.Enabled == true && scope?.IncludeShared == true,

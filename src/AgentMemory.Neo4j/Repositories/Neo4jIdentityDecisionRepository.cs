@@ -18,7 +18,7 @@ namespace AgentMemory.Neo4j.Repositories;
 
 /// <summary>Atomic, source-preserving decision storage. No model runs inside these transactions.</summary>
 internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionRunner tx, IOptions<Neo4jOptions> options, TimeProvider? clock = null)
-    : IIdentityDecisionRepository, IQuotedRoleHolderStore
+    : IIdentityDecisionRepository, IQuotedPersonStore
 {
     public bool IsEnabled => options.Value.Extensions.Contains("identity-evidence");
     public bool SupportsAtomicIngestion => IsEnabled && tx is INeo4jAtomicTransactionRunner;
@@ -27,9 +27,24 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     public async Task<bool> CanObserveAsync(string ownerId, string messageId, string text, string source, string holder,
         CancellationToken cancellationToken = default)
     {
-        if (!HasActiveWriteTransaction) return false;
         var names = new HashSet<string?> { PersonMentions.Key(source), PersonMentions.Key(holder) };
         if (names.Count < 2 || names.Contains(null)) return false;
+        return await CheckPersonStatementAsync(ownerId, messageId, text, names.Contains, null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public Task<bool> CanDistinguishAsync(string ownerId, string messageId, string text, string name, string existingId,
+        CancellationToken cancellationToken = default)
+    {
+        var key = PersonMentions.Key(name);
+        if (key is null || string.IsNullOrEmpty(existingId)) return Task.FromResult(false);
+        return CheckPersonStatementAsync(ownerId, messageId, text, other => other == key, existingId, cancellationToken);
+    }
+
+    private async Task<bool> CheckPersonStatementAsync(string ownerId, string messageId, string text,
+        Func<string?, bool> matches, string? expectedId, CancellationToken cancellationToken = default)
+    {
+        if (!HasActiveWriteTransaction) return false;
         return await tx.WriteAsync(async runner =>
         {
             var statement = await runner.RunAsync(IdentityDecisionQueries.LockRoleStatement,
@@ -40,8 +55,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 new { limit = PersonMentions.MaxPeopleRead, hasOwner = true, ownerId, includeShared = false }).ConfigureAwait(false);
             var page = await cursor.SingleAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return !page["reached"].As<bool>() && page["rows"].As<List<Dictionary<string, object>>>().All(row =>
-                row["complete"].As<bool>() && !row["surfaces"].As<List<string>>().Any(name => names.Contains(PersonMentions.Key(name))));
+            if (page["reached"].As<bool>()) return false;
+            var rows = page["rows"].As<List<Dictionary<string, object>>>();
+            if (rows.Any(row => !row["complete"].As<bool>())) return false;
+            var holders = rows.Where(row => row["surfaces"].As<List<string>>().Any(s => matches(PersonMentions.Key(s))))
+                .Select(row => row["id"].As<string>());
+            return expectedId is null ? !holders.Any() : holders.SequenceEqual([expectedId]);
         }, cancellationToken).ConfigureAwait(false);
     }
 

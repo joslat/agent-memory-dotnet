@@ -15,6 +15,7 @@ internal sealed record ExtractionStageResult
 
     // Kept out of ordinary entity preparation until the live source and roster are rechecked.
     public IdentityDecisionWrite? QuotedHolder { get; init; }
+    public IdentityDecisionWrite? DistinctPerson { get; init; }
 
     /// <summary>Frozen original relationship claims with optional decision-owned endpoint support.</summary>
     public IReadOnlyList<IdentityRelationshipObservation> IdentityRelationships { get; init; } = Array.Empty<IdentityRelationshipObservation>();

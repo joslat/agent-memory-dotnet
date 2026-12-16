@@ -5,9 +5,11 @@ using AgentMemory.Core.Resolution;
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>Store support for checking the source and both names inside the ingestion transaction.</summary>
-internal interface IQuotedRoleHolderStore
+internal interface IQuotedPersonStore
 {
     Task<bool> CanObserveAsync(string ownerId, string messageId, string text, string source, string holder,
+        CancellationToken cancellationToken = default);
+    Task<bool> CanDistinguishAsync(string ownerId, string messageId, string text, string name, string existingId,
         CancellationToken cancellationToken = default);
 }
 

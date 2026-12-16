@@ -40,7 +40,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     private ServiceProvider Host(bool enabled = true, bool extension = true, IIdentityContextProvider? hostContext = null, EntityIdentityPolicy? identityPolicy = null, IIdentityAdjudicator? adjudicator = null,
         bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false,
         AI.IChatClient? writerClient = null, bool fullNameMentions = false, bool observeRoles = false,
-        ContextBudget? contextBudget = null)
+        ContextBudget? contextBudget = null, bool retainDistinct = false)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -72,6 +72,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         { options.Enabled = enabled; options.MaxAdjudicationsPerIngestion = adjudicator is null ? 0 : 2; if (identityPolicy is not null) options.Policies["EVENT"] = identityPolicy;
           if (conversationalPolicies) options.ApplyConversationalPolicies();
           options.ObserveQuotedRoleHolders = observeRoles;
+          options.RetainDistinctPersonMentions = retainDistinct;
           options.OfferRefusedWriterReferences = offerRefusedReferences; });
         if (hostContext is not null) services.AddSingleton(hostContext);
         if (contextBudget is not null)
@@ -2684,6 +2685,103 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Ask(true, room, "teach")).Should().Equal(await Ask(false, room, "teach"));
         (await store.InvalidateAsync(answer.FactId, Scope)).Should().BeTrue();
         (await Ask(true, room)).Should().Equal(await Ask(false, room));
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true, "edited")]
+    [InlineData(true, false, true, "deleted")]
+    [InlineData(true, false, true, "assistant")]
+    public async Task A_fact_only_correction_cannot_return_to_the_first_person_after_a_distinct_introduction(
+        bool distinct, bool withdraw, bool retain, string? change = null)
+    {
+        const string first = "Lena Park designs costumes.";
+        var later = distinct ? "Another Lena Park repairs bicycles." : "Lena Park repairs bicycles.";
+        const string correction = "Lena Park repairs watches.";
+        var client = Substitute.For<AI.IChatClient>();
+        static AI.ChatResponse Reply(params object[] ops) =>
+            new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(Reply(new { op = "add", kind = "entity", text = "Lena Park (PERSON)", quote = "Lena Park" },
+                    new { op = "add", kind = "fact", text = "Lena Park | designs | costumes", quote = first }),
+                Reply(new { op = "add", kind = "fact", text = "Lena Park | repairs | bicycles", quote = later }),
+                Reply(new { op = "add", kind = "fact", text = "Lena Park | repairs | watches", quote = correction }));
+        await using var host = Host(conversationalPolicies: true, writerClient: client, retainDistinct: retain);
+        async Task Write(int index, string text)
+        {
+            await using var write = host.CreateAsyncScope();
+            var turn = await write.ServiceProvider.GetRequiredService<IShortTermMemoryService>().AddMessageAsync(new Message
+            {
+                MessageId = $"turn-{index}", ConversationId = "conversation", SessionId = "scenario",
+                Role = "user", Content = text, TimestampUtc = DateTimeOffset.UnixEpoch.AddMinutes(index)
+            });
+            var extracted = await write.ServiceProvider.GetRequiredService<IExtractionStage>()
+                .ExtractAsync([turn], ExtractionTypes.All, Scope);
+            extracted.WriterFallbackReason.Should().BeNull();
+            extracted.Outcomes.Should().BeEmpty();
+            extracted.FilteredFacts.Should().ContainSingle();
+            if (index == 3)
+            {
+                extracted.FilteredFacts[0].Subject.Should().Be("Lena Park");
+                extracted.FilteredFacts[0].Object.Should().Be("watches");
+            }
+            if (index == 2 && change is not null)
+            {
+                extracted.DistinctPerson.Should().NotBeNull();
+                await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
+                    """
+                    MATCH (m:Message {id:'turn-2'})
+                    SET m.content = CASE WHEN $change='edited' THEN 'Updated' ELSE m.content END,
+                        m.invalidated_at = CASE WHEN $change='deleted' THEN datetime() ELSE null END,
+                        m.role = CASE WHEN $change='assistant' THEN 'assistant' ELSE m.role END
+                    """, new { change }); });
+            }
+            await write.ServiceProvider.GetRequiredService<IPersistenceStage>().PersistAsync(extracted, Scope.OwnerId);
+        }
+
+        await Write(1, first);
+        var original = (await StoredDecisions()).Single().Observation.EntityId;
+        await Write(2, later);
+        if (change is not null)
+        {
+            (await StoredDecisions()).Should().ContainSingle();
+            return;
+        }
+        if (withdraw)
+        {
+            await using var edit = host.CreateAsyncScope();
+            var store = edit.ServiceProvider.GetRequiredService<IFactRepository>();
+            var old = await store.FindByTripleAsync("Lena Park", "repairs", "bicycles", Scope);
+            (await store.InvalidateAsync(old!.FactId, Scope)).Should().BeTrue();
+        }
+        await Write(3, correction);
+        await using var reload = host.CreateAsyncScope();
+        var facts = reload.ServiceProvider.GetRequiredService<IFactRepository>();
+        (await facts.FindByTripleAsync("Lena Park", "repairs", "watches", Scope)).Should().NotBeNull();
+        var filed = await facts.GetPersonDetailsAsync([original], [], 8, Scope);
+        filed.Any(f => f.Object == "watches").Should().Be(!distinct || !retain);
+        if (distinct && retain)
+        {
+            var pending = (await StoredDecisions()).Single(d => d.Context.SourceMessageIds.Contains("turn-2"));
+            pending.Status.Should().Be(IdentityDecisionKind.Pending);
+            pending.PendingEntityIds.Should().Equal(original);
+            (await StoredDecisions()).Should().NotContain(d => d.ConfirmedEntityId == original);
+            var decisions = reload.ServiceProvider.GetRequiredService<IIdentityDecisionRepository>();
+            var review = await decisions.ReviewAsync(new()
+            {
+                DecisionId = pending.DecisionId, OperationId = "distinguish", ExpectedVersion = pending.Version,
+                Action = IdentityReviewAction.Reject, CandidateEntityId = original, Actor = "fixture:owner",
+                Reason = "The two people share a name."
+            }, Scope.OwnerId);
+            review.CurrentDecision.Status.Should().Be(IdentityDecisionKind.New);
+            (await facts.GetPersonDetailsAsync([original], [], 8, Scope)).Select(f => f.Object).Should().Equal("costumes");
+            var other = await facts.GetPersonDetailsAsync([pending.Observation.EntityId], [], 8, Scope);
+            other.Any(f => f.Object == "bicycles").Should().Be(!withdraw);
+            other.Should().NotContain(f => f.Object == "watches");
+        }
     }
 
     [Fact]

@@ -2658,6 +2658,29 @@ existing bounded source context and does not change a verified key decision.
 The same veto runs before a custom person policy can confirm a sole exact-name
 candidate. The built-in option for joining things does not enable that policy for people.
 
+**Remembering a distinction across turns.** A fact can name someone the writer
+omitted from its entity list. Ordinarily a refused implied reference leaves no
+identity decision. When `IdentityResolutionOptions.RetainDistinctPersonMentions`
+is on, a separate check can preserve the user's distinction for review. The
+writer must supply a current fact whose own source quote explicitly distinguishes
+a full name at one endpoint. A single user turn can propose at most one such
+person. Multiple competing introductions, a name already covered by an identity
+decision, a relationship operation, an exhausted mention allowance or an
+incomplete candidate lookup skip this step. It uses the existing English
+distinction check and may miss other phrasing.
+
+The candidate lookup has no stored reference or adjudication budget. It may
+use a configured embedding service. Only a pending proposal with one existing
+owner-matched person of that exact name can proceed. Neo4j rechecks the
+prepared fact, the current user message and the bounded roster of live names
+in the identity transaction. The usual decision and fact bindings retain the
+observation for review. Withdrawing the fact alone leaves the name contested.
+A later bare name cannot establish continuity while both people are visible.
+Reviewing the distinction does not retroactively attribute later unbound facts.
+The option needs owner-only scope, no host identity provider and no automatic
+sole-name policy for people. It defaults to false with no extra reads, writes
+or prompt changes. When enabled the extra observation can affect later prompts.
+
 **First mentions inside a quoted role statement.** With
 `IdentityResolutionOptions.ObserveQuotedRoleHolders` on, the store-aware writer
 can supply two facts about a new person while omitting that person's entity.

@@ -409,6 +409,8 @@ internal sealed class PersistenceStage : IPersistenceStage
 
         if (extraction.QuotedHolder is not null && _identity?.Enabled == true && prepared.Facts.Count == 2)
             extraction = await _identity.AdmitHolderAsync(extraction, ownerId, cancellationToken).ConfigureAwait(false);
+        if (extraction.DistinctPerson is not null && _identity?.Enabled == true)
+            extraction = await _identity.AdmitDistinctPersonAsync(extraction, prepared.Facts, ownerId, cancellationToken).ConfigureAwait(false);
         var persistedEntities = _identity?.Enabled == true
             ? await _identity.PersistObservationsAsync(extraction.IdentityPlans, prepared.Entities, ownerId, trustLevel,
                 outcomes, cancellationToken).ConfigureAwait(false)

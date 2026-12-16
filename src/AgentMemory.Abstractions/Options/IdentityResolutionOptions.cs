@@ -97,6 +97,16 @@ public sealed class IdentityResolutionOptions
     public bool ObserveQuotedRoleHolders { get; set; }
 
     /// <summary>
+    /// Keep a reviewable observation when a user explicitly distinguishes a person named in
+    /// a fact from an existing person of the same full name. A subsequent fact cannot safely
+    /// treat the original as the only person with that name. Off by default with no extra
+    /// checks, calls or writes. Requires the store-aware writer and owner-only Neo4j identity
+    /// evidence. May plan one additional mention (including candidate embedding if configured)
+    /// and verify the source and live names at commit. Never asks a model to settle the match.
+    /// </summary>
+    public bool RetainDistinctPersonMentions { get; set; }
+
+    /// <summary>
     /// AREAS-P1-FILE; opt-in, for the store only. Today a fact is placed with an identity only where its subject or object
     /// is the decided name (a binding). When set, each fact of a turn is also filed under the turn's identity decision whose
     /// name it says: a word of three letters or more of the decision's name (without a possessive's owner or the place it is

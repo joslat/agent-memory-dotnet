@@ -52,6 +52,13 @@ It also protects a custom exact-name policy for people.
 These checks cover specific ingestion and correction cases. General linking and recall gains remain
 unmeasured. See [identity evidence](extensions/identity-evidence.md).
 
+**Distinct people named only in facts — BUILT and WIRED, opt-in.**
+`RetainDistinctPersonMentions` can preserve an explicit distinction from a
+quoted fact as a pending observation. It can stop a later update from joining
+the only previously known person of that name. It cannot infer which person
+the update belongs to. Unrecognized wording can still leave no proposal.
+General impact on linking and recall is unmeasured.
+
 **Filing a new role holder — BUILT and WIRED, opt-in.** With
 `IdentityResolutionOptions.ObserveQuotedRoleHolders`, a single, fully quoted
 statement can supply a missing person for the role object and action subject.

@@ -1122,6 +1122,15 @@ This includes short introductions such as “another teacher named Ruth Lima”
 and explicit distinctions such as “Ruth Lima (a different person)”.
 This also applies when you enable `JoinSoleExactNameCandidate` for people.
 
+To keep a distinction such as “Another Lena Park repairs bicycles” for later
+review, enable `IdentityResolutionOptions.RetainDistinctPersonMentions`.
+When the writer supplies a quoted fact alone and one owned person matches,
+the option can keep a pending identity. A later fact naming Lena Park might
+then have no safe assignment. Review the proposal before relying on that name.
+This option defaults off. Use the store-aware writer with owner-only Neo4j
+identity evidence, no host identity provider and the default person policy
+for sole names. See [eligibility and costs](architecture.md).
+
 For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
 single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when
