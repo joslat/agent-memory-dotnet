@@ -36,6 +36,29 @@ public sealed class RelatedPersonTests
     }
 
     [Fact]
+    public void Reusing_a_ranked_role_requires_the_same_live_owned_assertion()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        var role = Link with { SourceMessageIds = ["origin"] };
+        bool Same(Fact hit) => MemoryContextAssembler.SameRankedRole(hit, role, "tenant", now);
+        Same(role with { Embedding = [1, 0] }).Should().BeTrue();
+        Same(role with { Confidence = 0.75 }).Should().BeFalse();
+        Same(role with { FactId = "other" }).Should().BeFalse();
+        Same(role with { OwnerId = "other" }).Should().BeFalse();
+        Same(role with { Subject = "someone else" }).Should().BeFalse();
+        Same(role with { Predicate = "neighbor" }).Should().BeFalse();
+        Same(role with { Object = "someone else" }).Should().BeFalse();
+        Same(role with { SourceMessageIds = ["new"] }).Should().BeFalse();
+        Same(role with { SourceMessageIds = [] }).Should().BeFalse();
+        Same(role with { CreatedAtUtc = now }).Should().BeFalse();
+        Same(role with { ValidFrom = now.AddMinutes(-1) }).Should().BeFalse();
+        Same(role with { ValidUntil = now.AddDays(1) }).Should().BeFalse();
+        Same(role with { InvalidatedAtUtc = now }).Should().BeFalse();
+        Same(role with { OccurredOn = now }).Should().BeFalse();
+        MemoryContextAssembler.SameRankedRole(Link, Link, "tenant", now).Should().BeFalse();
+    }
+
+    [Fact]
     public void Focusing_is_off_by_default()
     {
         RecallOptions.Default.FocusRelatedPersonFacts.Should().BeFalse();

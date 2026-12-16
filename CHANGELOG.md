@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Connected recall.** With `PersonActionOnly` enabled, a verified
+  relationship found by search can now lead to its missing action when
+  it is the only retained fact and there is room for both. The reader
+  preserves the ranked fact and checks the relationship independently.
+
 - **Quoted role holders.** When `ObserveQuotedRoleHolders` is enabled,
   skip the extra person observation for common institutional names, a
   matching name or alias on a live non-person under the same owner, and

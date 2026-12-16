@@ -61,6 +61,19 @@ internal sealed partial class MemoryContextAssembler
         return answer;
     }
 
+    // A ranked copy can save space only after the independent person read
+    // finds the same current relationship. A matching name or ID alone
+    // cannot justify following a changed assertion.
+    internal static bool SameRankedRole(Fact hit, Fact role, string owner, DateTimeOffset now) =>
+        CurrentOwnedDetail(hit, owner, now) && CurrentOwnedDetail(role, owner, now) &&
+        hit.FactId == role.FactId && hit.Subject == role.Subject &&
+        hit.Predicate == role.Predicate && hit.Object == role.Object &&
+        hit.CreatedAtUtc == role.CreatedAtUtc && hit.ValidFrom == role.ValidFrom &&
+        hit.ValidUntil == role.ValidUntil && hit.OccurredOn == role.OccurredOn &&
+        hit.ValidFromPrecision == role.ValidFromPrecision && hit.ValidUntilPrecision == role.ValidUntilPrecision &&
+        hit.OccurredOnPrecision == role.OccurredOnPrecision && hit.Confidence == role.Confidence &&
+        hit.SourceMessageIds.Count > 0 && hit.SourceMessageIds.SequenceEqual(role.SourceMessageIds, StringComparer.Ordinal);
+
     // Ordinary search, namesake handling, reranking and budgeting go first.
     // Reuse the bounded person lookup without treating a search hit as proof.
     private async Task<IReadOnlyList<Fact>> ReadPersonActionAsync(string question, IReadOnlyList<Fact> original,
@@ -80,21 +93,23 @@ internal sealed partial class MemoryContextAssembler
             subjects.Values.Distinct(StringComparer.Ordinal).Count() != 1 ||
             details.Any(f => !CurrentOwnedDetail(f, owner, now) || PossibleWithdrawal(f))) return [];
         bool IsSource(Fact f) => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject));
-        if (original.Any(IsSource)) return [];
         if (route is null)
         {
-            if (!subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject))) return [];
+            if (original.Any(IsSource) || !subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject))) return [];
             var direct = SinglePersonAction(ask.Subject, ask.Verb, details.Where(IsSource).ToArray(), owner, now);
             return direct is not null && ContextBudgetEstimator.EstimateItemChars(direct) <= space &&
                 original.All(f => f.FactId != direct.FactId) ? [direct] : [];
         }
 
         var role = details.Single(f => f.FactId == route.FactId);
-        if (original.Any(f => f.FactId == role.FactId ||
+        bool alreadyShown = original is [var hit] && options.MaxFacts >= 2 && SameRankedRole(hit, role, owner, now);
+        if (!alreadyShown && original.Any(f => IsSource(f) || f.FactId == role.FactId ||
             string.Equals(f.Subject, role.Object, StringComparison.OrdinalIgnoreCase))) return [];
+        int remaining = alreadyShown ? space : space - ContextBudgetEstimator.EstimateItemChars(role);
         var answer = await ReadRelatedAsync(route with { SingleAction = true }, details, lookAhead, due, scope,
-            canonical, 1, space - ContextBudgetEstimator.EstimateItemChars(role), true,
+            canonical, 1, remaining, true,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
-        return answer is [var detail] && original.All(f => f.FactId != detail.FactId) ? [role, detail] : [];
+        if (answer is not [var detail] || original.Any(f => f.FactId == detail.FactId)) return [];
+        return alreadyShown ? [detail] : [role, detail];
     }
 }

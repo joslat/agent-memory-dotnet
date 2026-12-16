@@ -78,7 +78,9 @@ See [eligibility and costs](architecture.md).
 
 **One supported person action — BUILT and WIRED, opt-in.** For narrow
 present-action questions, `PersonActionOnly` can add a single current detail
-or a verified role and detail together. When it cannot verify an answer,
+or a verified role and detail together. When search already returns just
+that role and the independent evidence still matches it, the reader can
+add the missing action without repeating the role. When it cannot verify an answer,
 it skips person enrichment. It cannot remove unrelated search results or
 obsolete conversation history. See [eligibility and costs](architecture.md).
 

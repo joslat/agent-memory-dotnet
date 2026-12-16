@@ -2545,6 +2545,16 @@ The reader matches the entire subject, including either a possessive or
 embedded forms such as “Do you know what NAME teaches?”. It cannot determine
 the meaning of arbitrary paraphrases or withdrawals written in prose.
 
+If the only retained fact is already the requested relationship and
+`MaxFacts` allows at least two facts, the reader can reuse that line.
+The independent person read must return the same live owned fact with
+the same triple, source IDs, confidence and dates. The related read
+still verifies the bindings and the current action. The existing ranked
+fact keeps its place and score. Only the missing detail uses additional
+space. A different or conflicting source fact still prevents enrichment.
+These reads are separate. A concurrent change to the same relationship
+between the person lookup and the final binding check can change its sources.
+
 The option abstains on incomplete or conflicting evidence, including a full
 detail page, ambiguous names, recognized withdrawals and competing answers.
 It skips enrichment on mixed dated results, namesake filtering or judging,
