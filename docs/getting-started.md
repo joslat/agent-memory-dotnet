@@ -1000,6 +1000,8 @@ add `VerifyRankedPersonActions = true` to those options. This asks the
 reader to verify the pair even when both facts already fit. It can leave
 out the activity if the evidence is incomplete. A known, unique alias for
 the person in the question can identify the source. It leaves messages alone.
+If another activity by the same person also ranks, the reader can check
+the whole group and keep every verified hit in its original position.
 With a positive person detail allowance, the same option checks a direct
 question like “What does Mila Ray play?” even if a single activity has
 already filled the fact budget. Two people named Mila Ray can cause that

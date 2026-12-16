@@ -2623,6 +2623,14 @@ still applies to a surviving pair but cannot add facts. It cannot detect
 a mistaken confirmed assignment or edit
 messages. When disabled it performs no matching, reads or prompt changes.
 
+A second activity by the same person can also rank alongside the pair.
+For a specific role question the verifier can check the entire set of up
+to eight activities against their live bindings, sources and both names.
+It requires one answer matching the ranked hit, including its provenance,
+and support for every other ranked activity by that person. A successful
+check leaves all hits in their original positions. Only the separate
+priority option below can use this proof to select between them.
+
 For a direct present-tense question such as “What does Mila Ray play?”,
 the same option checks a matching ranked activity even when the answer
 has room for just that fact. This requires a positive person detail budget.

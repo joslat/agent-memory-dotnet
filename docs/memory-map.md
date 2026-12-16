@@ -153,6 +153,8 @@ and the graph cannot verify the pair. It recognizes a unique stored alias
 for the source and checks a pair that survives truncation. It can miss valid
 answers and cannot repair incorrect assignments or old conversation text.
 The activity must name the holder using the spelling in the role.
+If a second activity by the same person ranks alongside the answer, a
+successful check of the complete group keeps both activities in place.
 For a direct question giving a full name and specific activity, the
 reader can also withhold a matching ranked claim when its assignment
 is unresolved. This includes a single ranked hit. An adjacent activity

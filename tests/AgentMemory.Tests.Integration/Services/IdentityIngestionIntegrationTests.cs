@@ -4955,7 +4955,12 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 }
                 return items;
             }
-            (await Ask(4, false)).Should().Equal("Pat Dale", "masks");
+            // Verification alone should keep all three supported search hits
+            // in rank order, including on an embedded question.
+            (await Ask(4, false, ask: "Could you remind me what Bea Wells's cousin repairs?"))
+                .Should().Equal("Pat Dale", "masks", "clocks");
+            (await Ask(4, false)).Should().Equal("Pat Dale", "masks", "clocks");
+            (await Ask(2, false)).Should().Equal("Pat Dale", "masks");
             (await Ask(4, true, verify: false)).Should().Equal("Pat Dale", "masks", "clocks");
             (await Ask(2, true, related: 0)).Should().Equal("Pat Dale", "masks");
             (await Ask(1, true)).Should().Equal("Pat Dale");
@@ -4970,11 +4975,13 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                     Predicate = verb, Object = "bikes", CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
                 });
                 (await Ask(4, true)).Should().Equal("Pat Dale", "masks");
+                (await Ask(4, false)).Should().Equal("Pat Dale", "masks");
                 (await Ask(2, true)).Should().Equal("Pat Dale", "masks");
                 (await store.InvalidateAsync(rival.FactId, Scope)).Should().BeTrue();
             }
             (await Ask(4, true)).Should().Equal("Pat Dale", "clocks");
             await ChangePriorEvidence("broad-binding", stored);
+            (await Ask(4, false)).Should().Equal("Pat Dale", "masks");
             (await Ask(4, true)).Should().Equal("Pat Dale", "masks");
             return;
         }

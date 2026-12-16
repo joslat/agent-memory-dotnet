@@ -31,9 +31,10 @@ internal sealed partial class MemoryContextAssembler
     }
 
     // A verified group can contain the answer and another activity. Only
-    // consider a substitution when the introduction is already ranked.
+    // verify the group when the introduction is already ranked. The caller
+    // decides whether to apply the proposed selection or retain every hit.
     // The full group is proof, never an additional prompt allowance.
-    private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> PreferRoleActivityAsync(
+    private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> CheckRoleActivitiesAsync(
         RelatedRequest route, PersonActionScope evidence, string question, IReadOnlyList<Fact> details,
         IReadOnlyList<Fact> ranked, Fact? requestedHit, LookAheadResult lookAhead, ProspectiveDueResult due, MemoryScope scope,
         int space, TimeSpan? remaining, CancellationToken cancellationToken)

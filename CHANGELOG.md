@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PersonActionOnly` recall to check an activity against its role even
   when search found both facts. The check covers unique aliases for the
   person in the question and pairs that survive context trimming.
+  When another supported activity by the same person also ranks, a
+  complete group check can keep the requested answer in its original slot.
   A direct question about a named person's activity can also withhold
   an unverified match, even when it occupies the only fact slot.
   The check also covers conversational requests that put the name
