@@ -8,8 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Person recall.** Enable `VerifyRankedPersonActions` with related
   `PersonActionOnly` recall to check an activity against its role even
-  when search found both facts. Unverified matches are omitted from the
-  fact section. The option defaults off.
+  when search found both facts. The check covers unique aliases for the
+  person in the question and pairs that survive context trimming.
+  Unverified matches are omitted from the fact section. The option defaults off.
 
 - **Person identity.** The new `DeferUncertainPersonReferences` option can
   keep a writer’s full-name reference from assigning a fact to a known

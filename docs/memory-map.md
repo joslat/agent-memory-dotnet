@@ -131,8 +131,10 @@ obsolete conversation history. See [eligibility and costs](architecture.md).
 **Checking ranked actions — BUILT and WIRED, opt-in.** With
 `VerifyRankedPersonActions` and the related action path enabled, the reader
 can withhold a matching activity when search found both facts independently
-and the graph cannot verify the pair. It can miss valid answers and cannot
-repair incorrect assignments, other spellings or old conversation text.
+and the graph cannot verify the pair. It recognizes a unique stored alias
+for the source and checks a pair that survives truncation. It can miss valid
+answers and cannot repair incorrect assignments or old conversation text.
+The activity must name the holder using the spelling in the role.
 
 **Selecting a named person's details — BUILT and WIRED, opt-in.** With
 `FocusPersonDetails` enabled, a simple present action question can omit unrelated

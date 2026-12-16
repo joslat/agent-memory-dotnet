@@ -2603,8 +2603,12 @@ and the action must both match the independently read evidence. If the
 check fails or several actions compete, the reader omits those matching
 actions. It keeps the role and unrelated hits in order, preserves scores
 and never fills the freed space with a different claim. This check can
-withhold a valid action. It covers the exact holder spelling and recognized
-verb forms only. It cannot detect a mistaken confirmed assignment or edit
+withhold a valid action. The source can be named by a unique alias returned
+by the same owner-scoped person lookup. Without such evidence the check
+only recognizes the literal source name. It requires the exact holder spelling
+and a recognized verb form. If budgeting trimmed other items, the check
+still applies to a surviving pair but cannot add facts. It cannot detect
+a mistaken confirmed assignment or edit
 messages. When disabled it performs no matching, reads or prompt changes.
 
 **Selecting one person's details.** Live recall can opt into `RecallOptions.FocusPersonDetails`

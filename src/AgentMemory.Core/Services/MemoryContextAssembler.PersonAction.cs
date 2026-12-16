@@ -43,20 +43,26 @@ internal sealed partial class MemoryContextAssembler
         return (string.Join(' ', words[start..end]), words[^1]);
     }
 
-    // Ordinary search may already have returned both a role and an
-    // unverified fact whose subject just looks like the holder. Temporarily
-    // set the action aside. Only the usual graph read may justify keeping it.
-    private static Fact[] RankedRoleActions(string question, IReadOnlyList<Fact> ranked)
+    // A name page is needed to tell an alternate spelling from an unrelated
+    // person with the same role. Before that read, check only the shape.
+    private static Fact[] RankedRoleActions((string Subject, string Verb) ask, IReadOnlyList<Fact> ranked,
+        IReadOnlyDictionary<string, string>? subjects)
     {
-        if (ranked.Count < 2 || PersonAction(question) is not { } ask) return [];
+        if (ranked.Count < 2) return [];
         var holders = new HashSet<string>(StringComparer.Ordinal);
         foreach (var role in ranked)
         {
-            var name = MemoryTripleCanonicalizer.CanonicalValue(role.Subject).Replace('’', '\'');
+            var name = MemoryTripleCanonicalizer.CanonicalValue(role.Subject);
             var predicate = MemoryTripleCanonicalizer.Canonical(role.Predicate);
-            if (name.Length == 0 || predicate.Length == 0 ||
-                (ask.Subject != name + "'s " + predicate && ask.Subject != "the " + predicate + " of " + name))
-                continue;
+            if (name.Length == 0 || predicate.Length == 0) continue;
+            var suffix = "'s " + predicate;
+            var prefix = "the " + predicate + " of ";
+            var source = ask.Subject.EndsWith(suffix, StringComparison.Ordinal) ? ask.Subject[..^suffix.Length] :
+                ask.Subject.StartsWith(prefix, StringComparison.Ordinal) ? ask.Subject[prefix.Length..] : "";
+            if (source.Length == 0) continue;
+            if (subjects is not null && name.Replace('’', '\'') != source &&
+                (!subjects.TryGetValue(name, out var owner) || !subjects.TryGetValue(source, out var requested) ||
+                    owner != requested)) continue;
             var holder = MemoryTripleCanonicalizer.CanonicalValue(role.Object);
             if (holder.Length > 0 && holder != name) holders.Add(holder);
         }
@@ -64,7 +70,6 @@ internal sealed partial class MemoryContextAssembler
         return [.. ranked.Where(f => holders.Contains(MemoryTripleCanonicalizer.CanonicalValue(f.Subject)) &&
             !PersonActionEvidence.PossibleWithdrawal(f.Predicate) && PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb))];
     }
-
     private static bool CurrentOwnedDetail(Fact f, string owner, DateTimeOffset now) =>
         f.OwnerId == owner && f.InvalidatedAtUtc is null && f.CreatedAtUtc <= now &&
         (f.ValidFrom ?? f.OccurredOn ?? f.CreatedAtUtc) <= now && (f.ValidUntil is null || f.ValidUntil > now);
@@ -118,52 +123,77 @@ internal sealed partial class MemoryContextAssembler
 
     // Ordinary search, namesake handling, reranking and budgeting go first.
     // Reuse the bounded person lookup without treating a search hit as proof.
-    private async Task<IReadOnlyList<Fact>> ReadPersonActionAsync(string question, IReadOnlyList<Fact> original,
-        LookAheadResult lookAhead, ProspectiveDueResult due, RecallOptions options, MemoryScope scope,
-        int space, Stopwatch? budgetClock, bool requireRankedRole, CancellationToken cancellationToken = default)
+    private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadPersonActionAsync(
+        string question, IReadOnlyList<Fact> ranked, LookAheadResult lookAhead, ProspectiveDueResult due,
+        RecallOptions options, MemoryScope scope, int space, Stopwatch? budgetClock,
+        CancellationToken cancellationToken = default)
     {
-        if (space <= 0 || original.Count >= options.MaxFacts || !scope.HasOwnerFilter || scope.IncludeShared || options.NamesakeFilter ||
+        bool canAdd = space > 0 && ranked.Count < options.MaxFacts;
+        bool check = options.VerifyRankedPersonActions && options.MaxRelatedPersonFacts > 0;
+        if ((!canAdd && !check) || !scope.HasOwnerFilter || scope.IncludeShared || options.NamesakeFilter ||
             options.NamesakeLineJudge || lookAhead.Ids.Count != 0 || !due.IsEmpty ||
-            PersonAction(question) is not { } ask) return [];
+            PersonAction(question) is not { } ask) return ([], []);
+        if (!canAdd && RankedRoleActions(ask, ranked, null).Length == 0) return ([], []);
         var canonical = $"what does {ask.Subject} {ask.Verb}";
         var (details, subjects, _, route) = await ExpandPersonDetailsAsync([], lookAhead, due, canonical,
             options with { ResolveContestedNames = false }, false, scope, cancellationToken,
             Remaining(options.LatencyBudget, budgetClock)).ConfigureAwait(false);
-        var now = _clock.GetUtcNow();
-        var owner = scope.OwnerId!;
-        if (details.Count == 0 || details.Count >= options.MaxPersonDetailFacts ||
-            subjects.Values.Distinct(StringComparer.Ordinal).Count() != 1 ||
-            details.Any(f => !CurrentOwnedDetail(f, owner, now) || PersonActionEvidence.PossibleWithdrawal(f.Predicate))) return [];
-        bool IsSource(Fact f) => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject));
-        if (route is null)
-        {
-            if (requireRankedRole || original.Any(IsSource) ||
-                !subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject))) return [];
-            var direct = SinglePersonAction(ask.Subject, ask.Verb, details.Where(IsSource).ToArray(), owner, now);
-            return direct is not null && ContextBudgetEstimator.EstimateItemChars(direct) <= space &&
-                original.All(f => f.FactId != direct.FactId) ? [direct] : [];
-        }
 
-        var role = details.Single(f => f.FactId == route.FactId);
-        if (route.ActionScope?.SubjectKeys is not { Count: > 0 } keys ||
-            RequiredActionSlots(original, role, keys, route.Action, owner, now, out var rankedAction) is not { } slots ||
-            slots > options.MaxFacts - original.Count) return [];
-        bool roleShown = slots == 1 && rankedAction is null;
-        if (requireRankedRole && !roleShown) return [];
-        int remaining = roleShown ? space : space - ContextBudgetEstimator.EstimateItemChars(role);
-        if (remaining < 0) return [];
-        // The ranked action is already charged. Limit the verification read
-        // to that item's cost. Only the missing role can be added in this case.
-        if (rankedAction is not null) remaining = ContextBudgetEstimator.EstimateItemChars(rankedAction);
-        var answer = await ReadRelatedAsync(route, details, lookAhead, due, scope,
-            canonical, 1, remaining, true,
-            Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
-        if (answer is not [var detail]) return [];
-        var finalNow = _clock.GetUtcNow();
-        if (!CurrentOwnedDetail(role, owner, finalNow) || !CurrentOwnedDetail(detail, owner, finalNow)) return [];
-        if (rankedAction is not null)
-            return SameRankedEvidence(rankedAction, detail, owner, finalNow) ? [role] : [];
-        if (original.Any(f => f.FactId == detail.FactId)) return [];
-        return roleShown ? [detail] : [role, detail];
+        // Verify even when the ordinary search filled the last slot. Only
+        // the space already occupied by the proposed action can be used.
+        var verify = check ? RankedRoleActions(ask, ranked, subjects) : [];
+        if (verify.Length > 1) return ([], verify);
+        if (verify.Length == 0 && !canAdd) return ([], []);
+        IReadOnlyList<Fact> original = ranked;
+        if (verify is [var candidate])
+        {
+            original = ranked.Where(f => f.FactId != candidate.FactId).ToArray();
+            space = ContextBudgetEstimator.EstimateItemChars(candidate);
+        }
+        var result = await CompleteAsync(original, space, verify.Length == 1).ConfigureAwait(false);
+        if (verify.Length == 0) return (result, []);
+        if (result is [var answer] && SameRankedEvidence(verify[0], answer, scope.OwnerId!, _clock.GetUtcNow()))
+            return ([], []);
+        return ([], verify);
+
+        async Task<IReadOnlyList<Fact>> CompleteAsync(IReadOnlyList<Fact> original, int space, bool requireRankedRole)
+        {
+            var now = _clock.GetUtcNow();
+            var owner = scope.OwnerId!;
+            if (details.Count == 0 || details.Count >= options.MaxPersonDetailFacts ||
+                subjects.Values.Distinct(StringComparer.Ordinal).Count() != 1 ||
+                details.Any(f => !CurrentOwnedDetail(f, owner, now) || PersonActionEvidence.PossibleWithdrawal(f.Predicate))) return [];
+            bool IsSource(Fact f) => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject));
+            if (route is null)
+            {
+                if (requireRankedRole || original.Any(IsSource) ||
+                    !subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject))) return [];
+                var direct = SinglePersonAction(ask.Subject, ask.Verb, details.Where(IsSource).ToArray(), owner, now);
+                return direct is not null && ContextBudgetEstimator.EstimateItemChars(direct) <= space &&
+                    original.All(f => f.FactId != direct.FactId) ? [direct] : [];
+            }
+
+            var role = details.Single(f => f.FactId == route.FactId);
+            if (route.ActionScope?.SubjectKeys is not { Count: > 0 } keys ||
+                RequiredActionSlots(original, role, keys, route.Action, owner, now, out var rankedAction) is not { } slots ||
+                slots > options.MaxFacts - original.Count) return [];
+            bool roleShown = slots == 1 && rankedAction is null;
+            if (requireRankedRole && !roleShown) return [];
+            int remaining = roleShown ? space : space - ContextBudgetEstimator.EstimateItemChars(role);
+            if (remaining < 0) return [];
+            // The ranked action is already charged. Limit the verification read
+            // to that item's cost. Only the missing role can be added in this case.
+            if (rankedAction is not null) remaining = ContextBudgetEstimator.EstimateItemChars(rankedAction);
+            var answer = await ReadRelatedAsync(route, details, lookAhead, due, scope,
+                canonical, 1, remaining, true,
+                Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+            if (answer is not [var detail]) return [];
+            var finalNow = _clock.GetUtcNow();
+            if (!CurrentOwnedDetail(role, owner, finalNow) || !CurrentOwnedDetail(detail, owner, finalNow)) return [];
+            if (rankedAction is not null)
+                return SameRankedEvidence(rankedAction, detail, owner, finalNow) ? [role] : [];
+            if (original.Any(f => f.FactId == detail.FactId)) return [];
+            return roleShown ? [detail] : [role, detail];
+        }
     }
 }

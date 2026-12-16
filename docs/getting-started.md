@@ -997,7 +997,8 @@ no added facts. Ordinary search results and recent messages remain visible.
 If search can return both the role and an activity under the same name,
 add `VerifyRankedPersonActions = true` to those options. This asks the
 reader to verify the pair even when both facts already fit. It can leave
-out the activity if the evidence is incomplete. It leaves messages alone.
+out the activity if the evidence is incomplete. A known, unique alias for
+the person in the question can identify the source. It leaves messages alone.
 
 For a direct question like “What does Jo Patel teach?”, set
 `RecallOptions.Default with { PersonDetails = true, FocusPersonDetails = true }`.

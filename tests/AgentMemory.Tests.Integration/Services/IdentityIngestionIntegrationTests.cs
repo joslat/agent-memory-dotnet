@@ -2837,18 +2837,27 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("competing", false)]
     [InlineData("unmatched", true)]
     [InlineData("unbound-first", false)]
+    [InlineData("source-alias", false)]
+    [InlineData("verified-alias", true)]
+    [InlineData("other-source", true)]
+    [InlineData("ranked-competing", false)]
+    [InlineData("trimmed", false)]
+    [InlineData("verified-trimmed", true)]
     public async Task Ranked_role_and_action_need_an_independent_link_when_requested(string setup, bool keep)
     {
         const string text = "Robin Grey's cousin is Lara Nash. Lara Nash builds boats.";
         await StoreTwoTurns(text, "Good to know.");
         await using var host = Host(conversationalPolicies: true);
         await using var write = host.CreateAsyncScope();
-        bool bind = setup is "verified" or "withdrawn" or "competing";
+        bool bind = setup is "verified" or "withdrawn" or "competing" or "ranked-competing"
+            or "verified-alias" or "verified-trimmed";
+        bool trim = setup is "trimmed" or "verified-trimmed";
         var first = new ExtractedFact { Subject = "Robin Grey", Predicate = "cousin", Object = "Lara Nash" };
         var detail = new ExtractedFact { Subject = "Lara Nash", Predicate = "builds", Object = "boats" };
         await Ingest(write.ServiceProvider, new UnifiedExtractionResult
         {
-            Entities = [new() { Name = "Robin Grey", Type = "PERSON" }, new() { Name = "Lara Nash", Type = "PERSON" }],
+            Entities = [new() { Name = "Robin Grey", Type = "PERSON", Aliases = ["Rob Grey"] },
+                new() { Name = "Lara Nash", Type = "PERSON" }],
             Facts = bind ? [first, detail] : [first]
         }, messageId: "turn-1", content: text);
         var store = write.ServiceProvider.GetRequiredService<IFactRepository>();
@@ -2859,26 +2868,35 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         float[] near = [0.1f, 1, 0, 0], query = [0, 1, 0, 0];
         await store.UpsertAsync(role with { Embedding = setup == "unbound-first" ? near : query });
         await store.UpsertAsync(action with { Embedding = setup == "unbound-first" ? query : near });
-        if (setup is "unrelated" or "withdrawn" or "competing")
+        if (trim || setup is "unrelated" or "withdrawn" or "competing" or "ranked-competing")
             await store.UpsertAsync(new Fact
             {
                 FactId = "extra", OwnerId = Scope.OwnerId, CreatedAtUtc = role.CreatedAtUtc, Confidence = 1,
-                Subject = setup == "unrelated" ? "Ellie Park" : action.Subject,
+                Subject = trim || setup == "unrelated" ? "Ellie Park" : action.Subject,
                 Predicate = setup == "withdrawn" ? "no longer builds" : "builds", Object = "kites",
-                Embedding = setup == "unrelated" ? [0.12f, 1, 0, 0] : null
+                Embedding = trim || setup is "unrelated" or "ranked-competing" ? [0.12f, 1, 0, 0] : null
             });
 
         async Task<string[]> Ask(bool verify)
         {
-            await using var view = host.CreateAsyncScope();
-            var question = setup == "unmatched" ? "What does Robin Grey's cousin sing?" : "Do you know what Robin Grey's cousin builds?";
+            int space = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(new[] { role, action });
+            await using var reader = Host(conversationalPolicies: true,
+                contextBudget: trim ? new() { MaxCharacters = space } : null);
+            await using var view = reader.CreateAsyncScope();
+            var question = setup switch
+            {
+                "unmatched" => "What does Robin Grey's cousin sing?",
+                "source-alias" or "verified-alias" => "What does Rob Grey's cousin build?",
+                "other-source" => "What does Riley Lee's cousin build?",
+                _ => "Do you know what Robin Grey's cousin builds?"
+            };
             var result = await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
             {
                 UserId = Scope.OwnerId, SessionId = "later", Query = question, Question = question, QueryEmbedding = query,
                 Options = new RecallOptions
                 {
                     Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
-                    MaxTraces = 0, MaxRelationships = 0, MaxFacts = setup == "unrelated" ? 3 : 2,
+                    MaxTraces = 0, MaxRelationships = 0, MaxFacts = trim || setup is "unrelated" or "ranked-competing" ? 3 : 2,
                     MinSimilarityScore = 0.99, EventDetails = false, PersonDetails = true, IncludeDiagnostics = true,
                     MaxRelatedPersonFacts = 1, PersonActionOnly = true, VerifyRankedPersonActions = verify
                 }
@@ -2887,13 +2905,21 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             var ids = section.Items.Select(f => f.FactId).ToArray();
             section.Diagnostics!.Returned.Should().Be(ids.Length);
             section.RankedItems.Select(item => item.ItemId).Should().Equal(ids);
+            if (trim) result.Context.Truncated.Should().BeTrue();
+            if (verify && setup == "unbound-first")
+            {
+                section.RankedItems.Single().RetrievalRank.Should().Be(2);
+                section.RankedItems.Single().ContextRank.Should().Be(1);
+            }
             if (verify && !keep) AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result).Should().NotContain("boats");
             return ids;
         }
         var original = await Ask(false);
         original.Should().Contain([role.FactId, action.FactId]);
-        if (setup == "unrelated") original.Should().Contain("extra");
-        var expected = keep ? original : original.Where(id => id != action.FactId).ToArray();
+        if (setup is "unrelated" or "ranked-competing") original.Should().Contain("extra");
+        if (trim) original.Should().NotContain("extra");
+        var expected = keep ? original : original.Where(id =>
+            id != action.FactId && (setup != "ranked-competing" || id != "extra")).ToArray();
         (await Ask(true)).Should().Equal(expected);
     }
 
