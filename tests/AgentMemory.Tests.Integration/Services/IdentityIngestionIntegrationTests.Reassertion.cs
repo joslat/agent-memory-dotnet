@@ -31,6 +31,8 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("different-holder", false)]
     [InlineData("pending-claim", true)]
     [InlineData("pending-claim", false)]
+    [InlineData("pending-claim-revoked", true)]
+    [InlineData("pending-claim-revoked", false)]
     [InlineData("pending-claim-forgotten", true)]
     [InlineData("pending-claim-withdrawn", false)]
     [InlineData("pending-claim-action-conflict", true)]
@@ -221,14 +223,73 @@ public sealed partial class IdentityIngestionIntegrationTests
                 // The original introduction is independently defective in
                 // these cases. No role-based answer can use the second quote
                 // in its place or change the first source.
-                if (mode != "pending-claim") return;
+                if (mode is not ("pending-claim" or "pending-claim-revoked")) return;
                 var onlyAction = extraction.RawFacts.Single(f => f.Predicate == "repairs");
                 Func<Task> shortened = () => stage.PersistAsync(extraction with
                 {
                     RawFacts = [onlyAction], FilteredFacts = [onlyAction]
                 }, Scope.OwnerId);
                 await shortened.Should().ThrowAsync<MemoryIngestionException>();
-                if (roleFirst)
+                if (mode == "pending-claim-revoked")
+                {
+                    var confirm = new IdentityReviewRequest
+                    {
+                        DecisionId = stored.DecisionId, OperationId = "mistaken", ExpectedVersion = stored.Version,
+                        Action = IdentityReviewAction.Confirm, CandidateEntityId = id,
+                        Actor = "fixture:owner", Reason = "Reviewer initially thought the later name meant the first person."
+                    };
+                    Func<Task> foreign = () => decisions.ReviewAsync(confirm, "another-owner");
+                    await foreign.Should().ThrowAsync<InvalidOperationException>();
+                    var approved = await decisions.ReviewAsync(confirm, Scope.OwnerId);
+                    approved.CurrentDecision.ConfirmedEntityId.Should().Be(id);
+                    approved.CurrentDecision.Version.Should().Be(stored.Version + 1);
+                    (await decisions.ReviewAsync(confirm, Scope.OwnerId)).AlreadyApplied.Should().BeTrue();
+                    await CheckDispute(true);
+                    var revoke = confirm with
+                    {
+                        OperationId = "correct-mistake", ExpectedVersion = approved.CurrentDecision.Version,
+                        Action = IdentityReviewAction.Revoke, CandidateEntityId = null,
+                        Reason = "The later mention refers to a different person."
+                    };
+                    Func<Task> staleReview = () => decisions.ReviewAsync(revoke with { ExpectedVersion = stored.Version }, Scope.OwnerId);
+                    await staleReview.Should().ThrowAsync<InvalidOperationException>();
+                    var revoked = await decisions.ReviewAsync(revoke, Scope.OwnerId);
+                    revoked.CurrentDecision.Status.Should().Be(IdentityDecisionKind.New);
+                    revoked.CurrentDecision.ConfirmedEntityId.Should().BeNull();
+                    revoked.CurrentDecision.Version.Should().Be(stored.Version + 2);
+                    (await decisions.ReviewAsync(revoke, Scope.OwnerId)).AlreadyApplied.Should().BeTrue();
+                    var replayed = await decisions.ReviewAsync(confirm, Scope.OwnerId);
+                    replayed.AlreadyApplied.Should().BeTrue();
+                    replayed.CurrentDecision.Version.Should().Be(revoked.CurrentDecision.Version);
+                    replayed.AppliedRevision.Version.Should().Be(approved.CurrentDecision.Version);
+                    (await decisions.GetHistoryAsync(stored.DecisionId, Scope.OwnerId)).Should().HaveCount(3);
+                    await CheckDispute(false);
+
+                    async Task CheckDispute(bool confirmed)
+                    {
+                        await using var reloaded = host.CreateAsyncScope();
+                        var facts = reloaded.ServiceProvider.GetRequiredService<IFactRepository>();
+                        var bound = await facts.GetPersonDetailsAsync([id], [], 8, Scope);
+                        bound.Any(f => f.Predicate == "carves").Should().BeTrue();
+                        bound.Any(f => f.FactId == current.FactId).Should().Be(confirmed);
+                        var separate = await facts.GetPersonDetailsAsync([stored.Observation.EntityId], [], 8, Scope);
+                        separate.Any(f => f.FactId == current.FactId).Should().Be(!confirmed);
+                        (await facts.GetByIdAsync(original.FactId))!.SourceMessageIds.Should().Equal("turn-1");
+                        (await facts.GetByIdAsync(current.FactId))!.SourceMessageIds.Should().Equal("turn-2");
+                        var observed = await reloaded.ServiceProvider.GetRequiredService<IIdentityDecisionRepository>()
+                            .GetRelationshipObservationAsync(claimId, Scope.OwnerId);
+                        observed!.TargetDecisionId.Should().Be(stored.DecisionId);
+                        observed.CompetingRole!.FactId.Should().Be(original.FactId);
+                        observed.EndedAtUtc.Should().BeNull();
+                        (await relationships.GetByIdAsync(claimId)).Should().BeNull();
+                        (await check.ReadSettledPersonHitsAsync([original.FactId], [], Scope.OwnerId!, DateTimeOffset.UtcNow))
+                            .Should().BeEmpty();
+                        (await Ask("carve")).Should().BeEmpty();
+                        (await Ask("repair")).Should().BeEmpty();
+                        (await Ask("do")).Should().BeEmpty();
+                    }
+                }
+                else if (roleFirst)
                 {
                     var review = await decisions.ReviewAsync(new()
                     {

@@ -3157,7 +3157,12 @@ The observation stays outside general and period relationship projections
 and cannot authorize automatic closings. Current role verification, related
 traversal and qualification by the original introduction check for a live
 claim with the same owner and original fact ID. Rejecting a proposed
-identity leaves the competing role in force. Ending the observation by ID
+identity leaves the competing role in force. Confirming the later person
+moves that activity to the confirmed identity. Revoking the confirmation
+returns it to the separate observation. Neither operation ends the role
+dispute or changes the earlier citation. Replaying a review returns its
+original receipt and the current decision without reapplying the change.
+Ending the observation by ID
 or withdrawing its source releases that veto. This grants no new proof.
 The original must still qualify on its own. A changed retry, a closed claim
 or an activity collision fails atomically. Owner transfer checks the stored
