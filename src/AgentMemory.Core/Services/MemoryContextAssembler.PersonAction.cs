@@ -16,7 +16,16 @@ internal sealed partial class MemoryContextAssembler
         if (string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
         var words = question.Trim().TrimEnd('?').Replace('’', '\'').ToLowerInvariant()
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (words is [.., "these", "days"]) words = words[..^2];
+        // A trailing time phrase qualifies the request. The existing
+        // "currently ... these days" form remains valid.
+        bool theseDays = words is [.., "these", "days"];
+        var trailing = words switch
+        {
+            [.., "these", "days"] or [.., "at", "present"] => 2,
+            [.., "currently" or "now" or "nowadays"] => 1,
+            _ => 0
+        };
+        if (trailing != 0) words = words[..^trailing];
         var start = words switch
         {
             ["what", "does", ..] => 2,
@@ -28,6 +37,7 @@ internal sealed partial class MemoryContextAssembler
         // Embedded questions do not have a present-tense auxiliary. Require a
         // third-person ending instead of accepting a past or progressive verb.
         if (start != 2 && !words[^1].EndsWith('s')) return null;
+        if (trailing != 0 && !theseDays && words[^2] == "currently") return null;
         var end = words[^2] == "currently" ? words.Length - 2 : words.Length - 1;
         if (end <= start) return null;
         return (string.Join(' ', words[start..end]), words[^1]);

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Connected recall.** With `PersonActionOnly` enabled, a question can end
+  in “now”, “currently”, “at present” or “nowadays” without the reader losing
+  the requested action.
+
 - **Current conversation excerpts.** `OmitWithdrawnStatements` can now
   retain a qualifying clause verbatim while marking the withdrawal of the
   main action. The option remains off by default.

@@ -2542,7 +2542,11 @@ the requested verb. A positive related allowance also permits one verified
 role and its answer together. The same store check validates both bindings.
 The reader matches the entire subject, including either a possessive or
 “the role of NAME”. It recognizes simple “what does” questions and limited
-embedded forms such as “Do you know what NAME teaches?”. It cannot determine
+embedded forms such as “Do you know what NAME teaches?”. A trailing “now”,
+“currently”, “nowadays”, “at present” or “these days” qualifies the request.
+The reader removes the time phrase only from its internal action lookup.
+Ordinary retrieval still sees the complete question. This check does not
+infer what someone is doing at this instant. It cannot determine
 the meaning of arbitrary paraphrases or withdrawals written in prose.
 
 If the only retained fact is already the requested relationship and

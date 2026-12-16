@@ -360,6 +360,7 @@ public sealed record RecallOptions
     /// Restrict optional live person details to a single present action. Require
     /// an owned, unique subject and an answer that fits, including the verified
     /// role for a related person. Does not filter ordinary search or messages.
+    /// A trailing current-time phrase can qualify the requested action.
     /// Off by default, with no extra reads, filtering or changed prompt bytes.
     /// </summary>
     public bool PersonActionOnly { get; init; }
