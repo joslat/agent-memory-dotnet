@@ -76,7 +76,43 @@ internal static class PersonDetailQueries
     // The question names X. Only the fact already in context can establish X -> Y.
     // Inspect bounded adjacency lists, including competing claims outside the recalled
     // page. Refuse an incomplete list. No similarity or owner-wide name lookup here.
-    internal const string Related = """
+    internal static readonly string Related = RelatedQuery(false);
+    internal static readonly string RelatedByBinding = RelatedQuery(true);
+
+    // Follow the object edge once. The caller supplies no preferred person. Refuse an open proposal,
+    // an unowned or missing holder, or a detail that merely shares the role's original observation.
+    private const string ContestedObject = """
+          AND y.id IN $targetIds AND y.id <> $sourceId AND toLower(y.name) = toLower(link.object)
+          AND td.identity_revision = 1 AND sd.identity_revision = 1
+          AND NOT EXISTS { (:IdentityDecision)-[:POSSIBLE_SAME_AS]->(y) }
+          AND all(holder IN $targetIds WHERE EXISTS {
+            MATCH (person:Entity {id:holder, owner_id:$ownerId})
+            WHERE toUpper(person.type) = 'PERSON' AND person.invalidated_at IS NULL AND person.merged_into IS NULL
+              AND toLower(person.name) = toLower(link.object)
+              AND NOT EXISTS { (:IdentityDecision)-[:POSSIBLE_SAME_AS]->(person) }
+              AND EXISTS {
+                MATCH (person)<-[:RESOLVES_TO]-(proof:IdentityFactBinding)<-[:HAS_IDENTITY_BINDING]-(live:Fact),
+                      (proof)-[:DECIDED_BY]->(decision:IdentityDecision)
+                WHERE live.owner_id = $ownerId AND live.invalidated_at IS NULL
+                  AND proof.owner_scope = $ownerScope AND decision.owner_scope = $ownerScope
+                  AND proof.owner_id = $ownerId AND decision.owner_id = $ownerId
+                  AND proof.identity_fact_role IN ['Subject','Object'] AND live.derivation_key IS NULL
+                  AND live.created_at <= datetime($now)
+                  AND coalesce(live.valid_from, live.occurred_on, live.created_at) <= datetime($now)
+                  AND (live.valid_until IS NULL OR live.valid_until > datetime($now))
+                  AND proof.identity_decision_id = decision.id
+                  AND size(proof.identity_source_ids) > 0
+                  AND all(source IN proof.identity_source_ids WHERE source IN live.source_message_ids)
+                  AND NOT EXISTS { (decision)-[:POSSIBLE_SAME_AS]->() } }
+          })
+        """;
+
+    // Keep every live competitor until the reader has checked the entire bounded result.
+    private const string IndependentDetail =
+        ", (d <> td AND d.identity_target_snapshot IS NOT NULL " +
+        "AND none(source IN f.source_message_ids WHERE source IN link.source_message_ids)) AS independent";
+
+    private static string RelatedQuery(bool byBinding) => $$"""
         MATCH (x:Entity {id:$sourceId, owner_id:$ownerId}), (link:Fact {id:$factId, owner_id:$ownerId})
         WHERE toUpper(x.type) = 'PERSON' AND x.invalidated_at IS NULL AND x.merged_into IS NULL
           AND link.derivation_key IS NULL AND link.predicate_key IS NOT NULL AND link.owner_key IS NOT NULL
@@ -121,23 +157,23 @@ internal static class PersonDetailQueries
         MATCH (a)-[:DECIDED_BY]->(sd:IdentityDecision),
               (link)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Object'}),
               (b)-[:DECIDED_BY]->(td:IdentityDecision),
-              (b)-[:RESOLVES_TO]->(y:Entity {id:$targetId, owner_id:$ownerId})
+              (b)-[:RESOLVES_TO]->(y:Entity {{(byBinding ? "{owner_id:$ownerId}" : "{id:$targetId, owner_id:$ownerId}")}})
         WHERE toUpper(y.type) = 'PERSON' AND y.invalidated_at IS NULL AND y.merged_into IS NULL
           AND size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN link.source_message_ids)
           AND a.identity_decision_id = sd.id AND b.identity_decision_id = td.id
           AND all(n IN [a,b,sd,td] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
           AND NOT EXISTS { (sd)-[:POSSIBLE_SAME_AS]->() }
           AND NOT EXISTS { (td)-[:POSSIBLE_SAME_AS]->() }
-          AND COUNT { (a)-[:RESOLVES_TO]->() } = 1 AND COUNT { (b)-[:RESOLVES_TO]->() } = 1
+          AND COUNT { (a)-[:RESOLVES_TO]->() } = 1 AND COUNT { (b)-[:RESOLVES_TO]->() } = 1{{(byBinding ? "\n" + ContestedObject : "")}}
         CALL (y) {
             MATCH (y)<-[:RESOLVES_TO]-(c:IdentityFactBinding {identity_fact_role:'Subject'})
                   <-[:HAS_IDENTITY_BINDING]-(f:Fact)
             WITH c, f LIMIT 65
             RETURN collect({binding:c, fact:f}) AS details
         }
-        WITH link, details WHERE size(details) <= 64
+        WITH link, details{{(byBinding ? ", td" : "")}} WHERE size(details) <= 64
         UNWIND details AS item
-        WITH link, item.binding AS c, item.fact AS f
+        WITH link, item.binding AS c, item.fact AS f{{(byBinding ? ", td" : "")}}
         MATCH (c)-[:DECIDED_BY]->(d:IdentityDecision)
         WHERE c.identity_decision_id = d.id AND c.owner_id = $ownerId AND d.owner_id = $ownerId
           AND c.owner_scope = $ownerScope AND d.owner_scope = $ownerScope
@@ -152,7 +188,7 @@ internal static class PersonDetailQueries
           AND f.invalidated_at IS NULL AND f.created_at <= datetime($now)
           AND coalesce(f.valid_from, f.occurred_on, f.created_at) <= datetime($now)
           AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
-        RETURN f {.*,embedding:null} AS f ORDER BY f.created_at DESC, f.predicate, f.object, f.id
+        RETURN f {.*,embedding:null} AS f{{(byBinding ? IndependentDetail : "")}} ORDER BY f.created_at DESC, f.predicate, f.object, f.id
         """;
 
     /// <summary>

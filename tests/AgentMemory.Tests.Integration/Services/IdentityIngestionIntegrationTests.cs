@@ -2727,6 +2727,113 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await facts.GetEventDetailsAsync([seed.FactId], [], 8, Scope)).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("withdraw")]
+    [InlineData("expired")]
+    [InlineData("mixed")]
+    [InlineData("overlap")]
+    public async Task A_verified_role_can_disambiguate_its_holder_only_with_independent_current_support(string veto)
+    {
+        const string first = "Eve Shaw's mentor is Robin Chen.";
+        const string second = "Robin Chen teaches botany.";
+        const string rival = "Another Robin Chen teaches history.";
+        const string student = "Eve Shaw";
+        const string name = "Robin Chen";
+        await StoreTwoTurns(first, second);
+        await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
+            "MATCH (c:Conversation {id:'conversation'}) CREATE (c)-[:HAS_MESSAGE]->(:Message " +
+            "{id:'third', conversation_id:'conversation', content:$rival, session_id:'scenario'})", new { rival }); });
+        await using var host = Host(conversationalPolicies: true);
+        await using var scope = host.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var store = services.GetRequiredService<IFactRepository>();
+        var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = student, Type = "PERSON", Confidence = 1 },
+                new() { Name = name, Type = "PERSON", Confidence = 1 }],
+            Facts = [new() { Subject = student, Predicate = "mentor", Object = name, Confidence = 1 }]
+        }, messageId: "turn-1", content: first);
+        var target = (await store.GetPersonIdentitiesAsync(1000, Scope)).Single(p => p.Surfaces.Contains(name)).EntityId;
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = name, Type = "PERSON", Confidence = 1,
+                Reference = new() { EntityId = target, Quote = name } }],
+            Facts = [new() { Subject = name, Predicate = "teaches", Object = "botany", Confidence = 1 }]
+        }, messageId: "turn-2", content: second);
+        var confirmation = (await StoredDecisions()).Single(d => d.ConfirmedEntityId == target);
+        async Task<string[]> Ask(bool useBinding, int relationships = 0)
+        {
+            const string question = "What does Eve Shaw's mentor teach?";
+            await using var reload = host.CreateAsyncScope();
+            var result = await reload.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = "pablito", SessionId = "scenario", Query = question, Question = question, QueryEmbedding = [],
+                Options = new RecallOptions
+                {
+                    MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true,
+                    MaxRelatedPersonFacts = 1, FocusRelatedPersonFacts = true, ResolveRelatedByBinding = useBinding,
+                    MaxRelationships = relationships
+                }
+            });
+            return result.Context.RelevantFacts.Items.Select(f => f.Object).ToArray();
+        }
+        (await Ask(false)).Should().Equal(name, "botany");
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = name, Type = "PERSON", Confidence = 1 }],
+            Facts = [new() { Subject = name, Predicate = "teaches", Object = "history", Confidence = 1 }]
+        }, messageId: "third", content: rival);
+        var open = (await StoredDecisions()).Single(d => d.Status == IdentityDecisionKind.Pending);
+        open.PendingEntityIds.Should().Contain(target);
+        (await Ask(true)).Should().Equal(name);
+        var current = open;
+        foreach (var candidate in open.PendingEntityIds)
+        {
+            if (!current.PendingEntityIds.Contains(candidate)) continue;
+            current = (await decisions.ReviewAsync(new()
+            {
+                DecisionId = current.DecisionId, ExpectedVersion = current.Version, OperationId = "separate-" + current.Version,
+                Action = IdentityReviewAction.Reject, CandidateEntityId = candidate,
+                Actor = "fixture:owner", Reason = "The later teacher is a different person"
+            }, "pablito")).CurrentDecision;
+        }
+        current.Status.Should().Be(IdentityDecisionKind.New);
+        (await Count("(:Fact {predicate:'teaches'})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)")).Should().Be(2);
+        var roster = (await store.GetPersonIdentitiesAsync(1000, Scope)).Where(p => p.Surfaces.Contains(name)).ToArray();
+        roster.Should().HaveCount(2);
+        roster.Single(p => p.EntityId == target).Confirmed.Should().BeTrue();
+        roster.Single(p => p.EntityId == open.Observation.EntityId).Confirmed.Should().BeTrue();
+        (await Ask(false)).Should().Equal(name);
+        (await Ask(true)).Should().Equal(name, "botany");
+        if (veto == "mixed")
+        {
+            (await Ask(true, 1)).Should().Equal(name);
+            return;
+        }
+        if (veto == "expired")
+        {
+            await fixture.TransactionRunner.WriteAsync(runner => runner.RunAsync(
+                "MATCH (f:Fact {object:'history'}) SET f.valid_until=datetime('2025-01-01T00:00:00Z')"));
+            (await Ask(true)).Should().Equal(name);
+            return;
+        }
+        if (veto == "overlap")
+        {
+            var lesson = (await store.GetBySubjectAsync(name, Scope)).Single(f => f.Object == "botany");
+            await store.UpsertAsync(lesson with { SourceMessageIds = ["turn-1", "turn-2"] });
+            (await Ask(true)).Should().Equal(name);
+            return;
+        }
+        await decisions.ReviewAsync(new()
+        {
+            DecisionId = confirmation.DecisionId, ExpectedVersion = confirmation.Version, OperationId = "withdraw-lesson",
+            Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "The original attribution was withdrawn"
+        }, "pablito");
+        (await Ask(true)).Should().Equal(name);
+    }
+
     [Fact]
     public async Task Named_role_reaches_the_other_persons_later_statement_only_through_a_current_binding()
     {

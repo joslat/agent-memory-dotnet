@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using AgentMemory.Abstractions.Diagnostics;
 using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Memory;
+using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Services.Budgeting;
 using Microsoft.Extensions.Logging;
 
@@ -20,12 +22,13 @@ internal sealed partial class MemoryContextAssembler
     }
 
     // Keep the requested action local. The store verifies the route using only the three IDs.
-    internal sealed record RelatedRequest(string FactId, string SourceId, string TargetId, string Action);
+    internal sealed record RelatedRequest(string FactId, string SourceId, string? TargetId, string Action,
+        IReadOnlyList<string>? PossibleTargets = null);
 
     // The complete person page used to name the source also guards the target.
     // Names narrow the search. Only the stored bindings can authorize the hop.
     internal static RelatedRequest? FindRelatedPerson(string question, string sourceId,
-        IReadOnlyList<PersonMentions.Person> people, IReadOnlyList<Fact> facts)
+        IReadOnlyList<PersonMentions.Person> people, IReadOnlyList<Fact> facts, bool resolveByBinding = false)
     {
         // Accept a single possessive subject between the auxiliary and a final
         // verb. A matching prefix ("mentor program") or a negated aside is unsafe.
@@ -48,6 +51,14 @@ internal sealed partial class MemoryContextAssembler
             return null;
         }
         var link = links[0];
+        if (resolveByBinding && PersonMentions.Key(link.Object) is { } key)
+        {
+            var possible = people.Where(p => p.Surfaces.Any(s => PersonMentions.Key(s) == key))
+                .Take(QuestionNameResolver.MaxHolders + 1).ToArray();
+            if (possible.Length is >= 2 and <= QuestionNameResolver.MaxHolders &&
+                possible.All(p => p.Id != sourceId && p.Surfaces.Contains(link.Object, StringComparer.OrdinalIgnoreCase)))
+                return new RelatedRequest(link.FactId, sourceId, null, words[^1], possible.Select(p => p.Id).ToArray());
+        }
         var targets = people.Where(p => p.Surfaces.Contains(link.Object, StringComparer.OrdinalIgnoreCase))
             .Take(2).ToArray();
         if (targets.Length != 1 || targets[0].Id == sourceId ||
@@ -60,7 +71,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     private async Task<IReadOnlyList<Fact>> ReadRelatedAsync(RelatedRequest route,
-        IReadOnlyList<Fact> direct, LookAheadResult lookAhead, ProspectiveDueResult due, string ownerId,
+        IReadOnlyList<Fact> direct, LookAheadResult lookAhead, ProspectiveDueResult due, MemoryScope scope, string question,
         int limit, int space, bool focus, TimeSpan? remaining, CancellationToken cancellationToken = default)
     {
         if (space <= 0 || remaining <= TimeSpan.Zero)
@@ -73,6 +84,14 @@ internal sealed partial class MemoryContextAssembler
             RelatedOutcome("store_unavailable");
             return [];
         }
+        // The extra line has the same surface as another person. Do not mix it with another claim
+        // under that spelling or with dated evidence that could give it a different interpretation.
+        if (route.PossibleTargets is not null &&
+            (direct.Count != 1 || lookAhead.Ids.Count != 0 || !due.IsEmpty))
+        {
+            RelatedOutcome("mixed_context");
+            return [];
+        }
         using var timeout = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (remaining is { } time) timeout!.CancelAfter(time);
         var token = timeout?.Token ?? cancellationToken;
@@ -81,9 +100,25 @@ internal sealed partial class MemoryContextAssembler
         try
         {
             found = await TimedAsync("memory.recall.related-person", () =>
-                repository.ReadRelatedPersonAsync(new RelatedPersonRoute(route.FactId, route.SourceId, route.TargetId),
-                    ownerId, now, token)).ConfigureAwait(false);
+                repository.ReadRelatedPersonAsync(new RelatedPersonRoute(route.FactId, route.SourceId, route.TargetId, route.PossibleTargets),
+                    scope.OwnerId!, now, token)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            if (route.PossibleTargets is { } candidates && found.Count != 0)
+            {
+                // Ordinary entity writes can introduce a rival after the initial page, including for
+                // the source. Check the visible names again before relying on the contested route.
+                var page = await _longTerm.GetPersonNamesPageAsync(PersonMentions.MaxPeopleRead, scope, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (page.BoundReached || page.People.Any(p => !p.Complete)) return [];
+                var people = page.People.Select(p => new PersonMentions.Person(p.EntityId, p.Surfaces)).ToArray();
+                var check = FindRelatedPerson(question, route.SourceId, people, direct, true);
+                if (check?.PossibleTargets is not { } latest || !candidates.ToHashSet(StringComparer.Ordinal).SetEquals(latest) ||
+                    !PersonMentions.Candidates(question, people).SequenceEqual([route.SourceId]))
+                {
+                    RelatedOutcome("changed_names");
+                    return [];
+                }
+            }
         }
         catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
         {

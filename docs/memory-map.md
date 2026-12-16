@@ -68,6 +68,12 @@ The controlled integration test covers a correction. Sampled recall spans expose
 the limit applies. A vocabulary match alone cannot authorize a hop. The filter can miss
 paraphrases, and direct items can still include unrelated facts. General recall impact is unmeasured.
 
+**Same-name role holders — BUILT.** In an isolated fact context, the optional
+`ResolveRelatedByBinding` read can distinguish people with the same full spelling
+when the relationship and a separately confirmed detail identify the same person.
+It cannot establish a missing relationship or confirm an open proposal. It adds
+no identity or fact to the graph. General recall impact is unmeasured.
+
 **Contested names — BUILT.** The optional question resolver skips a shared name
 when the second read returns missing or duplicate holder records. This prevents a
 partial response from making one person look like the only match.

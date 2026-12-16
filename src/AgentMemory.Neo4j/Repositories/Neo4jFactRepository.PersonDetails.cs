@@ -15,15 +15,29 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
         cancellationToken.ThrowIfCancellationRequested();
         if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) || route.SourceId == route.TargetId)
             return [];
+        if (route.PossibleTargets is { } targets)
+        {
+            if (route.TargetId is not null || targets.Count is < 2 or > 4 || targets.Contains(route.SourceId) ||
+                targets.Distinct(StringComparer.Ordinal).Count() != targets.Count) return [];
+        }
+        else if (string.IsNullOrWhiteSpace(route.TargetId)) return [];
         return await _tx.ReadSingleAsync<IReadOnlyList<Fact>>(async runner =>
         {
-            var cursor = await runner.RunAsync(PersonDetailQueries.Related, new
+            var statement = route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
+            object parameters = route.PossibleTargets is null ? new
             {
                 ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId,
                 targetId = route.TargetId, factId = route.FactId, now = nowUtc.ToString("O")
-            }).ConfigureAwait(false);
+            } : new
+            {
+                ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId,
+                targetIds = route.PossibleTargets, factId = route.FactId, now = nowUtc.ToString("O")
+            };
+            var cursor = await runner.RunAsync(statement, parameters).ConfigureAwait(false);
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            if (route.PossibleTargets is not null && rows.Any(row => row["independent"] is not true))
+                return Array.Empty<Fact>();
             return rows.Select(row => MapToFact(row["f"].As<Dictionary<string, object>>(), null)).ToArray();
         }, cancellationToken).ConfigureAwait(false);
     }

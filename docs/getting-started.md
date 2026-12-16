@@ -1001,6 +1001,14 @@ If you repeat a fact under a new source, supply identity evidence for that asser
 A bare fact upsert leaves the earlier decision available for review. It cannot transfer
 that decision to another message just because the words match.
 
+If two people have the same name, a role can sometimes identify which one supplied
+the detail. For a live, facts-only request, use
+`options with { FocusRelatedPersonFacts = true, ResolveRelatedByBinding = true }`.
+Keep `MaxRelatedPersonFacts` positive. The role must be the only direct fact, and
+the other person's detail needs a separate confirmation from a different message.
+An unresolved rival, mixed context or changed name page can prevent expansion.
+This option defaults to false and does not change stored identities.
+
 To spend those slots only on the action named in the question, use
 `options with { FocusRelatedPersonFacts = true }`. For “Where does Jo Patel's mentor live?”
 this can keep a current residence and skip an unrelated recommendation. A verb with no

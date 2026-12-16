@@ -1099,7 +1099,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             if (recallOpts.MaxRelatedPersonFacts > 0) RelatedOutcome("no_single_source");
             var originalCount = facts.Count;
             (facts, personSubjects, resolved, route) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
-                recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+                recallOpts, recallOpts.ResolveRelatedByBinding && recallOpts.FocusRelatedPersonFacts,
+                scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
             if (route is not null) RelatedOutcome("route_filtered");
             else if (recallOpts.FocusPersonDetails && resolved is null && scope.HasOwnerFilter && facts.Count > originalCount &&
                 !recallOpts.NamesakeLineJudge && lookAhead.Ids.Count == 0 && prospective.IsEmpty)
@@ -1305,11 +1306,29 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         // The direct evidence must survive reranking and the caller's budget. Only
         // spare room may be spent on a related person. Never bypass a namesake filter.
+        if (route?.PossibleTargets is not null &&
+            (recentMessages.Count != 0 || relevantMessages.Count != 0 || entities.Count != 0 ||
+             preferences.Count != 0 || traces.Count != 0 || graphRagItems.Count != 0 ||
+             !string.IsNullOrEmpty(graphRagContext) || recallOpts.MaxRelationships != 0 ||
+             recallOpts.NamesakeLineJudge || fanOutReport is not null || truncated))
+        {
+            RelatedOutcome("mixed_context");
+            route = null;
+        }
+        if (route?.PossibleTargets is not null && _workingMemory is not null && !string.IsNullOrWhiteSpace(scope.OwnerId))
+        {
+            workingMemoryRead ??= Observed(_workingMemory.GetAsync(scope.OwnerId, cancellationToken));
+            if (!string.IsNullOrWhiteSpace((await workingMemoryRead.ConfigureAwait(false))?.Text))
+            {
+                RelatedOutcome("mixed_context");
+                route = null;
+            }
+        }
         if (route is not null && !recallOpts.NamesakeFilter && scope.HasOwnerFilter &&
             facts.Any(f => f.FactId == route.FactId))
         {
             var space = ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead);
-            var additions = await ReadRelatedAsync(route, facts, lookAhead, prospective, scope.OwnerId!,
+            var additions = await ReadRelatedAsync(route, facts, lookAhead, prospective, scope, request.Question ?? request.Query,
                 recallOpts.MaxRelatedPersonFacts, space, recallOpts.FocusRelatedPersonFacts,
                 Remaining(recallOpts.LatencyBudget, budgetClock),
                 cancellationToken).ConfigureAwait(false);

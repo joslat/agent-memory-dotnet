@@ -23,7 +23,7 @@ internal sealed partial class MemoryContextAssembler
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyDictionary<string, string> Subjects,
         QuestionResolution? Resolved, RelatedRequest? Route)> ExpandPersonDetailsAsync(
         IReadOnlyList<Fact> facts, LookAheadResult lookAhead, ProspectiveDueResult due, string question, RecallOptions options,
-        MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining)
+        bool resolveByBinding, MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining)
     {
         var none = (facts, (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(StringComparer.Ordinal),
             (QuestionResolution?)null, (RelatedRequest?)null);
@@ -90,7 +90,7 @@ internal sealed partial class MemoryContextAssembler
             foreach (var surface in PersonMentions.OwnSpellings(known, id))
                 subjects.TryAdd(MemoryTripleCanonicalizer.CanonicalValue(surface), id);
         var route = options.MaxRelatedPersonFacts > 0 && named.Count == 1 && resolved is null
-            ? FindRelatedPerson(question, named[0], known, widened) : null;
+            ? FindRelatedPerson(question, named[0], known, widened, resolveByBinding) : null;
         return (widened, subjects, resolved, route);
     }
 

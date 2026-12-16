@@ -128,6 +128,7 @@ public sealed class AsOfRecallDivergenceTests
         "MaxRelatedPersonFacts",
         // Only selects within the current, verified role read above.
         "FocusRelatedPersonFacts",
+        "ResolveRelatedByBinding",
         "FocusPersonDetails",
         // RECALL-NAMESAKE-LEAK, live path only. What an entity is known as is read from its facts and messages as they are now,
         // so inside a reconstruction of March it could drop an item by a role learned later. Recorded here until those reads

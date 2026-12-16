@@ -333,7 +333,7 @@ internal static class PersonMentions
         return false;
     }
 
-    private static string? Key(string? surface)
+    internal static string? Key(string? surface)
     {
         if (string.IsNullOrWhiteSpace(surface)) return null;
         var words = Words(surface).ToArray();

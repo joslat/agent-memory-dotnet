@@ -366,6 +366,14 @@ public sealed record RecallOptions
     public bool FocusRelatedPersonFacts { get; init; }
 
     /// <summary>
+    /// When a role's object names several people, let its verified binding identify the holder.
+    /// Requires <see cref="FocusRelatedPersonFacts"/> and room for related facts. The store must
+    /// independently confirm the detail under that person. Off by default, with no extra reads,
+    /// filtering, model calls or prompt changes.
+    /// </summary>
+    public bool ResolveRelatedByBinding { get; init; }
+
+    /// <summary>
     /// Follows a recalled fact that connects the owner to someone or something, by a relation the question names, one hop
     /// to that one's own live facts: "Where does my sister live?" recalls "Anna | sister of | user" by similarity, and
     /// with this on also "Anna | lives in | Madrid", which shares no word with the question (SPEECH-RELATION-RECALL, found

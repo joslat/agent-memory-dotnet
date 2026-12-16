@@ -2569,6 +2569,24 @@ vocabulary. A historical surface cannot match solely by belonging to the same fa
 A missing match adds nothing. The direct result is untouched. This live-only filter
 defaults to false and adds no store read, model request or change to prompt bytes when off.
 
+**Two holders of a role name.** With `ResolveRelatedByBinding` and
+`FocusRelatedPersonFacts`, a unique subject can lead to two to four people who
+share the role holder's name. The reader sends the whole set to the store. Only the
+live role's object binding can choose the target. Each person must have the literal
+name and current evidence under the same owner. The role decisions must still be
+at their initial revision. A separate confirmation must support each live subject
+detail, and none of its source messages can occur on the role. The reader withholds
+the route if any of those details fails that check, so a competing fact cannot be
+filtered out before current values are reconciled.
+
+The contested route requires a single direct role fact, no dated facts and no
+other retained message, entity, preference, trace, graph or working memory context.
+It also skips relationship expansion, fan-out reports, truncation and the line judge.
+A successful store lookup triggers one more bounded name read to catch changes to
+either name. These reads do not lock the entire owner graph against concurrent writes.
+The option defaults to false. It creates no permanent link and has no effect on
+the normal unique-target query.
+
 On sampled `memory.recall.total` spans, live person expansion with the related limit
 enabled reports `memory.recall.related_person.outcome`. The value is a fixed code.
 It contains no source text or identifiers and requires no additional query.

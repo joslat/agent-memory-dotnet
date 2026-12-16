@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Related person recall.** With action filtering enabled, the new opt-in
+  `ResolveRelatedByBinding` can follow a verified role to an independently
+  confirmed detail even when several people have the same name.
 - **Contested names.** Recall now skips a contested name if any of its holders
   are missing or duplicated in the follow-up read.
 - **Repeated facts.** Neo4j identity reads now skip earlier bindings when a later

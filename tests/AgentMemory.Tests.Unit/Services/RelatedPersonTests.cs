@@ -126,6 +126,31 @@ public sealed class RelatedPersonTests
     }
 
     [Fact]
+    public void The_contested_route_proposes_a_bounded_set_without_selecting_a_name()
+    {
+        const string question = "What does Livia Cruz's mentor recommend?";
+        RecallOptions.Default.ResolveRelatedByBinding.Should().BeFalse();
+        PersonMentions.Person rival = new("second", [Link.Object]);
+        PersonMentions.Person[] people = [.. People, rival];
+        MemoryContextAssembler.FindRelatedPerson(question, "source", people, [Link]).Should().BeNull();
+        foreach (var roster in new[] { people, people.Reverse().ToArray() })
+        {
+            var route = MemoryContextAssembler.FindRelatedPerson(question, "source", roster, [Link], true);
+            route.Should().NotBeNull();
+            route!.TargetId.Should().BeNull();
+            route.PossibleTargets.Should().BeEquivalentTo(["target", "second"]);
+        }
+
+        MemoryContextAssembler.FindRelatedPerson(question, "source",
+            [.. people, new("more", [Link.Object]), new("also", [Link.Object]), new("extra", [Link.Object])], [Link], true)
+            .Should().BeNull();
+        MemoryContextAssembler.FindRelatedPerson(question, "source",
+            [.. people, new("ambiguous-source", [Link.Subject])], [Link], true).Should().BeNull();
+        MemoryContextAssembler.FindRelatedPerson(question, "source",
+            [.. People, new("near", ["Tomas Luna"])], [Link], true).Should().BeNull();
+    }
+
+    [Fact]
     public void Ambiguity_reversal_and_self_reference_supply_no_route()
     {
         RecallOptions.Default.MaxRelatedPersonFacts.Should().Be(0);
