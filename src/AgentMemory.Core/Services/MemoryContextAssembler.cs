@@ -1091,6 +1091,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (recallOpts.MaxRelatedPersonFacts is < 0 or > 8)
             throw new ArgumentOutOfRangeException(nameof(request), "Related person fact cap must be between 0 and 8.");
         RelatedRequest? route = null;
+        var onlyPersonAdditions = false;
         HashSet<string>? personAdditions = null;
         if (period is null && includeMemory && PersonDetailsOn(recallOpts))
         {
@@ -1101,7 +1102,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             (facts, personSubjects, resolved, route) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, recallOpts.ResolveRelatedByBinding && recallOpts.FocusRelatedPersonFacts,
                 scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
-            if (route is not null) RelatedOutcome("route_filtered");
+            if (route is not null)
+            {
+                RelatedOutcome("route_filtered");
+                onlyPersonAdditions = originalCount == 0;
+            }
             else if (recallOpts.FocusPersonDetails && resolved is null && scope.HasOwnerFilter && facts.Count > originalCount &&
                 !recallOpts.NamesakeLineJudge && lookAhead.Ids.Count == 0 && prospective.IsEmpty)
                 personAdditions = facts.Skip(originalCount).Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
@@ -1220,8 +1225,45 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 reserved = LookAheadChars(lookAhead);
             }
 
+            // A complete answer can cost less than the optional subject details
+            // that would otherwise crowd it out. Keep all competitors for the
+            // verified read, then let the usual budget choose among the extras.
+            Fact[]? reservedPair = null;
+            if (recallOpts.PrioritizeRelatedPair && onlyPersonAdditions &&
+                route is { PossibleTargets: null, TargetId: not null } &&
+                recallOpts is { FocusRelatedPersonFacts: true, MaxRelatedPersonFacts: 1, MaxConnectionFacts: 0,
+                    MaxRelationships: 0, NamesakeFilter: false, NamesakeLineJudge: false } &&
+                budget.TruncationStrategy == TruncationStrategy.OldestFirst &&
+                ResolveStrategy(budget.TruncationStrategy) is OldestFirstTruncationStrategy &&
+                scope.HasOwnerFilter && facts.Count > 1 && factScores.Count == 0 && fanOutReport is null &&
+                lookAhead.Ids.Count == 0 && prospective.IsEmpty && !_options.WorkingMemory.Enabled &&
+                recentMessages.Count == 0 && relevantMessages.Count == 0 && entities.Count == 0 &&
+                preferences.Count == 0 && traces.Count == 0 && graphRagItems.Count == 0 &&
+                !_rerankers.Any(reranker => reranker.IsEnabled) &&
+                facts.FirstOrDefault(f => f.FactId == route.FactId) is { } link &&
+                facts.All(f => f.OwnerId == scope.OwnerId && string.Equals(f.Subject, link.Subject, StringComparison.OrdinalIgnoreCase)))
+            {
+                var room = ResolveMaxChars(budget) - ContextBudgetEstimator.EstimateItemChars(link);
+                var answer = await ReadRelatedAsync(route, facts, lookAhead, prospective, scope,
+                    request.Question ?? request.Query, 1, room, true, Remaining(recallOpts.LatencyBudget, budgetClock),
+                    cancellationToken).ConfigureAwait(false);
+                route = null; // Only one lookup, including on an unsupported or withdrawn answer.
+                if (answer is [var detail])
+                {
+                    if (ContextBudgetEstimator.EstimateChars(facts) <=
+                        ResolveMaxChars(budget) - ContextBudgetEstimator.EstimateItemChars(detail))
+                        facts = [.. facts, detail];
+                    else
+                    {
+                        reservedPair = [link, detail];
+                        reserved += ContextBudgetEstimator.EstimateChars(reservedPair);
+                        facts = facts.Where(f => f.FactId != link.FactId).ToArray();
+                    }
+                }
+            }
             (recentMessages, relevantMessages, entities, preferences, facts, traces, graphRagContext, truncated) =
                 ApplyBudget(budget, recentMessages, relevantMessages, entities, preferences, facts, traces, graphRagContext, reserved);
+            if (reservedPair is not null) facts = [.. reservedPair, .. facts];
             truncated |= lookAheadTrimmed;
         }
 

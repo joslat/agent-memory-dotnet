@@ -77,6 +77,12 @@ The controlled integration test covers a correction. Sampled recall spans expose
 the limit applies. A vocabulary match alone cannot authorize a hop. The filter can miss
 paraphrases, and direct items can still include unrelated facts. General recall impact is unmeasured.
 
+**Space for a connected answer — BUILT.** With `PrioritizeRelatedPair`, a
+fact-only lookup can prefer a verified role and its single requested detail
+over unrelated additions about the source when both fit. This needs a focused
+relationship lookup, no original search hits and a bounded oldest-first budget.
+The switch is off by default. General recall impact is unmeasured.
+
 **Same-name role holders — BUILT.** In an isolated fact context, the optional
 `ResolveRelatedByBinding` read can distinguish people with the same full spelling
 when the relationship and a separately confirmed detail identify the same person.

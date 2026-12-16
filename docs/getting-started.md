@@ -1015,6 +1015,14 @@ this can keep a current residence and skip an unrelated recommendation. A verb w
 supported predicate adds no details. This setting defaults to false. It leaves the direct
 facts in place and has no effect when the related limit is zero.
 
+For a fact-only lookup with a tight character or token budget, use
+`options with { PersonDetails = true, MaxRelatedPersonFacts = 1, FocusRelatedPersonFacts = true, PrioritizeRelatedPair = true }`.
+When the only items competing for space are optional details about one person,
+the built-in oldest-first strategy can keep the role and one verified answer
+together. This may read the related facts earlier, even when the role would
+have been trimmed. It leaves original search results alone. This option is off
+by default and requires working memory and rerankers to be disabled.
+
 On a sampled `memory.recall.total` activity, inspect
 `memory.recall.related_person.outcome` to distinguish a question the reader cannot parse,
 a missing role, an empty store result and a detail that reached the context.

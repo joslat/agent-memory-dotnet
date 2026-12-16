@@ -128,6 +128,11 @@ public sealed class AsOfRecallDivergenceTests
         "MaxRelatedPersonFacts",
         // Only selects within the current, verified role read above.
         "FocusRelatedPersonFacts",
+        // A pair can only be reserved after verifying the current holder and a live detail.
+        "PrioritizeRelatedPair",
+        // The live pair reservation is excluded when current working memory is enabled.
+        // A reconstruction of past beliefs has no such current owner block or reservation.
+        "WorkingMemory",
         "ResolveRelatedByBinding",
         "FocusPersonDetails",
         // RECALL-NAMESAKE-LEAK, live path only. What an entity is known as is read from its facts and messages as they are now,

@@ -366,6 +366,15 @@ public sealed record RecallOptions
     public bool FocusRelatedPersonFacts { get; init; }
 
     /// <summary>
+    /// Under a bounded oldest-first budget, prefer a supported role and its single requested
+    /// detail over unrelated additions from the same person lookup. Requires focused related facts
+    /// with a limit of one. Does not displace original search results. Off by default, with no
+    /// extra lookup, filtering or change to prompt bytes. On, the existing relationship lookup
+    /// may run before truncation even where truncation would otherwise have removed the role.
+    /// </summary>
+    public bool PrioritizeRelatedPair { get; init; }
+
+    /// <summary>
     /// When a role's object names several people, let its verified binding identify the holder.
     /// Requires <see cref="FocusRelatedPersonFacts"/> and room for related facts. The store must
     /// independently confirm the detail under that person. Off by default, with no extra reads,

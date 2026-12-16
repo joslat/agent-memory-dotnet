@@ -39,6 +39,7 @@ public sealed class RelatedPersonTests
     public void Focusing_is_off_by_default()
     {
         RecallOptions.Default.FocusRelatedPersonFacts.Should().BeFalse();
+        RecallOptions.Default.PrioritizeRelatedPair.Should().BeFalse();
     }
 
     [Theory]

@@ -39,7 +39,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
 
     private ServiceProvider Host(bool enabled = true, bool extension = true, IIdentityContextProvider? hostContext = null, EntityIdentityPolicy? identityPolicy = null, IIdentityAdjudicator? adjudicator = null,
         bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false,
-        AI.IChatClient? writerClient = null, bool fullNameMentions = false, bool observeRoles = false)
+        AI.IChatClient? writerClient = null, bool fullNameMentions = false, bool observeRoles = false,
+        ContextBudget? contextBudget = null)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -73,6 +74,9 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
           options.ObserveQuotedRoleHolders = observeRoles;
           options.OfferRefusedWriterReferences = offerRefusedReferences; });
         if (hostContext is not null) services.AddSingleton(hostContext);
+        if (contextBudget is not null)
+            services.AddSingleton<IOptions<MemoryOptions>>(s => Microsoft.Extensions.Options.Options.Create(
+                s.GetRequiredService<IOptionsFactory<MemoryOptions>>().Create(string.Empty) with { ContextBudget = contextBudget }));
         if (adjudicator is not null) services.AddSingleton(adjudicator);
         services.AddNeo4jAgentMemory(options =>
         { options.Uri = "bolt://unused.test:7687"; options.Username = "unused"; options.Password = "unused"; if (extension) options.Extensions.Add("identity-evidence"); });
@@ -2628,6 +2632,58 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var filed = await reload.ServiceProvider.GetRequiredService<IFactRepository>()
             .GetPersonDetailsAsync([holders.Single().Observation.EntityId], [], 8, Scope);
         filed.Count.Should().Be(observe ? 2 : 0);
+    }
+
+    [Fact]
+    public async Task A_focused_role_and_its_verified_answer_can_share_the_budget_of_two_facts()
+    {
+        const string first = "Vera Lin reads comics. Vera Lin grows tomatoes. Vera Lin's tutor is Otto Dale. Otto Dale builds clocks.";
+        await StoreTwoTurns(first, "Thank you.");
+        await using var host = Host(conversationalPolicies: true);
+        await using var write = host.CreateAsyncScope();
+        await Ingest(write.ServiceProvider, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Vera Lin", Type = "PERSON" }, new() { Name = "Otto Dale", Type = "PERSON" }],
+            Facts = [
+                new() { Subject = "Vera Lin", Predicate = "reads", Object = "comics" },
+                new() { Subject = "Vera Lin", Predicate = "grows", Object = "tomatoes" },
+                new() { Subject = "Vera Lin", Predicate = "tutor", Object = "Otto Dale" },
+                new() { Subject = "Otto Dale", Predicate = "builds", Object = "clocks" }]
+        }, messageId: "turn-1", content: first);
+        var store = write.ServiceProvider.GetRequiredService<IFactRepository>();
+        var role = (await store.FindByTripleAsync("Vera Lin", "tutor", "Otto Dale", Scope))!;
+        var answer = (await store.FindByTripleAsync("Otto Dale", "builds", "clocks", Scope))!;
+        var room = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(new[] { role, answer });
+        async Task<string[]> Ask(bool prefer, int? budget, string verb = "build",
+            TruncationStrategy strategy = TruncationStrategy.OldestFirst, int limit = 1)
+        {
+            await using var view = Host(conversationalPolicies: true,
+                contextBudget: new() { MaxCharacters = budget, TruncationStrategy = strategy });
+            await using var read = view.CreateAsyncScope();
+            var question = $"What does Vera Lin's tutor {verb}?";
+            var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = "pablito", SessionId = "asking", Query = question, Question = question, QueryEmbedding = [],
+                Options = new RecallOptions
+                {
+                    Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true, MaxRelatedPersonFacts = limit,
+                    FocusRelatedPersonFacts = true, PrioritizeRelatedPair = prefer
+                }
+            });
+            return result.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
+        }
+        (await Ask(false, room)).Should().NotContain(answer.FactId);
+        (await Ask(true, room)).Should().Equal(role.FactId, answer.FactId);
+        (await Ask(true, room - 1)).Should().Equal(await Ask(false, room - 1));
+        (await Ask(true, null)).Should().Equal(await Ask(false, null));
+        (await Ask(true, room * 4)).Should().Equal(await Ask(false, room * 4));
+        (await Ask(true, room, limit: 2)).Should().Equal(await Ask(false, room, limit: 2));
+        Func<Task> fail = () => Ask(true, room, strategy: TruncationStrategy.Fail);
+        (await fail.Should().ThrowAsync<MemoryException>()).Which.Code.Should().Be(MemoryErrorCodes.ContextBudgetExceeded);
+        (await Ask(true, room, "teach")).Should().Equal(await Ask(false, room, "teach"));
+        (await store.InvalidateAsync(answer.FactId, Scope)).Should().BeTrue();
+        (await Ask(true, room)).Should().Equal(await Ask(false, room));
     }
 
     [Fact]

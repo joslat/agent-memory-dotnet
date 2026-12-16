@@ -2569,6 +2569,19 @@ vocabulary. A historical surface cannot match solely by belonging to the same fa
 A missing match adds nothing. The direct result is untouched. This live-only filter
 defaults to false and adds no store read, model request or change to prompt bytes when off.
 
+**Budget for a role and one answer.** With `PrioritizeRelatedPair`, a bounded
+built-in oldest-first budget can keep the role together with a verified answer.
+This requires a unique source and holder, an owner, focused related facts and a
+related limit of one. Only optional facts for the source can compete for space.
+The existing lookup runs once before truncation, even if the role would have been
+dropped. It checks all direct competitors. If the pair fits but the whole set
+doesn't, reserve both estimated costs and truncate the other additions within
+the remainder. Preserve the usual ordering when everything fits. A failed
+lookup or insufficient space leaves ordinary truncation in control.
+Original search results, mixed sections, namesake handling, enabled working
+memory or reranking, historical recall and other budget strategies keep their
+existing paths. The flag defaults to false with no extra reads or prompt changes.
+
 **Two holders of a role name.** With `ResolveRelatedByBinding` and
 `FocusRelatedPersonFacts`, a unique subject can lead to two to four people who
 share the role holder's name. The reader sends the whole set to the store. Only the
