@@ -30,6 +30,55 @@ internal sealed partial class MemoryContextAssembler
             .Select(MemoryTripleCanonicalizer.CanonicalValue).Distinct(StringComparer.Ordinal).ToArray();
     }
 
+    // A verified group can contain the answer and another activity. Only
+    // consider a substitution when the introduction is already ranked.
+    // The full group is proof, never an additional prompt allowance.
+    private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> PreferRoleActivityAsync(
+        RelatedRequest route, PersonActionScope evidence, string question, IReadOnlyList<Fact> details,
+        IReadOnlyList<Fact> ranked, Fact? requestedHit, LookAheadResult lookAhead, ProspectiveDueResult due, MemoryScope scope,
+        int space, TimeSpan? remaining, CancellationToken cancellationToken)
+    {
+        var owner = scope.OwnerId!;
+        var now = _clock.GetUtcNow();
+        if (ranked.Where(f => f.FactId == route.FactId).ToArray() is not [var link] ||
+            details.Where(f => f.FactId == route.FactId).ToArray() is not [var role] ||
+            !Matches(link, role) || details.Any(f => !CurrentOwnedDetail(f, owner, now) ||
+                PersonActionEvidence.PossibleWithdrawal(f.Predicate))) return ([], []);
+
+        var actor = new List<Fact>();
+        foreach (var hit in ranked)
+        {
+            if (hit.FactId == role.FactId) continue;
+            if (!CurrentOwnedDetail(hit, owner, now) ||
+                evidence.SubjectKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(hit.Object))) return ([], []);
+            if (!evidence.SubjectKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(hit.Subject))) continue;
+            if (hit.Subject != role.Object || !PersonQualifier.Action(hit.Predicate, hit.Object)) return ([], []);
+            actor.Add(hit);
+        }
+        if (actor.Count is 0 or > 8 || actor.All(f => PersonActionEvidence.MayAnswer(f.Predicate, route.Action)) ||
+            ranked.Select(f => f.FactId).Distinct(StringComparer.Ordinal).Count() != ranked.Count) return ([], []);
+
+        var proof = route with { ForRankedRole = true, ActionScope = evidence with { CompleteActivities = true } };
+        var live = await ReadRelatedAsync(proof, details, lookAhead, due, scope, question,
+            8, int.MaxValue, false, remaining, cancellationToken).ConfigureAwait(false);
+        now = _clock.GetUtcNow();
+        if (!CurrentOwnedDetail(role, owner, now) ||
+            SinglePersonAction(role.Object, route.Action, live, owner, now) is not { } answer ||
+            requestedHit is not null && !Matches(requestedHit, answer) ||
+            actor.Any(hit => !live.Any(f => Matches(hit, f))) ||
+            ranked.Except(actor).Any(hit => live.Any(f => hit.FactId == f.FactId))) return ([], []);
+
+        var removed = actor.Where(f => f.FactId != answer.FactId).ToArray();
+        if (removed.Length == 0) return ([], []);
+        if (removed.Length != actor.Count) return ([], removed);
+        if ((long)space + ContextBudgetEstimator.EstimateChars(removed) <
+            ContextBudgetEstimator.EstimateItemChars(answer)) return ([], []);
+        return ([answer], removed);
+
+        bool Matches(Fact a, Fact b) => SameRankedEvidence(a, b, owner, now) &&
+            SourceQuoteMetadata.SameWholeQuote(a.Metadata, b.Metadata);
+    }
+
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> PreferDirectAsync(
         (string Subject, string Verb) ask, IReadOnlyList<Fact> ranked, IReadOnlyList<Fact> details,
         IReadOnlyDictionary<string, string> subjects, IReadOnlyList<PersonMentions.Person> names,

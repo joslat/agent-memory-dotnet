@@ -2642,7 +2642,7 @@ This only affects the facts in current context. It neither changes the
 identity decision nor removes original messages from the conversation.
 
 **Choosing between two activities by a named person.** An additional
-opt-in, `PrioritizeVerifiedPersonAction`, applies to direct, specific
+opt-in, `PrioritizeVerifiedPersonAction`, applies to specific activity
 questions on the current owner-only verified path. A literal full name
 and an unrelated ranked activity by that person can trigger a check even
 when the fact slots are full. A complete detail page must contain one
@@ -2660,6 +2660,16 @@ occurs after truncation, with no remaining character space, or with match
 quality annotations. No message is edited. This requires the original
 relationship evidence even for a direct question. The option defaults off
 and then adds no lookups or prompt changes.
+
+For a question naming a person by role, the ranked results must already
+contain the relationship. An additional activity about the same holder can
+otherwise prevent verification of the intended one. The reader verifies
+the entire set against the original sources before removing any unrelated
+activity. It leaves the ranked relationship in place. If the requested
+activity was already ranked, it must be exactly the verified fact. A
+missing activity may replace a different verified one within the budget.
+An unresolved rival still prevents selection. The complete set is proof
+only. This option never expands the broad activity allowance.
 
 **Complete activities for one relationship.** When `PersonDetails`,
 `PersonActionOnly` and `IncludeRelatedActivities` are enabled, a broad

@@ -164,7 +164,9 @@ review queue are unchanged.
 `PrioritizeVerifiedPersonAction` and ranked action verification, a current
 answer may take a slot occupied by a different activity of the same person.
 This requires a provable introduction through a personal relationship,
-current bindings, original user statements and a specific full-name request.
+current bindings, original user statements and a specific request. The
+question can use the full name or a relationship already in the ranked
+results. The latter requires space for both the role and the activity.
 Other people's facts and the messages stay in place. It cannot fill a
 missing binding or guarantee that the entire context is relevant.
 

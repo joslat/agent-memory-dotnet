@@ -386,7 +386,9 @@ public sealed record RecallOptions
     /// In current owner-only <see cref="PersonActionOnly"/> recall with
     /// <see cref="VerifyRankedPersonActions"/>, prefer a requested activity over
     /// another activity by the same person when the store can prove both and
-    /// the relationship that introduced them. Off by default. Off adds no
+    /// the relationship that introduced them. A question naming a person by a
+    /// role also requires the relationship in the ranked results and room for
+    /// both facts. Off by default. Off adds no
     /// reads, changes no ranks and leaves the prompt unchanged.
     /// </summary>
     public bool PrioritizeVerifiedPersonAction { get; init; }

@@ -36,6 +36,18 @@ public sealed class RelatedPersonTests
     }
 
     [Fact]
+    public void A_new_spelling_can_hide_a_competing_activity_even_when_the_role_and_both_ids_are_unchanged()
+    {
+        var existing = new MemoryContextAssembler.RelatedRequest(Link.FactId, "source", "target", "paint",
+            ActionScope: new("paint", ["livia cruz"], [MemoryTripleCanonicalizer.CanonicalValue(Link.Object)])
+                { CompleteActivities = true }) { ForRankedRole = true };
+        var after = existing with { ActionScope = null };
+        existing.SameActivityRoute(after, Link, People).Should().BeTrue();
+        PersonMentions.Person[] renamed = [People[0], new("target", [Link.Object, "Tom Luna"])];
+        existing.SameActivityRoute(after, Link, renamed).Should().BeFalse();
+    }
+
+    [Fact]
     public void The_introducer_cannot_change_between_the_two_name_reads()
     {
         var route = new MemoryContextAssembler.RelatedRequest("role", "first", "actor", "play",

@@ -26,6 +26,12 @@ internal sealed partial class MemoryContextAssembler
         IReadOnlyList<string>? PossibleTargets = null, PersonActionScope? ActionScope = null)
     {
         internal bool ForNamedActor { get; init; }
+        internal bool ForRankedRole { get; init; }
+
+        internal bool SameActivityRoute(RelatedRequest? check, Fact role, IReadOnlyList<PersonMentions.Person> people) =>
+            check?.TargetId == TargetId && check?.FactId == FactId &&
+            (!ForRankedRole || TargetId is not null && check?.SourceId == SourceId &&
+                SameDirectProof(DirectProof(role, Action, TargetId, people)));
 
         internal bool SameDirectProof(RelatedRequest? check) =>
             check?.TargetId == TargetId && check?.FactId == FactId && check?.SourceId == SourceId &&
@@ -129,7 +135,7 @@ internal sealed partial class MemoryContextAssembler
                 var check = route.ForNamedActor ? DirectProof(role, route.Action, route.TargetId!, people) :
                     FindRelatedPerson(question, route.SourceId, people, direct, !broad, allowOf: broad);
                 bool same = route.ForNamedActor ? route.SameDirectProof(check) :
-                    broad ? check?.TargetId == route.TargetId && check?.FactId == route.FactId :
+                    broad ? route.SameActivityRoute(check, role, people) :
                     check?.PossibleTargets is { } latest && route.PossibleTargets!.ToHashSet(StringComparer.Ordinal).SetEquals(latest);
                 var named = route.ForNamedActor ? route.TargetId! : route.SourceId;
                 if (!same || !PersonMentions.Candidates(question, people).SequenceEqual([named]))

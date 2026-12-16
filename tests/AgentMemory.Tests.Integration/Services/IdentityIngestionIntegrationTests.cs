@@ -4591,6 +4591,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("qualified", true)]
     [InlineData("by-role-holder", true)]
     [InlineData("by-role-priority", true)]
+    [InlineData("by-role-priority-role", true)]
     [InlineData("by-role-full-name", true)]
     [InlineData("by-role-full-name-off", false)]
     [InlineData("by-role-full-name-withdrawn", false)]
@@ -4915,6 +4916,68 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             (await Broad()).Should().BeEquivalentTo(["Pat Dale", "masks", "clocks"]);
         }
         if (mode == "qualified") (await Broad()).Should().BeEmpty();
+        if (mode == "by-role-priority-role")
+        {
+            var link = (await store.FindByTripleAsync("Bea Wells", relation, "Pat Dale", Scope))!;
+            await store.UpsertAsync(link with { Embedding = [0, 1, 0, 0] });
+            await store.UpsertAsync(anchor with { Embedding = [0.06f, 1, 0, 0] });
+            await store.UpsertAsync(current with { Embedding = [0.12f, 1, 0, 0] });
+            async Task<string[]> Ask(int limit, bool priority, bool verify = true, int related = 1,
+                string ask = "What does Bea Wells's cousin repair?")
+            {
+                var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+                {
+                    UserId = Scope.OwnerId, SessionId = "later", Question = ask, Query = ask, QueryEmbedding = [0, 1, 0, 0],
+                    Options = new RecallOptions
+                    {
+                        Scope = Scope, PersonDetails = true, PersonActionOnly = true, VerifyRankedPersonActions = verify,
+                        PrioritizeVerifiedPersonAction = priority, MaxPersonDetailFacts = 8, IncludeDiagnostics = true,
+                        ValidTime = ValidTimeMode.Current, MinSimilarityScore = 0.99, MaxRelatedPersonFacts = related,
+                        MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxFacts = limit, MaxEntities = 0,
+                        MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false
+                    }
+                });
+                var section = result.Context.RelevantFacts;
+                var items = section.Items.Select(f => f.Object).ToArray();
+                section.Diagnostics!.Returned.Should().Be(items.Length);
+                if (items is ["Pat Dale", "clocks"])
+                {
+                    var rendered = AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result);
+                    rendered.Should().Contain("clocks").And.Contain("cousin").And.NotContain("masks");
+                    section.RankedItems.First().ItemId.Should().Be(link.FactId);
+                    if (limit == 2) section.RankedItems.Should().ContainSingle();
+                    else
+                    {
+                        var ranked = section.RankedItems.Single(hit => hit.ItemId == current.FactId);
+                        ranked.RetrievalRank.Should().Be(3);
+                        ranked.ContextRank.Should().Be(2);
+                    }
+                }
+                return items;
+            }
+            (await Ask(4, false)).Should().Equal("Pat Dale", "masks");
+            (await Ask(4, true, verify: false)).Should().Equal("Pat Dale", "masks", "clocks");
+            (await Ask(2, true, related: 0)).Should().Equal("Pat Dale", "masks");
+            (await Ask(1, true)).Should().Equal("Pat Dale");
+            (await Ask(4, true)).Should().Equal("Pat Dale", "clocks");
+            (await Ask(2, true)).Should().Equal("Pat Dale", "clocks");
+            (await Ask(2, true, ask: "What does the cousin of Bea Wells repair?")).Should().Equal("Pat Dale", "clocks");
+            foreach (var verb in new[] { "repairs", "no longer repairs" })
+            {
+                var rival = await store.UpsertAsync(new()
+                {
+                    FactId = Guid.NewGuid().ToString(), OwnerId = Scope.OwnerId, Subject = "Pat Dale",
+                    Predicate = verb, Object = "bikes", CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+                });
+                (await Ask(4, true)).Should().Equal("Pat Dale", "masks");
+                (await Ask(2, true)).Should().Equal("Pat Dale", "masks");
+                (await store.InvalidateAsync(rival.FactId, Scope)).Should().BeTrue();
+            }
+            (await Ask(4, true)).Should().Equal("Pat Dale", "clocks");
+            await ChangePriorEvidence("broad-binding", stored);
+            (await Ask(4, true)).Should().Equal("Pat Dale", "masks");
+            return;
+        }
         if (mode == "by-role-priority")
         {
             await store.UpsertAsync(anchor with { Embedding = [0, 1, 0, 0] });

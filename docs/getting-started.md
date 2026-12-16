@@ -1017,6 +1017,11 @@ can replace the unrelated activity if the stored relationship introducing
 Mila and all her activities can still be verified. Leave match quality
 annotations off for this option. Other people and messages keep their slots.
 
+For a question like “What does Jo Patel's sister play?”, allow at least
+two facts. When search returns the relationship plus another activity of
+Jo's sister, the same option can keep the role and select the requested
+activity if the entire group can be verified.
+
 For “What does Jo Patel's sister do?”, use an owner-only scope with
 `ValidTime = ValidTimeMode.Current`, `PersonDetails = true`,
 `PersonActionOnly = true`, `IncludeRelatedActivities = true`,

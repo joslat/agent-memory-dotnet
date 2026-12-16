@@ -281,15 +281,21 @@ internal sealed partial class MemoryContextAssembler
             verifyOnly = true;
         }
         if (parsed is not { } ask) return ([], []);
-        bool priority = options.PrioritizeVerifiedPersonAction && direct && !verifyOnly && space > 0 &&
-            ask.Verb is not ("do" or "does") && ask.Subject.Split(' ') is { Length: >= 2 and <= 4 } parts &&
+        bool prefer = options.PrioritizeVerifiedPersonAction && direct && !verifyOnly && space > 0 &&
+            ask.Verb is not ("do" or "does") && !ResolveProjectionOptions(options.Projection).AnnotateMatchQuality;
+        bool rolePriority = prefer && ranked.Count is >= 2 and <= 64 && options.MaxFacts >= 2 &&
+            (ask.Subject.Contains("'s ", StringComparison.Ordinal) ||
+             ask.Subject.StartsWith("the ", StringComparison.Ordinal) && ask.Subject.Contains(" of ", StringComparison.Ordinal)) &&
+            ranked.Any(role => IdentityRelationCue.IsPersonalRole(role.Predicate) &&
+                ranked.Any(f => f.Subject == role.Object && PersonQualifier.Action(f.Predicate, f.Object) &&
+                    !PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb)));
+        bool priority = prefer && ask.Subject.Split(' ') is { Length: >= 2 and <= 4 } parts &&
             parts.All(w => w.Length >= 2 && w.All(char.IsLetter)) &&
             !(ask.Subject.StartsWith("the ", StringComparison.Ordinal) && ask.Subject.Contains(" of ", StringComparison.Ordinal)) &&
             ranked.Any(f => string.Equals(f.Subject, ask.Subject, StringComparison.OrdinalIgnoreCase) &&
-                !PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb) && PersonQualifier.Action(f.Predicate, f.Object)) &&
-            !ResolveProjectionOptions(options.Projection).AnnotateMatchQuality;
+                !PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb) && PersonQualifier.Action(f.Predicate, f.Object));
         bool priorityOnly = !canAdd && directHits.Length == 0 && RankedRoleActions(ask, ranked, null).Length == 0;
-        if (!priority && priorityOnly) return ([], []);
+        if (!priority && !rolePriority && priorityOnly) return ([], []);
         var canonical = $"what does {ask.Subject} {ask.Verb}";
         var (details, subjects, _, route, names) = await ExpandPersonDetailsAsync([], lookAhead, due, canonical,
             options with { ResolveContestedNames = false }, false, scope, cancellationToken,
@@ -356,6 +362,14 @@ internal sealed partial class MemoryContextAssembler
         // the space already occupied by the proposed action can be used.
         var verify = check ? RankedRoleActions(ask, ranked, subjects) : [];
         if (verify.Length > 1) return ([], verify);
+        if (rolePriority && route?.ActionScope is { } scopeCheck && subjects.Values.Distinct().Count() == 1 &&
+            details.Count < options.MaxPersonDetailFacts)
+        {
+            var change = await PreferRoleActivityAsync(route, scopeCheck, canonical, details, ranked, verify.SingleOrDefault(),
+                lookAhead, due, scope, space, Remaining(options.LatencyBudget, budgetClock), cancellationToken)
+                .ConfigureAwait(false);
+            if (change.Removed.Length > 0) return change;
+        }
         if (verify.Length == 0 && !canAdd) return ([], []);
         IReadOnlyList<Fact> original = ranked;
         if (verify is [var candidate])
