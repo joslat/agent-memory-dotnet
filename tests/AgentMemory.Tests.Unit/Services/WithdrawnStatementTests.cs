@@ -78,6 +78,9 @@ public sealed class WithdrawnStatementTests
 
     [Theory]
     [InlineData("Arlo Dean, who repairs clocks, also collects maps.", "Arlo Dean, who repairs clocks, […]")]
+    [InlineData("Arlo Dean, Lia Ray’s cousin, also collects maps.", "Arlo Dean, Lia Ray’s cousin, […]")]
+    [InlineData("Lia Ray's cousin Arlo Dean collects maps.", "Lia Ray's cousin Arlo Dean […]")]
+    [InlineData("Arlo Dean is the cousin of Lia Ray and collects maps.", "Arlo Dean is the cousin of Lia Ray […]")]
     [InlineData("Arlo Dean (the one who repairs clocks) collects maps.", "Arlo Dean (the one who repairs clocks) […]")]
     [InlineData("The same Arlo Dean who repairs clocks collects maps.", "The same Arlo Dean who repairs clocks […]")]
     [InlineData("Arlo Dean who repairs clocks collects maps.", "Arlo Dean who repairs clocks […]")]

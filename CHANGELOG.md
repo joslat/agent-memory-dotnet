@@ -41,7 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Person identity.** The opt-in `IdentityResolutionOptions.ConfirmPeopleByPriorFact`
   can file a new activity under an existing person when the user identifies
-  them by a previously recorded action. Neo4j checks both user messages and
+  them by a previously recorded action or explicitly names both people
+  in the same verified relationship. Neo4j checks both user messages and
   the original subject binding before accepting the link. A role introduction
   can share the subject of that action or appear in a separate sentence.
   Its live bindings must agree with the text. The same check applies when

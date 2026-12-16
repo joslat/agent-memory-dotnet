@@ -110,6 +110,39 @@ internal static class IdentityDecisionQueries
           } AS valid
         """;
 
+    // Include unbound facts. Another spelling of the source may carry
+    // a competing assertion even if only one identity has that name.
+    internal const string ActiveRoleSubjects = """
+        MATCH (f:Fact {owner_id:$ownerId})
+        WHERE f.predicate_key IN $roles AND f.invalidated_at IS NULL AND f.created_at <= datetime($now)
+          AND coalesce(f.valid_from, f.occurred_on, f.valid_from_inferred, f.created_at) <= datetime($now)
+          AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
+        RETURN f.id AS id, CASE WHEN size(f.subject) <= 256 THEN f.subject END AS subject
+        LIMIT 65
+        """;
+
+    // A named role can nominate one earlier activity. Confirm both facts,
+    // their decisions, the direction and the two messages under lock before use.
+    internal const string PriorRoleActivity = """
+        MATCH (r:Fact {owner_id:$ownerId, subject_key:$subjectKey, predicate_key:$predicateKey})
+        WHERE r.subject=$source AND r.predicate=$role AND r.object=$name
+          AND r.invalidated_at IS NULL AND r.derivation_key IS NULL AND r.created_at <= datetime($now)
+          AND coalesce(r.valid_from, r.occurred_on, r.valid_from_inferred, r.created_at) <= datetime($now)
+          AND (r.valid_until IS NULL OR r.valid_until > datetime($now))
+        MATCH (r)-[:EXTRACTED_FROM]->(p:Message)<-[:EXTRACTED_FROM]-(f:Fact {owner_id:$ownerId, subject:$name})
+        WHERE f.invalidated_at IS NULL AND f.derivation_key IS NULL AND f.source_message_ids = [p.id]
+          AND r.source_message_ids = [p.id] AND f.created_at <= datetime($now)
+          AND EXISTS {
+            MATCH (r)-[:HAS_IDENTITY_BINDING]->(o:IdentityFactBinding {identity_fact_role:'Object'})
+            WHERE o.identity_observed_surface = $name
+          }
+          AND coalesce(f.valid_from, f.occurred_on, f.valid_from_inferred, f.created_at) <= datetime($now)
+          AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
+          AND size(f.predicate) <= 128 AND size(f.object) <= 2048
+        RETURN r.id AS roleId, f.id AS actionId, f.predicate AS verb, f.object AS value
+        LIMIT 2
+        """;
+
     // The person page cannot rule out the same spelling on another type.
     // Check an otherwise supported prior action on confirmation, replay and broad recall.
     internal const string ActivityOtherNames = """

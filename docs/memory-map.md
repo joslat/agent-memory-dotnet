@@ -65,6 +65,13 @@ be found by text. A lone pronoun can remain unresolved by this check.
 This English-language check does not validate the fact itself. It cannot
 override a host policy that already confirmed the person by name.
 
+**Repeating a relationship to identify a person — BUILT and WIRED, opt-in.**
+With `ConfirmPeopleByPriorFact`, a later action may name both people and
+the same personal role. Both ends of the role and a different action
+by the holder must be supported by the original user statement. This
+handles a limited set of English subjects with full names. The activity
+measurements below cover a different way of identifying the actor.
+
 **Repeat mentions qualified by a prior action — MEASURED on scripted writes, opt-in.**
 `ConfirmPeopleByPriorFact` can link one pending person to an existing identity
 when the user explicitly repeats an independently filed action in a qualifying

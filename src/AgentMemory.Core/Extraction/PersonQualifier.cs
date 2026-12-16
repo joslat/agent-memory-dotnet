@@ -13,9 +13,12 @@ internal interface IQualifiedPersonStore
         CancellationToken cancellationToken = default);
 }
 
-/// <summary>A proposed earlier action. Only the store can establish that it belongs to the candidate.</summary>
+/// <summary>A proposed earlier fact. Only the store can establish that it belongs to the candidate.</summary>
 internal sealed record PersonQualifier(string Predicate, string Value, int RemainingBytes)
 {
+    internal sealed record RoleReference(string Source, string Role, string Predicate, string Value, int SubjectEnd);
+    internal RoleReference? ByRole { get; init; }
+
     // The writer can absorb a sentence opener or a capitalized negation
     // into a proposed name. Matching that same proposal in the graph cannot
     // turn the surrounding sentence into an assertion.
@@ -184,9 +187,32 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
 
     internal static PersonQualifier? Parse(string text, ExtractedFact detail, int maxBytes)
     {
-        if (Statement(text, detail.Subject, detail.Predicate, detail.Object) is not { } parsed) return null;
+        if (text.Length is 0 or > 2048) return null;
         var remaining = maxBytes - Encoding.UTF8.GetByteCount(text);
-        return remaining > 0 ? new(parsed.Verb, parsed.Value, remaining) : null;
+        if (remaining <= 0) return null;
+        if (Statement(text, detail.Subject, detail.Predicate, detail.Object) is { } parsed)
+            return new(parsed.Verb, parsed.Value, remaining);
+        return NamedRole(text, detail.Subject, detail.Predicate, detail.Object) is { } named
+            ? new(named.Role, named.Source, remaining) { ByRole = named } : null;
+    }
+
+    // The relationship must describe this particular subject. Introducing
+    // another relative, even by full name, is not a reference to a prior one.
+    internal static RoleReference? NamedRole(string text, string name, string predicate, string value)
+    {
+        if (text.Length is 0 or > 2048 || !FullName(name) || !Action(predicate, value) ||
+            InstructionLikeContentDetector.IsMatch(text)) return null;
+        var body = text.EndsWith('.') ? text[..^1] : text;
+        var action = $" {predicate} {value}";
+        if (!body.EndsWith(action, StringComparison.Ordinal)) return null;
+        var phrase = body[..^action.Length];
+        if (phrase.EndsWith(" also", StringComparison.Ordinal)) phrase = phrase[..^5];
+        else if (phrase.EndsWith(" now", StringComparison.Ordinal)) phrase = phrase[..^4];
+        if (SharedActor(phrase + action, name, predicate, value) is not { } actor ||
+            !IdentityRelationCue.IsPersonalRole(actor.Role) ||
+            phrase.EndsWith(" who", StringComparison.Ordinal)) return null;
+        int end = phrase.EndsWith(" and", StringComparison.Ordinal) ? phrase.Length - 4 : phrase.Length;
+        return new(actor.Source, actor.Role, predicate, value, end);
     }
 
     // Both identity and message excerpts require the qualifier to describe

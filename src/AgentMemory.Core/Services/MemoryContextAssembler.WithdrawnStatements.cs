@@ -85,6 +85,10 @@ internal sealed partial class MemoryContextAssembler
                 description.EndsWith(" and", StringComparison.Ordinal)) description = description[..^4];
             return description.TrimEnd(',') + " […]";
         }
+        if (claim.Retained is null && text.EndsWith('.') &&
+            MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&
+            PersonQualifier.NamedRole(text, claim.Subject, claim.Predicate, claim.Object) is { } named)
+            return text[..named.SubjectEnd] + " […]";
         if (start < 0 && claim.Retained is null && text.EndsWith('.') &&
             MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&
             PersonQualifier.Statement(text, claim.Subject, claim.Predicate, claim.Object) is { } qualified &&

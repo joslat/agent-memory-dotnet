@@ -20,6 +20,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         // the extra proof. The current role must be verified even then.
         internal bool Legacy { get; init; }
 
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public PersonQualifier.RoleReference? ByRole { get; init; }
+
         internal bool Matches(Support verified) =>
             this == (Legacy ? verified with { Legacy = true, Introduction = null } : verified);
     }
@@ -35,12 +38,16 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 Policy.AllowContextualConfirmation: true, Context.Sources: [var current], PendingEntityIds: [var offered] } ||
             offered != target || !await CanDistinguishAsync(ownerId, current.SourceId, current.Text,
                 decision.Observation.Name, target, cancellationToken).ConfigureAwait(false)) return null;
-        var support = await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
-            cue.Predicate, cue.Value, clock, cancellationToken).ConfigureAwait(false);
+        var support = cue.ByRole is { } named
+            ? await ReadRoleSupportAsync(runner, ownerId, target, decision.Observation.Name, current, named, clock,
+                cancellationToken).ConfigureAwait(false)
+            : await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
+                cue.Predicate, cue.Value, clock, cancellationToken).ConfigureAwait(false);
         if (support is not { } found || Encoding.UTF8.GetByteCount(found.Source.Text) > cue.RemainingBytes) return null;
         // A shared subject may not be adjacent to the activity. Cite the
         // verified statement verbatim instead of synthesizing a quotation.
-        var quote = PriorQuote(found.Source.Text, decision.Observation.Name, cue.Predicate, cue.Value);
+        var quote = cue.ByRole is null
+            ? PriorQuote(found.Source.Text, decision.Observation.Name, cue.Predicate, cue.Value) : found.Source.Text;
         var joined = decision with
         {
             Status = IdentityDecisionKind.Confirmed, ConfirmedEntityId = target, PendingEntityIds = [],
@@ -63,6 +70,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
     // revision/binding identities and the two ordered messages in one read.
     internal static async Task<bool> SupportsQualifiedActivityAsync(IAsyncQueryRunner runner, IdentityDecision later,
         string snapshot, Fact role, IdentityDecision source, IdentityDecision holder, Fact prior, string text,
+        PersonQualifier.RoleReference? named, DateTimeOffset nowUtc,
         CancellationToken cancellationToken)
     {
         if (later is not { Version: 1, LatestReview: null, PendingEntityIds.Count: 0,
@@ -74,7 +82,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             holder.PendingEntityIds.Count != 0 || prior.SourceMessageIds is not [var initial] ||
             earlier.SourceId != initial || earlier.Text != text || earlier.OriginIds is not [var origin] || origin != initial ||
             currentCitation.SourceId != current.SourceId || currentCitation.Quote != current.Text ||
-            priorCitation.SourceId != initial || priorCitation.Quote != PriorQuote(text, prior.Subject, prior.Predicate, prior.Object))
+            priorCitation.SourceId != initial ||
+            priorCitation.Quote != (named is null ? PriorQuote(text, prior.Subject, prior.Predicate, prior.Object) : text))
             return false;
 
         Dictionary<string, string>? expected;
@@ -83,13 +92,16 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             expected = ReadContextualSnapshots(later, out var proof);
             if (expected is null || expected[target] != snapshot ||
                 proof != new Support(prior.FactId, holder.DecisionId, prior.Predicate, prior.Object,
-                    new(role.FactId, source.Observation.EntityId, source.DecisionId))) return false;
+                    new(role.FactId, source.Observation.EntityId, source.DecisionId)) { ByRole = named }) return false;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
 
         if (later.Observation.OwnerId is not string owner ||
             !await NoCompetingTypeAsync(runner, owner, role.Object, role.Subject, cancellationToken).ConfigureAwait(false))
             return false;
+        if (named is not null && (named.Source != role.Subject || named.Role != role.Predicate ||
+            !await UniqueRoleNamesAsync(runner, owner, role.Subject, source.Observation.EntityId, role.Object, target,
+                role.Predicate, role.FactId, nowUtc, cancellationToken).ConfigureAwait(false))) return false;
 
         // Rehydrate the same candidates without taking any of the writer's locks.
         var query = Query(later, includeShared: false);
@@ -134,10 +146,116 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
     {
         if (decision.Observation.OwnerId is not string ownerId || decision.ConfirmedEntityId is not string target ||
             decision.Context.Sources is not [var current, var prior]) return false;
-        var support = await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
-            proof.Predicate, proof.Value, time, cancellationToken).ConfigureAwait(false);
+        if (proof.ByRole is not null &&
+            (decision.ContextualEvidence?.Citations is not [var second, var first] ||
+             second.SourceId != current.SourceId || second.Quote != current.Text ||
+             first.SourceId != prior.SourceId || first.Quote != prior.Text)) return false;
+        var support = proof.ByRole is { } named
+            ? await ReadRoleSupportAsync(runner, ownerId, target, decision.Observation.Name, current, named, time,
+                cancellationToken).ConfigureAwait(false)
+            : await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
+                proof.Predicate, proof.Value, time, cancellationToken).ConfigureAwait(false);
         return support is { } found && proof.Matches(found.Proof) && found.Source.SourceId == prior.SourceId &&
             found.Source.Text == prior.Text;
+    }
+
+    // The role nominates the earlier actor. The earlier activity must be
+    // independently bound and introduced through that exact directed role.
+    private static async Task<(Support Proof, IdentitySourceFragment Source)?> ReadRoleSupportAsync(
+        IAsyncQueryRunner runner, string ownerId, string target, string name, IdentitySourceFragment current,
+        PersonQualifier.RoleReference cue, TimeProvider? time, CancellationToken cancellationToken)
+    {
+        if (PersonQualifier.NamedRole(current.Text, name, cue.Predicate, cue.Value) != cue) return null;
+        var anchors = await runner.RunAsync(IdentityDecisionQueries.PriorRoleActivity, new
+        {
+            ownerId, source = cue.Source, role = cue.Role, name,
+            subjectKey = MemoryTripleCanonicalizer.CanonicalValue(cue.Source),
+            predicateKey = MemoryTripleCanonicalizer.Canonical(cue.Role),
+            now = (time ?? TimeProvider.System).GetUtcNow().ToString("O")
+        }).ConfigureAwait(false);
+        if (await anchors.ToListAsync().ConfigureAwait(false) is not [var anchor]) return null;
+        cancellationToken.ThrowIfCancellationRequested();
+        string verb = anchor["verb"].As<string>(), value = anchor["value"].As<string>();
+        if (verb == cue.Predicate || !PersonQualifier.Action(verb, value)) return null;
+        var support = await ReadSupportAsync(runner, ownerId, target, name, current, verb, value,
+            time, cancellationToken).ConfigureAwait(false);
+        if (support is not { } found || found.Proof.Introduction is not { } role ||
+            role.FactId != anchor["roleId"].As<string>() || found.Proof.FactId != anchor["actionId"].As<string>() ||
+            !PersonQualifier.TryPriorAssertion(found.Source.Text, name, verb, value, out var introduction) ||
+            introduction != (cue.Source, cue.Role)) return null;
+
+        var subjects = await runner.RunAsync(SubjectReplacementQueries.Subjects, new
+        {
+            ownerId, ownerScope = Scope(ownerId), expected = new[] { new { id = role.FactId } }
+        }).ConfigureAwait(false);
+        if (await subjects.ToListAsync().ConfigureAwait(false) is not [var row] ||
+            row["target"].As<string>() != role.SourceEntityId || row["surface"].As<string>() != cue.Source ||
+            row["decision"].As<string>() != role.SourceDecisionId || row["version"].As<long>() != 1 ||
+            row["sources"].As<List<string>>() is not [var root] || root != found.Source.SourceId) return null;
+        IdentityDecision d;
+        try { d = IdentityDecisionPayload.Decode(row["payload"].As<string>()); }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return null; }
+        if (d is not { Status: IdentityDecisionKind.New, Version: 1, ConfirmedEntityId: null, PendingEntityIds.Count: 0,
+                Observation: { Type: "PERSON", SourceMessageIds: [var original] },
+                Context: { SourceMessageIds: [var prior], Sources: [var source] } } ||
+            d.Observation.EntityId != role.SourceEntityId || d.Observation.OwnerId != ownerId ||
+            d.Observation.Name != cue.Source || d.DecisionId != role.SourceDecisionId ||
+            prior != root || original != root || source.SourceId != root || source.Text != found.Source.Text ||
+            source.OriginIds is not [var origin] || origin != root ||
+            !await UniqueRoleNamesAsync(runner, ownerId, cue.Source, role.SourceEntityId, name, target,
+                cue.Role, role.FactId, (time ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false)) return null;
+        return (found.Proof with { ByRole = cue }, found.Source);
+    }
+
+    private static async Task<bool> UniqueRoleNamesAsync(IAsyncQueryRunner runner, string ownerId, string source,
+        string sourceId, string name, string target, string role, string factId, DateTimeOffset nowUtc,
+        CancellationToken cancellationToken)
+    {
+        if (PersonMentions.Key(source) is not { } sourceKey || PersonMentions.Key(name) is not { } holderKey ||
+            sourceKey == holderKey || sourceId == target) return false;
+        var cursor = await runner.RunAsync(PersonDetailQueries.NamesPage,
+            new { limit = PersonMentions.MaxPeopleRead, hasOwner = true, ownerId, includeShared = false }).ConfigureAwait(false);
+        var page = await cursor.SingleAsync().ConfigureAwait(false);
+        if (page["reached"].As<bool>()) return false;
+        bool left = false, right = false;
+        var sourceKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in page["rows"].As<List<Dictionary<string, object>>>())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!row["complete"].As<bool>()) return false;
+            var id = row["id"].As<string>();
+            foreach (var surface in row["surfaces"].As<List<string>>())
+            {
+                var key = PersonMentions.Key(surface);
+                if (id == sourceId && key is not null) sourceKeys.Add(key);
+                if (key == sourceKey)
+                {
+                    if (id != sourceId) return false;
+                    left = true;
+                }
+                if (key == holderKey)
+                {
+                    if (id != target) return false;
+                    right = true;
+                }
+            }
+        }
+        if (!left || !right) return false;
+        var roles = await runner.RunAsync(IdentityDecisionQueries.ActiveRoleSubjects, new
+        {
+            ownerId, roles = IdentityRelationCue.RoleSpellings(role), now = nowUtc.ToString("O")
+        }).ConfigureAwait(false);
+        bool seen = false;
+        int count = 0;
+        while (await roles.FetchAsync().ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (++count > 64 || roles.Current["subject"] is not string subject) return false;
+            if (PersonMentions.Key(subject) is not { } key || !sourceKeys.Contains(key)) continue;
+            if (seen || roles.Current["id"].As<string>() != factId) return false;
+            seen = true;
+        }
+        return seen;
     }
 
     private static async Task<(Support Proof, IdentitySourceFragment Source)?> ReadSupportAsync(IAsyncQueryRunner runner,

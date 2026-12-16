@@ -214,6 +214,9 @@ internal static class IdentityRelationCue
     /// <summary>R9-QUESTION-RESOLVE: the relation one listed word names ("auntie" gives "aunt"), or null.</summary>
     internal static string? Relation(string word) => Words.TryGetValue(word, out var relation) ? relation : null;
 
+    internal static string[] RoleSpellings(string role) => Relation(role) is { } key
+        ? [.. Words.Where(entry => entry.Value == key).Select(entry => entry.Key)] : [];
+
     /// <summary>R9-QUESTION-RESOLVE: whether what a holder is known as fits what the question says (one compatible pair).</summary>
     internal static bool Fits(IReadOnlySet<string> asked, IReadOnlySet<string> known) =>
         asked.Any(said => known.Any(was => Compatible(said, was)));

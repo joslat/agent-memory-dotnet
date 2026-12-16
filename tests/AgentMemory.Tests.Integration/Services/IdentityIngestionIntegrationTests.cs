@@ -4412,6 +4412,26 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
 
     [Theory]
     [InlineData("qualified", true)]
+    [InlineData("by-role-holder", true)]
+    [InlineData("by-role-first", true)]
+    [InlineData("by-role-comma", true)]
+    [InlineData("by-role-coordinated", true)]
+    [InlineData("by-role-disabled", false)]
+    [InlineData("by-role-ambiguous-source", false)]
+    [InlineData("by-role-ambiguous-holder", false)]
+    [InlineData("by-role-organization", false)]
+    [InlineData("by-role-withdrawn", false)]
+    [InlineData("by-role-competing", false)]
+    [InlineData("by-role-folded", false)]
+    [InlineData("by-role-missing-proof", true)]
+    [InlineData("by-role-later-ambiguity", true)]
+    [InlineData("by-role-reverse", false)]
+    [InlineData("by-role-new", false)]
+    [InlineData("by-role-other", false)]
+    [InlineData("by-role-uncertain", false)]
+    [InlineData("by-role-assistant", false)]
+    [InlineData("by-role-foreign", false)]
+    [InlineData("by-role-edited", false)]
     [InlineData("type-exact", false)]
     [InlineData("type-alias", false)]
     [InlineData("type-introducer", false)]
@@ -4489,7 +4509,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("assistant", false)]
     public async Task A_person_qualified_by_a_prior_fact_requires_current_independent_evidence(string mode, bool join)
     {
-        bool broadCase = mode.StartsWith("broad-", StringComparison.Ordinal);
+        bool byRole = mode.StartsWith("by-role-", StringComparison.Ordinal);
+        bool broadCase = mode.StartsWith("broad-", StringComparison.Ordinal) || byRole;
         string relation = broadCase ? "cousin" : "coach";
         var first = mode switch
         {
@@ -4513,6 +4534,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         };
         var later = mode switch
         {
+            "by-role-first" => "Bea Wells's cousin Pat Dale repairs clocks.",
+            "by-role-comma" => "Bea Wells’s cousin, Pat Dale, also repairs clocks.",
+            "by-role-coordinated" => "Pat Dale is the cousin of Bea Wells and repairs clocks.",
+            "by-role-reverse" => "Bea Wells, Pat Dale's cousin, repairs clocks.",
+            "by-role-uncertain" => "Maybe Pat Dale, Bea Wells's cousin, repairs clocks.",
+            "by-role-new" => "Bea Wells has a cousin called Pat Dale who repairs clocks.",
+            "by-role-other" => "Pat Dale, Gia Lake's cousin, repairs clocks.",
+            _ when byRole => "Pat Dale, Bea Wells's cousin, repairs clocks.",
             "parentheses" or "broad-parentheses" => "Pat Dale (the one who carves masks) repairs clocks.",
             "appositive" => "Pat Dale, the one who carves masks, repairs clocks.",
             "preposed" => "The one who carves masks, Pat Dale, repairs clocks.",
@@ -4542,7 +4571,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             call.Arg<string>().StartsWith("Pat Dale", StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
         await using var host = Host(conversationalPolicies: true, writerClient: client,
             vectors: mode == "identical-vectors" ? null : vectors,
-            configure: services => services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = mode != "off"));
+            configure: services => services.Configure<IdentityResolutionOptions>(o =>
+                o.ConfirmPeopleByPriorFact = mode is not ("off" or "by-role-disabled")));
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
         // Even a writer that mistakes a denial for part of a name must
@@ -4586,6 +4616,22 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         }
         bool typeCheck = mode.StartsWith("type-", StringComparison.Ordinal);
         if (typeCheck && mode != "type-replay") await CompetingType();
+        if (mode is "by-role-organization" or "by-role-ambiguous-holder" or "by-role-ambiguous-source")
+            await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+            {
+                EntityId = "conflict", Name = "Joy Bean", Type = mode == "by-role-organization" ? "ORGANIZATION" : "PERSON",
+                Aliases = [mode == "by-role-ambiguous-holder" ? "Pat Dale" : "Béa Wells"],
+                OwnerId = Scope.OwnerId, CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+            });
+        if (mode is "by-role-withdrawn" or "by-role-competing" or "by-role-folded")
+        {
+            var roleFact = (await store.FindByTripleAsync("Bea Wells", relation, "Pat Dale", Scope))!;
+            if (mode == "by-role-withdrawn") (await store.InvalidateAsync(roleFact.FactId, Scope)).Should().BeTrue();
+            else await store.UpsertAsync(roleFact with
+            {
+                FactId = "other", Object = "Jude Wade", Subject = mode == "by-role-folded" ? "Béa Wells" : roleFact.Subject
+            });
+        }
         if (mode == "withdrawn") (await store.InvalidateAsync(anchor.FactId, Scope)).Should().BeTrue();
         if (mode is "role-withdrawn" or "role-proof-changed" or "same-clause-withdrawn" or "same-clause-rebound")
         {
@@ -4607,7 +4653,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 EntityId = "second-holder", Name = "PATRICIA DALE", Type = "PERSON", Aliases = ["Pat Dale"],
                 OwnerId = Scope.OwnerId, CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
             });
-        if (mode is "edited" or "old-edited" or "old-after" or "assistant" or "old-assistant" or "foreign-message")
+        if (mode is "edited" or "old-edited" or "old-after" or "assistant" or "old-assistant" or "foreign-message"
+            or "by-role-assistant" or "by-role-foreign" or "by-role-edited")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
                 SET a.content=CASE WHEN $mode='old-edited' THEN 'Removed' ELSE a.content END,
@@ -4617,7 +4664,11 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                     a.role=CASE WHEN $mode='old-assistant' THEN 'assistant' ELSE a.role END
                 FOREACH (n IN CASE WHEN $mode='foreign-message' THEN [1] ELSE [] END |
                     CREATE (:Conversation {id:'elsewhere', user_id:'elsewhere'})-[:HAS_MESSAGE]->(a))
-                """, new { mode }));
+                """, new { mode = mode switch
+                {
+                    "by-role-assistant" => "assistant", "by-role-foreign" => "foreign-message",
+                    "by-role-edited" => "old-edited", _ => mode
+                } }));
         await services.GetRequiredService<IPersistenceStage>().PersistAsync(extraction, Scope.OwnerId);
 
         var stored = (await StoredDecisions()).Single(d => d.DecisionId == proposed.DecisionId);
@@ -4631,7 +4682,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         {
             stored.ContextualEvidence!.Citations.Select(q => q.SourceId).Should().BeEquivalentTo(["turn-1", "turn-2"]);
             var quote = stored.ContextualEvidence.Citations.Single(q => q.SourceId == "turn-1").Quote;
-            quote.Should().Be(mode is "same-clause" or "broad-same-clause" or "coordinated" ? first : "Pat Dale carves masks");
+            quote.Should().Be(byRole || mode is "same-clause" or "broad-same-clause" or "coordinated" ? first : "Pat Dale carves masks");
             first.Contains(quote, StringComparison.Ordinal).Should().BeTrue();
         }
         await using var read = host.CreateAsyncScope();
@@ -4663,7 +4714,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             return answer.Context.RelevantFacts.Items.Select(f => f.Object).ToArray();
         }
         if (mode == "broad-elsewhere") await ChangePriorEvidence(mode, stored);
-        bool positive = mode is "broad-qualified" or "broad-same-clause" or "broad-parentheses" or "broad-elsewhere";
+        bool positive = byRole || mode is "broad-qualified" or "broad-same-clause" or "broad-parentheses" or "broad-elsewhere";
         if (positive)
         {
             (await Broad(false)).Should().BeEmpty();
@@ -4678,6 +4729,24 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             return;
         }
         var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
+        if (byRole)
+        {
+            var replayed = await decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
+            replayed.ConfirmedEntityId.Should().Be(id);
+            if (mode is "by-role-missing-proof" or "by-role-later-ambiguity")
+            {
+                if (mode == "by-role-missing-proof") await ChangePriorEvidence("broad-missing-proof", stored);
+                else await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+                {
+                    EntityId = "later-conflict", Name = "Joy Bean", Type = "PERSON", Aliases = ["Béa Wells"],
+                    OwnerId = Scope.OwnerId, CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+                });
+                (await Broad()).Should().BeEmpty();
+                Func<Task> reuse = () => decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
+                await reuse.Should().ThrowAsync<InvalidOperationException>().WithMessage("*re-evaluation*");
+                return;
+            }
+        }
         if (mode == "type-replay")
         {
             await CompetingType();
@@ -4702,7 +4771,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             intact.ConfirmedEntityId.Should().Be(id);
             (await Broad()).Should().BeEmpty();
         }
-        var withdrawn = mode is "role-after-confirmation" or "legacy" or "broad-legacy" or "same-clause" or "broad-same-clause"
+        var withdrawn = byRole || mode is "role-after-confirmation" or "legacy" or "broad-legacy" or "same-clause" or "broad-same-clause"
             ? (await store.FindByTripleAsync("Bea Wells", relation, "Pat Dale", Scope))!
             : anchor;
         (await store.InvalidateAsync(withdrawn.FactId, Scope)).Should().BeTrue();

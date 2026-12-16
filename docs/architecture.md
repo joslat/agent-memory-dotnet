@@ -2904,14 +2904,14 @@ ending in s and short plain objects. Names use two to four capitalized
 words. A paraphrase, a lone pronoun or a more complex phrase may still
 be misassigned. The check does not establish who a pronoun refers to.
 
-**Identifying a person by a prior action.** With
+**Identifying a person by a prior fact.** With
 `IdentityResolutionOptions.ConfirmPeopleByPriorFact` enabled, a writer can
 propose a full name without an entity reference and still have the new fact
 filed under an existing person. Extraction leaves the proposal pending.
 This path needs a single owner, one user turn, one unambiguous pending
 PERSON with exactly the same name, a policy permitting contextual confirmation,
 and one fully quoted present-tense action. An explicit qualifier on the subject
-must repeat a different action. A relative clause can modify the full name,
+can repeat a different action. A relative clause can modify the full name,
 or an apposition can put the identifying description before or after it.
 The new action must have that same grammatical subject. A pronoun in a
 following sentence could refer to someone else and cannot supply this proof.
@@ -2919,6 +2919,26 @@ The withdrawal filter uses the same subject boundary when making excerpts.
 Bare repetitions, host identity contexts,
 namesake introductions, distinct aliases for the same spelling, multiple
 eligible candidates, reduced evidence and shared scopes cannot qualify.
+
+Another supported subject names both people and their exact personal role.
+For example, “Mila Ray, Nina Hart’s cousin, plays chess” repeats the
+relationship, even though it does not repeat the earlier activity. The
+writer must propose just the later actor and one action. A bare role,
+an introduction of another relative or a change of actor is insufficient.
+The directory must uniquely resolve both names under this owner. Only a
+first-hand introduction with one independently bound activity is eligible.
+The store reads the earlier activity through the role and reuses the
+action and relationship checks below. It also checks the source person's
+original decision, current bindings and the live spellings of both names.
+It checks up to 64 current claims under this owner for the same role,
+including recognized synonyms. A second claim under any known spelling
+of the source, including accent variations, or an incomplete check
+prevents automatic confirmation and reuse of the proof.
+This additional work runs only for an eligible relationship qualifier.
+The receipt records the exact qualifier and both complete user statements.
+Replay and broad activity recall require the matching proof. The withdrawal
+option can keep the literal relationship when omitting the new activity
+from current context. It never rewrites the original message.
 
 The Neo4j store checks fresh policy and candidate snapshots and the owned
 name roster inside the write transaction. It locks and verifies both user

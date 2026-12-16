@@ -537,6 +537,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                     FactId.Length: > 0, DecisionId.Length: > 0 } support) return null;
             proof = support with { Legacy = !evidence.TryGetProperty(nameof(Support.Introduction), out _) };
         }
+        bool role = receipt.RootElement.TryGetProperty("qualifiedByRole", out var marker);
+        if (role != (proof?.ByRole is not null) || role &&
+            (marker.ValueKind != JsonValueKind.True || proof is not { Legacy: false, Introduction: not null }))
+            return null;
         if (!receipt.RootElement.TryGetProperty("contextualCandidateSnapshots", out var values) ||
             values.ValueKind != JsonValueKind.Object) return null;
         var snapshots = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -602,6 +606,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         if (proof is null) return decision with { EvidenceJson = Encoding.UTF8.GetString(receipt) };
         var verified = System.Text.Json.Nodes.JsonNode.Parse(receipt)!.AsObject();
         verified["priorAction"] = JsonSerializer.SerializeToNode(proof);
+        if (proof.ByRole is not null) verified["qualifiedByRole"] = true;
         return decision with { EvidenceJson = verified.ToJsonString() };
     }
 

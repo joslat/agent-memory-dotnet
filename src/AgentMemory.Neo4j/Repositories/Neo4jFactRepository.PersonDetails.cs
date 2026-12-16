@@ -65,7 +65,7 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 var details = rows[0]["details"].As<List<object>>()
                     .Select(item => MapToFact(item.As<Dictionary<string, object>>(), null)).ToArray();
                 if (scope.CompleteActivities && !await SupportedActivitiesAsync(runner, route, ownerId, currentRole, details,
-                        rows[0]["proofs"].As<List<Dictionary<string, object>>>(), cancellationToken).ConfigureAwait(false)) return [];
+                        rows[0]["proofs"].As<List<Dictionary<string, object>>>(), nowUtc, cancellationToken).ConfigureAwait(false)) return [];
                 return details;
             }
             if (route.PossibleTargets is not null && rows.Any(row => row["independent"] is not true))
