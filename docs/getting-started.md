@@ -1169,6 +1169,16 @@ This includes short introductions such as “another teacher named Ruth Lima”
 and explicit distinctions such as “Ruth Lima (a different person)”.
 This also applies when you enable `JoinSoleExactNameCandidate` for people.
 
+If a user says “Lila North, who weaves scarves, also tends orchids”, the
+writer might propose Lila again even though the earlier action is on file.
+To allow that reference to identify her, use owner-only Neo4j identity
+storage and the conversational person policy, then set
+`IdentityResolutionOptions.ConfirmPeopleByPriorFact = true`. Leave
+`JoinSoleExactNameCandidate` off for people. The new action must be quoted
+as a single user statement and the earlier action must already be bound to
+that exact person. A bare name or an uncertain match still needs review.
+This option is off by default and adds no model call.
+
 To keep a distinction such as “Another Lena Park repairs bicycles” for later
 review, enable `IdentityResolutionOptions.RetainDistinctPersonMentions`.
 When the writer supplies a quoted fact alone and one owned person matches,

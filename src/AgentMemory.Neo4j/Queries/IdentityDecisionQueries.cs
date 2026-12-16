@@ -64,6 +64,40 @@ internal static class IdentityDecisionQueries
 
     internal const string LockRoleStatement = RoleStatement + " AS valid";
 
+    // Lock the actor's earlier action and both user turns before reading its
+    // subject decision. A second live value for this predicate is ambiguous.
+    internal const string LockPriorAction = """
+        MATCH (f:Fact {owner_id:$ownerId, subject_key:$subjectKey, predicate_key:$predicateKey})
+        WHERE f.invalidated_at IS NULL AND f.derivation_key IS NULL AND f.created_at <= datetime($now)
+          AND coalesce(f.valid_from, f.occurred_on, f.valid_from_inferred, f.created_at) <= datetime($now)
+          AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
+        WITH f LIMIT 2
+        WITH collect(f) AS matches WHERE size(matches) = 1
+        UNWIND matches AS f
+        SET f.mention_count = f.mention_count
+        WITH f
+        WHERE f.owner_id = $ownerId AND f.subject = $name AND f.predicate = $predicate AND f.object = $value
+          AND f.invalidated_at IS NULL AND f.derivation_key IS NULL AND size(f.source_message_ids) = 1
+          AND f.created_at <= datetime($now)
+          AND coalesce(f.valid_from, f.occurred_on, f.valid_from_inferred, f.created_at) <= datetime($now)
+          AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
+        MATCH (f)-[:EXTRACTED_FROM]->(p:Message)<-[:HAS_MESSAGE]-(a:Conversation {user_id:$ownerId}),
+              (m:Message {id:$currentId})<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
+        WHERE f.source_message_ids = [p.id] AND p.id <> m.id AND a.id = p.conversation_id AND c.id = m.conversation_id
+        SET a.user_id=a.user_id, c.user_id=c.user_id, p.content=p.content, m.content=m.content
+        WITH f,p,m,a,c
+        WHERE a.user_id = $ownerId AND c.user_id = $ownerId AND a.id = p.conversation_id AND c.id = m.conversation_id
+          AND p.timestamp < m.timestamp AND m.timestamp <= datetime($now)
+          AND p.role = 'user' AND m.role = 'user' AND p.invalidated_at IS NULL AND m.invalidated_at IS NULL
+          AND size(p.content) <= 2048 AND m.content = $currentText
+          AND COUNT { (f)-[:EXTRACTED_FROM]->() } = 1
+          AND EXISTS { (a)-[:HAS_MESSAGE]->(p)<-[:EXTRACTED_FROM]-(f) }
+          AND EXISTS { (c)-[:HAS_MESSAGE]->(m) }
+          AND COUNT { ()-[:HAS_MESSAGE]->(p) } = 1 AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1
+        RETURN f.id AS factId, p.id AS priorId, p.content AS priorText
+        LIMIT 2
+        """;
+
     // The person page cannot see a same-owner business or place. Check its
     // live spellings in the transaction before creating a missing person.
     internal const string LockNewHolderStatement = RoleStatement + "\n" + """

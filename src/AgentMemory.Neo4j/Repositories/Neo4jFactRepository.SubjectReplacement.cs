@@ -57,7 +57,7 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                         MemoryTripleCanonicalizer.CanonicalValue(decision.Observation.Name) ||
                     decision.Version != row["version"].As<long>() || decision.Observation.OwnerId != ownerId) return false;
                 if (!await Neo4jIdentityDecisionRepository.StillResolvesAsync(runner, decision, target,
-                    row["snapshot"] as string, cancellationToken).ConfigureAwait(false)) return false;
+                    row["snapshot"] as string, _clock, cancellationToken).ConfigureAwait(false)) return false;
                 foreach (var id in row["sources"].As<List<string>>())
                 {
                     if (!decision.Context.SourceMessageIds.Contains(id) || !decision.Observation.SourceMessageIds.Contains(id) ||

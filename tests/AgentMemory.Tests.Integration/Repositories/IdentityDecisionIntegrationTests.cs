@@ -337,6 +337,15 @@ public sealed class IdentityDecisionIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Caller_diagnostics_cannot_turn_a_contextual_decision_into_a_prior_fact_confirmation()
+    {
+        var input = await ContextualInput();
+        input = input with { Decision = input.Decision with { Diagnostics = ["person_qualified_by_fact"] } };
+        (await _decisions.SaveAsync(input, "pablito")).Status.Should().Be(IdentityDecisionKind.Confirmed);
+        (await _decisions.SaveAsync(input, "pablito")).Status.Should().Be(IdentityDecisionKind.Confirmed);
+    }
+
+    [Fact]
     public async Task Contextual_confirmation_revalidates_sources_and_target_and_survives_binding_replay()
     {
         var input = await ContextualInput(); var target = input.Decision.ConfirmedEntityId!;

@@ -2758,6 +2758,33 @@ existing bounded source context and does not change a verified key decision.
 The same veto runs before a custom person policy can confirm a sole exact-name
 candidate. The built-in option for joining things does not enable that policy for people.
 
+**Identifying a person by a prior action.** With
+`IdentityResolutionOptions.ConfirmPeopleByPriorFact` enabled, a writer can
+propose a full name without an entity reference and still have the new fact
+filed under an existing person. Extraction leaves the proposal pending.
+This path needs a single owner, one user turn, one unambiguous pending
+PERSON with exactly the same name, a policy permitting contextual confirmation,
+and one fully quoted present-tense action. An explicit qualifier on the subject
+must repeat a different action. Bare repetitions, host identity contexts,
+namesake introductions, distinct aliases for the same spelling, multiple
+eligible candidates, reduced evidence and shared scopes cannot qualify.
+
+The Neo4j store checks fresh policy and candidate snapshots and the owned
+name roster inside the write transaction. It locks and verifies both user
+messages and the earlier fact. The prior assertion must stand alone or
+follow a simple role introduction. It must still be the sole current value
+for that subject and predicate, with a matching direct subject binding,
+original source and first observation. A previous contextual join cannot
+bootstrap a new one. The decision cites both turns. Only the new turn
+supports the new fact. The store records the supporting fact and decision
+in its receipt and checks them again before extending the decision. Losing
+that support after commit blocks replay and requires review. It does not undo
+an existing decision or hide a later independently stated detail.
+
+The option defaults off. Ordinary writes issue no extra query, use the same
+prompt and receipt and make no extra model call. Replaying a decision already
+made with this option still verifies its recorded evidence.
+
 **Remembering a distinction across turns.** A fact can name someone the writer
 omitted from its entity list. Ordinarily a refused implied reference leaves no
 identity decision. When `IdentityResolutionOptions.RetainDistinctPersonMentions`

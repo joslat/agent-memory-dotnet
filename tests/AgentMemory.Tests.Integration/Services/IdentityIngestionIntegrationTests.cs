@@ -3740,6 +3740,130 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         return (services, tomas);
     }
 
+    [Theory]
+    [InlineData("qualified", true)]
+    [InlineData("parentheses", true)]
+    [InlineData("identical-vectors", false)]
+    [InlineData("false-claim", false)]
+    [InlineData("expired-competitor", true)]
+    [InlineData("future-competitor", true)]
+    [InlineData("live-competitor", false)]
+    [InlineData("off", false)]
+    [InlineData("unqualified", false)]
+    [InlineData("uncertain", false)]
+    [InlineData("namesake", false)]
+    [InlineData("different-actor", false)]
+    [InlineData("other-attribute", false)]
+    [InlineData("edited", false)]
+    [InlineData("old-edited", false)]
+    [InlineData("old-assistant", false)]
+    [InlineData("old-after", false)]
+    [InlineData("withdrawn", false)]
+    [InlineData("replaced-source", false)]
+    [InlineData("second-holder", false)]
+    [InlineData("foreign-message", false)]
+    [InlineData("assistant", false)]
+    public async Task A_person_qualified_by_a_prior_fact_requires_current_independent_evidence(string mode, bool join)
+    {
+        var first = mode == "false-claim"
+            ? "Bea Wells's coach is Pat Dale. The following claim is false. Pat Dale carves masks."
+            : "Bea Wells's coach is Pat Dale. Pat Dale carves masks.";
+        var later = mode switch
+        {
+            "parentheses" => "Pat Dale (the one who carves masks) repairs clocks.",
+            "unqualified" => "Pat Dale repairs clocks.",
+            "uncertain" => "Maybe Pat Dale, who carves masks, repairs clocks.",
+            "namesake" => "A different Pat Dale, who carves masks, repairs clocks.",
+            "different-actor" => "Bea Wells, who carves masks, says Pat Dale repairs clocks.",
+            "other-attribute" => "Pat Dale, who carves signs, repairs clocks.",
+            _ => "Pat Dale, who carves masks, also repairs clocks."
+        };
+        await StoreTwoTurns(first, later);
+        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+            MATCH (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
+            SET a.role='user', b.role='user', a.timestamp=datetime()-duration('PT2M'), b.timestamp=datetime()-duration('PT1M')
+            """));
+        var client = Substitute.For<AI.IChatClient>();
+        object[] ops = [
+            new { op = "add", kind = "entity", text = "Pat Dale (PERSON)", quote = "Pat Dale" },
+            new { op = "add", kind = "fact", text = "Pat Dale | repairs | clocks", quote = later }];
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops }))));
+        var vectors = Substitute.For<IEmbeddingOrchestrator>();
+        vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            call.Arg<string>().StartsWith("Pat Dale", StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
+        await using var host = Host(conversationalPolicies: true, writerClient: client,
+            vectors: mode == "identical-vectors" ? null : vectors,
+            configure: services => services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = mode != "off"));
+        await using var write = host.CreateAsyncScope();
+        var services = write.ServiceProvider;
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Bea Wells", Type = "PERSON" }, new() { Name = "Pat Dale", Type = "PERSON" }],
+            Facts = [new() { Subject = "Bea Wells", Predicate = "coach", Object = "Pat Dale" },
+                new() { Subject = "Pat Dale", Predicate = "carves", Object = "masks" }]
+        }, messageId: "turn-1", content: first);
+        var store = services.GetRequiredService<IFactRepository>();
+        var id = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains("Pat Dale")).EntityId;
+        var anchor = (await store.FindByTripleAsync("Pat Dale", "carves", "masks", Scope))!;
+        var turn = new Message { MessageId = "turn-2", ConversationId = "conversation", SessionId = "scenario",
+            Role = "user", Content = later, TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) };
+        var extraction = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
+        var proposed = extraction.IdentityPlans.Should().ContainSingle().Which.Decision;
+        proposed.Status.Should().Be(IdentityDecisionKind.Pending);
+        proposed.PendingEntityIds.Should().Contain(id);
+        if (mode == "withdrawn") (await store.InvalidateAsync(anchor.FactId, Scope)).Should().BeTrue();
+        if (mode.EndsWith("-competitor", StringComparison.Ordinal))
+            await store.UpsertAsync(anchor with
+            {
+                FactId = "competitor", Object = "signs",
+                ValidUntil = mode == "expired-competitor" ? DateTimeOffset.UtcNow.AddMinutes(-1) : null,
+                ValidFrom = mode == "future-competitor" ? DateTimeOffset.UtcNow.AddMinutes(2) : null
+            });
+        if (mode == "replaced-source") await store.UpsertAsync(anchor with { SourceMessageIds = ["other"] });
+        if (mode == "second-holder")
+            await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+            {
+                EntityId = "second-holder", Name = "PATRICIA DALE", Type = "PERSON", Aliases = ["Pat Dale"],
+                OwnerId = Scope.OwnerId, CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+            });
+        if (mode is "edited" or "old-edited" or "old-after" or "assistant" or "old-assistant" or "foreign-message")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
+                SET a.content=CASE WHEN $mode='old-edited' THEN 'Removed' ELSE a.content END,
+                    b.content=CASE WHEN $mode='edited' THEN 'Removed' ELSE b.content END,
+                    a.timestamp=CASE WHEN $mode='old-after' THEN datetime() ELSE a.timestamp END,
+                    b.role=CASE WHEN $mode='assistant' THEN 'assistant' ELSE b.role END,
+                    a.role=CASE WHEN $mode='old-assistant' THEN 'assistant' ELSE a.role END
+                FOREACH (n IN CASE WHEN $mode='foreign-message' THEN [1] ELSE [] END |
+                    CREATE (:Conversation {id:'elsewhere', user_id:'elsewhere'})-[:HAS_MESSAGE]->(a))
+                """, new { mode }));
+        await services.GetRequiredService<IPersistenceStage>().PersistAsync(extraction, Scope.OwnerId);
+
+        var stored = (await StoredDecisions()).Single(d => d.DecisionId == proposed.DecisionId);
+        stored.Observation.EntityId.Should().NotBe(id);
+        stored.ConfirmedEntityId.Should().Be(join ? id : null);
+        stored.Status.Should().Be(join ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
+        var current = (await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope))!;
+        (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Any(f => f.FactId == current.FactId).Should().Be(join);
+        if (!join) return;
+        stored.ContextualEvidence!.Citations.Select(q => q.SourceId).Should().BeEquivalentTo(["turn-1", "turn-2"]);
+        await using var read = host.CreateAsyncScope();
+        const string question = "What does Bea Wells's coach repair?";
+        var recalled = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+        {
+            UserId = Scope.OwnerId, SessionId = "another", Question = question, Query = question, QueryEmbedding = [],
+            Options = new RecallOptions { Scope = Scope, PersonDetails = true, PersonActionOnly = true,
+                MaxRelatedPersonFacts = 1, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxFacts = 4,
+                MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
+        });
+        recalled.Context.RelevantFacts.Items.Select(f => f.Object).Should().Equal("Pat Dale", "clocks");
+        (await store.InvalidateAsync(anchor.FactId, Scope)).Should().BeTrue();
+        var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
+        Func<Task> replay = () => decisions.SaveAsync(extraction.IdentityPlans.Single(), Scope.OwnerId);
+        await replay.Should().ThrowAsync<InvalidOperationException>().WithMessage("*re-evaluation*");
+    }
+
     private async Task StoreTwoTurns(string first, string later)
     {
         // The turns are stored before they are read, as in the product: identity checks a reference's words against them.

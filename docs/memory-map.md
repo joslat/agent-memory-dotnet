@@ -52,6 +52,21 @@ It also protects a custom exact-name policy for people.
 These checks cover specific ingestion and correction cases. General linking and recall gains remain
 unmeasured. See [identity evidence](extensions/identity-evidence.md).
 
+**Repeat mentions qualified by a prior action — MEASURED on scripted writes, opt-in.**
+`ConfirmPeopleByPriorFact` can link one pending person to an existing identity
+when the user explicitly repeats an independently filed action in a qualifying
+clause. The store checks the two messages and the earlier subject binding at
+commit. The new action can then be reached through an existing relationship.
+This covers narrow English statements. Bare names, paraphrases and
+ambiguous matches may still need review. A later change to the supporting
+fact blocks new reliance on that receipt without reversing the earlier link.
+On 40 independent synthetic histories with fixed writer operations, correct
+links and connected pairs in a fresh session both rose from 0 to 6 of 16
+genuine repeats. No new links appeared in 24 ambiguous or negative cases.
+All six gains survived withdrawal and restatement in a fresh session. In
+the original conversation all 16 still exposed the old wording. This test
+measured the formatted input to the reader, without generating answers.
+
 **Distinct people named only in facts — BUILT and WIRED, opt-in.**
 `RetainDistinctPersonMentions` can preserve an explicit distinction from a
 quoted fact as a pending observation. It can stop a later update from joining

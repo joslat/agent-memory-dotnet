@@ -131,7 +131,7 @@ internal static class QuotedRoleHolder
     // For a coordinated list accept only a short lower-case object, optionally
     // introduced by an article. A relative clause can switch actor unnoticed,
     // and a prepositional fragment can turn a plural noun into a supposed verb.
-    private static bool SimpleObject(string value)
+    internal static bool SimpleObject(string value)
     {
         var words = value.Split(' ');
         var start = words[0] is "a" or "an" or "the" ? 1 : 0;

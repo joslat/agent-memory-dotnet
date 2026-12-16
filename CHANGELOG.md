@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person identity.** The opt-in `IdentityResolutionOptions.ConfirmPeopleByPriorFact`
+  can file a new activity under an existing person when the user identifies
+  them by a previously recorded action. Neo4j checks both user messages and
+  the original subject binding before accepting the link.
+
 - **Connected recall.** With `PersonActionOnly` enabled, a verified
   relationship found by search can now lead to its missing action when
   it is the only retained fact and there is room for both. The reader

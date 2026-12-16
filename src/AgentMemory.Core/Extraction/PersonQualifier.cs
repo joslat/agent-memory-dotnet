@@ -1,0 +1,85 @@
+using System.Text;
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Core.Resolution;
+using AgentMemory.Core.Security;
+
+namespace AgentMemory.Core.Extraction;
+
+internal interface IQualifiedPersonStore
+{
+    Task<IdentityDecision> SaveQualifiedPersonAsync(IdentityDecisionWrite request, PersonQualifier cue, string ownerId,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>A proposed earlier action. Only the store can establish that it belongs to the candidate.</summary>
+internal sealed record PersonQualifier(string Predicate, string Value, int RemainingBytes)
+{
+    private static bool FullName(string name) => name.Split(' ') is { Length: >= 2 and <= 4 } words &&
+        words.All(w => w.Length >= 2 && char.IsUpper(w[0]) && w.All(char.IsLetter));
+
+    // A literal substring can be a quotation, an example or a denied claim.
+    // Accept one assertion, optionally preceded by a direct role introduction.
+    internal static bool Supports(string text, string name, string predicate, string value)
+    {
+        var assertion = $"{name} {predicate} {value}.";
+        if (text == assertion) return true;
+        var suffix = $" is {name}. {assertion}";
+        if (!text.EndsWith(suffix, StringComparison.Ordinal) || InstructionLikeContentDetector.IsMatch(text)) return false;
+        return text[..^suffix.Length].Replace('’', '\'').Split("'s ", StringSplitOptions.None) is [var owner, var role] &&
+            // Both the earlier decision and the candidate already establish
+            // PERSON. The role only constrains the form of the introduction.
+            FullName(owner) && owner != name && IdentityRelationCue.Relation(role) is not null;
+    }
+
+    internal static PersonQualifier? Find(ExtractionStageResult extraction, IdentityDecisionWrite request,
+        string ownerId, int maxBytes)
+    {
+        var d = request.Decision;
+        if (extraction is not { Path: ExtractionPath.Writer, WrittenByWriter: true, IdentityPlans.Count: 1,
+                RawEntities: [{ Type: "PERSON", Reference: null, Aliases.Count: 0, Attributes.Count: 0 } person],
+                RawFacts: [var detail], FilteredFacts: [var selected], SourceMessageIds: [var root],
+                RawRelationships.Count: 0, RawPreferences.Count: 0, IdentityIncludeSharedSources: false } ||
+            detail != selected || detail.Subject != person.Name || detail.Replaces is not null || detail.ReplacesId is not null ||
+            detail.ValidFrom is not null || detail.ValidUntil is not null || detail.OccurredOn is not null ||
+            request.IncludeShared || request.ExpectedCandidates.Any(c => !c.EvidenceComplete) ||
+            d is not { Status: IdentityDecisionKind.Pending, ContextualEvidence: null, PendingEntityIds: [var id],
+                Policy: { AllowContextualConfirmation: true, JoinSoleExactNameCandidate: false },
+                Context: { SourceMessageIds: [var message], Sources: [var current] } } ||
+            request.ExpectedCandidates.SingleOrDefault(c => c.Entity.EntityId == id) is not { } candidate ||
+            candidate.Entity.OwnerId != ownerId || candidate.Entity.Name != person.Name ||
+            candidate.Entity.Type != "PERSON" || d.Observation.Name != person.Name || message != root || current.SourceId != root ||
+            d.Diagnostics.Any(reason => reason != "embedding_unavailable") || IdentityPolicy.IntroducesNamesake(person, d.Context) ||
+            detail.SourceQuoteStart != 0 || detail.SourceQuoteEnd != current.Text.Length) return null;
+        return Parse(current.Text, detail, maxBytes);
+    }
+
+    internal static PersonQualifier? Parse(string text, ExtractedFact detail, int maxBytes)
+    {
+        var name = detail.Subject;
+        if (text.Length is 0 or > 2048 || !FullName(name) ||
+            !Action(detail.Predicate, detail.Object) || InstructionLikeContentDetector.IsMatch(text)) return null;
+
+        var remaining = maxBytes - Encoding.UTF8.GetByteCount(text);
+        var statement = text.EndsWith('.') ? text[..^1] : text;
+        var suffix = $" {detail.Predicate} {detail.Object}";
+        if (remaining <= 0 || !statement.EndsWith(suffix, StringComparison.Ordinal)) return null;
+        var subject = statement[..^suffix.Length];
+        if (subject.EndsWith(" also", StringComparison.Ordinal)) subject = subject[..^5];
+        else if (subject.EndsWith(" now", StringComparison.Ordinal)) subject = subject[..^4];
+
+        var prior = Inside(name + ", who ", ",") ?? Inside(name + " (the one who ", ")") ??
+            Inside(name + " (who ", ")") ?? Inside("The same " + name + " who ", "");
+        if (prior is null || prior.Split(' ', 2) is not [var verb, var value] ||
+            verb == detail.Predicate || !Action(verb, value)) return null;
+        return new(verb, value, remaining);
+
+        string? Inside(string prefix, string end) =>
+            subject.Length > prefix.Length + end.Length && subject.StartsWith(prefix, StringComparison.Ordinal) &&
+            subject.EndsWith(end, StringComparison.Ordinal) ? subject[prefix.Length..^end.Length] : null;
+
+        static bool Action(string verb, string value) =>
+            verb.Length >= 3 && verb.All(char.IsLower) && verb.EndsWith('s') &&
+            verb is not ("does" or "was" or "has" or "seems" or "perhaps" or "sometimes" or "always") &&
+            QuotedRoleHolder.SimpleObject(value) && !value.Split(' ').Any(w => w is "unless" or "neither" or "either" or "maybe");
+    }
+}

@@ -221,7 +221,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<IdentityDecision> SaveAsync(IdentityDecisionWrite request, string? ownerId = null, CancellationToken cancellationToken = default)
+    public Task<IdentityDecision> SaveAsync(IdentityDecisionWrite request, string? ownerId = null, CancellationToken cancellationToken = default) =>
+        SaveCoreAsync(request, ownerId, null, cancellationToken);
+
+    private async Task<IdentityDecision> SaveCoreAsync(IdentityDecisionWrite request, string? ownerId,
+        PersonQualifier? cue, CancellationToken cancellationToken)
     {
         Check(cancellationToken);
         var frozen = IdentityDecisionPayload.Capture(request, ownerId);
@@ -252,14 +256,14 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                     throw new InvalidOperationException("An idempotent replay cannot replace the original observation or its source roots.");
                 if (current.Status == IdentityDecisionKind.Confirmed)
                 {
-                    var candidate = await ReadCurrentTarget(runner, current, frozen.IncludeShared, cancellationToken).ConfigureAwait(false);
+                    var candidate = await ReadCurrentTarget(runner, current, frozen.IncludeShared, clock, cancellationToken).ConfigureAwait(false);
                     if (candidate is null || Snapshot(candidate, current.Policy) != replay[0]["identity_target_snapshot"].As<string>())
                         throw new InvalidOperationException("The reviewed target changed; explicit identity re-evaluation is required.");
                 }
             }
             else
             {
-                var validated = await Revalidate(runner, frozen, ownerId, cancellationToken).ConfigureAwait(false);
+                var validated = await Revalidate(runner, frozen, ownerId, cue, cancellationToken).ConfigureAwait(false);
                 current = validated.Decision;
                 if (current.Status != IdentityDecisionKind.Confirmed)
                 {
@@ -309,8 +313,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<(IdentityDecision Decision, string? TargetSnapshot)> Revalidate(IAsyncQueryRunner runner,
-        IdentityDecisionWrite request, string? ownerId, CancellationToken cancellationToken)
+    private async Task<(IdentityDecision Decision, string? TargetSnapshot)> Revalidate(IAsyncQueryRunner runner,
+        IdentityDecisionWrite request, string? ownerId, PersonQualifier? cue, CancellationToken cancellationToken)
     {
         var decision = request.Decision;
         var observation = decision.Observation;
@@ -347,6 +351,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             Snapshot(candidate, decision.Policy) == Snapshot(prior, decision.Policy)
                 ? candidate with { Signals = prior.Signals } : candidate).ToArray();
         var evaluated = IdentityPolicy.Evaluate(mention, reviewed, decision.Context, decision.Policy, scope);
+        if (cue is not null && !literal && ownerId is not null && !request.IncludeShared && exact.ExactIdentityLookupComplete &&
+            evaluated is { Decision: IdentityDecisionKind.Pending, CanAdjudicate: true, PendingEntityIds: [var sole] } &&
+            fresh.SingleOrDefault(c => c.Entity.EntityId == sole) is { EvidenceComplete: true } person &&
+            MatchesSnapshots(fresh, CandidateSnapshots(request.ExpectedCandidates, decision.Policy), decision.Policy) &&
+            await QualifyAsync(runner, decision, cue, ownerId, sole, cancellationToken).ConfigureAwait(false) is { } qualified)
+            return (WithReceipt(qualified.Decision, evaluated, fresh, true, qualified.Proof), Snapshot(person, decision.Policy));
+
         var confirmed = fresh.SingleOrDefault(candidate => candidate.Entity.EntityId == decision.ConfirmedEntityId);
         var expected = request.ExpectedCandidates.SingleOrDefault(candidate => candidate.Entity.EntityId == decision.ConfirmedEntityId);
         var deterministic = evaluated.Decision == IdentityDecisionKind.Confirmed &&
@@ -421,18 +432,19 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     // The owner lock is held by the writer replacement. A materialized observation has
     // no confirmation to replay. Test whether it would still choose its own node today.
     internal static async Task<bool> StillResolvesAsync(IAsyncQueryRunner runner, IdentityDecision decision,
-        string targetId, string? snapshot, CancellationToken cancellationToken)
+        string targetId, string? snapshot, TimeProvider time, CancellationToken cancellationToken)
     {
         var probe = decision with { ConfirmedEntityId = targetId };
-        var candidate = await ReadCurrentTarget(runner, probe, false, cancellationToken).ConfigureAwait(false);
+        var candidate = await ReadCurrentTarget(runner, probe, false, time, cancellationToken).ConfigureAwait(false);
         if (candidate is not { EvidenceComplete: true } || candidate.Entity.EntityId != targetId) return false;
         return decision.Status == IdentityDecisionKind.New || Snapshot(candidate, decision.Policy) == snapshot;
     }
 
     private static async Task<IdentityCandidate?> ReadCurrentTarget(IAsyncQueryRunner runner, IdentityDecision decision,
-        bool includeShared, CancellationToken cancellationToken)
+        bool includeShared, TimeProvider? time, CancellationToken cancellationToken)
     {
-        var contextualSnapshots = decision.ContextualEvidence is null ? null : ReadContextualSnapshots(decision);
+        Support? proof = null;
+        var contextualSnapshots = decision.ContextualEvidence is null ? null : ReadContextualSnapshots(decision, out proof);
         if (decision.ContextualEvidence is not null && (contextualSnapshots is null ||
             !await ValidateContextualSources(runner, decision, includeShared, cancellationToken).ConfigureAwait(false))) return null;
         var historicalIds = contextualSnapshots?.Keys.ToArray() ?? [decision.ConfirmedEntityId!];
@@ -460,6 +472,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         var candidates = await Neo4jIdentityEvidenceRepository.Hydrate(runner, query,
             ids, new Dictionary<string, double>(), cancellationToken).ConfigureAwait(false);
         if (contextualSnapshots is not null && !MatchesSnapshots(candidates, contextualSnapshots, decision.Policy)) return null;
+        if (proof is not null &&
+            (includeShared || !await VerifyPriorFactAsync(runner, decision, proof, time, cancellationToken).ConfigureAwait(false))) return null;
         var scope = decision.Observation.OwnerId is null ? SharedScopes.SharedOnly : MemoryScope.For(decision.Observation.OwnerId, includeShared);
         var result = IdentityPolicy.Evaluate(mention, candidates, decision.Context, decision.Policy, scope);
         var target = candidates.SingleOrDefault(candidate => candidate.Entity.EntityId == decision.ConfirmedEntityId);
@@ -507,11 +521,22 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         candidates.All(candidate => snapshots.TryGetValue(candidate.Entity.EntityId, out var expected) &&
             Snapshot(candidate, policy) == expected);
 
-    internal static Dictionary<string, string>? ReadContextualSnapshots(IdentityDecision decision)
+    internal static Dictionary<string, string>? ReadContextualSnapshots(IdentityDecision decision) =>
+        ReadContextualSnapshots(decision, out _);
+
+    private static Dictionary<string, string>? ReadContextualSnapshots(IdentityDecision decision, out Support? proof)
     {
+        proof = null;
         // Only called for an already committed decision read from storage. Initial caller JSON
         // is wrapped under suppliedReceipt and never read as backend confirmation authority.
         using var receipt = JsonDocument.Parse(decision.EvidenceJson, new() { MaxDepth = 16 });
+        if (receipt.RootElement.TryGetProperty("priorAction", out var evidence))
+        {
+            if (evidence.ValueKind != JsonValueKind.Object ||
+                evidence.Deserialize<Support>() is not { Predicate.Length: > 0, Value.Length: > 0,
+                    FactId.Length: > 0, DecisionId.Length: > 0 } support) return null;
+            proof = support;
+        }
         if (!receipt.RootElement.TryGetProperty("contextualCandidateSnapshots", out var values) ||
             values.ValueKind != JsonValueKind.Object) return null;
         var snapshots = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -549,7 +574,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     }
 
     private static IdentityDecision WithReceipt(IdentityDecision decision, IdentityPolicyResult result,
-        IReadOnlyList<IdentityCandidate> candidates, bool exactComplete)
+        IReadOnlyList<IdentityCandidate> candidates, bool exactComplete, Support? proof = null)
     {
         using var supplied = JsonDocument.Parse(decision.EvidenceJson, new() { MaxDepth = 16 });
         var receipt = IdentityDecisionPayload.Serialize(new
@@ -574,7 +599,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                     name => candidate.Entity.Attributes.GetValueOrDefault(name), StringComparer.Ordinal)
             }).ToArray()
         });
-        return decision with { EvidenceJson = Encoding.UTF8.GetString(receipt) };
+        if (proof is null) return decision with { EvidenceJson = Encoding.UTF8.GetString(receipt) };
+        var verified = System.Text.Json.Nodes.JsonNode.Parse(receipt)!.AsObject();
+        verified["priorAction"] = JsonSerializer.SerializeToNode(proof);
+        return decision with { EvidenceJson = verified.ToJsonString() };
     }
 
     private static IdentityCandidateQuery Query(IdentityDecision decision, bool includeShared) => new()

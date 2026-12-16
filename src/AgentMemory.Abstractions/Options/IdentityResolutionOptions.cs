@@ -118,6 +118,14 @@ public sealed class IdentityResolutionOptions
     public bool RetainDistinctPersonMentions { get; set; }
 
     /// <summary>
+    /// Allow a single pending person to be identified by a qualifying clause
+    /// repeating an independently bound current fact. Requires an owner-only
+    /// scope and contextual confirmation. Off by default, with no additional
+    /// query, change of decision, prompt or model call when disabled.
+    /// </summary>
+    public bool ConfirmPeopleByPriorFact { get; set; }
+
+    /// <summary>
     /// AREAS-P1-FILE; opt-in, for the store only. Today a fact is placed with an identity only where its subject or object
     /// is the decided name (a binding). When set, each fact of a turn is also filed under the turn's identity decision whose
     /// name it says: a word of three letters or more of the decision's name (without a possessive's owner or the place it is

@@ -68,7 +68,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                     throw new InvalidOperationException("Relationship endpoint support must share original source provenance.");
                 if (decision.Status == IdentityDecisionKind.Confirmed)
                 {
-                    var target = await ReadCurrentTarget(runner, decision, includeShared, cancellationToken).ConfigureAwait(false);
+                    var target = await ReadCurrentTarget(runner, decision, includeShared, clock, cancellationToken).ConfigureAwait(false);
                     if (target is null || Snapshot(target, decision.Policy) != rows[0]["targetSnapshot"].As<string>())
                         throw new InvalidOperationException("The relationship endpoint interpretation needs explicit re-evaluation.");
                 }

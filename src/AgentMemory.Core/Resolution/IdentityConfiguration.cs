@@ -21,6 +21,7 @@ internal sealed record IdentityConfiguration
     public bool ObserveQuotedRoleHolders { get; private init; }
     public bool ObserveRoleHoldersForConfirmedSources { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
+    public bool ConfirmPeopleByPriorFact { get; private init; }
     /// <summary>AREAS-P1-FILE: <see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
     public bool FileFactsByNameWord { get; private init; }
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
@@ -110,6 +111,7 @@ internal sealed record IdentityConfiguration
             ObserveQuotedRoleHolders = options.ObserveQuotedRoleHolders,
             ObserveRoleHoldersForConfirmedSources = options.ObserveRoleHoldersForConfirmedSources,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
+            ConfirmPeopleByPriorFact = options.ConfirmPeopleByPriorFact,
             FileFactsByNameWord = options.FileFactsByNameWord,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };

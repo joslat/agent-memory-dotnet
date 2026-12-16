@@ -278,8 +278,13 @@ internal sealed partial class IdentityIngestion
             var observation = prepared.Entities.GetValueOrDefault(plan.Decision.Observation.EntityId) ?? plan.Decision.Observation;
             observation = observation with { Metadata = observation.Metadata.WithTrustLevel(
                 PersistenceMetadata.MaxTrustLevel(observation.Metadata.GetTrustLevel(), trust)) };
-            var decision = await _repository!.SaveAsync(plan with
-            { Decision = plan.Decision with { Observation = observation } }, ownerId, cancellationToken).ConfigureAwait(false);
+            var request = plan with { Decision = plan.Decision with { Observation = observation } };
+            var decision = _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
+                _repository is IQualifiedPersonStore store && ownerId is not null &&
+                prepared.Facts is [var detail] && extraction.FilteredFacts is [var fact] && fact == detail.Item &&
+                PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes) is { } cue
+                    ? await store.SaveQualifiedPersonAsync(request, cue, ownerId, cancellationToken).ConfigureAwait(false)
+                    : await _repository!.SaveAsync(request, ownerId, cancellationToken).ConfigureAwait(false);
             var entity = decision.Observation with { EntityId = decision.ConfirmedEntityId ?? decision.Observation.EntityId };
             saved.Add((decision, entity));
             PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Entity, decision.Observation.Name, entity.EntityId,
