@@ -38,6 +38,12 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("citation-overlap-extra", true)]
     [InlineData("with-history/possessive", true)]
     [InlineData("with-history/possessive", false)]
+    [InlineData("intro-of/possessive", true)]
+    [InlineData("intro-of/possessive", false)]
+    [InlineData("intro-parentheses/overlap", true)]
+    [InlineData("intro-parentheses/overlap", false)]
+    [InlineData("intro-front/overlap-apposition", true)]
+    [InlineData("intro-front/overlap-apposition", false)]
     [InlineData("with-history/pending-claim", false)]
     [InlineData("appositive", true)]
     [InlineData("appositive", false)]
@@ -86,12 +92,25 @@ public sealed partial class IdentityIngestionIntegrationTests
         if (deleted) mode = mode["deleted/".Length..];
         bool withHistory = mode.StartsWith("with-history/", StringComparison.Ordinal);
         if (withHistory) mode = mode["with-history/".Length..];
+        string? intro = null;
+        if (mode.StartsWith("intro-", StringComparison.Ordinal))
+        {
+            var parts = mode.Split('/');
+            intro = parts[0];
+            mode = parts[1];
+        }
         bool partialControl = mode is "partial-first" or "partial-disabled";
         if (partialControl) mode = mode == "partial-first" ? "no-introduction" : "disabled";
         bool split = mode.Contains("overlap", StringComparison.Ordinal);
         bool eligible = mode is "possessive" or "appositive" or "coordinated" or "parentheses" or "overlap" or "overlap-apposition";
-        string first = mode == "no-introduction" ? "Pat Dale carves masks." :
-            "Bea Wells's cousin is Pat Dale. Pat Dale carves masks.";
+        string first = intro switch
+        {
+            "intro-of" => "Pat Dale, the cousin of Bea Wells, carves masks.",
+            "intro-parentheses" => "Bea Wells’s cousin (Pat Dale) carves masks.",
+            "intro-front" => "As the cousin of Bea Wells, Pat Dale carves masks.",
+            _ when mode == "no-introduction" => "Pat Dale carves masks.",
+            _ => "Bea Wells's cousin is Pat Dale. Pat Dale carves masks."
+        };
         string later = mode switch
         {
             "appositive" => "Pat Dale, Bea Wells's cousin, repairs clocks.",

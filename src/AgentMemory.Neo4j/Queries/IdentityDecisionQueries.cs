@@ -94,7 +94,8 @@ internal static class IdentityDecisionQueries
           AND EXISTS { (a)-[:HAS_MESSAGE]->(p)<-[:EXTRACTED_FROM]-(f) }
           AND EXISTS { (c)-[:HAS_MESSAGE]->(m) }
           AND COUNT { ()-[:HAS_MESSAGE]->(p) } = 1 AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1
-        RETURN f.id AS factId, p.id AS priorId, p.content AS priorText
+        RETURN f.id AS factId, p.id AS priorId, p.content AS priorText,
+               CASE WHEN size(f.metadata)<=4096 THEN f.metadata END AS citation
         LIMIT 2
         """;
 
@@ -192,7 +193,8 @@ internal static class IdentityDecisionQueries
           AND s.identity_source_ids = [$sourceId] AND o.identity_source_ids = [$sourceId]
           AND all(x IN [s,o] WHERE COUNT { (x)-[:DECIDED_BY]->() } = 1 AND COUNT { (x)-[:RESOLVES_TO]->() } = 1)
           AND all(d IN [sd,od] WHERE d.identity_revision = 1 AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() })
-        RETURN r.id AS id, a.id AS source, sd.id AS decision, s.id AS subjectBinding, o.id AS objectBinding
+        RETURN r.id AS id, a.id AS source, sd.id AS decision, s.id AS subjectBinding, o.id AS objectBinding,
+               CASE WHEN size(r.metadata)<=4096 THEN r.metadata END AS citation
         LIMIT 2
         """;
 

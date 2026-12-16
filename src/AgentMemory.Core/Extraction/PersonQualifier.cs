@@ -134,6 +134,20 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         return true;
     }
 
+    // Both the earlier introduction and the return must explicitly describe
+    // the same directed role. This extra reading is unavailable to a bare
+    // name, an activity-only qualifier or a transcript excerpt.
+    internal static (string Source, string Role)? DescribedIntroduction(string text, string name,
+        string predicate, string value)
+    {
+        if (NamedRole(text, name, predicate, value) is not { } role ||
+            text[role.SubjectEnd..] != $" {predicate} {value}." || OverlappingNames(role.Source, name) ||
+            text.IndexOf(name, StringComparison.Ordinal) != text.LastIndexOf(name, StringComparison.OrdinalIgnoreCase) ||
+            text.IndexOf(role.Source, StringComparison.Ordinal) != text.LastIndexOf(role.Source, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return (role.Source, role.Role);
+    }
+
     // Both facts share a single mention. Use the same actor grammar as
     // capture, then require the actual relationship and both live bindings.
     private static (string Source, string Role)? SharedActor(string body, string name, string predicate, string value)

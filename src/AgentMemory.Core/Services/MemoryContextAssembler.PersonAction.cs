@@ -506,13 +506,25 @@ internal sealed partial class MemoryContextAssembler
             ranked.Any(f => string.Equals(f.Subject, ask.Subject, StringComparison.OrdinalIgnoreCase) &&
                 !PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb) && PersonQualifier.Action(f.Predicate, f.Object));
         bool priorityOnly = !canAdd && directHits.Length == 0 && RankedRoleActions(ask, ranked, null).Length == 0;
-        if (!priority && !rolePriority && priorityOnly) return ([], []);
+        // Search can return only the activities. An absent ranked link
+        // must not let a disputed holder bypass the role check, even
+        // when there is no space left to fetch an additional fact.
+        bool checkHolder = proof is not null && !verifyOnly && HasKnownRole(ask.Subject) &&
+            ranked.Any(f => PersonQualifier.FullName(f.Subject) && PersonQualifier.Action(f.Predicate, f.Object));
+        if (!priority && !rolePriority && priorityOnly && !checkHolder) return ([], []);
         var canonical = $"what does {ask.Subject} {ask.Verb}";
         var (details, subjects, _, route, names) = await ExpandPersonDetailsAsync([], lookAhead, due, canonical,
             options with { ResolveContestedNames = false }, false, scope, cancellationToken,
             Remaining(options.LatencyBudget, budgetClock), optionalRead: priorityOnly).ConfigureAwait(false);
 
         if (verifyOnly && route is not null) return ([], directHits);
+        if (checkHolder && route is null && names is not null)
+        {
+            var disputed = await UnrankedRoleConflictsAsync(ask, ranked, details, subjects, names,
+                proof!.Repository, scope.OwnerId!, options.MaxPersonDetailFacts,
+                Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+            if (disputed.Length != 0) return ([], disputed);
+        }
         if (proof is not null && route?.ActionScope is not null) proof.RoleId = route.FactId;
         if (priority && route is null && names is not null && details.Count < options.MaxPersonDetailFacts &&
             (directHits.Length == 0 || directHits is [var match] &&

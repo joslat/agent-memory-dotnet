@@ -56,10 +56,15 @@ internal sealed partial class Neo4jFactRepository
                 message != $"{fact.Subject} {fact.Predicate} {fact.Object}.") return false;
         }
         if (qualified.Count == 0 && !personal) return false;
-        if (together.Count == 2 && PersonQualifier.TryPriorAssertion(text, role.Object,
-                together[1].Predicate, together[1].Object, out var linked) &&
-            linked is { } pair && pair.Source == role.Subject && pair.Role == role.Predicate)
+        if (together.Count == 2)
         {
+            var action = together[1];
+            if (!PersonQualifier.TryPriorAssertion(text, role.Object, action.Predicate, action.Object, out var linked))
+            {
+                if (qualified.Count == 0 || qualified.Any(item => item.Role is null)) return false;
+                linked = PersonQualifier.DescribedIntroduction(text, role.Object, action.Predicate, action.Object);
+            }
+            if (linked != (role.Subject, role.Predicate)) return false;
             if (qualified.Count == 0) return true;
             if (prior is null || qualified.Count != facts.Length - 1) return false;
             if (!await AllSupportedAsync().ConfigureAwait(false)) return false;

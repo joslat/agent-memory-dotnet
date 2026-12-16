@@ -86,7 +86,10 @@ by the holder must be supported by the original user statement. An
 additional full-name reference to the other person must survive
 revalidation and identify the same source as the stored role. This
 handles a limited set of English subjects with full names. The role can
-appear inside paired punctuation or introduce the acting person. Common
+appear inside paired punctuation or introduce the acting person. When
+that description opens the history, the additional forms require both
+facts to cite the full message and the later statement to repeat the
+directed relationship. Common
 modifiers that might have been misread as verbs or objects can stop
 qualification. Some ordinary nouns can also be declined. A prior-fact
 confirmation cannot authorize an additional fact on replay. The activity
@@ -201,6 +204,12 @@ and the graph cannot verify the pair. It recognizes a unique stored alias
 for the source and checks a pair that survives truncation. It can miss valid
 answers and cannot repair incorrect assignments or old conversation text.
 The activity must name the holder using the spelling in the role.
+If only activities rank, the reader can still withhold a matching action
+when the stored relationship identifies a name shared by multiple people.
+An activity from the original introduction can stay if both facts
+still identify the same person in the same complete statement.
+This depends on finding the relationship and the conflict within the
+owner's lookup limits.
 For recognized relationships between two full names, a question about the
 role or holder also triggers a Neo4j check on the relationship itself.
 An unresolved endpoint or lost source can withhold the role and an answer

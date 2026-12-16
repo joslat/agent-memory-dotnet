@@ -59,7 +59,7 @@ internal static class PersonDetailQueries
           AND reduce(chars = 0, root IN roots | chars + size(root.text)) <= 65536
         WITH f, needed, count(DISTINCT binding.identity_fact_role) AS slots, count(DISTINCT p.id) AS people,
              count(DISTINCT d.id) AS decisions, collect({decision:d.id, observation:v.identity_record_json,
-                 surface:binding.identity_observed_surface, roots:roots}) AS evidence
+                 surface:binding.identity_observed_surface, roots:roots, person:p.id, slot:binding.identity_fact_role}) AS evidence
         WHERE slots = needed AND people = needed AND decisions = needed
         RETURN f {.*, embedding:null} AS f, evidence
         """;

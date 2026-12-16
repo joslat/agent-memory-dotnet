@@ -1018,6 +1018,12 @@ supporting message has been withdrawn. If search also finds other activities
 under the holder's name, the reader checks each activity's subject in the
 same request, even when you asked about a different verb. Keep the original
 messages and identity revisions with their owner after a data transfer.
+If search returns only activities for a role question, the reader can
+check names and person details even when the fact section is full.
+When the matching relationship points to a name shared by two people,
+it can leave out activities that could answer the question under that name.
+An activity in the same statement as the relationship can survive one
+additional check of both facts and the original person.
 This verification compares the full source text with the original decision
 record. Even a small in-place edit can cause the ranked fact to be withheld.
 The same source check applies to a single direct ranked answer such as
@@ -1326,6 +1332,11 @@ the new fact. Both people, their relationship and the earlier activity
 must still be unambiguous and current. You can leave
 `MemoryWriterFullNameMentions` on. If the scan picks up Nina, her
 reference must also be confirmed. This route cannot use a role alone.
+
+The first turn can also say “Mila Ray (Nina Hart’s cousin) fixes clocks.”
+Have the writer identify both people and quote the entire turn for both
+the relationship and the activity. The later statement must name Mila,
+Nina and the same role again to use this introduction.
 
 When passing earlier conversation to the writer, keep it in
 `ExtractionWindow.Context` and put the single new message in `Targets`.

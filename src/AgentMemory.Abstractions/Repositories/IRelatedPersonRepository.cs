@@ -42,6 +42,10 @@ internal interface IRelatedPersonRepository
     Task<IReadOnlyList<Fact>> ReadSettledPersonHitsAsync(IReadOnlyList<string> roleIds,
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
 
+    // Both endpoints and the activity must still belong to one explicit introduction.
+    Task<IReadOnlyList<Fact>> ReadIntroducedActivitiesAsync(Fact role, string sourceId,
+        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Fact>> ReadRelatedPersonAsync(RelatedPersonRoute route, string ownerId,
         DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
 }

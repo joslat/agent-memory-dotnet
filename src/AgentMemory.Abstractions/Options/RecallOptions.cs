@@ -386,6 +386,10 @@ public sealed record RecallOptions
     /// mentioned by role or holder also needs settled endpoints and a live source.
     /// The same read checks the subjects of ranked activities under that holder's
     /// name, even if the question asks about a different activity.
+    /// When only activities rank for a known role, verification can read names
+    /// and person details even with a full fact section. If the stored link
+    /// identifies a shared name, withhold matching activities unless a
+    /// further bounded read confirms them in the same original statement.
     /// A unique direct ranked answer also needs this source check. When no
     /// role is ranked, this costs one additional bounded Neo4j read.
     /// The original decision revision must contain each target message's

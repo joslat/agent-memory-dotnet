@@ -9,6 +9,34 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("Lila North (Maya Hall’s coach) tends orchids.")]
+    [InlineData("The coach of Maya Hall — Lila North — tends orchids.")]
+    [InlineData("As Maya Hall's coach, Lila North tends orchids.")]
+    [InlineData("Lila North, who is the coach of Maya Hall, tends orchids.")]
+    public void A_directed_description_can_support_an_explicit_role_return_only(string text)
+    {
+        PersonQualifier.DescribedIntroduction(text, Detail.Subject, Detail.Predicate, Detail.Object)
+            .Should().Be(("Maya Hall", "coach"));
+        PersonQualifier.Supports(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeFalse();
+        PersonQualifier.DescribedIntroduction(text, "Maya Hall", Detail.Predicate, Detail.Object).Should().BeNull();
+        PersonQualifier.DescribedIntroduction(text, Detail.Subject, Detail.Predicate, "roses").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Lila North (Maya Hall’s coach) still tends orchids.")]
+    [InlineData("Lila North (Maya Hall’s coach) tends orchids?")]
+    [InlineData("Lila North (Maya Hall’s coach) tends orchids. That is untrue.")]
+    [InlineData("Lila North — the coach of Líla North — tends orchids.")]
+    [InlineData("Lila North (Maya Hall’s former coach) tends orchids.")]
+    [InlineData("Lila North (Maya Hall’s coach) might tend orchids.")]
+    [InlineData("Lila North (Maya Hall’s coach) says Vera Hill tends orchids.")]
+    [InlineData("Lila North (Maya Hall’s coach) tends orchids occasionally.")]
+    [InlineData("Another Lila North (Maya Hall’s coach) tends orchids.")]
+    [InlineData("Lila North (Vera Lila North's coach) tends orchids.")]
+    public void Earlier_evidence_requires_the_entire_literal_activity_and_two_distinct_people(string text) =>
+        PersonQualifier.DescribedIntroduction(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeNull();
+
+    [Theory]
     [InlineData("Vera Lake's sister Lila North tends orchids.")]
     [InlineData("Vera Lake’s sister, Lila North, tends orchids.")]
     public void The_repeat_receipt_keeps_exactly_one_shared_name(string text)

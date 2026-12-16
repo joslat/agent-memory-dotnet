@@ -2650,6 +2650,20 @@ still applies to a surviving pair but cannot add facts. It cannot detect
 a mistaken confirmed assignment or edit
 messages. When disabled it performs no matching, reads or prompt changes.
 
+When only activities rank for a question about a recognized role, the
+reader can check the owner's names and person details even with a full
+fact section. If a stored relationship matches the requested source and
+role but several people share the holder's name, it omits matching
+activities under that name. If an activity and the link cite the same
+message, one bounded batch can keep the original ranked activity. It
+requires the exact source identity, a shared holder decision and current
+person, the intact original text and two full citations for the same
+literal assertion. It preserves the original score and adds no link.
+A broad question covers all the holder's
+activities. A specific verb limits this check to potential answers.
+This veto requires a visible conflict. A missing link, incomplete lookup
+or unavailable store can leave a search hit in place.
+
 Ordinary search can also rank a relationship alone. When the request
 names the holder or identifies a recognized role between two full names,
 the Neo4j reader rechecks the ranked relationship in one bounded batch.
@@ -3125,6 +3139,14 @@ proposed action ineligible, even on a previously supported subject.
 The check is deliberately conservative, including declining potential
 adverbs ending in “ly”. It can miss nouns and cannot verify general
 English semantics or the truth of a writer's extraction.
+
+The original introduction can itself describe the actor in parentheses,
+between dashes or commas, or before the name. For these additional forms
+the role and activity must each cite the entire original message, the
+full activity must end the statement and the later turn must independently
+name the same source, role and actor. The store verifies that evidence
+again on replay and when returning the full activity group. A bare name
+or a reference to the earlier activity alone cannot use these extra forms.
 
 **Current statement and read-only history.** A self-contained return can
 have one target message and additional turns in the extraction window.

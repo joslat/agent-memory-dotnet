@@ -4843,6 +4843,24 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("broad-qualified", true)]
     [InlineData("broad-parentheses", true)]
     [InlineData("broad-same-clause", true)]
+    [InlineData("by-role-intro-plain", true)]
+    [InlineData("by-role-intro-comma", true)]
+    [InlineData("by-role-intro-of", true)]
+    [InlineData("by-role-intro-parentheses", true)]
+    [InlineData("by-role-intro-owner-first", true)]
+    [InlineData("by-role-intro-dash", true)]
+    [InlineData("by-role-intro-front", true)]
+    [InlineData("by-role-intro-inverted", false)]
+    [InlineData("by-role-intro-denied", false)]
+    [InlineData("by-role-intro-uncertain", false)]
+    [InlineData("by-role-intro-switched", false)]
+    [InlineData("by-role-intro-other", false)]
+    [InlineData("by-role-intro-more", false)]
+    [InlineData("by-role-intro-short-role", false)]
+    [InlineData("by-role-intro-short-action", false)]
+    [InlineData("by-role-intro-modifier", false)]
+    [InlineData("by-role-intro-rebound", false)]
+    [InlineData("by-role-intro-edited", false)]
     [InlineData("broad-legacy", true)]
     [InlineData("broad-missing-proof", true)]
     [InlineData("broad-other-action", true)]
@@ -4931,6 +4949,21 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var first = mode switch
         {
             "broad-same-clause" => "Bea Wells's cousin is Pat Dale, who carves masks.",
+            "by-role-intro-comma" => "Pat Dale, Bea Wells's cousin, carves masks.",
+            "by-role-intro-of" => "Pat Dale, the cousin of Bea Wells, carves masks.",
+            "by-role-intro-parentheses" => "Pat Dale (Bea Wells’s cousin) carves masks.",
+            "by-role-intro-owner-first" => "Bea Wells’s cousin (Pat Dale) carves masks.",
+            "by-role-intro-dash" => "Pat Dale — the cousin of Bea Wells — carves masks.",
+            "by-role-intro-front" => "As the cousin of Bea Wells, Pat Dale carves masks.",
+            "by-role-intro-inverted" => "Bea Wells (Pat Dale’s cousin) carves masks.",
+            "by-role-intro-denied" => "Pat Dale (not Bea Wells's cousin) carves masks.",
+            "by-role-intro-uncertain" => "Pat Dale (possibly Bea Wells's cousin) carves masks.",
+            "by-role-intro-switched" => "Pat Dale (Bea Wells’s cousin) says Lee Frost carves masks.",
+            "by-role-intro-other" => "Pat Dale — the cousin of Gia Lake — carves masks.",
+            "by-role-intro-more" => "Pat Dale (Bea Wells’s cousin) carves masks. That is untrue.",
+            "by-role-intro-modifier" => "Pat Dale (Bea Wells’s cousin) allegedly carves masks.",
+            "by-role-intro-short-role" or "by-role-intro-short-action" or "by-role-intro-edited" or
+                "by-role-intro-rebound" => "Pat Dale (Bea Wells’s cousin) carves masks.",
             _ when broadCase => $"Bea Wells's {relation} is Pat Dale. Pat Dale carves masks.",
             "false-claim" => "Bea Wells's coach is Pat Dale. The following claim is false. Pat Dale carves masks.",
             "hypothetical" => "Suppose Bea Wells's coach is Pat Dale. Pat Dale carves masks.",
@@ -5046,6 +5079,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var store = services.GetRequiredService<IFactRepository>();
         var id = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains("Pat Dale")).EntityId;
         var anchor = (await store.FindByTripleAsync("Pat Dale", "carves", "masks", Scope))!;
+        bool varyingIntro = mode.StartsWith("by-role-intro-", StringComparison.Ordinal);
+        if (varyingIntro)
+            await CheckIntroductionAsync(mode, first, store, anchor);
         if (introductionWithHistory)
         {
             anchor.SourceMessageIds.Should().Equal("turn-1");
@@ -5201,6 +5237,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
 
         var stored = (await StoredDecisions()).Single(d => d.DecisionId == proposed.DecisionId);
         stored.Observation.EntityId.Should().NotBe(id);
+        bool separateReturn = mode is "by-role-other" or "by-role-proof-other" or "by-role-uncertain";
+        if (varyingIntro || separateReturn)
+            await CheckReturnedActivityAsync(host, store, id, stored.ConfirmedEntityId == id, join, separateReturn);
         stored.ConfirmedEntityId.Should().Be(join ? id : null);
         stored.Status.Should().Be(join ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
         var current = (await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope))!;
@@ -5452,6 +5491,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         {
             var replayed = await decisions.SaveAsync(actorPlan, Scope.OwnerId);
             replayed.ConfirmedEntityId.Should().Be(id);
+            if (varyingIntro)
+                await CheckCorrectedIntroductionAsync(services, store, read.ServiceProvider.GetRequiredService<IMemoryService>(),
+                    anchor, current, question, first, later);
             if (mode is "by-role-binding-replay" or "by-role-job-architect")
             {
                 Task<IdentityDecision> Bind(Fact fact, IdentityFactRole slot) =>

@@ -122,7 +122,9 @@ public sealed class IdentityResolutionOptions
     /// repeating an independently bound current action or naming both people
     /// in an established relationship. The latter requires an original
     /// introduction with a bound activity, and reads both endpoints and
-    /// their competing names before confirmation. Requires an owner-only
+    /// their competing names before confirmation. An introductory description
+    /// set off by punctuation can support a later explicit role when both
+    /// original facts cite the entire statement. Requires an owner-only
     /// scope and contextual confirmation. Verifying a supported action includes
     /// one bounded read for conflicting non-person names under this owner.
     /// A single current message may have read-only history alongside it.

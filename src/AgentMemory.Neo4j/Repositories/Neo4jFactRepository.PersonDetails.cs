@@ -28,12 +28,23 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<Fact>> ReadSettledPersonHitsAsync(IReadOnlyList<string> roleIds,
-        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<Fact>> ReadSettledPersonHitsAsync(IReadOnlyList<string> roleIds,
+        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default) =>
+        ReadVerifiedHitsAsync(roleIds, activityIds, ownerId, nowUtc, null, null, cancellationToken);
+
+    public Task<IReadOnlyList<Fact>> ReadIntroducedActivitiesAsync(Fact role, string sourceId,
+        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default) =>
+        ReadVerifiedHitsAsync([role.FactId], activityIds, ownerId, nowUtc, role, sourceId, cancellationToken);
+
+    private async Task<IReadOnlyList<Fact>> ReadVerifiedHitsAsync(IReadOnlyList<string> roleIds,
+        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, Fact? introduction,
+        string? sourceId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) ||
             (roleIds.Count == 0 && activityIds.Count == 0) ||
+            introduction is not null && (string.IsNullOrWhiteSpace(sourceId) || activityIds.Count == 0 ||
+                introduction.OwnerId != ownerId || activityIds.Contains(introduction.FactId)) ||
             (long)roleIds.Count + activityIds.Count > IRelatedPersonRepository.MaxRankedPersonHits) return [];
         return await _tx.ReadSingleAsync(async runner =>
         {
@@ -41,11 +52,39 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 new { roleIds, activityIds, ownerId, ownerScope = "owned:" + ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return rows.Select(row => (Fact: MapToFact(row["f"].As<Dictionary<string, object>>(), null),
+            var hits = rows.Select(row => (Fact: MapToFact(row["f"].As<Dictionary<string, object>>(), null),
                     Evidence: row["evidence"].As<List<Dictionary<string, object>>>()))
-                .Where(hit => hit.Evidence.All(proof => OriginalStatementMatches(proof, ownerId, hit.Fact)))
-                .Select(hit => hit.Fact).ToArray();
+                .Where(hit => hit.Evidence.All(proof => OriginalStatementMatches(proof, ownerId, hit.Fact))).ToArray();
+            if (introduction is null) return hits.Select(hit => hit.Fact).ToArray();
+
+            // A second observation can make a name ambiguous. Save a ranked
+            // activity only if the original statement still proves the pair.
+            if (hits.Where(h => h.Fact.FactId == introduction.FactId).ToArray() is not [var link] ||
+                !RelatedPersonRoute.SameEvidence(introduction, link.Fact) ||
+                !SourceQuoteMetadata.SameWholeQuote(introduction.Metadata, link.Fact.Metadata) ||
+                link.Fact.SourceMessageIds is not [var message] ||
+                link.Evidence.Single(e => e["slot"].As<string>() == "Subject")["person"].As<string>() != sourceId)
+                return Array.Empty<Fact>();
+            var holder = link.Evidence.Single(e => e["slot"].As<string>() == "Object");
+            return hits.Where(h => h.Evidence is [var actor] &&
+                    actor["decision"].As<string>() == holder["decision"].As<string>() &&
+                    actor["person"].As<string>() == holder["person"].As<string>() &&
+                    h.Fact.SourceMessageIds is [var root] && root == message &&
+                    actor["roots"].As<List<Dictionary<string, object>>>() is [var statement] &&
+                    statement["id"].As<string>() == message &&
+                    ExplicitlyIntroduced(link.Fact, h.Fact, statement["text"].As<string>()))
+                .Select(h => h.Fact).ToArray();
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool ExplicitlyIntroduced(Fact role, Fact activity, string text)
+    {
+        if (role.Object != activity.Subject || !PersonQualifier.Action(activity.Predicate, activity.Object) ||
+            !SourceQuoteMetadata.MatchesRange(role.Metadata, 0, text.Length) ||
+            !SourceQuoteMetadata.MatchesRange(activity.Metadata, 0, text.Length)) return false;
+        if (!PersonQualifier.TryPriorAssertion(text, activity.Subject, activity.Predicate, activity.Object, out var pair))
+            pair = PersonQualifier.DescribedIntroduction(text, activity.Subject, activity.Predicate, activity.Object);
+        return pair == (role.Subject, role.Predicate);
     }
 
     // The current decision governs the person. Its first revision records

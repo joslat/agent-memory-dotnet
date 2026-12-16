@@ -18,6 +18,74 @@ internal sealed partial class MemoryContextAssembler
         internal IReadOnlyList<Fact> Activities { get; set; } = [];
     }
 
+    private static bool HasKnownRole(string subject) => subject.Split(' ') switch
+    {
+        ["the", var role, "of", _, ..] => IdentityRelationCue.CanDescribeKnownPerson(role),
+        [.., var owner, var role] when owner.EndsWith("'s", StringComparison.Ordinal) =>
+            IdentityRelationCue.CanDescribeKnownPerson(role),
+        _ => false
+    };
+
+    // The question and the unranked link must identify the same source
+    // and role. A spelling shared by two people vetoes an attribution.
+    // It never establishes a new connection or selects a replacement.
+    private async Task<Fact[]> UnrankedRoleConflictsAsync((string Subject, string Verb) ask, IReadOnlyList<Fact> ranked,
+        IReadOnlyList<Fact> details, IReadOnlyDictionary<string, string> subjects, IReadOnlyList<PersonMentions.Person> names,
+        IRelatedPersonRepository repository, string owner, int limit, TimeSpan? remaining, CancellationToken cancellationToken)
+    {
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        var matches = new List<(Fact Link, string Source)>();
+        foreach (var role in details)
+        {
+            if (!IdentityRelationCue.CanDescribeKnownPerson(role.Predicate) ||
+                !PersonQualifier.FullName(role.Subject) || !PersonQualifier.FullName(role.Object) ||
+                ranked.Any(f => f.FactId == role.FactId) ||
+                !subjects.TryGetValue(MemoryTripleCanonicalizer.CanonicalValue(role.Subject), out var source)) continue;
+            var predicate = MemoryTripleCanonicalizer.Canonical(role.Predicate);
+            if (!subjects.Any(s => s.Value == source &&
+                    (ask.Subject == $"{s.Key}'s {predicate}" || ask.Subject == $"the {predicate} of {s.Key}"))) continue;
+            matches.Add((role, source));
+            if (PersonMentions.Key(role.Object) is { } holder &&
+                names.Where(n => n.Surfaces.Any(s => PersonMentions.Key(s) == holder))
+                    .Select(n => n.Id).Distinct(StringComparer.Ordinal).Skip(1).Any())
+                ambiguous.Add(holder);
+        }
+        if (ambiguous.Count == 0) return [];
+        var disputed = ranked.Where(f => PersonMentions.Key(f.Subject) is { } key && ambiguous.Contains(key) &&
+            PersonQualifier.Action(f.Predicate, f.Object) &&
+            (ask.Verb is "do" or "does" || PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb))).ToArray();
+        if (disputed.Length == 0 || matches is not [var match] || details.Count >= limit ||
+            subjects.Values.Distinct(StringComparer.Ordinal).Count() != 1 || remaining <= TimeSpan.Zero ||
+            match.Link.SourceMessageIds is not [var message]) return disputed;
+        var original = disputed.Where(f => f.SourceMessageIds is [var id] && id == message)
+            .Select(f => f.FactId).ToArray();
+        if (original.Length is 0 or >= IRelatedPersonRepository.MaxRankedPersonHits) return disputed;
+        using var expiry = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (expiry is not null) expiry.CancelAfter(remaining!.Value);
+        var token = expiry?.Token ?? cancellationToken;
+        try
+        {
+            var read = Observed(repository.ReadIntroducedActivitiesAsync(match.Link, match.Source, original, owner,
+                _clock.GetUtcNow(), token));
+            var verified = await read.WaitAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var now = _clock.GetUtcNow();
+            return disputed.Where(f => !verified.Any(v => SameRankedEvidence(f, v, owner, now) &&
+                SourceQuoteMetadata.SameWholeQuote(f.Metadata, v.Metadata))).ToArray();
+        }
+        catch (OperationCanceledException) when (expiry?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        {
+            RelatedOutcome("read_timeout");
+            return disputed;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RelatedOutcome("read_error");
+            return disputed;
+        }
+    }
+
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> CheckRankedRolesAsync(
         RankedRoleCheck proof, string question, IReadOnlyList<Fact> ranked,
         (IReadOnlyList<Fact> Added, Fact[] Removed) result, string owner, TimeSpan? remaining,

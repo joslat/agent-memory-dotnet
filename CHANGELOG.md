@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person identity.** With `ConfirmPeopleByPriorFact`, a later explicit
+  relationship can identify someone introduced in a description such as
+  “Mila Ray (Nina Hart’s cousin) fixes clocks.” Both original facts need
+  a full citation. With `VerifyRankedPersonActions`, a role question can
+  exclude activities attributed to a shared name even when search missed
+  the relationship.
+
 - **Chat corrections.** With withdrawal filtering enabled, a corrected
   activity can leave a namesake’s entire qualifying description visible
   while the identity decision remains open.

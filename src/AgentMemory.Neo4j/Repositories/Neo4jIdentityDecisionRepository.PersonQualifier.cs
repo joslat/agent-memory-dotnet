@@ -86,7 +86,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             ? await ReadRoleSupportAsync(runner, ownerId, target, decision.Observation.Name, current, named, clock,
                 cancellationToken).ConfigureAwait(false)
             : await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
-                cue.Predicate, cue.Value, clock, cancellationToken).ConfigureAwait(false);
+                cue.Predicate, cue.Value, null, clock, cancellationToken).ConfigureAwait(false);
         if (support is not { } found || Encoding.UTF8.GetByteCount(found.Source.Text) > cue.RemainingBytes ||
             cue.RequiredSourceId is { } sourceId && found.Proof.Introduction?.SourceEntityId != sourceId ||
             decision.PendingEntityIds.Count == 2 && !decision.Context.Sources.Any(s =>
@@ -209,7 +209,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             ? await ReadRoleSupportAsync(runner, ownerId, target, decision.Observation.Name, current, named, time,
                 cancellationToken).ConfigureAwait(false)
             : await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
-                proof.Predicate, proof.Value, time, cancellationToken).ConfigureAwait(false);
+                proof.Predicate, proof.Value, null, time, cancellationToken).ConfigureAwait(false);
         return support is { } found && proof.Matches(found.Proof) && found.Source.SourceId == prior.SourceId &&
             found.Source.Text == prior.Text && (proof.Reassertion is null ||
                 await CheckReassertionAsync(runner, decision, proof, cancellationToken).ConfigureAwait(false));
@@ -233,12 +233,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         cancellationToken.ThrowIfCancellationRequested();
         string verb = anchor["verb"].As<string>(), value = anchor["value"].As<string>();
         if (verb == cue.Predicate || !PersonQualifier.Action(verb, value)) return null;
-        var support = await ReadSupportAsync(runner, ownerId, target, name, current, verb, value,
+        var support = await ReadSupportAsync(runner, ownerId, target, name, current, verb, value, cue,
             time, cancellationToken).ConfigureAwait(false);
         if (support is not { } found || found.Proof.Introduction is not { } role ||
-            role.FactId != anchor["roleId"].As<string>() || found.Proof.FactId != anchor["actionId"].As<string>() ||
-            !PersonQualifier.TryPriorAssertion(found.Source.Text, name, verb, value, out var introduction) ||
-            introduction != (cue.Source, cue.Role)) return null;
+            role.FactId != anchor["roleId"].As<string>() || found.Proof.FactId != anchor["actionId"].As<string>()) return null;
 
         var subjects = await runner.RunAsync(SubjectReplacementQueries.Subjects, new
         {
@@ -315,7 +313,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
 
     private static async Task<(Support Proof, IdentitySourceFragment Source)?> ReadSupportAsync(IAsyncQueryRunner runner,
         string ownerId, string target, string name, IdentitySourceFragment current, string predicate, string value,
-        TimeProvider? time, CancellationToken cancellationToken)
+        PersonQualifier.RoleReference? byRole, TimeProvider? time, CancellationToken cancellationToken)
     {
         var locked = await runner.RunAsync(IdentityDecisionQueries.LockPriorAction, new
         {
@@ -327,7 +325,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         var factId = fact["factId"].As<string>();
         var sourceId = fact["priorId"].As<string>();
         var text = fact["priorText"].As<string>();
-        if (!PersonQualifier.TryPriorAssertion(text, name, predicate, value, out var introduction)) return null;
+        bool described = !PersonQualifier.TryPriorAssertion(text, name, predicate, value, out var introduction);
+        if (described)
+        {
+            if (byRole is null || !WholeCitation(fact, text.Length)) return null;
+            introduction = PersonQualifier.DescribedIntroduction(text, name, predicate, value);
+        }
+        if (byRole is not null && introduction != (byRole.Source, byRole.Role)) return null;
         cancellationToken.ThrowIfCancellationRequested();
 
         var cursor = await runner.RunAsync(SubjectReplacementQueries.Subjects, new
@@ -359,7 +363,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 predicateKey = MemoryTripleCanonicalizer.Canonical(intro.Role), name, target,
                 decision = d.DecisionId, now = (time ?? TimeProvider.System).GetUtcNow().ToString("O")
             }).ConfigureAwait(false);
-            if (await roles.ToListAsync().ConfigureAwait(false) is not [var role]) return null;
+            if (await roles.ToListAsync().ConfigureAwait(false) is not [var role] ||
+                described && !WholeCitation(role, text.Length)) return null;
             cancellationToken.ThrowIfCancellationRequested();
             string roleId = role["id"].As<string>(), sourceDecision = role["decision"].As<string>();
             if (role["subjectBinding"].As<string>() != BindingId(sourceDecision, roleId, "Subject") ||
@@ -369,5 +374,17 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (!await NoCompetingTypeAsync(runner, ownerId, name, introduction?.Source, cancellationToken).ConfigureAwait(false))
             return null;
         return (new(factId, d.DecisionId, predicate, value, roleProof), source);
+
+        static bool WholeCitation(IRecord row, int end)
+        {
+            if (row["citation"] is not string json) return false;
+            try
+            {
+                var metadata = Neo4jRecordMapper.DeserializeMetadata(json);
+                return !metadata.ContainsKey("subject_surface") && !metadata.ContainsKey("object_surface") &&
+                    SourceQuoteMetadata.MatchesRange(metadata, 0, end);
+            }
+            catch (JsonException) { return false; }
+        }
     }
 }
