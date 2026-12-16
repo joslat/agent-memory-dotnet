@@ -2686,14 +2686,22 @@ clause or depend on an identity confirmation. No additional read is needed.
 
 If another live fact comes from the same message, the read must establish
 exactly two linked facts for the owner. The other fact must be current,
-directly sourced only from this turn and separately grounded. Its sentence
-and the withdrawn sentence must cover the whole message in either order.
+directly sourced only from this turn and separately grounded. For a role
+and an action with a shared actor in one sentence, the role, both names
+and the exact terminal action must account for the complete user text.
+Any supplied offsets must cover that statement. The reader keeps the role
+prefix verbatim and marks the omitted activity with an ellipsis. It cannot
+use a similar later message as proof of who performed the activity.
+
+Otherwise the two sentences must cover the whole message in either order.
 The retained sentence can be a literal triple or an English possessive
 relationship such as “Kelly's mentor is Jo Webb.” The query returns the
 other triple and its bounded metadata in the same read. Offset checks use
 the original text. The reader preserves ambiguous boundaries and common
-follow-up references. These rules cannot establish general semantic
-independence.
+follow-up references. For example, a capitalized object followed by a
+description with “the” can identify someone the excerpt would no longer
+name. This conservative check may retain unrelated material. These
+rules cannot establish general semantic independence.
 
 The read handles at most 32 distinct messages, 4,096 characters per
 eligible message and 32 linked owner facts per message. It uses the

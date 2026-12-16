@@ -14,6 +14,37 @@ public sealed class WithdrawnStatementTests
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 
     [Theory]
+    [InlineData("The apprentice repairs radios.")]
+    [InlineData("The latter repairs radios.")]
+    [InlineData("Both repair radios.")]
+    [InlineData("The new hire repairs radios.")]
+    [InlineData("I work with the apprentice.")]
+    [InlineData("Noah Wells visits daily. The trainee repairs radios.")]
+    public void Keep_the_name_when_a_later_description_could_identify_the_person(string rest)
+    {
+        var claim = Claim with { Predicate = "mentors", Object = "Lila North" };
+        MemoryContextAssembler.StatementExcerpt("Arlo Dean mentors Lila North. " + rest, claim).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Arlo Dean is Bea Wells's coach and collects maps.", "Arlo Dean is Bea Wells's coach […]")]
+    [InlineData("Bea Wells's coach is Arlo Dean, who collects maps.", "Bea Wells's coach is Arlo Dean […]")]
+    [InlineData("Arlo Dean is the coach of Bea Wells, who collects maps.", null)]
+    [InlineData("Arlo Dean is the coach of Bea Wells and never collects maps.", null)]
+    [InlineData("Someone said Bea Wells's coach is Arlo Dean, who collects maps.", null)]
+    [InlineData("Bea Wells's coach is Arlo Dean, who collects maps?", null)]
+    [InlineData("Bea Wells's coach is Arlo Dean, who collects maps. He enjoys them.", null)]
+    public void Elide_only_the_activity_when_the_subject_is_shared(string text, string? expected)
+    {
+        var role = new RetainedStatement("Bea Wells", "coach", "Arlo Dean", Claim.Metadata);
+        var claim = Claim with { Retained = role };
+        MemoryContextAssembler.StatementExcerpt(text, claim).Should().Be(expected);
+        MemoryContextAssembler.StatementExcerpt(text, claim with { Retained = role with
+            { Metadata = new Dictionary<string, object> { ["object_surface"] = "Drew Day" } } }).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, Claim).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("Arlo Dean, who repairs clocks, also collects maps.", "Arlo Dean, who repairs clocks, […]")]
     [InlineData("Arlo Dean (the one who repairs clocks) collects maps.", "Arlo Dean (the one who repairs clocks) […]")]
     [InlineData("The same Arlo Dean who repairs clocks collects maps.", "The same Arlo Dean who repairs clocks […]")]

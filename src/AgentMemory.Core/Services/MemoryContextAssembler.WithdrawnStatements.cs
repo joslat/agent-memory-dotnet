@@ -71,6 +71,22 @@ internal sealed partial class MemoryContextAssembler
             return null;
         var sentence = $"{claim.Subject} {claim.Predicate} {claim.Object}";
         var start = text.IndexOf(sentence, StringComparison.Ordinal);
+        if (claim.Retained is { } role && text.EndsWith('.') && text.IndexOf('.') == text.Length - 1 &&
+            !role.Metadata.ContainsKey("subject_surface") && !role.Metadata.ContainsKey("object_surface") &&
+            MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&
+            MatchesSourceOffsets(role.Metadata, 0, text.Length - 1) &&
+            PersonQualifier.TryPriorAssertion(text, claim.Subject, claim.Predicate, claim.Object, out var introduction) &&
+            introduction is { } actor && actor.Source == role.Subject && actor.Role == role.Predicate &&
+            role.Object == claim.Subject)
+        {
+            // Both facts share the same subject mention. The complete actor
+            // grammar proved that this exact action is the terminal clause.
+            var action = $" {claim.Predicate} {claim.Object}.";
+            var description = text[..^action.Length];
+            if (description.EndsWith(" who", StringComparison.Ordinal) ||
+                description.EndsWith(" and", StringComparison.Ordinal)) description = description[..^4];
+            return description.TrimEnd(',') + " […]";
+        }
         if (start < 0 && claim.Retained is null && text.EndsWith('.') &&
             MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&
             PersonQualifier.Statement(text, claim.Subject, claim.Predicate, claim.Object) is { } qualified &&
@@ -89,6 +105,15 @@ internal sealed partial class MemoryContextAssembler
         var stop = end + 1;
         if (stop < text.Length && !char.IsWhiteSpace(text[stop])) return null;
         if (!MatchesSourceOffsets(claim.Metadata, start, end)) return null;
+        // A description can depend on a removed name even without a
+        // pronoun. A second fact about "the apprentice" is not sufficient
+        // to identify that person once their introduction disappears.
+        if (stop < text.Length && claim.Object.Any(char.IsUpper))
+        {
+            var tail = text[stop..];
+            if (tail.Split([' ', '\t', '\r', '\n', ',', '.', '!', '?', ':', ';'], StringSplitOptions.RemoveEmptyEntries)
+                .Any(w => w.ToLowerInvariant() is "the" or "both" or "former" or "latter")) return null;
+        }
 
         if (claim.Retained is { } kept)
         {

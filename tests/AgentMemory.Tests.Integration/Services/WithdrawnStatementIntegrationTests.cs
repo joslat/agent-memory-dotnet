@@ -96,6 +96,105 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
     }
 
     [Theory]
+    [InlineData("relative", "Cara Hill's mentor is Indra Shaw […]")]
+    [InlineData("named", "Cara Hill has a mentor named Indra Shaw […]")]
+    [InlineData("coordination", "Indra Shaw is Cara Hill’s mentor […]")]
+    [InlineData("of", "Indra Shaw is the mentor of Cara Hill […]")]
+    [InlineData("appositive", "Indra Shaw, Cara Hill's mentor […]")]
+    [InlineData("wrong-actor", null)]
+    [InlineData("switched", null)]
+    [InlineData("role-owner", null)]
+    [InlineData("role-type", null)]
+    [InlineData("role-target", null)]
+    [InlineData("role-source", null)]
+    [InlineData("role-withdrawn", null)]
+    [InlineData("foreign-role", null)]
+    [InlineData("partial", null)]
+    [InlineData("role-offset", null)]
+    [InlineData("future-role", null)]
+    [InlineData("extra", null)]
+    [InlineData("dependent-description", null)]
+    public async Task A_withdrawn_activity_leaves_the_same_named_role_intact(string mode, string? excerpt)
+    {
+        await using var host = Host();
+        await using var unit = host.CreateAsyncScope();
+        var services = unit.ServiceProvider;
+        services.GetRequiredService<IWritableMemoryOwnerContext>().UserId = "local";
+        var scope = MemoryScope.For("local", false);
+        var messages = services.GetRequiredService<IMessageRepository>();
+        var facts = services.GetRequiredService<IFactRepository>();
+        var reader = services.GetRequiredService<IMemoryService>();
+        var created = DateTimeOffset.UtcNow.AddMinutes(-20);
+        var original = mode switch
+        {
+            "named" => "Cara Hill has a mentor named Indra Shaw who repairs radios.",
+            "coordination" => "Indra Shaw is Cara Hill’s mentor and repairs radios.",
+            "of" => "Indra Shaw is the mentor of Cara Hill and repairs radios.",
+            "appositive" => "Indra Shaw, Cara Hill's mentor, repairs radios.",
+            "wrong-actor" => "Indra Shaw is the mentor of Cara Hill, who repairs radios.",
+            "switched" => "Indra Shaw is Cara Hill's mentor and Noah Wells repairs radios.",
+            "extra" => "Cara Hill's mentor is Indra Shaw, who repairs radios. This is false.",
+            "dependent-description" => "Indra Shaw mentors Noah Wells. The apprentice repairs radios.",
+            _ => "Cara Hill's mentor is Indra Shaw, who repairs radios."
+        };
+        var source = await messages.AddAsync(new Message
+        {
+            MessageId = "first", SessionId = "visit", ConversationId = "talk", Content = original,
+            Role = "user", TimestampUtc = created, Embedding = [1, 0, 0, 0]
+        });
+        Dictionary<string, object> Offsets(bool partial) => new()
+        {
+            ["source_quote_start"] = partial ? 2 : 0, ["source_quote_end"] = original.Length
+        };
+        bool dependent = mode == "dependent-description";
+        var prior = await facts.UpsertAsync(new Fact
+        {
+            FactId = "old", OwnerId = "local", Subject = "Indra Shaw", Predicate = dependent ? "mentors" : "repairs",
+            Object = dependent ? "Noah Wells" : "radios", Confidence = 1, CreatedAtUtc = created,
+            Metadata = dependent ? new Dictionary<string, object>() : Offsets(mode == "partial"),
+            SourceMessageIds = [source.MessageId], Embedding = [1, 0, 0, 0]
+        });
+        var kept = await facts.UpsertAsync(prior with
+        {
+            FactId = "live", Subject = dependent ? "The apprentice" : mode == "role-owner" ? "Noah Wells" : "Cara Hill",
+            Predicate = dependent ? "repairs" : mode == "role-type" ? "cousin" : "mentor",
+            Object = dependent ? "radios" : mode == "role-target" ? "Noah Wells" : "Indra Shaw",
+            OwnerId = mode == "foreign-role" ? "elsewhere" : "local",
+            ValidFrom = mode == "future-role" ? created.AddDays(1) : null,
+            Metadata = dependent ? new Dictionary<string, object>() : Offsets(mode == "role-offset")
+        });
+        if (mode == "role-source") await facts.UpsertAsync(kept with { SourceMessageIds = ["another"] });
+        if (mode == "role-withdrawn") (await facts.InvalidateAsync(kept.FactId, scope)).Should().BeTrue();
+        (await facts.InvalidateAsync(prior.FactId, scope)).Should().BeTrue();
+        var request = new RecallRequest
+        {
+            UserId = "local", SessionId = "visit", Query = "Who is Cara Hill's mentor?", QueryEmbedding = [1, 0, 0, 0],
+            Options = new RecallOptions
+            {
+                Scope = scope, MaxRecentMessages = 3, MaxRelevantMessages = 3, MaxFacts = 2,
+                MaxEntities = 0, MaxPreferences = 0, MaxTraces = 0, ValidTime = ValidTimeMode.Current
+            }
+        };
+        var before = await reader.RecallAsync(request);
+        var enabled = request with { Options = request.Options with { OmitWithdrawnStatements = true } };
+        var after = await reader.RecallAsync(enabled);
+        foreach (var list in new[] { before.Context.RecentMessages, before.Context.RelevantMessages })
+            list.Items.Single().Content.Should().Be(original);
+        foreach (var list in new[] { after.Context.RecentMessages, after.Context.RelevantMessages })
+            list.Items.Single().Content.Should().Be(excerpt ?? original);
+        after.Context.RelevantFacts.Items.Select(f => f.FactId).Should()
+            .Equal(before.Context.RelevantFacts.Items.Select(f => f.FactId)).And.NotContain(prior.FactId);
+        if (excerpt is not null)
+        {
+            after.Context.RelevantFacts.Items.Single().FactId.Should().Be(kept.FactId);
+            MemoryContextFormatter.FormatRecallResult(after).Should().Contain(excerpt).And.NotContain("radios");
+        }
+        (await messages.GetByIdAsync(source.MessageId))!.Content.Should().Be(original);
+        var historic = await reader.RecallAsOfAsync(enabled, created.AddMinutes(1));
+        historic.Context.RecentMessages.Items.Single().Content.Should().Be(original);
+    }
+
+    [Theory]
     [InlineData("literal", true)]
     [InlineData("role", true)]
     [InlineData("role-after", true)]
