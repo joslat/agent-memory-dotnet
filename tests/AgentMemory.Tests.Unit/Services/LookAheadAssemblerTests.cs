@@ -261,6 +261,27 @@ public sealed class LookAheadAssemblerTests
     }
 
     [Theory]
+    [InlineData("Cory Lake's coach", "Please remind me what Cory Lake's coach sews.")]
+    [InlineData("the coach of Cory Lake", "Which things does the coach of Cory Lake sew?")]
+    [InlineData("Cory Lake's coach", "What does Cory Lake's coach sew?")]
+    [InlineData("the coach of Cory Lake", "What does the coach of Cory Lake sew?")]
+    public async Task A_role_shaped_person_name_cannot_replace_the_relationship(string surface, string question)
+    {
+        People(Person("actor", surface));
+        _personDetails = [Mate with { Subject = surface, OwnerId = "owner", Predicate = "sews", Object = "coats" }];
+        var result = await Sut().AssembleContextAsync(new RecallRequest
+        {
+            SessionId = "s1", UserId = "owner", Query = question, QueryEmbedding = new float[8],
+            Options = RecallOptions.Default with
+            {
+                PersonDetails = true, PersonActionOnly = true, MaxRelatedPersonFacts = 1,
+                Scope = MemoryScope.For("owner", false)
+            }
+        });
+        result.RelevantFacts.Items.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("another answer")]
     [InlineData("other spelling")]
     [InlineData("negative")]

@@ -4,6 +4,7 @@ using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
+using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Services.Budgeting;
 
 namespace AgentMemory.Core.Services;
@@ -17,6 +18,71 @@ internal sealed partial class MemoryContextAssembler
         if (string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
         var words = question.Trim().TrimEnd('?').Replace('’', '\'').ToLowerInvariant()
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var standard = ParseAction(words, includeActivities);
+        if (standard is not null) return standard;
+        return RoleObjectQuestion(words, includeActivities);
+    }
+
+    // Keep the entire object question inside a request. Only the framing
+    // changes. The role and both names still need independent graph proof.
+    private static (string Subject, string Verb)? RoleObjectQuestion(string[] words, bool includeActivities)
+    {
+        if (words.Length < 4 || !words.Any(w => w.EndsWith("'s", StringComparison.Ordinal) || w == "of"))
+            return null;
+        if (words[^1].EndsWith('.')) words = [.. words[..^1], words[^1][..^1]];
+        if (words[^1] == "please")
+        {
+            words = words[..^1];
+            if (words[^1].EndsWith(',')) words[^1] = words[^1][..^1];
+        }
+        if (words is ["please", ..]) words = words[1..];
+        bool embedded = true;
+        int start;
+        if (words is ["what" or "which", ..])
+        {
+            embedded = words is ["what", "is", "it", "that", ..];
+            start = words switch
+            {
+                ["what", "is", "it", "that", ..] => 4,
+                ["what", "does", ..] => 2,
+                ["what", "exactly", "does", ..] or
+                ["what" or "which", "items" or "things" or "objects", "does", ..] => 3,
+                _ => 0
+            };
+        }
+        else
+        {
+            start = words switch
+            {
+                ["tell" or "remind" or "show", "me", "what", ..] => 3,
+                ["can" or "could" or "would", "you", "tell" or "remind" or "show", "me", "what", ..] => 5,
+                ["can" or "could" or "would", "you", "please", "tell" or "remind" or "show", "me", "what", ..] => 6,
+                ["do", "you", "know", "what", ..] => 4,
+                ["do", "you", "happen", "to", "know", "what", ..] => 6,
+                ["i'd", "like", "to", "know", "what", ..] => 5,
+                ["i", "would", "like", "to", "know", "what", ..] => 6,
+                _ => 0
+            };
+        }
+        if (start == 0 || start >= words.Length) return null;
+        string[] canonical = embedded ? ["do", "you", "know", "what", .. words[start..]] :
+            ["what", "does", .. words[start..]];
+        if (ParseAction(canonical, includeActivities) is not { } ask) return null;
+        // Never shorten a typed object, a longer name or an extra clause.
+        // Only a whole, known relation can qualify the named subject.
+        var parts = ask.Subject.Split(' ');
+        var of = parts is ["the", _, "of", ..];
+        if (of && canonical.Contains("currently")) return null;
+        if (parts.Length < (of ? 5 : 3) || !of && !parts[^2].EndsWith("'s", StringComparison.Ordinal)) return null;
+        var role = of ? parts[1] : parts[^1];
+        var name = of ? parts[3..] : parts[..^1];
+        if (!of) name[^1] = name[^1][..^2];
+        return name.Length <= 4 && name.All(w => w.Length >= 2 && w.All(char.IsLetter)) &&
+            IdentityRelationCue.Relation(role) is not null ? ask : null;
+    }
+
+    private static (string Subject, string Verb)? ParseAction(string[] words, bool includeActivities)
+    {
         // A trailing time phrase qualifies the request. The existing
         // "currently ... these days" form remains valid.
         bool theseDays = words is [.., "these", "days"];
@@ -297,7 +363,11 @@ internal sealed partial class MemoryContextAssembler
             bool IsSource(Fact f) => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject));
             if (route is null)
             {
-                if (requireRankedRole || original.Any(IsSource) ||
+                // A stored display name may itself be "the coach of Jo Patel".
+                // It cannot supply the missing relationship by matching literally.
+                if (requireRankedRole || ask.Subject.Contains("'s ", StringComparison.Ordinal) ||
+                    ask.Subject.StartsWith("the ", StringComparison.Ordinal) && ask.Subject.Contains(" of ", StringComparison.Ordinal) ||
+                    original.Any(IsSource) ||
                     !subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject))) return [];
                 var direct = SinglePersonAction(ask.Subject, ask.Verb, details.Where(IsSource).ToArray(), owner, now);
                 return direct is not null && ContextBudgetEstimator.EstimateItemChars(direct) <= space &&

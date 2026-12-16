@@ -991,7 +991,8 @@ PersonDetails = true, PersonActionOnly = true, MaxRelatedPersonFacts = 1 }`.
 This limits the person lookup to one supported answer. With zero related
 facts it can still answer a direct question. Use it only when the question
 asks for one present action, for example “What does Jo Patel's mentor
-teach now?” A broad request or uncertain match can yield
+teach now?” For the same relationship you can also ask “Could you remind
+me what Jo Patel's mentor teaches?” A broad request or uncertain match can yield
 no added facts. Ordinary search results and recent messages remain visible.
 
 If search can return both the role and an activity under the same name,

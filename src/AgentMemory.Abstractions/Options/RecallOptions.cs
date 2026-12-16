@@ -364,6 +364,8 @@ public sealed record RecallOptions
     /// Counts retained facts and additions together against <see cref="MaxFacts"/>.
     /// If one side of a verified pair is ranked, only its missing partner needs a slot.
     /// A trailing current-time phrase can qualify the requested action.
+    /// A named relationship also permits a present object question in a
+    /// short request, such as “Please remind me what Jo Patel's coach teaches.”
     /// Off by default, with no extra reads, filtering or changed prompt bytes.
     /// </summary>
     public bool PersonActionOnly { get; init; }

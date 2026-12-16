@@ -3287,6 +3287,31 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("What does Cory Lake's coach sew?", true)]
     [InlineData("What does the coach of Cory Lake sew?", true)]
     [InlineData("Can you tell me what Cory Lake's coach sews?", true)]
+    [InlineData("Please remind me what Cory Lake’s coach sews.", true)]
+    [InlineData("Could you please tell me what the coach of Cory Lake sews?", true)]
+    [InlineData("Can you remind me what Cory Lake's coach sews these days?", true)]
+    [InlineData("Would you tell me what Cory Lake's coach sews, please?", true)]
+    [InlineData("Do you happen to know what Cory Lake's coach sews?", true)]
+    [InlineData("I'd like to know what Cory Lake's coach sews.", true)]
+    [InlineData("What exactly does Cory Lake’s coach sew?", true)]
+    [InlineData("What items does the coach of Cory Lake sew?", true)]
+    [InlineData("Which things does Cory Lake's coach sew?", true)]
+    [InlineData("What is it that Cory Lake's coach sews?", true)]
+    [InlineData("Can you remind me what Cory Lake's coach sews?", false, true)]
+    [InlineData("Why do you know what Cory Lake's coach sews?", false)]
+    [InlineData("Please remind me what Cory Lake's coach sewed.", false)]
+    [InlineData("Could you tell me what Cory Lake's coach never sews?", false)]
+    [InlineData("Could you remind me what Cory Lake's coach no longer sews?", false)]
+    [InlineData("Could you tell me what Cory Lake's coach sews if asked?", false)]
+    [InlineData("Which curtains does Cory Lake's coach sew?", false)]
+    [InlineData("What items does Cory Lake's coach sew or mend?", false)]
+    [InlineData("Please remind me what Cory Lake's coach sews and sells.", false)]
+    [InlineData("What exactly does Cory Lake's coach sew on commission?", false)]
+    [InlineData("Can you remind me what Cory Lake's coach's aunt sews?", false)]
+    [InlineData("Please remind me what the coach of Cory Lake West sews.", false, false, false)]
+    [InlineData("Please remind me what the coach of Cory Lake sews next spring.", false)]
+    [InlineData("Do you happen to know what Cory Lake's coach paints?", false)]
+    [InlineData("Could you please tell me what Cory Lake's dentist sews?", false)]
     [InlineData("What does Cory Lake's coach sew now?", true)]
     [InlineData("What does the coach of Cory Lake sew currently?", true)]
     [InlineData("Could you tell me what Cory Lake's coach sews at present?", true)]
@@ -3302,7 +3327,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("What does Cory Lake's coach usually sew on Friday?", false)]
     [InlineData("What does Cory Lake's coach sew?", false, true)]
     public async Task An_action_only_hop_adds_both_facts_together_or_neither(string question, bool supported,
-        bool withdrawn = false)
+        bool withdrawn = false, bool namesSource = true)
     {
         var first = "Cory Lake enjoys gardening. Cory Lake's coach is Cora Hale. Cora Hale sews coats." +
             (withdrawn ? " Cory Lake no longer has as coach Cora Hale." : "");
@@ -3338,7 +3363,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             });
             return response.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
         }
-        (await Ask(null, false)).Should().Contain(role.FactId);
+        (await Ask(null, false)).Contains(role.FactId).Should().Be(namesSource);
         (await Ask(null, maxFacts: 1)).Should().BeEmpty();
         string[] expected = supported ? [role.FactId, answer.FactId] : [];
         (await Ask(null)).Should().Equal(expected);

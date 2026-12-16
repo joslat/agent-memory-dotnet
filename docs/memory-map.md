@@ -127,7 +127,10 @@ See [eligibility and costs](architecture.md).
 
 **One supported person action — BUILT and WIRED, opt-in.** For narrow
 present-action questions, `PersonActionOnly` can add a single current detail
-or a verified role and detail together. A question can end in a present
+or a verified role and detail together. A short request can ask what
+a named person's relative or colleague does with a specific verb.
+Generic object words such as “items” are supported. Filtering an answer
+to a particular kind of object is outside this lookup. A question can end in a present
 time phrase such as “now”. If search supplies just one side of a
 verified pair, the reader can add the missing role or activity without
 repeating the ranked fact or removing other hits. The addition must
