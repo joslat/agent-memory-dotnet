@@ -77,6 +77,26 @@ public sealed class WithdrawnStatementTests
     }
 
     [Theory]
+    [InlineData("Arlo Dean (Lia Ray’s cousin) collects maps.", "Arlo Dean (Lia Ray’s cousin) […]")]
+    [InlineData("As Lia Ray's cousin, Arlo Dean collects maps.", "As Lia Ray's cousin, Arlo Dean […]")]
+    public void A_second_role_claim_requires_matching_direction_and_two_whole_quotes(string text, string expected)
+    {
+        var metadata = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var role = new RetainedStatement("Lia Ray", "cousin", Claim.Subject, metadata);
+        var action = Claim with { Retained = role, Metadata = metadata };
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().Be(expected);
+        MemoryContextAssembler.StatementExcerpt(text, action with { Metadata = Claim.Metadata }).Should().BeNull();
+        foreach (var other in new[] { role with { Metadata = Claim.Metadata }, role with { Subject = Claim.Subject },
+                     role with { Predicate = "aunt" }, role with { Object = "Zoe Wells" },
+                     role with { Metadata = new Dictionary<string, object>(metadata) { ["source_quote_end"] = text.Length - 1 } },
+                     role with { Metadata = new Dictionary<string, object>(metadata) { ["object_surface"] = "Drew Day" } } })
+            MemoryContextAssembler.StatementExcerpt(text, action with { Retained = other }).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Arlo Dean — Lia Ray’s cousin — still collects maps.", "Arlo Dean — Lia Ray’s cousin — […]")]
+    [InlineData("Lia Ray’s lawyer (Arlo Dean) collects maps.", "Lia Ray’s lawyer (Arlo Dean) […]")]
+    [InlineData("As the coach of Bea Wells, Arlo Dean collects maps.", "As the coach of Bea Wells, Arlo Dean […]")]
     [InlineData("Arlo Dean, Lia Ray’s lawyer, also collects maps.", "Arlo Dean, Lia Ray’s lawyer, […]")]
     [InlineData("Arlo Dean is Bea Wells's coach and collects maps.", "Arlo Dean is Bea Wells's coach […]")]
     public void A_professional_description_without_a_retained_role_requires_the_whole_source(string text, string expected)

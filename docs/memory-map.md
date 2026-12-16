@@ -73,7 +73,10 @@ infer a new person from a job title. Both ends of the role and a different actio
 by the holder must be supported by the original user statement. An
 additional full-name reference to the other person must survive
 revalidation and identify the same source as the stored role. This
-handles a limited set of English subjects with full names. A prior-fact
+handles a limited set of English subjects with full names. The role can
+appear inside paired punctuation or introduce the acting person. Common
+modifiers that might have been misread as verbs or objects can stop
+qualification. Some ordinary nouns can also be declined. A prior-fact
 confirmation cannot authorize an additional fact on replay. The activity
 measurements below cover a different way of identifying the actor.
 

@@ -228,9 +228,10 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
 
     // The relationship must describe this particular subject. Introducing
     // another relative, even by full name, is not a reference to a prior one.
-    internal static RoleReference? NamedRole(string text, string name, string predicate, string value)
+    internal static RoleReference? NamedRole(string text, string name, string predicate, string value,
+        bool allowDescription = true)
     {
-        if (text.Length is 0 or > 2048 || !FullName(name) || !Action(predicate, value) ||
+        if (text.Length is 0 or > 2048 || !FullName(name) || !Action(predicate, value) || UncertainAction(predicate, value) ||
             InstructionLikeContentDetector.IsMatch(text)) return null;
         var body = text.EndsWith('.') ? text[..^1] : text;
         var action = $" {predicate} {value}";
@@ -240,9 +241,78 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         else if (phrase.EndsWith(" now", StringComparison.Ordinal)) phrase = phrase[..^4];
         if (SharedActor(phrase + action, name, predicate, value) is not { } actor ||
             !IdentityRelationCue.CanDescribeKnownPerson(actor.Role) ||
-            phrase.EndsWith(" who", StringComparison.Ordinal)) return null;
+            phrase.EndsWith(" who", StringComparison.Ordinal))
+            return allowDescription ? DescribedActor(body[..^action.Length], name, predicate, value) : null;
         int end = phrase.EndsWith(" and", StringComparison.Ordinal) ? phrase.Length - 4 : phrase.Length;
         return new(actor.Source, actor.Role, predicate, value, end);
+    }
+
+    // A final 's' alone also admits conjunctions and modifiers. An
+    // extractor can absorb a time or place into a supposed noun phrase.
+    // Decline these ambiguous readings for either kind of role qualifier.
+    private static bool UncertainAction(string predicate, string value) =>
+        predicate is "unless" or "whereas" or "besides" or "nevertheless" or "nonetheless" or "thus" or "this" or
+            "his" or "hers" or "theirs" or "ours" or "yours" or "its" or "towards" or "across" or
+            "sometimes" or "always" or "perhaps" or "nowadays" or "various" or "less" or "plus" ||
+        value.Split(' ').Any(w => w.EndsWith("ly", StringComparison.Ordinal) ||
+            w is "today" or "yesterday" or "tomorrow" or "sometimes" or "often" or "now" or "again" or "still" or
+                "here" or "there" or "outside" or "inside" or "elsewhere" or "abroad" or "alone" or "away" or
+                "together" or "always" or "nothing" or "nobody" or "none" or "nowhere" or "yet" or "instead");
+
+    // The writer proposed a literal action. Accept a new subject shape
+    // only when the rest of the statement can be consumed as one person
+    // and one directed description of that person. The store verifies
+    // both people, the role and the original activity independently.
+    private static RoleReference? DescribedActor(string subject, string name, string predicate, string value)
+    {
+        if (subject.Length == 0 || subject[0] == ' ' || subject[^1] == ' ' ||
+            subject.Any(c => !char.IsLetter(c) && c is not (' ' or ',' or '(' or ')' or '–' or '—' or '’' or '\'')))
+            return null;
+
+        var words = subject.Replace('’', '\'');
+        int split = words.LastIndexOf(' ');
+        if (split > 0 && words[(split + 1)..] is "also" or "now" or "currently" or "still")
+            words = words[..split];
+        if (words.Length == 0 || words[^1] == ' ') return null;
+
+        // A fronted role modifies the explicit subject following the comma.
+        if (words.StartsWith("As ", StringComparison.Ordinal) &&
+            words.EndsWith(", " + name, StringComparison.Ordinal) && words.Length > name.Length + 5)
+            return Describe(words[3..^(name.Length + 2)]);
+
+        // A paired delimiter separates the grammatical subject from its
+        // apposition. Either constituent can be the person's full name.
+        if (words[^1] is not (',' or ')' or '–' or '—')) return null;
+        int open = words.IndexOf(words[^1] == ')' ? '(' : words[^1]);
+        if (open <= 0 || open >= words.Length - 2 || words[open] == '(' && words[open - 1] != ' ') return null;
+        string outer = words[..open].TrimEnd(' ');
+        string inner = words[(open + 1)..^1].Trim(' ');
+        if (outer == name)
+        {
+            if (inner.StartsWith("who is ", StringComparison.Ordinal)) inner = inner[7..];
+            return Describe(inner);
+        }
+        return inner == name ? Describe(outer) : null;
+
+        RoleReference? Describe(string phrase)
+        {
+            // Possessive and "of" have opposite surface order. Neither
+            // permits another name, residual punctuation or an adjective
+            // changing the role's scope. Apostrophe folding keeps offsets.
+            string source, role;
+            if (phrase.Split("'s ", StringSplitOptions.None) is [var owner, var possessive])
+                (source, role) = (owner, possessive);
+            else if ((phrase.StartsWith("the ", StringComparison.Ordinal) ||
+                    phrase.StartsWith("The ", StringComparison.Ordinal)) &&
+                phrase[4..].Split(" of ", StringSplitOptions.None) is [var label, var person])
+                (source, role) = (person, label);
+            else return null;
+            if (!FullName(source) || source.StartsWith("As ", StringComparison.Ordinal) ||
+                source.StartsWith("The ", StringComparison.Ordinal) ||
+                name.Contains(source, StringComparison.OrdinalIgnoreCase) || source.Contains(name, StringComparison.OrdinalIgnoreCase) ||
+                !role.All(char.IsLower) || !IdentityRelationCue.CanDescribeKnownPerson(role)) return null;
+            return new(source, role, predicate, value, words.Length);
+        }
     }
 
     // Both identity and message excerpts require the qualifier to describe

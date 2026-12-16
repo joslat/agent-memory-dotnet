@@ -3030,6 +3030,21 @@ role in the later statement. A prior activity alone cannot qualify it.
 For an occupational description without a separately retained relationship,
 an excerpt requires both offsets to cover the full statement.
 
+The role and the full name can form a single subject in either order.
+The reader checks the intervening punctuation as a pair, including
+parentheses and dashes. A role introduced by “As” must be followed by
+the exact named subject. Only the complete main action can be removed
+on withdrawal. These additional forms require full source offsets for
+an excerpt. If the role is also stored from that turn, its subject,
+predicate and object must agree and both quotes must cover the message.
+The original message stays intact. The same role interpretation runs at
+initial qualification, binding, replay and complete activity lookup.
+Common conjunctions and negative, time and place modifiers can make a
+proposed action ineligible, even on a previously supported subject.
+The check is deliberately conservative, including declining potential
+adverbs ending in “ly”. It can miss nouns and cannot verify general
+English semantics or the truth of a writer's extraction.
+
 The first binding of a prior-fact confirmation is limited to one subject.
 The store reads the fact in the same transaction, checks its owner, exact
 source, whole quote and actor, then matches its action against the proof.

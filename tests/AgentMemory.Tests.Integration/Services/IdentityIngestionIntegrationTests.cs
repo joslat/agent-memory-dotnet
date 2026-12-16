@@ -4595,6 +4595,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("by-role-priority", true)]
     [InlineData("by-role-priority-role", true)]
     [InlineData("by-role-job-coach", true)]
+    [InlineData("by-role-proof-brackets", true)]
+    [InlineData("by-role-proof-as", true)]
+    [InlineData("by-role-proof-description", true)]
+    [InlineData("by-role-proof-other", false)]
+    [InlineData("by-role-proof-reverse", false)]
+    [InlineData("by-role-proof-ambiguous", false)]
+    [InlineData("by-role-proof-withdrawn", false)]
+    [InlineData("by-role-proof-stale", false)]
     [InlineData("by-role-job-architect", true)]
     [InlineData("by-role-job-therapist", true)]
     [InlineData("by-role-job-disabled", false)]
@@ -4735,6 +4743,12 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         };
         var later = mode switch
         {
+            "by-role-proof-brackets" => "Bea Wells’s cousin (Pat Dale) repairs clocks.",
+            "by-role-proof-as" => "As the cousin of Bea Wells, Pat Dale repairs clocks.",
+            "by-role-proof-reverse" => "Bea Wells — Pat Dale’s cousin — repairs clocks.",
+            "by-role-proof-other" => "Pat Dale — Lea Neal’s cousin — repairs clocks.",
+            _ when mode.StartsWith("by-role-proof-", StringComparison.Ordinal) =>
+                "Pat Dale — the cousin of Bea Wells — still repairs clocks.",
             "by-role-first" => "Bea Wells's cousin Pat Dale repairs clocks.",
             _ when fullNames => "Bea Wells's cousin Pat Dale repairs clocks.",
             "by-role-comma" => "Bea Wells’s cousin, Pat Dale, also repairs clocks.",
@@ -4848,7 +4862,18 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 FactId = "other", Object = "Jude Wade", Subject = mode == "by-role-folded" ? "Béa Wells" : roleFact.Subject
             });
         }
-        if (mode == "withdrawn") (await store.InvalidateAsync(anchor.FactId, Scope)).Should().BeTrue();
+        if (mode == "by-role-proof-ambiguous")
+            await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+            {
+                EntityId = "conflicting-name", Name = "Joy Bean", Type = "PERSON", Aliases = ["Pát Dale"],
+                OwnerId = Scope.OwnerId, CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+            });
+        if (mode == "by-role-proof-withdrawn")
+        {
+            var linked = (await store.FindByTripleAsync(source, relation, "Pat Dale", Scope))!;
+            (await store.InvalidateAsync(linked.FactId, Scope)).Should().BeTrue();
+        }
+        if (mode is "withdrawn" or "by-role-proof-stale") (await store.InvalidateAsync(anchor.FactId, Scope)).Should().BeTrue();
         if (mode is "role-withdrawn" or "role-proof-changed" or "same-clause-withdrawn" or "same-clause-rebound")
         {
             var role = (await store.FindByTripleAsync("Bea Wells", "coach", "Pat Dale", Scope))!;

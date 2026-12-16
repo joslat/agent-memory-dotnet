@@ -86,9 +86,18 @@ internal sealed partial class MemoryContextAssembler
                 description.EndsWith(" and", StringComparison.Ordinal)) description = description[..^4];
             return description.TrimEnd(',') + " […]";
         }
+        // A second claim can describe the same actor. Preserve it only
+        // when both full quotes and the direction of the role agree.
+        if (claim.Retained is { } sibling && text.EndsWith('.') && sibling.Object == claim.Subject &&
+            MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true) &&
+            SourceQuoteMetadata.SameWholeQuote(claim.Metadata, sibling.Metadata) &&
+            PersonQualifier.NamedRole(text, claim.Subject, claim.Predicate, claim.Object) is { } shared &&
+            shared.Source == sibling.Subject && shared.Role == sibling.Predicate)
+            return text[..shared.SubjectEnd] + " […]";
         if (claim.Retained is null && text.EndsWith('.') &&
             MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&
-            PersonQualifier.NamedRole(text, claim.Subject, claim.Predicate, claim.Object) is { } named &&
+            PersonQualifier.NamedRole(text, claim.Subject, claim.Predicate, claim.Object,
+                allowDescription: MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true)) is { } named &&
             (IdentityRelationCue.IsPersonalRole(named.Role) || MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true)))
             return text[..named.SubjectEnd] + " […]";
         if (start < 0 && claim.Retained is null && text.EndsWith('.') &&

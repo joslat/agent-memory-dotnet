@@ -9,6 +9,78 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("Lila North — Maya Hall’s coach — still", "Lila North — Maya Hall’s coach —")]
+    [InlineData("Lila North (the coach of Maya Hall)", "Lila North (the coach of Maya Hall)")]
+    [InlineData("Maya Hall’s coach (Lila North) now", "Maya Hall’s coach (Lila North)")]
+    [InlineData("Maya Hall’s coach—Lila North—", "Maya Hall’s coach—Lila North—")]
+    [InlineData("The coach of Maya Hall, Lila North,", "The coach of Maya Hall, Lila North,")]
+    [InlineData("Lila North, who is the coach of Maya Hall, also", "Lila North, who is the coach of Maya Hall,")]
+    [InlineData("Lila North, the coach of Maya Hall,", "Lila North, the coach of Maya Hall,")]
+    [InlineData("Lila North, Maya Hall's coach, currently", "Lila North, Maya Hall's coach,")]
+    [InlineData("As Maya Hall’s coach, Lila North", "As Maya Hall’s coach, Lila North")]
+    [InlineData("As the coach of Maya Hall, Lila North", "As the coach of Maya Hall, Lila North")]
+    public void One_named_subject_and_one_role_must_cover_the_whole_prefix(string prefix, string kept)
+    {
+        var text = $"{prefix} tends orchids.";
+        var role = PersonQualifier.NamedRole(text, Detail.Subject, Detail.Predicate, Detail.Object);
+        role.Should().NotBeNull();
+        role!.Source.Should().Be("Maya Hall");
+        role.Role.Should().Be("coach");
+        text[..role.SubjectEnd].Should().Be(kept);
+    }
+
+    [Theory]
+    [InlineData("Another Lila North (Maya Hall's coach) tends orchids.")]
+    [InlineData("Maya Hall, Lila North's coach, tends orchids.")]
+    [InlineData("The coach of Maya Hall, not Lila North, tends orchids.")]
+    [InlineData("Lila North's assistant (Maya Hall's coach) tends orchids.")]
+    [InlineData("Lila North is the coach of Maya Hall, who tends orchids.")]
+    [InlineData("Lila North — Maya Hall’s coach – tends orchids.")]
+    [InlineData("Lila North (Maya Hall's coach, tends orchids.")]
+    [InlineData("Lila North, Maya Hall's coach, might still tend orchids.")]
+    [InlineData("Lila North (Maya Hall's former coach) tends orchids.")]
+    [InlineData("Lila North — Maya Hall’s coach — allegedly tends orchids.")]
+    [InlineData("Lila North, who is Maya Hall's coach, says Gail Fox tends orchids.")]
+    [InlineData("Lila North (Maya Hall's coach) tends orchids. Only joking.")]
+    [InlineData("If Lila North (Maya Hall's coach) tends orchids.")]
+    [InlineData("Lila North (Maya Hall's coach) tends orchids?")]
+    [InlineData("Maya Hall’s coach (Lila North) tends orchids for me.")]
+    [InlineData("As Maya Hall's coach, Lila North's friend tends orchids.")]
+    [InlineData("As the coach of Maya Hall, a new Lila North tends orchids.")]
+    [InlineData("Lila North (Maya Hall's coach) tends orchids weekly.")]
+    public void A_role_fragment_cannot_account_for_another_actor_or_uncertain_claim(string text) =>
+        PersonQualifier.NamedRole(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeNull();
+
+    [Theory]
+    [InlineData("unless", "orchids wilt")]
+    [InlineData("nevertheless", "grows orchids")]
+    [InlineData("sometimes", "grows orchids")]
+    [InlineData("always", "grows orchids")]
+    [InlineData("besides", "growing orchids")]
+    [InlineData("this", "old tool")]
+    [InlineData("works", "abroad")]
+    [InlineData("trains", "outside")]
+    [InlineData("sings", "alone")]
+    [InlineData("comes", "here")]
+    [InlineData("repairs", "nothing")]
+    [InlineData("repairs", "nobody")]
+    public void A_function_word_or_modifier_cannot_supply_a_missing_action_or_object(string verb, string value)
+    {
+        foreach (var actor in new[] { "Lila North (Maya Hall's coach)", "Lila North, Maya Hall's coach," })
+            PersonQualifier.NamedRole($"{actor} {verb} {value}.", Detail.Subject, verb, value).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("weekly")]
+    [InlineData("orchids allegedly")]
+    [InlineData("orchids weekly")]
+    [InlineData("orchids today")]
+    [InlineData("orchids sometimes")]
+    public void A_longer_writer_object_cannot_absorb_an_adverb_in_a_role_claim(string value) =>
+        PersonQualifier.NamedRole($"Lila North (Maya Hall's coach) tends {value}.", Detail.Subject, Detail.Predicate, value)
+            .Should().BeNull();
+
+    [Theory]
     [InlineData("coach", true)]
     [InlineData("engineer", true)]
     [InlineData("lawyer", true)]

@@ -1275,7 +1275,8 @@ The same option can use a relationship stated in both turns. This includes
 some occupations such as coach when both names are already verified people.
 For example,
 start with “Nina Hart’s cousin is Mila Ray. Mila Ray fixes clocks.”
-Later, “Mila Ray, Nina Hart’s cousin, plays chess.” can identify Mila
+Later, “Mila Ray, Nina Hart’s cousin, plays chess.” or
+“Mila Ray (Nina Hart’s cousin) plays chess.” can identify Mila
 if the writer proposes her full name and quotes that whole turn for
 the new fact. Both people, their relationship and the earlier activity
 must still be unambiguous and current. You can leave

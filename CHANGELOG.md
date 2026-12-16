@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person identity.** With `ConfirmPeopleByPriorFact` enabled, a full
+  name and a role in parentheses, between dashes or at the start of
+  the statement can identify an established person. Common modifiers
+  misread as actions can prevent confirmation or reuse of the evidence.
+  When withdrawal filtering is enabled, matching full quotes let the
+  reader keep the description while omitting the withdrawn activity.
+
 - **Person recall.** Enable `PrioritizeVerifiedPersonAction` alongside
   ranked action verification to prefer a requested activity over another
   one by the same person. A question can name that person directly or
