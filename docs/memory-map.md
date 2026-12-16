@@ -60,10 +60,11 @@ the update belongs to. Unrecognized wording can still leave no proposal.
 General impact on linking and recall is unmeasured.
 
 **Filing a new role holder — BUILT and WIRED, opt-in.** With
-`IdentityResolutionOptions.ObserveQuotedRoleHolders`, a single, fully quoted
+`IdentityResolutionOptions.ObserveQuotedRoleHolders`, a single quoted
 statement can supply a missing person for the role object and action subject.
-The source can be new or already confirmed through a separate reference and
-earlier bound evidence. Only a small set of
+The source must be new unless `ObserveRoleHoldersForConfirmedSources` also
+allows an independently confirmed person with earlier bound evidence.
+Broader filing can add irrelevant details on other questions. Only a small set of
 English constructions qualifies, including a named relative followed by a
 “who” clause and coordinated statements with the same actor. The option
 cannot establish a repeat or settle an ambiguous name by itself.

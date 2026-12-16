@@ -26,6 +26,10 @@ internal sealed partial class IdentityIngestion
         _repository is IQuotedPersonStore && _hostContext is null &&
         !_configuration.PolicyFor("PERSON").JoinSoleExactNameCandidate;
 
+    internal bool AcceptsRoleSource(IdentityDecisionKind status) =>
+        status == IdentityDecisionKind.New ||
+        status == IdentityDecisionKind.Confirmed && _configuration.ObserveRoleHoldersForConfirmedSources;
+
     public IdentityIngestion(IdentityConfiguration configuration, TimeProvider clock,
         IIdentityCandidateProvider? candidates = null, IIdentityDecisionRepository? repository = null,
         IEmbeddingOrchestrator? embeddings = null, IIdGenerator? ids = null, IIdentityContextProvider? hostContext = null,
@@ -242,6 +246,7 @@ internal sealed partial class IdentityIngestion
     {
         if (!ObserveQuotedRoleHolders || _repository is not IQuotedPersonStore store || ownerId is null ||
             extraction.QuotedHolder is not { } proposal || extraction.IdentityPlans is not [var origin] ||
+            !AcceptsRoleSource(origin.Decision.Status) ||
             extraction.SourceMessageIds is not [var root] || extraction.FilteredFacts.Count != 2) return extraction;
         var source = proposal.Decision.Context.Sources.SingleOrDefault(item => item.SourceId == root);
         var holder = proposal.Decision.Observation.Name;

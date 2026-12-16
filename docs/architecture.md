@@ -2705,9 +2705,13 @@ or prompt changes. When enabled the extra observation can affect later prompts.
 can supply two facts about a new person while omitting that person's entity.
 For example, “Eva Dale's brother, Hugo Lee, makes pottery” gives both the
 object of the role and the subject of the action. Extraction accepts a single
-user statement with one source person. The source must have a new, explicit
-observation or an independently accepted reference to its exact full name. Both operations must
-quote the statement in full and account for it literally. The holder's name
+user statement with one source person. By default the source must have a new,
+explicit observation and both operations must quote the entire statement.
+With the additional `ObserveRoleHoldersForConfirmedSources` opt-in, an
+independently accepted reference to the source's exact full name can qualify.
+For that confirmed source the role quote can end with the holder's full name
+and the action quote can start with it, provided both cover the very same
+occurrence and together account for the entire assertion. The holder's name
 must appear once. The check separates the literal action from the words that
 attribute it. It accepts a direct apposition, a relative clause introduced
 by “who” immediately after the holder, or two predicates sharing that holder

@@ -17,7 +17,11 @@ public sealed class QuotedRoleHolderTests
     ];
 
     [Fact]
-    public void Capture_is_opt_in() => new IdentityResolutionOptions().ObserveQuotedRoleHolders.Should().BeFalse();
+    public void Capture_is_opt_in()
+    {
+        new IdentityResolutionOptions().ObserveQuotedRoleHolders.Should().BeFalse();
+        new IdentityResolutionOptions().ObserveRoleHoldersForConfirmedSources.Should().BeFalse();
+    }
 
     [Theory]
     [InlineData(Claim)]

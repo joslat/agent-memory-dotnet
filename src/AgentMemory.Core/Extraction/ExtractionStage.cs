@@ -462,7 +462,7 @@ internal sealed class ExtractionStage : IExtractionStage
             scope is { OwnerId: not null, IncludeShared: false } && written is { } output &&
             output.Outcomes.Count == 0 && output.Result.Outcomes.Count == 0 && output.Result.Relationships.Count == 0 &&
             messages is [{ Role: "user", Content: { } statement }] && rawFacts.Count == validFacts.Count &&
-            identityPlans is [var origin] &&
+            identityPlans is [var origin] && _identity.AcceptsRoleSource(origin.Decision.Status) &&
             QuotedRoleHolder.Find(statement, validFacts, toResolve, _options.MinConfidenceThreshold, origin) is { } holder &&
             EntityValidator.IsValid(holder, _options.Validation))
         {

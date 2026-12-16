@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Role holders.** The additional opt-in `ObserveRoleHoldersForConfirmedSources`
+  accepts an independently confirmed source and checks that both quoted facts
+  refer to the same occurrence of a new person's name.
+
 - **Person action questions.** The opt-in `PersonActionOnly` recall option
   can add a single supported action, including its verified role when
   needed. It skips uncertain additions and preserves ordinary search results.

@@ -91,12 +91,20 @@ public sealed class IdentityResolutionOptions
     /// Off by default, with no added matching, identity lookup, embedding or write. On, at most one
     /// additional observation uses the normal candidate checks, which may embed the name for lookup.
     /// The new observation has no stored embedding. Never adjudicates or confirms a previous identity.
-    /// The source can be new or independently confirmed. An existing source requires a further
-    /// bounded lookup for prior bound evidence before accepting the new holder.
+    /// The source must be new unless <see cref="ObserveRoleHoldersForConfirmedSources"/> is also set.
     /// Requires the store-aware writer and an owner-only scope with Neo4j identity evidence, no
     /// host identity provider and no automatic sole-name join for people.
     /// </summary>
     public bool ObserveQuotedRoleHolders { get; set; }
+
+    /// <summary>
+    /// Allow a new role holder when the source has already been confirmed.
+    /// Requires <see cref="ObserveQuotedRoleHolders"/>. A bounded lookup checks
+    /// prior live evidence. Both facts must quote the same occurrence of the
+    /// holder's name within a supported assertion. Off by default with
+    /// no extra matching, reads, embeddings, writes or prompt changes.
+    /// </summary>
+    public bool ObserveRoleHoldersForConfirmedSources { get; set; }
 
     /// <summary>
     /// Keep a reviewable observation when a user explicitly distinguishes a person named in

@@ -19,6 +19,7 @@ internal sealed record IdentityConfiguration
     /// <summary>LINK-FACT-ENDS: <see cref="IdentityResolutionOptions.DecideStoredFactEnds"/>.</summary>
     public bool DecideStoredFactEnds { get; private init; }
     public bool ObserveQuotedRoleHolders { get; private init; }
+    public bool ObserveRoleHoldersForConfirmedSources { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
     /// <summary>AREAS-P1-FILE: <see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
     public bool FileFactsByNameWord { get; private init; }
@@ -107,6 +108,7 @@ internal sealed record IdentityConfiguration
             OfferRefusedWriterReferences = options.OfferRefusedWriterReferences,
             DecideStoredFactEnds = options.DecideStoredFactEnds,
             ObserveQuotedRoleHolders = options.ObserveQuotedRoleHolders,
+            ObserveRoleHoldersForConfirmedSources = options.ObserveRoleHoldersForConfirmedSources,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
             FileFactsByNameWord = options.FileFactsByNameWord,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)

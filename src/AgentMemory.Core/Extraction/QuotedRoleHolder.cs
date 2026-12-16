@@ -20,7 +20,7 @@ internal static class QuotedRoleHolder
         IReadOnlyList<ExtractedEntity> mentions, double minimumConfidence, IdentityDecisionWrite? origin = null)
     {
         if (mentions is not [{ Type: "PERSON" } source] || facts.Count != 2 || text.Length is 0 or > 2048 ||
-            !FullName(source.Name) || source.Confidence < minimumConfidence || !facts.All(Supported)) return null;
+            !FullName(source.Name) || source.Confidence < minimumConfidence || !facts.All(Current)) return null;
         if (origin?.Decision.Status == IdentityDecisionKind.Confirmed)
         {
             // A role is not evidence that the source is the person seen before.
@@ -41,6 +41,11 @@ internal static class QuotedRoleHolder
 
         // Both operations must account for the entire assertion. In particular,
         // two separate occurrences of the name can refer to different people.
+        if (!Whole(role) || !Whole(detail))
+        {
+            if (origin?.Decision.Status != IdentityDecisionKind.Confirmed ||
+                !SharedMention(text, source.Name, name, role, detail)) return null;
+        }
         var action = detail.Predicate;
         if (action.Length < 3 || !action.All(char.IsLower) || !action.EndsWith('s') ||
             action is "does" or "was" or "has" or "seems" ||
@@ -57,9 +62,11 @@ internal static class QuotedRoleHolder
             Confidence = Math.Min(source.Confidence, Math.Min(role.Confidence, detail.Confidence))
         };
 
-        bool Supported(ExtractedFact fact) => fact.Confidence >= minimumConfidence &&
-            fact.SourceQuoteStart == 0 && fact.SourceQuoteEnd is int end && end <= text.Length &&
-            end >= text.TrimEnd().Length && fact.Replaces is null && fact.ReplacesId is null &&
+        bool Whole(ExtractedFact fact) => fact.SourceQuoteStart == 0 &&
+            fact.SourceQuoteEnd is int end && end <= text.Length && end >= text.TrimEnd().Length;
+
+        bool Current(ExtractedFact fact) => fact.Confidence >= minimumConfidence &&
+            fact.Replaces is null && fact.ReplacesId is null &&
             fact.ValidFrom is null && fact.ValidUntil is null && fact.OccurredOn is null;
 
         static bool FullName(string value) => value.Split(' ') is { Length: >= 2 and <= 4 } words &&
@@ -72,6 +79,18 @@ internal static class QuotedRoleHolder
             var first = canonical.IndexOf(key, StringComparison.Ordinal);
             return first >= 0 && first == canonical.LastIndexOf(key, StringComparison.Ordinal);
         }
+    }
+
+    // Two shorter quotes can share one physical mention. The complete grammar
+    // check below still has to support the role direction and action literally.
+    private static bool SharedMention(string text, string source, string name, ExtractedFact role, ExtractedFact detail)
+    {
+        var start = text.IndexOf(name, StringComparison.Ordinal);
+        var sourceStart = text.IndexOf(source, StringComparison.Ordinal);
+        return sourceStart >= 0 && start > sourceStart + source.Length &&
+            role.SourceQuoteStart == 0 && role.SourceQuoteEnd == start + name.Length &&
+            detail.SourceQuoteStart == start && detail.SourceQuoteEnd is int end &&
+            end >= text.TrimEnd().Length && end <= text.Length;
     }
 
     // Keep the direction of the role and the subject of the action explicit.

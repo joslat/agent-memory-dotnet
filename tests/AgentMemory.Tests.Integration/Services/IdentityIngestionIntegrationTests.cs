@@ -40,7 +40,8 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     private ServiceProvider Host(bool enabled = true, bool extension = true, IIdentityContextProvider? hostContext = null, EntityIdentityPolicy? identityPolicy = null, IIdentityAdjudicator? adjudicator = null,
         bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false,
         AI.IChatClient? writerClient = null, bool fullNameMentions = false, bool observeRoles = false,
-        ContextBudget? contextBudget = null, bool retainDistinct = false, IEmbeddingOrchestrator? vectors = null)
+        ContextBudget? contextBudget = null, bool retainDistinct = false, IEmbeddingOrchestrator? vectors = null,
+        bool confirmedSources = false)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -72,6 +73,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         { options.Enabled = enabled; options.MaxAdjudicationsPerIngestion = adjudicator is null ? 0 : 2; if (identityPolicy is not null) options.Policies["EVENT"] = identityPolicy;
           if (conversationalPolicies) options.ApplyConversationalPolicies();
           options.ObserveQuotedRoleHolders = observeRoles;
+          options.ObserveRoleHoldersForConfirmedSources = confirmedSources;
           options.RetainDistinctPersonMentions = retainDistinct;
           options.OfferRefusedWriterReferences = offerRefusedReferences; });
         if (hostContext is not null) services.AddSingleton(hostContext);
@@ -2753,6 +2755,9 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("pending", false)]
     [InlineData("repeat", true)]
     [InlineData("identical-vectors", false)]
+    [InlineData("original-option", false)]
+    [InlineData("overlap", true)]
+    [InlineData("no-overlap", false)]
     public async Task A_new_holder_can_be_filed_with_a_previously_confirmed_source_only_while_proof_survives(
         string setup, bool admit)
     {
@@ -2762,8 +2767,10 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         static AI.ChatResponse Reply(params object[] ops) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
         var source = new { op = "add", kind = "entity", text = "Robin Lake (PERSON)", quote = "Robin Lake" };
-        var role = new { op = "add", kind = "fact", text = "Robin Lake | tutor | Leon Hill", quote = later };
-        var detail = new { op = "add", kind = "fact", text = "Leon Hill | collects | records", quote = later };
+        var role = new { op = "add", kind = "fact", text = "Robin Lake | tutor | Leon Hill",
+            quote = setup is "overlap" or "no-overlap" ? "Robin Lake's tutor, Leon Hill" : later };
+        var detail = new { op = "add", kind = "fact", text = "Leon Hill | collects | records",
+            quote = setup switch { "overlap" => "Leon Hill, collects records.", "no-overlap" => "collects records.", _ => later } };
         client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
             .Returns(Reply(source, new { op = "add", kind = "fact", text = "Robin Lake | studies | geology", quote = first }),
                 setup == "pending" ? Reply(source, role, detail) : Reply(role, detail), Reply());
@@ -2771,7 +2778,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
             call.Arg<string>().Contains("Leon Hill", StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
         await using var host = Host(conversationalPolicies: true, writerClient: client, observeRoles: setup != "off",
-            vectors: setup == "identical-vectors" ? null : vectors);
+            vectors: setup == "identical-vectors" ? null : vectors, confirmedSources: setup != "original-option");
         async Task<ExtractionStageResult> Stage(IServiceProvider services, string id, string text)
         {
             var turn = await services.GetRequiredService<IShortTermMemoryService>().AddMessageAsync(new Message
@@ -2794,6 +2801,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         {
             var services = write.ServiceProvider;
             var input = await Stage(services, "turn-2", later);
+            if (setup == "original-option") input.QuotedHolder.Should().BeNull();
             if (setup != "pending")
                 input.IdentityPlans.Should().ContainSingle().Which.Decision.ConfirmedEntityId.Should().Be(original);
             if (admit)
