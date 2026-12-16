@@ -4591,6 +4591,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("qualified", true)]
     [InlineData("by-role-holder", true)]
     [InlineData("by-role-full-name", true)]
+    [InlineData("by-role-full-name-parenthetical", true)]
+    [InlineData("by-role-full-name-description", true)]
+    [InlineData("by-role-full-name-relative", true)]
+    [InlineData("by-role-full-name-dash", true)]
+    [InlineData("by-role-leading-description", true)]
+    [InlineData("by-role-description-negated", false)]
+    [InlineData("by-role-description-other", false)]
+    [InlineData("by-role-description-reverse", false)]
     [InlineData("by-role-full-name-off", false)]
     [InlineData("by-role-full-name-withdrawn", false)]
     [InlineData("by-role-first", true)]
@@ -4716,6 +4724,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var later = mode switch
         {
             "by-role-first" => "Bea Wells's cousin Pat Dale repairs clocks.",
+            "by-role-full-name-parenthetical" => "Pat Dale (Bea Wells's cousin) repairs clocks.",
+            "by-role-full-name-description" => "Pat Dale, the cousin of Bea Wells, now repairs clocks.",
+            "by-role-full-name-relative" => "Pat Dale, who is Bea Wells’s cousin, repairs clocks.",
+            "by-role-full-name-dash" => "Pat Dale — Bea Wells's cousin — repairs clocks.",
+            "by-role-leading-description" => "The cousin of Bea Wells, Pat Dale, repairs clocks.",
+            "by-role-description-negated" => "Pat Dale, who is not Bea Wells’s cousin, repairs clocks.",
+            "by-role-description-other" => "Pat Dale (Gia Lake's cousin) repairs clocks.",
+            "by-role-description-reverse" => "Bea Wells, the cousin of Pat Dale, repairs clocks.",
             _ when fullNames => "Bea Wells's cousin Pat Dale repairs clocks.",
             "by-role-comma" => "Bea Wells’s cousin, Pat Dale, also repairs clocks.",
             "by-role-coordinated" => "Pat Dale is the cousin of Bea Wells and repairs clocks.",

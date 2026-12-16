@@ -2952,7 +2952,13 @@ eligible candidates, reduced evidence and shared scopes cannot qualify.
 
 Another supported subject names both people and their exact personal role.
 For example, “Mila Ray, Nina Hart’s cousin, plays chess” repeats the
-relationship, even though it does not repeat the earlier activity. The
+relationship, even though it does not repeat the earlier activity. A
+description set off by commas, parentheses or paired em dashes can state
+the role as a possessive or as “the cousin of Nina Hart”. A relative
+clause beginning with “who is” can identify the actor inside the same
+subject. The reader accounts for the complete phrase and its punctuation.
+It preserves the original boundary for a later withdrawal. A denial,
+past relationship or second actor cannot supply this proof. The
 writer must propose just the later actor and one action. If the full-name
 scan appends a reference to the other person, the store saves that
 reference first and requires its confirmed identity to match the

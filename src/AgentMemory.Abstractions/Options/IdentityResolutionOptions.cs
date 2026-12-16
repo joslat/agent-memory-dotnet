@@ -120,7 +120,8 @@ public sealed class IdentityResolutionOptions
     /// <summary>
     /// Allow a single pending person to be identified by a qualifying clause
     /// repeating an independently bound current action or naming both people
-    /// in an established relationship. The latter requires an original
+    /// in an established relationship. A description within the same
+    /// grammatical subject can state the role. This requires an original
     /// introduction with a bound activity, and reads both endpoints and
     /// their competing names before confirmation. Requires an owner-only
     /// scope and contextual confirmation. Verifying a supported action includes
