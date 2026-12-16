@@ -2593,7 +2593,7 @@ including any unrelated or outdated material they already contain. It uses
 the same bounded name and detail reads and at most one related read, with no
 extra model call. No extra reads, filtering or prompt changes occur by default.
 
-**Verifying a pair already in search.** `VerifyRankedPersonActions` is a
+**Verifying actions already in search.** `VerifyRankedPersonActions` is a
 separate opt-in for the owner-only, live `PersonActionOnly` path with a
 positive related allowance. Historical recall ignores it because present
 bindings cannot verify earlier assignments. If the requested role and an apparent
@@ -2610,6 +2610,18 @@ and a recognized verb form. If budgeting trimmed other items, the check
 still applies to a surviving pair but cannot add facts. It cannot detect
 a mistaken confirmed assignment or edit
 messages. When disabled it performs no matching, reads or prompt changes.
+
+For a direct present-tense question such as “What does Mila Ray play?”,
+the same option checks a matching ranked activity even when the answer
+has room for just that fact. This requires a positive person detail budget.
+The subject must be a full name of two to four words of at least two
+letters each. Case and accent folding can flag a match for checking.
+The bounded name and detail reads must establish a unique person and the
+same live fact with matching provenance. A complete directory with no
+such person leaves the result alone. An incomplete directory, an unresolved
+namesake or an unverified fact can cause the activity to be withheld.
+This only affects the facts in current context. It neither changes the
+identity decision nor removes original messages from the conversation.
 
 **Complete activities for one relationship.** When `PersonDetails`,
 `PersonActionOnly` and `IncludeRelatedActivities` are enabled, a broad

@@ -369,8 +369,9 @@ public sealed record RecallOptions
     public bool PersonActionOnly { get; init; }
 
     /// <summary>
-    /// In single-action mode, require a ranked role and its matching ranked activity
-    /// to pass the same evidence check as an added activity. For current, owner-only
+    /// In single-action mode, verify a ranked role and its matching activity.
+    /// A specific action requested by a full personal name also requires an
+    /// independently supported, unique current match. For current, owner-only
     /// person recall with a positive related budget. Unverified activities are left
     /// out of the fact section. Messages are unchanged. Off by default with no
     /// additional matching, reads, calls or changed prompt bytes.

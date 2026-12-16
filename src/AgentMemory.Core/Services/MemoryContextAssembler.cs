@@ -1099,7 +1099,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // and a valid route whose direct fact did not survive selection.
             if (recallOpts.MaxRelatedPersonFacts > 0) RelatedOutcome("no_single_source");
             var originalCount = facts.Count;
-            (facts, personSubjects, resolved, route) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
+            (facts, personSubjects, resolved, route, _) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
                 recallOpts, recallOpts.ResolveRelatedByBinding && recallOpts.FocusRelatedPersonFacts,
                 scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
             if (route is not null)

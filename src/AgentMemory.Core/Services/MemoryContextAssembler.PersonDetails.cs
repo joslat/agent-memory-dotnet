@@ -21,12 +21,12 @@ internal sealed partial class MemoryContextAssembler
     /// values treats them as one subject (REV2-5).
     /// </summary>
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyDictionary<string, string> Subjects,
-        QuestionResolution? Resolved, RelatedRequest? Route)> ExpandPersonDetailsAsync(
+        QuestionResolution? Resolved, RelatedRequest? Route, IReadOnlyList<PersonMentions.Person>? Names)> ExpandPersonDetailsAsync(
         IReadOnlyList<Fact> facts, LookAheadResult lookAhead, ProspectiveDueResult due, string question, RecallOptions options,
         bool resolveByBinding, MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining)
     {
         var none = (facts, (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(StringComparer.Ordinal),
-            (QuestionResolution?)null, (RelatedRequest?)null);
+            (QuestionResolution?)null, (RelatedRequest?)null, (IReadOnlyList<PersonMentions.Person>?)null);
         if (!PersonDetailsOn(options) || options.MaxFacts <= 0 || options.MaxPersonDetailFacts == 0 || string.IsNullOrWhiteSpace(question))
             return none;
         if (options.MaxPersonDetailFacts is < 0 or > 64)
@@ -50,6 +50,9 @@ internal sealed partial class MemoryContextAssembler
                 PersonMentions.MaxPeopleRead, scope, token)).ConfigureAwait(false);
             if (page.BoundReached || page.People.Any(person => !person.Complete)) return none;
             known = page.People.Select(person => new PersonMentions.Person(person.EntityId, person.Surfaces)).ToArray();
+            // A complete directory can distinguish a non-person subject from
+            // a known but ambiguous person even when no detail is eligible.
+            none.Item5 = known;
             var candidates = PersonMentions.Candidates(question, known);
             // R9-QUESTION-RESOLVE: the names today's rule names nobody by; none unless the option is on.
             var contested = options.ResolveContestedNames ? PersonMentions.Contested(question, known) : [];
@@ -70,7 +73,7 @@ internal sealed partial class MemoryContextAssembler
                 (resolved, var added) = await ResolveContestedAsync(question, contested, named, excluded, options, scope, token).ConfigureAwait(false);
                 details = [.. details, .. added];
             }
-            if (named.Count == 0 && resolved?.Chosen.Count is null or 0) return (facts, none.Item2, resolved, null);
+            if (named.Count == 0 && resolved?.Chosen.Count is null or 0) return (facts, none.Item2, resolved, null, known);
         }
         catch (OperationCanceledException) when (expiry is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested)
         {
@@ -108,7 +111,7 @@ internal sealed partial class MemoryContextAssembler
             if (check.SubjectKeys.Count > 64 || check.SubjectKeys.Any(key => key.Length == 0)) return none;
             route = route with { ActionScope = check };
         }
-        return (widened, subjects, resolved, route);
+        return (widened, subjects, resolved, route, known);
     }
 
     // Narrow only the extra, unscored subject facts. With an unsupported

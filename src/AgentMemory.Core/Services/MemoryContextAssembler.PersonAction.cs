@@ -146,6 +146,18 @@ internal sealed partial class MemoryContextAssembler
         return ContextBudgetEstimator.EstimateChars(missing) <= space ? missing : [];
     }
 
+    // A direct question may have just one ranked hit. Name folding can
+    // nominate a hit for verification but cannot authorize its inclusion.
+    private static Fact[] RankedDirectActions((string Subject, string Verb) ask, IReadOnlyList<Fact> ranked)
+    {
+        if (ranked.Count == 0 || ask.Verb is "do" or "does" ||
+            ask.Subject.Split(' ') is not { Length: >= 2 and <= 4 } words ||
+            words.Any(w => w.Length < 2 || !w.All(char.IsLetter)) ||
+            PersonMentions.Key(ask.Subject) is not { } key) return [];
+        return [.. ranked.Where(f => PersonMentions.Key(f.Subject) == key &&
+            !PersonActionEvidence.PossibleWithdrawal(f.Predicate) && PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb))];
+    }
+
     // Ordinary search, namesake handling, reranking and budgeting go first.
     // Reuse the bounded person lookup without treating a search hit as proof.
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadPersonActionAsync(
@@ -159,11 +171,33 @@ internal sealed partial class MemoryContextAssembler
         if ((!canAdd && !check) || !scope.HasOwnerFilter || scope.IncludeShared || options.NamesakeFilter ||
             options.NamesakeLineJudge || lookAhead.Ids.Count != 0 || !due.IsEmpty ||
             PersonAction(question, includeActivities) is not { } ask) return ([], []);
-        if (!canAdd && RankedRoleActions(ask, ranked, null).Length == 0) return ([], []);
+        var directHits = check && options.ValidTime == ValidTimeMode.Current && options.MaxPersonDetailFacts > 0
+            ? RankedDirectActions(ask, ranked) : [];
+        if (!canAdd && directHits.Length == 0 && RankedRoleActions(ask, ranked, null).Length == 0) return ([], []);
         var canonical = $"what does {ask.Subject} {ask.Verb}";
-        var (details, subjects, _, route) = await ExpandPersonDetailsAsync([], lookAhead, due, canonical,
+        var (details, subjects, _, route, names) = await ExpandPersonDetailsAsync([], lookAhead, due, canonical,
             options with { ResolveContestedNames = false }, false, scope, cancellationToken,
             Remaining(options.LatencyBudget, budgetClock)).ConfigureAwait(false);
+
+        if (directHits.Length != 0 && route is null)
+        {
+            var key = PersonMentions.Key(ask.Subject);
+            if (names is not null && !names.Any(p => p.Surfaces.Any(s => PersonMentions.Key(s) == key)))
+                return ([], []);
+            // Verify in place. Never replace a disputed hit with a different
+            // action, spend a new slot or remove another person's fact.
+            if (directHits is [var hit] && names is not null &&
+                subjects.Values.Distinct(StringComparer.Ordinal).Count() == 1 &&
+                subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(hit.Subject)) &&
+                details.Count < options.MaxPersonDetailFacts)
+            {
+                var now = _clock.GetUtcNow();
+                var current = details.Where(f => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject))).ToArray();
+                if (SinglePersonAction(hit.Subject, ask.Verb, current, scope.OwnerId!, now) is { } proof &&
+                    SameRankedEvidence(hit, proof, scope.OwnerId!, now)) return ([], []);
+            }
+            return ([], directHits);
+        }
 
         if (includeActivities && ask.Verb is "do" or "does" && route?.ActionScope is { } evidence)
         {
