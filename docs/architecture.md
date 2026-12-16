@@ -2858,6 +2858,16 @@ on each quote must be present. The reader keeps the role
 prefix verbatim and marks the omitted activity with an ellipsis. It cannot
 use a similar later message as proof of who performed the activity.
 
+When both quotes cover the full turn, the reader can also verify two
+independent sentences using the original relationship grammar. One must
+name both people and their directed role. The other must name the holder
+again with one literal affirmative activity. Either order is supported.
+With exactly one withdrawn fact, the reader can mark that sentence with
+an ellipsis, keeping the other sentence and the original spacing. No
+identity decision is required or changed. A pronoun, a switched actor,
+inconsistent offsets, or a further sentence prevents this edit. The
+check reuses the same withdrawal evidence and issues no additional read.
+
 Otherwise the two sentences must cover the whole message in either order.
 The retained sentence can be a literal triple or an English possessive
 relationship such as “Kelly's mentor is Jo Webb.” The query returns the

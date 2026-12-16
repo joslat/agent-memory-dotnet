@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Current recall.** With `OmitWithdrawnStatements` enabled, a relationship
+  and a separately stated activity can share a whole-message quote. The
+  reader can omit either withdrawn sentence while keeping the other
+  verbatim and preserving the original transcript.
+
 - **Ranked person verification.** Keep unrelated search hits when a
   question uses an activity word as a noun or asks what another person
   does. A direct infinitive can still trigger the namesake check.

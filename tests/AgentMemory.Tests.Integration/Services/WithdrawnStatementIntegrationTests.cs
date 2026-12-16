@@ -105,6 +105,12 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
     [InlineData("coordination", "Indra Shaw is Cara Hill’s mentor […]")]
     [InlineData("of", "Indra Shaw is the mentor of Cara Hill […]")]
     [InlineData("appositive", "Indra Shaw, Cara Hill's mentor […]")]
+    [InlineData("two-sentences", "Indra Shaw is the mentor of Cara Hill.\n[…]")]
+    [InlineData("two-sentences-inverse", "[…]  Cara Hill's mentor is Indra Shaw.")]
+    [InlineData("remove-role", "[…]\nIndra Shaw repairs radios.")]
+    [InlineData("remove-role-inverse", "Indra Shaw repairs radios.  […]")]
+    [InlineData("remove-role-wrong-direction", null)]
+    [InlineData("remove-role-dependent", null)]
     [InlineData("wrong-actor", null)]
     [InlineData("switched", null)]
     [InlineData("role-owner", null)]
@@ -118,7 +124,7 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
     [InlineData("future-role", null)]
     [InlineData("extra", null)]
     [InlineData("dependent-description", null)]
-    public async Task A_withdrawn_activity_leaves_the_same_named_role_intact(string mode, string? excerpt)
+    public async Task Withdrawing_one_claim_preserves_the_other_named_claim(string mode, string? excerpt)
     {
         await using var host = Host();
         await using var unit = host.CreateAsyncScope();
@@ -137,6 +143,10 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
             "coordination" => "Indra Shaw is Cara Hill’s mentor and repairs radios.",
             "of" => "Indra Shaw is the mentor of Cara Hill and repairs radios.",
             "appositive" => "Indra Shaw, Cara Hill's mentor, repairs radios.",
+            "two-sentences" or "remove-role" => "Indra Shaw is the mentor of Cara Hill.\nIndra Shaw repairs radios.",
+            "two-sentences-inverse" or "remove-role-inverse" => "Indra Shaw repairs radios.  Cara Hill's mentor is Indra Shaw.",
+            "remove-role-wrong-direction" => "Indra Shaw's mentor is Cara Hill. Indra Shaw repairs radios.",
+            "remove-role-dependent" => "Cara Hill's mentor is Indra Shaw. The mentor repairs radios.",
             "wrong-actor" => "Indra Shaw is the mentor of Cara Hill, who repairs radios.",
             "switched" => "Indra Shaw is Cara Hill's mentor and Noah Wells repairs radios.",
             "extra" => "Cara Hill's mentor is Indra Shaw, who repairs radios. This is false.",
@@ -180,6 +190,8 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
         });
         if (mode == "role-source") await facts.UpsertAsync(kept with { SourceMessageIds = ["another"] });
         if (mode == "role-withdrawn") (await facts.InvalidateAsync(kept.FactId, scope)).Should().BeTrue();
+        bool removeRole = mode.StartsWith("remove-role", StringComparison.Ordinal);
+        if (removeRole) (prior, kept) = (kept, prior);
         (await facts.InvalidateAsync(prior.FactId, scope)).Should().BeTrue();
         var request = new RecallRequest
         {
@@ -202,7 +214,7 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
         if (excerpt is not null)
         {
             after.Context.RelevantFacts.Items.Single().FactId.Should().Be(kept.FactId);
-            MemoryContextFormatter.FormatRecallResult(after).Should().Contain(excerpt).And.NotContain("radios");
+            MemoryContextFormatter.FormatRecallResult(after).Should().Contain(excerpt).And.NotContain(removeRole ? "mentor" : "radios");
         }
         (await messages.GetByIdAsync(source.MessageId))!.Content.Should().Be(original);
         var historic = await reader.RecallAsOfAsync(enabled, created.AddMinutes(1));

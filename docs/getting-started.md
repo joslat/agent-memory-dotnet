@@ -1117,6 +1117,11 @@ and “Nora Shaw, who collects stamps.” can support the excerpt “Mira Clay�
 sister is Nora Shaw […]” once the activity is withdrawn. The quotes must
 refer to the same occurrence of the name in the original message.
 
+When both quotes cover “Mira Clay’s sister is Nora Shaw. Nora Shaw
+collects stamps.” the reader can keep either independent sentence.
+After the role is withdrawn, current recall can show “[…] Nora Shaw
+collects stamps.” This does not link the two mentions or change history.
+
 Neo4j checks the original user message against the withdrawn fact and
 marks an exact sentence with `[…]` in recent and relevant results. A
 second fact can stay visible when each fact has a separate, verifiable

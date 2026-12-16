@@ -250,7 +250,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // A final 's' alone also admits conjunctions and modifiers. An
     // extractor can absorb a time or place into a supposed noun phrase.
     // Decline these ambiguous readings for either kind of role qualifier.
-    private static bool UncertainAction(string predicate, string value) =>
+    internal static bool UncertainAction(string predicate, string value) =>
         predicate is "unless" or "whereas" or "besides" or "nevertheless" or "nonetheless" or "thus" or "this" or
             "his" or "hers" or "theirs" or "ours" or "yours" or "its" or "towards" or "across" or
             "sometimes" or "always" or "perhaps" or "nowadays" or "various" or "less" or "plus" ||

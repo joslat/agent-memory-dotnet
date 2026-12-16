@@ -14,6 +14,63 @@ public sealed class WithdrawnStatementTests
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 
     [Theory]
+    [InlineData("Bea Wells's coach is Arlo Dean.", true)]
+    [InlineData("Arlo Dean is Bea Wells’s coach.", true)]
+    [InlineData("The coach of Bea Wells is Arlo Dean.", true)]
+    [InlineData("Arlo Dean is the coach of Bea Wells.", true)]
+    [InlineData("Arlo Dean is not the coach of Bea Wells.", false)]
+    [InlineData("Arlo Dean's coach is Bea Wells.", false)]
+    [InlineData("The coach of Bea Wells is Arlo Dean?", false)]
+    [InlineData("I doubt Arlo Dean is Bea Wells's coach.", false)]
+    [InlineData("Arlo Dean is the former coach of Bea Wells.", false)]
+    [InlineData("Arlo Dean is the coach of Bea Wells. That's untrue.", false)]
+    [InlineData("Arlo Dean is the coach of Bea Wells Jr.", false)]
+    [InlineData("Bea Wells says Arlo Dean is the coach.", false)]
+    [InlineData("The coach of Bea Wells is Arlo Dean West.", false)]
+    public void Whole_turn_quotes_can_establish_two_independent_statements(string relationship, bool independent)
+    {
+        const string activity = "Arlo Dean collects maps.";
+        foreach (bool first in new[] { true, false })
+        {
+            string text = first ? relationship + "\n  " + activity : activity + "\n  " + relationship;
+            var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+            var role = new RetainedStatement("Bea Wells", "coach", Claim.Subject, offsets);
+            var action = new RetainedStatement(Claim.Subject, Claim.Predicate, Claim.Object, offsets);
+            foreach (bool removeRole in new[] { false, true })
+            {
+                var (old, kept) = removeRole ? (role, action) : (action, role);
+                var claim = new WithdrawnStatement("one", old.Subject, old.Predicate, old.Object, offsets, kept);
+                var expected = independent ? text.Replace(removeRole ? relationship : activity, "[…]", StringComparison.Ordinal) : null;
+                MemoryContextAssembler.StatementExcerpt(text, claim).Should().Be(expected);
+                var drift = new Dictionary<string, object>(offsets) { ["source_quote_start"] = 1 };
+                MemoryContextAssembler.StatementExcerpt(text, claim with { Metadata = drift }).Should().BeNull();
+                MemoryContextAssembler.StatementExcerpt(text, claim with { Retained = kept with { Metadata = drift } }).Should().BeNull();
+                var alias = new Dictionary<string, object>(offsets) { ["object_surface"] = "Drew Day" };
+                MemoryContextAssembler.StatementExcerpt(text, claim with { Retained = kept with { Metadata = alias } }).Should().BeNull();
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("Arlo Dean never collects maps.")]
+    [InlineData("Arlo Dean collects maps or photos.")]
+    [InlineData("Drew Day collects maps.")]
+    [InlineData("Arlo Dean says Drew Day collects maps.")]
+    [InlineData("Arlo Dean collects maps?")]
+    [InlineData("If Arlo Dean collects maps.")]
+    [InlineData("Arlo Dean collects maps. That's false.")]
+    [InlineData("The coach collects maps.")]
+    [InlineData("Arlo Dean also collects maps.")]
+    public void Withdrawing_a_role_cannot_remove_context_needed_for_another_claim(string activity)
+    {
+        string text = "Arlo Dean is Bea Wells's coach. " + activity;
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var role = new WithdrawnStatement("one", "Bea Wells", "coach", Claim.Subject, offsets,
+            new RetainedStatement(Claim.Subject, Claim.Predicate, Claim.Object, offsets));
+        MemoryContextAssembler.StatementExcerpt(text, role).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("The apprentice repairs radios.")]
     [InlineData("The latter repairs radios.")]
     [InlineData("Both repair radios.")]

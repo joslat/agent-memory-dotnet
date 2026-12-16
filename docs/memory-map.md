@@ -232,7 +232,10 @@ sentence and verify that the other fact is current. A single withdrawn
 action can leave a verbatim prefix describing its subject, including
 a still-current role supported by that same sentence. Two quotes can
 support this excerpt when they cover the sentence and overlap exactly
-on the name of the person who performed the activity. Ambiguous
+on the name of the person who performed the activity. When both quotes
+cover the complete message, one independent role sentence and one
+activity sentence repeating the holder's full name can be checked in
+either order. The reader can omit either withdrawn sentence. Ambiguous
 clauses and competing claims keep the original message. The option defaults
 to off. It covers recent and relevant message copies. Original records,
 historical reads, independently supplied chat history and other context
