@@ -91,6 +91,8 @@ public sealed class IdentityResolutionOptions
     /// Off by default, with no added matching, identity lookup, embedding or write. On, at most one
     /// additional observation uses the normal candidate checks, which may embed the name for lookup.
     /// The new observation has no stored embedding. Never adjudicates or confirms a previous identity.
+    /// The source can be new or independently confirmed. An existing source requires a further
+    /// bounded lookup for prior bound evidence before accepting the new holder.
     /// Requires the store-aware writer and an owner-only scope with Neo4j identity evidence, no
     /// host identity provider and no automatic sole-name join for people.
     /// </summary>

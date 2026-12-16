@@ -237,7 +237,7 @@ internal sealed partial class IdentityIngestion
 
     // Keep an optional, first-mention observation outside the ordinary write
     // until the store sees the same user assertion and no name collision.
-    internal async Task<ExtractionStageResult> AdmitHolderAsync(ExtractionStageResult extraction,
+    private async Task<ExtractionStageResult> AdmitHolderAsync(ExtractionStageResult extraction,
         string? ownerId, CancellationToken cancellationToken = default)
     {
         if (!ObserveQuotedRoleHolders || _repository is not IQuotedPersonStore store || ownerId is null ||
@@ -246,7 +246,7 @@ internal sealed partial class IdentityIngestion
         var source = proposal.Decision.Context.Sources.SingleOrDefault(item => item.SourceId == root);
         var holder = proposal.Decision.Observation.Name;
         if (source is null || !await store.CanObserveAsync(ownerId, root, source.Text, origin.Decision.Observation.Name,
-                holder, cancellationToken).ConfigureAwait(false)) return extraction;
+                holder, origin.Decision.ConfirmedEntityId, cancellationToken).ConfigureAwait(false)) return extraction;
         return extraction with
         {
             IdentityPlans = [origin, proposal],
@@ -255,14 +255,20 @@ internal sealed partial class IdentityIngestion
         };
     }
 
-    public async Task<EntityPersistenceResult> PersistObservationsAsync(IReadOnlyList<IdentityDecisionWrite> plans,
-        IReadOnlyDictionary<string, Entity> prepared, string? ownerId, MemoryTrustLevel trust,
+    public async Task<(ExtractionStageResult Extraction, EntityPersistenceResult Entities)> PersistObservationsAsync(
+        ExtractionStageResult extraction, PreparedEmbeddings prepared, string? ownerId, MemoryTrustLevel trust,
         List<IngestionItemOutcome> outcomes, CancellationToken cancellationToken)
     {
+        var checkHolder = extraction.QuotedHolder is not null && prepared.Facts.Count == 2;
+        if (checkHolder && extraction.IdentityPlans is [{ Decision.Status: IdentityDecisionKind.New }])
+            extraction = await AdmitHolderAsync(extraction, ownerId, cancellationToken).ConfigureAwait(false);
+        if (extraction.DistinctPerson is not null)
+            extraction = await AdmitDistinctPersonAsync(extraction, prepared.Facts, ownerId, cancellationToken).ConfigureAwait(false);
+
         var saved = new List<(IdentityDecision Decision, Entity Entity)>();
-        foreach (var plan in plans.DistinctBy(plan => plan.Decision.ObservationKey))
+        async Task SaveAsync(IdentityDecisionWrite plan)
         {
-            var observation = prepared.GetValueOrDefault(plan.Decision.Observation.EntityId) ?? plan.Decision.Observation;
+            var observation = prepared.Entities.GetValueOrDefault(plan.Decision.Observation.EntityId) ?? plan.Decision.Observation;
             observation = observation with { Metadata = observation.Metadata.WithTrustLevel(
                 PersistenceMetadata.MaxTrustLevel(observation.Metadata.GetTrustLevel(), trust)) };
             var decision = await _repository!.SaveAsync(plan with
@@ -272,11 +278,23 @@ internal sealed partial class IdentityIngestion
             PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Entity, decision.Observation.Name, entity.EntityId,
                 decision.Status == IdentityDecisionKind.Confirmed ? MemoryWriteEffect.AlreadyStored : MemoryWriteEffect.Unreported);
         }
+        foreach (var plan in extraction.IdentityPlans.DistinctBy(plan => plan.Decision.ObservationKey))
+            await SaveAsync(plan).ConfigureAwait(false);
+
+        // A planned confirmation can be downgraded during the write. Use the
+        // committed decision inside this transaction before adding its new holder.
+        if (checkHolder && extraction.IdentityPlans is [{ Decision.ConfirmedEntityId: { } expected }] &&
+            saved is [{ Decision.Status: IdentityDecisionKind.Confirmed } actual] && actual.Decision.ConfirmedEntityId == expected)
+        {
+            extraction = await AdmitHolderAsync(extraction, ownerId, cancellationToken).ConfigureAwait(false);
+            if (extraction.IdentityPlans is [_, var holder])
+                await SaveAsync(holder).ConfigureAwait(false);
+        }
         // A bare surface cannot disambiguate homonyms, even if a dictionary could choose one by order.
         var map = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in saved.GroupBy(item => MemoryTripleCanonicalizer.CanonicalValue(item.Decision.Observation.Name), StringComparer.Ordinal))
             if (group.Count() == 1) map.Add(group.Single().Decision.Observation.Name, group.Single().Entity);
-        return new() { ByName = map, Count = saved.Select(item => item.Entity.EntityId).Distinct(StringComparer.Ordinal).Count() };
+        return (extraction, new() { ByName = map, Count = saved.Select(item => item.Entity.EntityId).Distinct(StringComparer.Ordinal).Count() });
     }
 
     public async Task BindFactsAsync(IReadOnlyList<IdentityDecisionWrite> plans, FactPersistenceResult persisted,

@@ -407,14 +407,12 @@ internal sealed class PersistenceStage : IPersistenceStage
             ? await _entityPersistence.FindUserNameAsync(prepared.Facts, ownerId!, cancellationToken).ConfigureAwait(false)
             : null;
 
-        if (extraction.QuotedHolder is not null && _identity?.Enabled == true && prepared.Facts.Count == 2)
-            extraction = await _identity.AdmitHolderAsync(extraction, ownerId, cancellationToken).ConfigureAwait(false);
-        if (extraction.DistinctPerson is not null && _identity?.Enabled == true)
-            extraction = await _identity.AdmitDistinctPersonAsync(extraction, prepared.Facts, ownerId, cancellationToken).ConfigureAwait(false);
-        var persistedEntities = _identity?.Enabled == true
-            ? await _identity.PersistObservationsAsync(extraction.IdentityPlans, prepared.Entities, ownerId, trustLevel,
-                outcomes, cancellationToken).ConfigureAwait(false)
-            : await _entityPersistence.PersistAsync(
+        EntityPersistenceResult persistedEntities;
+        if (_identity?.Enabled == true)
+            (extraction, persistedEntities) = await _identity.PersistObservationsAsync(extraction, prepared, ownerId, trustLevel,
+                outcomes, cancellationToken).ConfigureAwait(false);
+        else
+            persistedEntities = await _entityPersistence.PersistAsync(
                 prepared.Entities, userName, ownerId, trustLevel, sourceMessageIds, outcomes, failFast, cancellationToken).ConfigureAwait(false);
         var persistedEntityMap = persistedEntities.ByName;
         var persistedFacts = await _factPersistence.PersistAsync(

@@ -40,13 +40,13 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     private ServiceProvider Host(bool enabled = true, bool extension = true, IIdentityContextProvider? hostContext = null, EntityIdentityPolicy? identityPolicy = null, IIdentityAdjudicator? adjudicator = null,
         bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false,
         AI.IChatClient? writerClient = null, bool fullNameMentions = false, bool observeRoles = false,
-        ContextBudget? contextBudget = null, bool retainDistinct = false)
+        ContextBudget? contextBudget = null, bool retainDistinct = false, IEmbeddingOrchestrator? vectors = null)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
         var embeddings = Substitute.For<IEmbeddingOrchestrator>();
         embeddings.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new float[] { 1, 0, 0, 0 });
-        services.AddSingleton(embeddings);
+        services.AddSingleton(vectors ?? embeddings);
         services.AddAgentMemoryCore(_ => { });
         if (writerClient is not null)
         {
@@ -2685,6 +2685,116 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Ask(true, room, "teach")).Should().Equal(await Ask(false, room, "teach"));
         (await store.InvalidateAsync(answer.FactId, Scope)).Should().BeTrue();
         (await Ask(true, room)).Should().Equal(await Ask(false, room));
+    }
+
+    [Theory]
+    [InlineData("existing", true)]
+    [InlineData("off", false)]
+    [InlineData("rival", false)]
+    [InlineData("alias", false)]
+    [InlineData("changed", false)]
+    [InlineData("withdrawn", false)]
+    [InlineData("pending", false)]
+    [InlineData("repeat", true)]
+    [InlineData("identical-vectors", false)]
+    public async Task A_new_holder_can_be_filed_with_a_previously_confirmed_source_only_while_proof_survives(
+        string setup, bool admit)
+    {
+        const string first = "Robin Lake studies geology.";
+        const string later = "Robin Lake's tutor, Leon Hill, collects records.";
+        var client = Substitute.For<AI.IChatClient>();
+        static AI.ChatResponse Reply(params object[] ops) =>
+            new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
+        var source = new { op = "add", kind = "entity", text = "Robin Lake (PERSON)", quote = "Robin Lake" };
+        var role = new { op = "add", kind = "fact", text = "Robin Lake | tutor | Leon Hill", quote = later };
+        var detail = new { op = "add", kind = "fact", text = "Leon Hill | collects | records", quote = later };
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(Reply(source, new { op = "add", kind = "fact", text = "Robin Lake | studies | geology", quote = first }),
+                setup == "pending" ? Reply(source, role, detail) : Reply(role, detail), Reply());
+        var vectors = Substitute.For<IEmbeddingOrchestrator>();
+        vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            call.Arg<string>().Contains("Leon Hill", StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
+        await using var host = Host(conversationalPolicies: true, writerClient: client, observeRoles: setup != "off",
+            vectors: setup == "identical-vectors" ? null : vectors);
+        async Task<ExtractionStageResult> Stage(IServiceProvider services, string id, string text)
+        {
+            var turn = await services.GetRequiredService<IShortTermMemoryService>().AddMessageAsync(new Message
+            {
+                MessageId = id, ConversationId = "conversation", SessionId = "scenario",
+                Role = "user", Content = text, TimestampUtc = DateTimeOffset.UtcNow
+            });
+            var extraction = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
+            extraction.WriterFallbackReason.Should().BeNull();
+            return extraction;
+        }
+        await using (var prior = host.CreateAsyncScope())
+        {
+            var services = prior.ServiceProvider;
+            var input = await Stage(services, "turn-1", first);
+            await services.GetRequiredService<IPersistenceStage>().PersistAsync(input, Scope.OwnerId);
+        }
+        var original = (await StoredDecisions()).Single().Observation.EntityId;
+        await using (var write = host.CreateAsyncScope())
+        {
+            var services = write.ServiceProvider;
+            var input = await Stage(services, "turn-2", later);
+            if (setup != "pending")
+                input.IdentityPlans.Should().ContainSingle().Which.Decision.ConfirmedEntityId.Should().Be(original);
+            if (admit)
+            {
+                var accepted = input.IdentityPlans.Single();
+                accepted.Decision.Diagnostics.Should().Contain("writer_reference_confirmed");
+                var recognized = QuotedRoleHolder.Find(later, input.FilteredFacts, input.RawEntities, 0, accepted);
+                recognized.Should().NotBeNull();
+                input.Outcomes.Should().BeEmpty();
+                input.QuotedHolder.Should().NotBeNull();
+            }
+            if (setup is "rival" or "alias")
+                await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+                {
+                    EntityId = "rival", Name = setup == "rival" ? "Robin Lake" : "Leo King",
+                    Aliases = setup == "alias" ? ["Leon Hill"] : [], Type = "PERSON",
+                    OwnerId = "pablito", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch
+                });
+            if (setup == "changed")
+                await fixture.TransactionRunner.WriteAsync(async runner =>
+                    { await runner.RunAsync("MATCH (m:Message {id:'turn-2'}) SET m.content='Updated'"); });
+            if (setup == "withdrawn")
+            {
+                var store = services.GetRequiredService<IFactRepository>();
+                var proof = await store.FindByTripleAsync("Robin Lake", "studies", "geology", Scope);
+                (await store.InvalidateAsync(proof!.FactId, Scope)).Should().BeTrue();
+            }
+            var persistence = services.GetRequiredService<IPersistenceStage>();
+            await persistence.PersistAsync(input, Scope.OwnerId);
+            if (setup == "repeat") await persistence.PersistAsync(input, Scope.OwnerId);
+        }
+        await using var reload = host.CreateAsyncScope();
+        var facts = reload.ServiceProvider.GetRequiredService<IFactRepository>();
+        (await facts.FindByTripleAsync("Leon Hill", "collects", "records", Scope)).Should().NotBeNull();
+        var holders = (await StoredDecisions()).Where(d => d.Observation.Name == "Leon Hill").ToList();
+        if (admit)
+            (await StoredDecisions()).Should().ContainSingle(d => d.ConfirmedEntityId == original);
+        holders.Count.Should().Be(admit ? 1 : 0);
+        if (!admit) return;
+        var holder = holders.Single();
+        holder.Status.Should().Be(IdentityDecisionKind.New);
+        (await facts.GetPersonDetailsAsync([holder.Observation.EntityId], [], 8, Scope))
+            .Select(f => f.Object).Should().BeEquivalentTo(["Leon Hill", "records"]);
+        (await facts.GetPersonDetailsAsync([original], [], 8, Scope))
+            .Select(f => f.Object).Should().BeEquivalentTo(["geology", "Leon Hill"]);
+        const string question = "What does Robin Lake's tutor collect?";
+        var read = await reload.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+        {
+            UserId = "pablito", SessionId = "asking", Query = question, Question = question, QueryEmbedding = [],
+            Options = new RecallOptions
+            {
+                Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true, MaxRelatedPersonFacts = 1,
+                FocusRelatedPersonFacts = true
+            }
+        });
+        read.Context.RelevantFacts.Items.Select(f => f.Object).Should().Contain(["Leon Hill", "records"]);
     }
 
     [Theory]

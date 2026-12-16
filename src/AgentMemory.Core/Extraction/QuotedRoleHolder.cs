@@ -7,7 +7,7 @@ namespace AgentMemory.Core.Extraction;
 /// <summary>Store support for checking the source and both names inside the ingestion transaction.</summary>
 internal interface IQuotedPersonStore
 {
-    Task<bool> CanObserveAsync(string ownerId, string messageId, string text, string source, string holder,
+    Task<bool> CanObserveAsync(string ownerId, string messageId, string text, string source, string holder, string? sourceId,
         CancellationToken cancellationToken = default);
     Task<bool> CanDistinguishAsync(string ownerId, string messageId, string text, string name, string existingId,
         CancellationToken cancellationToken = default);
@@ -17,10 +17,22 @@ internal interface IQuotedPersonStore
 internal static class QuotedRoleHolder
 {
     internal static ExtractedEntity? Find(string text, IReadOnlyList<ExtractedFact> facts,
-        IReadOnlyList<ExtractedEntity> mentions, double minimumConfidence)
+        IReadOnlyList<ExtractedEntity> mentions, double minimumConfidence, IdentityDecisionWrite? origin = null)
     {
-        if (mentions is not [{ Type: "PERSON", Reference: null } source] || facts.Count != 2 || text.Length is 0 or > 2048 ||
+        if (mentions is not [{ Type: "PERSON" } source] || facts.Count != 2 || text.Length is 0 or > 2048 ||
             !FullName(source.Name) || source.Confidence < minimumConfidence || !facts.All(Supported)) return null;
+        if (origin?.Decision.Status == IdentityDecisionKind.Confirmed)
+        {
+            // A role is not evidence that the source is the person seen before.
+            // Require a separate, accepted reference to the exact owned name.
+            if (source.Reference is not { Offered: false, Gated: false } reference ||
+                reference.EntityId != origin.Decision.ConfirmedEntityId || reference.Quote != source.Name ||
+                !origin.Decision.Diagnostics.Contains("writer_reference_confirmed") ||
+                !origin.ExpectedCandidates.Any(c => c.Entity.EntityId == reference.EntityId &&
+                    c.Entity.OwnerId == origin.Decision.Observation.OwnerId && c.Entity.Name == source.Name &&
+                    string.Equals(c.Entity.Type, "PERSON", StringComparison.OrdinalIgnoreCase))) return null;
+        }
+        else if (source.Reference is not null || origin is { Decision.Status: not IdentityDecisionKind.New }) return null;
         var (role, detail) = facts[0].Subject == source.Name ? (facts[0], facts[1]) : (facts[1], facts[0]);
         var name = role.Object;
         if (role.Subject != source.Name || !IdentityRelationCue.IsPersonalRole(role.Predicate) ||

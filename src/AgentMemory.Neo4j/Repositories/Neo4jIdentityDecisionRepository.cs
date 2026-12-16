@@ -24,13 +24,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     public bool SupportsAtomicIngestion => IsEnabled && tx is INeo4jAtomicTransactionRunner;
     public bool HasActiveWriteTransaction => tx is INeo4jAtomicTransactionRunner atomic && atomic.HasActiveWriteTransaction;
 
-    public async Task<bool> CanObserveAsync(string ownerId, string messageId, string text, string source, string holder,
+    public Task<bool> CanObserveAsync(string ownerId, string messageId, string text, string source, string holder, string? sourceId,
         CancellationToken cancellationToken = default)
     {
-        var names = new HashSet<string?> { PersonMentions.Key(source), PersonMentions.Key(holder) };
-        if (names.Count < 2 || names.Contains(null)) return false;
-        return await CheckPersonStatementAsync(ownerId, messageId, text, names.Contains, null, cancellationToken)
-            .ConfigureAwait(false);
+        var sourceKey = PersonMentions.Key(source);
+        var holderKey = PersonMentions.Key(holder);
+        if (sourceKey is null || holderKey is null || sourceKey == holderKey) return Task.FromResult(false);
+        return CheckPersonStatementAsync(ownerId, messageId, text, sourceKey, sourceId, holderKey, cancellationToken);
     }
 
     public Task<bool> CanDistinguishAsync(string ownerId, string messageId, string text, string name, string existingId,
@@ -38,11 +38,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     {
         var key = PersonMentions.Key(name);
         if (key is null || string.IsNullOrEmpty(existingId)) return Task.FromResult(false);
-        return CheckPersonStatementAsync(ownerId, messageId, text, other => other == key, existingId, cancellationToken);
+        return CheckPersonStatementAsync(ownerId, messageId, text, key, existingId, null, cancellationToken);
     }
 
     private async Task<bool> CheckPersonStatementAsync(string ownerId, string messageId, string text,
-        Func<string?, bool> matches, string? expectedId, CancellationToken cancellationToken = default)
+        string sourceKey, string? expectedId, string? newHolderKey, CancellationToken cancellationToken = default)
     {
         if (!HasActiveWriteTransaction) return false;
         return await tx.WriteAsync(async runner =>
@@ -58,9 +58,32 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             if (page["reached"].As<bool>()) return false;
             var rows = page["rows"].As<List<Dictionary<string, object>>>();
             if (rows.Any(row => !row["complete"].As<bool>())) return false;
-            var holders = rows.Where(row => row["surfaces"].As<List<string>>().Any(s => matches(PersonMentions.Key(s))))
-                .Select(row => row["id"].As<string>());
-            return expectedId is null ? !holders.Any() : holders.SequenceEqual([expectedId]);
+            string? found = null;
+            foreach (var row in rows)
+            {
+                foreach (var surface in row["surfaces"].As<List<string>>())
+                {
+                    var key = PersonMentions.Key(surface);
+                    if (newHolderKey is not null && key == newHolderKey) return false;
+                    if (key != sourceKey) continue;
+                    found = row["id"].As<string>();
+                    if (found != expectedId) return false;
+                }
+            }
+            if (found != expectedId) return false;
+            if (expectedId is null || newHolderKey is null) return true;
+
+            // The new role cannot itself establish the source. Its facts have
+            // not been written yet. Require independent, live bound evidence.
+            var prior = await runner.RunAsync(PersonDetailQueries.Named, new
+            {
+                candidateIds = new[] { expectedId }, excludeIds = Array.Empty<string>(), limit = 1,
+                hasOwner = true, ownerId, includeShared = false, now = (clock ?? TimeProvider.System).GetUtcNow().ToString("O")
+            }).ConfigureAwait(false);
+            var evidence = await prior.SingleAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return evidence["named"].As<List<string>>().SequenceEqual([expectedId]) &&
+                evidence["facts"].As<List<Dictionary<string, object>>>().Count == 1;
         }, cancellationToken).ConfigureAwait(false);
     }
 

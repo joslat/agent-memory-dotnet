@@ -1135,7 +1135,10 @@ For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
 single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when
 both facts quote the full sentence and the writer added only Eva. The same
-check handles “Hugo Lee is Eva Dale's brother and makes pottery”. Use an
+check handles “Hugo Lee is Eva Dale's brother and makes pottery”. Eva may
+also be an existing person if the writer supplies a supported reference
+and recall can already retrieve a live bound fact for her. This case costs
+one extra bounded read during the write. Use an
 owner-only scope with Neo4j identity evidence, no host identity provider and
 the default setting for sole-name joins. The option defaults off. It can add
 a candidate lookup, a query embedding and a bounded check of the live names.

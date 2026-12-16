@@ -2686,7 +2686,8 @@ or prompt changes. When enabled the extra observation can affect later prompts.
 can supply two facts about a new person while omitting that person's entity.
 For example, “Eva Dale's brother, Hugo Lee, makes pottery” gives both the
 object of the role and the subject of the action. Extraction accepts a single
-user statement with one new, explicit source person. Both operations must
+user statement with one source person. The source must have a new, explicit
+observation or an independently accepted reference to its exact full name. Both operations must
 quote the statement in full and account for it literally. The holder's name
 must appear once. The check separates the literal action from the words that
 attribute it. It accepts a direct apposition, a relative clause introduced
@@ -2700,8 +2701,14 @@ can use the configured embedding service. Only a new decision from a complete
 exact lookup proceeds. The proposal stays outside ordinary entity preparation
 and has no stored embedding. Inside the identity transaction Neo4j locks and
 checks the owned user message and reads a bounded page of names and aliases.
-An edited or withdrawn message, either name already present, or an incomplete
-page drops the proposal. Accepted observations use existing decision and fact
+An edited or withdrawn message, a competing name or an incomplete page drops
+the proposal. A new source and holder must both be absent from the roster.
+For an existing source the repository first saves and revalidates the source
+decision in the same transaction. The target must still be the same person,
+the only match for the source, with no match for the holder. A bounded read
+then checks for an earlier live bound fact before the new facts are written.
+An unresolved source or holder cannot qualify. Both names still require the
+same checks on the wording. Accepted observations use existing decision and fact
 bindings. The option requires an owner-only scope, room for two mentions,
 no host identity provider and no automatic sole-name join for people. Off by
 default, it adds no matching, candidate read, embedding, query or write.
