@@ -43,6 +43,28 @@ internal sealed partial class MemoryContextAssembler
         return (string.Join(' ', words[start..end]), words[^1]);
     }
 
+    // Ordinary search may already have returned both a role and an
+    // unverified fact whose subject just looks like the holder. Temporarily
+    // set the action aside. Only the usual graph read may justify keeping it.
+    private static Fact[] RankedRoleActions(string question, IReadOnlyList<Fact> ranked)
+    {
+        if (ranked.Count < 2 || PersonAction(question) is not { } ask) return [];
+        var holders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var role in ranked)
+        {
+            var name = MemoryTripleCanonicalizer.CanonicalValue(role.Subject).Replace('’', '\'');
+            var predicate = MemoryTripleCanonicalizer.Canonical(role.Predicate);
+            if (name.Length == 0 || predicate.Length == 0 ||
+                (ask.Subject != name + "'s " + predicate && ask.Subject != "the " + predicate + " of " + name))
+                continue;
+            var holder = MemoryTripleCanonicalizer.CanonicalValue(role.Object);
+            if (holder.Length > 0 && holder != name) holders.Add(holder);
+        }
+        if (holders.Count == 0) return [];
+        return [.. ranked.Where(f => holders.Contains(MemoryTripleCanonicalizer.CanonicalValue(f.Subject)) &&
+            !PersonActionEvidence.PossibleWithdrawal(f.Predicate) && PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb))];
+    }
+
     private static bool CurrentOwnedDetail(Fact f, string owner, DateTimeOffset now) =>
         f.OwnerId == owner && f.InvalidatedAtUtc is null && f.CreatedAtUtc <= now &&
         (f.ValidFrom ?? f.OccurredOn ?? f.CreatedAtUtc) <= now && (f.ValidUntil is null || f.ValidUntil > now);
@@ -98,7 +120,7 @@ internal sealed partial class MemoryContextAssembler
     // Reuse the bounded person lookup without treating a search hit as proof.
     private async Task<IReadOnlyList<Fact>> ReadPersonActionAsync(string question, IReadOnlyList<Fact> original,
         LookAheadResult lookAhead, ProspectiveDueResult due, RecallOptions options, MemoryScope scope,
-        int space, Stopwatch? budgetClock, CancellationToken cancellationToken = default)
+        int space, Stopwatch? budgetClock, bool requireRankedRole, CancellationToken cancellationToken = default)
     {
         if (space <= 0 || original.Count >= options.MaxFacts || !scope.HasOwnerFilter || scope.IncludeShared || options.NamesakeFilter ||
             options.NamesakeLineJudge || lookAhead.Ids.Count != 0 || !due.IsEmpty ||
@@ -115,7 +137,8 @@ internal sealed partial class MemoryContextAssembler
         bool IsSource(Fact f) => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject));
         if (route is null)
         {
-            if (original.Any(IsSource) || !subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject))) return [];
+            if (requireRankedRole || original.Any(IsSource) ||
+                !subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject))) return [];
             var direct = SinglePersonAction(ask.Subject, ask.Verb, details.Where(IsSource).ToArray(), owner, now);
             return direct is not null && ContextBudgetEstimator.EstimateItemChars(direct) <= space &&
                 original.All(f => f.FactId != direct.FactId) ? [direct] : [];
@@ -126,6 +149,7 @@ internal sealed partial class MemoryContextAssembler
             RequiredActionSlots(original, role, keys, route.Action, owner, now, out var rankedAction) is not { } slots ||
             slots > options.MaxFacts - original.Count) return [];
         bool roleShown = slots == 1 && rankedAction is null;
+        if (requireRankedRole && !roleShown) return [];
         int remaining = roleShown ? space : space - ContextBudgetEstimator.EstimateItemChars(role);
         if (remaining < 0) return [];
         // The ranked action is already charged. Limit the verification read

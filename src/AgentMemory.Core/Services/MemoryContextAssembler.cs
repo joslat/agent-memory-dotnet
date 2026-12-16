@@ -1349,13 +1349,44 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (recallOpts.PersonActionOnly && period is null && includeMemory && PersonDetailsOn(recallOpts) &&
             !truncated && fanOutReport is null)
         {
-            var additions = await ReadPersonActionAsync(request.Question ?? request.Query, facts, lookAhead,
-                prospective, recallOpts, scope, ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead),
-                budgetClock, cancellationToken).ConfigureAwait(false);
-            if (additions.Count > 0)
+            var question = request.Question ?? request.Query;
+            var verify = recallOpts.VerifyRankedPersonActions && recallOpts.MaxRelatedPersonFacts > 0 &&
+                scope is { HasOwnerFilter: true, IncludeShared: false } && !recallOpts.NamesakeFilter &&
+                !recallOpts.NamesakeLineJudge && lookAhead.Ids.Count == 0 && prospective.IsEmpty
+                    ? RankedRoleActions(question, facts) : [];
+            if (verify.Length > 0)
             {
-                facts = [.. facts, .. additions];
-                estimatedChars += ContextBudgetEstimator.EstimateChars(additions);
+                var ids = verify.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+                var retained = facts.Where(f => !ids.Contains(f.FactId)).ToArray();
+                // Use only the space the proposed fact already occupied. A
+                // different answer cannot take its place or change the rank.
+                bool keep = false;
+                if (verify is [var candidate])
+                {
+                    var proof = await ReadPersonActionAsync(question, retained, lookAhead, prospective, recallOpts, scope,
+                        ContextBudgetEstimator.EstimateItemChars(candidate), budgetClock, requireRankedRole: true,
+                        cancellationToken).ConfigureAwait(false);
+                    keep = proof is [var answer] &&
+                        SameRankedEvidence(candidate, answer, scope.OwnerId!, _clock.GetUtcNow());
+                }
+                if (!keep)
+                {
+                    estimatedChars -= ContextBudgetEstimator.EstimateChars(facts) - ContextBudgetEstimator.EstimateChars(retained);
+                    facts = retained;
+                    if (recallOpts.IncludeDiagnostics)
+                        factRanked = BuildRankedItems(facts, factScores, static f => f.FactId);
+                }
+            }
+            else
+            {
+                var additions = await ReadPersonActionAsync(question, facts, lookAhead,
+                    prospective, recallOpts, scope, ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead),
+                    budgetClock, requireRankedRole: false, cancellationToken).ConfigureAwait(false);
+                if (additions.Count > 0)
+                {
+                    facts = [.. facts, .. additions];
+                    estimatedChars += ContextBudgetEstimator.EstimateChars(additions);
+                }
             }
         }
 

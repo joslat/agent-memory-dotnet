@@ -2830,6 +2830,74 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     }
 
     [Theory]
+    [InlineData("unbound", false)]
+    [InlineData("unrelated", false)]
+    [InlineData("verified", true)]
+    [InlineData("withdrawn", false)]
+    [InlineData("competing", false)]
+    [InlineData("unmatched", true)]
+    [InlineData("unbound-first", false)]
+    public async Task Ranked_role_and_action_need_an_independent_link_when_requested(string setup, bool keep)
+    {
+        const string text = "Robin Grey's cousin is Lara Nash. Lara Nash builds boats.";
+        await StoreTwoTurns(text, "Good to know.");
+        await using var host = Host(conversationalPolicies: true);
+        await using var write = host.CreateAsyncScope();
+        bool bind = setup is "verified" or "withdrawn" or "competing";
+        var first = new ExtractedFact { Subject = "Robin Grey", Predicate = "cousin", Object = "Lara Nash" };
+        var detail = new ExtractedFact { Subject = "Lara Nash", Predicate = "builds", Object = "boats" };
+        await Ingest(write.ServiceProvider, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Robin Grey", Type = "PERSON" }, new() { Name = "Lara Nash", Type = "PERSON" }],
+            Facts = bind ? [first, detail] : [first]
+        }, messageId: "turn-1", content: text);
+        var store = write.ServiceProvider.GetRequiredService<IFactRepository>();
+        var role = (await store.FindByTripleAsync(first.Subject, first.Predicate, first.Object, Scope))!;
+        var action = bind ? (await store.FindByTripleAsync(detail.Subject, detail.Predicate, detail.Object, Scope))! :
+            new Fact { FactId = "unsupported", Subject = detail.Subject, Predicate = detail.Predicate, Object = detail.Object,
+                Confidence = 1, OwnerId = Scope.OwnerId, CreatedAtUtc = role.CreatedAtUtc };
+        float[] near = [0.1f, 1, 0, 0], query = [0, 1, 0, 0];
+        await store.UpsertAsync(role with { Embedding = setup == "unbound-first" ? near : query });
+        await store.UpsertAsync(action with { Embedding = setup == "unbound-first" ? query : near });
+        if (setup is "unrelated" or "withdrawn" or "competing")
+            await store.UpsertAsync(new Fact
+            {
+                FactId = "extra", OwnerId = Scope.OwnerId, CreatedAtUtc = role.CreatedAtUtc, Confidence = 1,
+                Subject = setup == "unrelated" ? "Ellie Park" : action.Subject,
+                Predicate = setup == "withdrawn" ? "no longer builds" : "builds", Object = "kites",
+                Embedding = setup == "unrelated" ? [0.12f, 1, 0, 0] : null
+            });
+
+        async Task<string[]> Ask(bool verify)
+        {
+            await using var view = host.CreateAsyncScope();
+            var question = setup == "unmatched" ? "What does Robin Grey's cousin sing?" : "Do you know what Robin Grey's cousin builds?";
+            var result = await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "later", Query = question, Question = question, QueryEmbedding = query,
+                Options = new RecallOptions
+                {
+                    Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxRelationships = 0, MaxFacts = setup == "unrelated" ? 3 : 2,
+                    MinSimilarityScore = 0.99, EventDetails = false, PersonDetails = true, IncludeDiagnostics = true,
+                    MaxRelatedPersonFacts = 1, PersonActionOnly = true, VerifyRankedPersonActions = verify
+                }
+            });
+            var section = result.Context.RelevantFacts;
+            var ids = section.Items.Select(f => f.FactId).ToArray();
+            section.Diagnostics!.Returned.Should().Be(ids.Length);
+            section.RankedItems.Select(item => item.ItemId).Should().Equal(ids);
+            if (verify && !keep) AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result).Should().NotContain("boats");
+            return ids;
+        }
+        var original = await Ask(false);
+        original.Should().Contain([role.FactId, action.FactId]);
+        if (setup == "unrelated") original.Should().Contain("extra");
+        var expected = keep ? original : original.Where(id => id != action.FactId).ToArray();
+        (await Ask(true)).Should().Equal(expected);
+    }
+
+    [Theory]
     [InlineData("What does Cory Lake's coach sew?", true)]
     [InlineData("What does the coach of Cory Lake sew?", true)]
     [InlineData("Can you tell me what Cory Lake's coach sews?", true)]

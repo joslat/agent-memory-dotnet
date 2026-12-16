@@ -128,6 +128,12 @@ When the reader cannot verify an answer, it skips person enrichment.
 It cannot remove unrelated search results or
 obsolete conversation history. See [eligibility and costs](architecture.md).
 
+**Checking ranked actions — BUILT and WIRED, opt-in.** With
+`VerifyRankedPersonActions` and the related action path enabled, the reader
+can withhold a matching activity when search found both facts independently
+and the graph cannot verify the pair. It can miss valid answers and cannot
+repair incorrect assignments, other spellings or old conversation text.
+
 **Selecting a named person's details — BUILT and WIRED, opt-in.** With
 `FocusPersonDetails` enabled, a simple present action question can omit unrelated
 details supplied by person enrichment. The original search results stay in place.

@@ -2593,6 +2593,20 @@ including any unrelated or outdated material they already contain. It uses
 the same bounded name and detail reads and at most one related read, with no
 extra model call. No extra reads, filtering or prompt changes occur by default.
 
+**Verifying a pair already in search.** `VerifyRankedPersonActions` is a
+separate opt-in for the owner-only, live `PersonActionOnly` path with a
+positive related allowance. Historical recall ignores it because present
+bindings cannot verify earlier assignments. If the requested role and an apparent
+action by its holder rank independently, the reader sets the action aside
+and uses its space for the same bounded evidence check. The ranked role
+and the action must both match the independently read evidence. If the
+check fails or several actions compete, the reader omits those matching
+actions. It keeps the role and unrelated hits in order, preserves scores
+and never fills the freed space with a different claim. This check can
+withhold a valid action. It covers the exact holder spelling and recognized
+verb forms only. It cannot detect a mistaken confirmed assignment or edit
+messages. When disabled it performs no matching, reads or prompt changes.
+
 **Selecting one person's details.** Live recall can opt into `RecallOptions.FocusPersonDetails`
 when person enrichment is enabled. The assembler records just the IDs appended by
 the person lookup. They remain in the full pool through value handover, namesake

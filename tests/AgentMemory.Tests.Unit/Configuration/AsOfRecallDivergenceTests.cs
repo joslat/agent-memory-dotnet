@@ -136,6 +136,8 @@ public sealed class AsOfRecallDivergenceTests
         "ResolveRelatedByBinding",
         "FocusPersonDetails",
         "PersonActionOnly",
+        // Today's bindings cannot verify or suppress an activity ranked in a historical snapshot.
+        "VerifyRankedPersonActions",
         // A later withdrawal must never rewrite the conversation seen at a prior instant.
         "OmitWithdrawnStatements",
         // RECALL-NAMESAKE-LEAK, live path only. What an entity is known as is read from its facts and messages as they are now,

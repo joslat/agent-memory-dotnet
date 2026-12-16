@@ -360,13 +360,22 @@ public sealed record RecallOptions
     /// <summary>
     /// Restrict optional live person details to a single present action. Require
     /// an owned, unique subject and an answer that fits, including the verified
-    /// role for a related person. Does not filter ordinary search or messages.
+    /// role for a related person. Alone, it does not filter ordinary search or messages.
     /// Counts retained facts and additions together against <see cref="MaxFacts"/>.
     /// If one side of a verified pair is ranked, only its missing partner needs a slot.
     /// A trailing current-time phrase can qualify the requested action.
     /// Off by default, with no extra reads, filtering or changed prompt bytes.
     /// </summary>
     public bool PersonActionOnly { get; init; }
+
+    /// <summary>
+    /// In single-action mode, require a ranked role and its matching ranked activity
+    /// to pass the same evidence check as an added activity. For current, owner-only
+    /// person recall with a positive related budget. Unverified activities are left
+    /// out of the fact section. Messages are unchanged. Off by default with no
+    /// additional matching, reads, calls or changed prompt bytes.
+    /// </summary>
+    public bool VerifyRankedPersonActions { get; init; }
 
     /// <summary>
     /// With <see cref="PersonDetails"/> enabled, follow a named person's role in a surviving fact
