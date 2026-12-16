@@ -1299,6 +1299,11 @@ must still be unambiguous and current. You can leave
 `MemoryWriterFullNameMentions` on. If the scan picks up Nina, her
 reference must also be confirmed. This route cannot use a role alone.
 
+When passing earlier conversation to the writer, keep it in
+`ExtractionWindow.Context` and put the single new message in `Targets`.
+The new message must express the qualification itself. Earlier chat can
+help the writer interpret it. The store still verifies the original facts.
+
 If your writer also reports Nina's relationship to Mila in that statement,
 set `IdentityResolutionOptions.PreserveRepeatedRoles = true` alongside
 `ConfirmPeopleByPriorFact`. Both facts must quote the entire message.

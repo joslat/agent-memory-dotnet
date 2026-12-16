@@ -86,13 +86,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
         if (source is not { Status: IdentityDecisionKind.Confirmed, Version: 1, LatestReview: null,
                 PendingEntityIds.Count: 0, ContextualEvidence: { Verdict: IdentityAdjudicationVerdict.Same,
                     CandidateId: { } candidate, Citations: [var citation] }, Observation: { Type: "PERSON",
-                    SourceMessageIds: [var message] }, Context: { SourceMessageIds: [var id], Sources: [var statement] } } ||
+                    SourceMessageIds: [var message] } } ||
+            PersonQualifier.CurrentStatement(source.Context) is not { } statement ||
             source.DecisionId != claim.SourceDecisionId || source.Observation.OwnerId != ownerId ||
             source.ConfirmedEntityId != original.SourceEntityId || source.Observation.Name != named.Source ||
             candidate != original.SourceEntityId || citation.SourceId != root || citation.Quote != named.Source ||
             !source.Diagnostics.Contains("writer_reference_confirmed") || !source.Diagnostics.Contains("writer_reference_implied") ||
-            message != root || id != root || statement.SourceId != root || statement.Text != current.Text ||
-            statement.OriginIds is not [var origin] || origin != root) return false;
+            message != root || statement.SourceId != root || statement.Text != current.Text) return false;
 
         var role = Neo4jFactRepository.MapToFact(row["r"].As<INode>(), null);
         var activity = Neo4jFactRepository.MapToFact(row["p"].As<INode>(), null);

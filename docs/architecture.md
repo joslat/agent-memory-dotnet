@@ -3079,6 +3079,27 @@ The check is deliberately conservative, including declining potential
 adverbs ending in “ly”. It can miss nouns and cannot verify general
 English semantics or the truth of a writer's extraction.
 
+**Current statement and read-only history.** A self-contained return can
+have one target message and additional turns in the extraction window.
+Prior-fact qualification checks the target ID against both the observation
+and its context, then locates one original fragment for that ID. A second
+target, absent target text, conflicting fragments or a fragment claiming
+another origin cannot provide this evidence. Role corroboration and
+competing assertions use the same test. A successful confirmation cites
+the current message and the earlier statement independently retrieved from
+the store. Earlier chat never becomes a source of the new fact. The first
+introduction still has to meet its own independent proof requirements.
+
+The original introduction may nominate both people for review. In this
+case the store requires one exact actor and one extra candidate nominated
+solely by read-only history. The extra ID must match the verified source
+of the original directed relationship and the stored introduction must
+match the supplied earlier text. Both candidate snapshots are checked
+again before committing. A second plausible actor, a different source
+or a changed introduction keeps the decision pending. One full name
+contained in the other, ignoring case and accents, also blocks this
+shortcut. A shared surname alone does not.
+
 **Repeated role plus new activity.** `PreserveRepeatedRoles` is an additional
 opt-in under `ConfirmPeopleByPriorFact`. The ordinary atomic writer path
 can accept two operations from one user message in either order. One

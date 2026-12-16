@@ -125,6 +125,8 @@ public sealed class IdentityResolutionOptions
     /// their competing names before confirmation. Requires an owner-only
     /// scope and contextual confirmation. Verifying a supported action includes
     /// one bounded read for conflicting non-person names under this owner.
+    /// A single current message may have read-only history alongside it.
+    /// Only that message can supply the new fact's source or qualification.
     /// Off by default, with no additional
     /// query, change of decision, prompt or model call when disabled.
     /// </summary>

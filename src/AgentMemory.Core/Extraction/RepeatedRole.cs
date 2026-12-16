@@ -54,7 +54,7 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
         var single = extraction with { RawFacts = [activity.Item], FilteredFacts = [activity.Item] };
         if (PersonQualifier.WithImpliedSource(single, ownerId, maxBytes, repeated: true) is not { } pair ||
             pair.Cue.ByRole is not { } named || named.Source != role.Subject || named.Role != role.Predicate ||
-            pair.Source.Decision.Context.Sources is not [var current] || end != current.Text.Length ||
+            PersonQualifier.CurrentStatement(pair.Source.Decision.Context) is not { } current || end != current.Text.Length ||
             pair.Actor.Decision.Observation.OwnerId != ownerId ||
             pair.Actor.Decision.Observation.SourceMessageIds is not [var root] || root != current.SourceId ||
             pair.Source.Decision.Observation.SourceMessageIds is not [var other] || other != root ||
@@ -83,9 +83,11 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
         if (source is not { Status: IdentityDecisionKind.Confirmed, ConfirmedEntityId: not null } ||
             actor.Status is not (IdentityDecisionKind.Pending or IdentityDecisionKind.New) ||
             source.Observation.Name != role.Subject || actor.Observation.Name != role.Object ||
-            !Evidence(source) || !Evidence(actor) || source.DecisionId == actor.DecisionId) return null;
-        var statement = actor.Context.Sources[0];
-        if (statement.Text.Length is 0 or > 2048 || statement.Text != source.Context.Sources[0].Text ||
+            !Evidence(source) || !Evidence(actor) || source.DecisionId == actor.DecisionId ||
+            PersonQualifier.CurrentStatement(actor.Context) is not { } statement ||
+            PersonQualifier.CurrentStatement(source.Context) is not { } origin ||
+            statement.SourceId != root || origin.SourceId != root) return null;
+        if (statement.Text.Length is 0 or > 2048 || statement.Text != origin.Text ||
             role.SourceQuoteEnd != statement.Text.Length || activity.Item.SourceQuoteStart != 0 ||
             activity.Item.SourceQuoteEnd != statement.Text.Length ||
             !statement.Text.Contains(role.Subject, StringComparison.Ordinal) ||
@@ -96,9 +98,7 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
         return new(role, activity, source, actor, statement);
 
         bool Evidence(IdentityDecision d) => d is { Version: 1, LatestReview: null, Observation.Type: "PERSON",
-            Observation.SourceMessageIds: [var observation], Context: { SourceMessageIds: [var message],
-                Sources: [{ SourceId: var id, OriginIds: [var origin] }] } } && d.Observation.OwnerId == ownerId &&
-            observation == root && message == root && id == root && origin == root;
+            Observation.SourceMessageIds: [var observation] } && d.Observation.OwnerId == ownerId && observation == root;
     }
 
     private static bool Plain(PreparedFact fact) => fact is { AdditionalClosings.Count: 0, Item:

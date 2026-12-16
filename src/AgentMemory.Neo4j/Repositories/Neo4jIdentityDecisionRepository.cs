@@ -366,10 +366,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 ? candidate with { Signals = prior.Signals } : candidate).ToArray();
         var evaluated = IdentityPolicy.Evaluate(mention, reviewed, decision.Context, decision.Policy, scope);
         if (cue is not null && !literal && ownerId is not null && !request.IncludeShared && exact.ExactIdentityLookupComplete &&
-            evaluated is { Decision: IdentityDecisionKind.Pending, CanAdjudicate: true, PendingEntityIds: [var sole] } &&
-            fresh.SingleOrDefault(c => c.Entity.EntityId == sole) is { EvidenceComplete: true } person &&
+            evaluated is { Decision: IdentityDecisionKind.Pending, CanAdjudicate: true } &&
+            QualificationTarget(decision, evaluated, cue) is { } actorId &&
+            fresh.SingleOrDefault(c => c.Entity.EntityId == actorId) is { EvidenceComplete: true } person &&
             MatchesSnapshots(fresh, CandidateSnapshots(request.ExpectedCandidates, decision.Policy), decision.Policy) &&
-            await QualifyAsync(runner, decision, cue, ownerId, sole, cancellationToken).ConfigureAwait(false) is { } qualified)
+            await QualifyAsync(runner, decision, cue, ownerId, actorId, cancellationToken).ConfigureAwait(false) is { } qualified)
             return (WithReceipt(qualified.Decision, evaluated, fresh, true, qualified.Proof), Snapshot(person, decision.Policy));
 
         var confirmed = fresh.SingleOrDefault(candidate => candidate.Entity.EntityId == decision.ConfirmedEntityId);

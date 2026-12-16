@@ -21,6 +21,24 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     internal string? RequiredSourceId { get; init; }
     internal RoleAssertion? Reassertion { get; init; }
 
+    // An extraction window has targets and read-only history. Require one
+    // unambiguous original statement. No other fragment can supply its text
+    // or claim the same root. Earlier evidence is read again from the store.
+    internal static IdentitySourceFragment? CurrentStatement(EntityIdentityResolutionContext context)
+    {
+        if (context.SourceMessageIds is not [var root] || string.IsNullOrWhiteSpace(root) ||
+            context.Sources.Count is 0 or > 32) return null;
+        IdentitySourceFragment? current = null;
+        foreach (var fragment in context.Sources)
+        {
+            if (fragment.OriginIds is not [var origin] || origin != fragment.SourceId) return null;
+            if (fragment.SourceId != root) continue;
+            if (current is not null) return null;
+            current = fragment;
+        }
+        return current;
+    }
+
     // The full-name scan may append the named source to the actor that the
     // writer proposed. Require a separate, accepted reference for that source.
     // The store still has to revalidate it and prove both original bindings.
@@ -33,9 +51,9 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
                         { Implied: true, Gated: false, Offered: false, FactEnd: false } reference } other],
                 SourceMessageIds: [var root] } || source.IncludeShared ||
             source.Decision is not { Status: IdentityDecisionKind.Confirmed, ConfirmedEntityId: { } id,
-                PendingEntityIds.Count: 0, Observation.Type: "PERSON",
-                Context: { SourceMessageIds: [var message], Sources: [var current] } } confirmed ||
-            root != message || current.SourceId != root || confirmed.Observation.OwnerId != ownerId ||
+                PendingEntityIds.Count: 0, Observation.Type: "PERSON" } confirmed ||
+            CurrentStatement(confirmed.Context) is not { } current || current.SourceId != root ||
+            confirmed.Observation.SourceMessageIds is not [var message] || message != root || confirmed.Observation.OwnerId != ownerId ||
             confirmed.Observation.Name != other.Name || reference.Quote != other.Name || reference.EntityId != id ||
             !confirmed.Diagnostics.Contains("writer_reference_confirmed") ||
             reference.FullName == repeated ||
@@ -43,10 +61,10 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             !source.ExpectedCandidates.Any(c => c.Entity.EntityId == id && c.Entity.OwnerId == ownerId &&
                 c.Entity.Type == "PERSON" && c.Entity.Name == other.Name && c.EvidenceComplete) ||
             actor.Decision.ObservationKey == confirmed.ObservationKey ||
-            actor.Decision.Context.Sources is not [var subject] || subject.Text != current.Text) return null;
+            CurrentStatement(actor.Decision.Context) is not { } subject || subject.Text != current.Text) return null;
         var onlyActor = extraction with { RawEntities = [person], IdentityPlans = [actor] };
         if (Find(onlyActor, actor, ownerId, maxBytes) is not { ByRole: { } named } cue ||
-            named.Source != other.Name) return null;
+            named.Source != other.Name || cue.RequiredSourceId is { } required && required != id) return null;
         return (source, actor, cue with { RequiredSourceId = id });
     }
 
@@ -66,6 +84,14 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // introduction against the two people bound in this exact observation.
     internal static bool Supports(string text, string name, string predicate, string value) =>
         TryPriorAssertion(text, name, predicate, value, out _);
+
+    // Review reasons have precedence. A suggestion nominated by history
+    // can still hold the short name in full. Compare whole folded words,
+    // so sharing only a family name is not a veto.
+    private static bool OverlappingNames(string left, string right) =>
+        PersonMentions.Key(left) is { } a && PersonMentions.Key(right) is { } b &&
+        ((" " + a + " ").Contains(" " + b + " ", StringComparison.Ordinal) ||
+         (" " + b + " ").Contains(" " + a + " ", StringComparison.Ordinal));
 
     internal static bool TryPriorAssertion(string text, string name, string predicate, string value,
         out (string Source, string Role)? introduction)
@@ -101,7 +127,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
                  relation[4..].Split(" of ", StringSplitOptions.None) is [var label, var person])
             (source, role) = (person, label);
         else return false;
-        if (!FullName(source) || source == name || IdentityRelationCue.Relation(role) is null)
+        if (!FullName(source) || OverlappingNames(source, name) || IdentityRelationCue.Relation(role) is null)
             return false;
         introduction = (source, role);
         return true;
@@ -123,7 +149,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         var tokens = phrase.Remove(index, name.Length).Replace("'s ", " ", StringComparison.Ordinal)
             .Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
         var source = string.Join(' ', tokens.Where(w => char.IsUpper(w[0])));
-        if (!FullName(source) || name.Contains(source, StringComparison.OrdinalIgnoreCase) ||
+        if (!FullName(source) || OverlappingNames(source, name) || name.Contains(source, StringComparison.OrdinalIgnoreCase) ||
             source.Contains(name, StringComparison.OrdinalIgnoreCase) ||
             tokens.Where(w => char.IsLower(w[0]) && IdentityRelationCue.Relation(w) is not null).ToArray()
                 is not [var role]) return null;
@@ -141,15 +167,28 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             detail != selected || detail.Subject != person.Name || detail.Replaces is not null || detail.ReplacesId is not null ||
             detail.ValidFrom is not null || detail.ValidUntil is not null || detail.OccurredOn is not null ||
             request.IncludeShared || request.ExpectedCandidates.Any(c => !c.EvidenceComplete) ||
-            d is not { Status: IdentityDecisionKind.Pending, ContextualEvidence: null, PendingEntityIds: [var id],
+            d is not { Status: IdentityDecisionKind.Pending, ContextualEvidence: null, PendingEntityIds.Count: 1 or 2,
                 Policy: { AllowContextualConfirmation: true, JoinSoleExactNameCandidate: false },
-                Context: { SourceMessageIds: [var message], Sources: [var current] } } ||
-            request.ExpectedCandidates.SingleOrDefault(c => c.Entity.EntityId == id) is not { } candidate ||
-            candidate.Entity.OwnerId != ownerId || candidate.Entity.Name != person.Name ||
-            candidate.Entity.Type != "PERSON" || d.Observation.Name != person.Name || message != root || current.SourceId != root ||
+                Observation.SourceMessageIds: [var message] } || CurrentStatement(d.Context) is not { } current ||
+            d.Observation.Name != person.Name || message != root || current.SourceId != root ||
             d.Diagnostics.Any(reason => reason != "embedding_unavailable") || IdentityPolicy.IntroducesNamesake(person, d.Context) ||
             detail.SourceQuoteStart != 0 || detail.SourceQuoteEnd != current.Text.Length) return null;
-        return Parse(current.Text, detail, maxBytes);
+        var candidates = request.ExpectedCandidates.Where(c => d.PendingEntityIds.Contains(c.Entity.EntityId)).ToArray();
+        if (candidates.Length != d.PendingEntityIds.Count ||
+            candidates.Any(c => c.Entity.OwnerId != ownerId || c.Entity.Type != "PERSON") ||
+            candidates.Where(c => c.Entity.Name == person.Name).ToArray() is not [var exact]) return null;
+        var cue = Parse(current.Text, detail, maxBytes);
+        if (cue is null || candidates.Length == 1) return cue;
+
+        // A prior introduction can nominate both people for review. The
+        // extra candidate must be proved to be the other endpoint of that
+        // introduction by the store. A second possible actor still vetoes.
+        var other = candidates.Single(c => c != exact);
+        if (!other.Signals.ContextRooted || other.Signals.WriterOffered || d.Context.Sources.Count < 2 ||
+            OverlappingNames(other.Entity.Name, person.Name) ||
+            other.Entity.Aliases.Any(alias => OverlappingNames(alias, person.Name)) ||
+            cue.ByRole is { } role && role.Source != other.Entity.Name) return null;
+        return cue with { RequiredSourceId = other.Entity.EntityId };
     }
 
     // A reference can bind every matching subject in this message. Check

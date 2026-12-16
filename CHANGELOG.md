@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Ranked activities under the holder's name also need a supported subject,
   even if the question asks about a different activity.
 
+- **Person identity.** Earlier read-only turns in an extraction window no
+  longer prevent a single self-contained return from using verified prior
+  facts. Only the current message supplies the new fact's provenance.
+
 - **Person identity.** Enable `PreserveRepeatedRoles` alongside
   `ConfirmPeopleByPriorFact` to preserve an established relationship's
   original citation when a writer repeats it alongside a new activity.

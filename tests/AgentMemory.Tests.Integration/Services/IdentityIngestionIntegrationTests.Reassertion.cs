@@ -18,6 +18,9 @@ public sealed partial class IdentityIngestionIntegrationTests
     [Theory]
     [InlineData("possessive", true)]
     [InlineData("possessive", false)]
+    [InlineData("with-history/possessive", true)]
+    [InlineData("with-history/possessive", false)]
+    [InlineData("with-history/pending-claim", false)]
     [InlineData("appositive", true)]
     [InlineData("appositive", false)]
     [InlineData("coordinated", true)]
@@ -46,6 +49,8 @@ public sealed partial class IdentityIngestionIntegrationTests
     public async Task Repeated_relationship_requires_an_independent_introduction_and_preserves_its_evidence(
         string mode, bool roleFirst)
     {
+        bool withHistory = mode.StartsWith("with-history/", StringComparison.Ordinal);
+        if (withHistory) mode = mode["with-history/".Length..];
         bool eligible = mode is "possessive" or "appositive" or "coordinated" or "parentheses";
         string first = mode == "no-introduction" ? "Pat Dale carves masks." :
             "Bea Wells's cousin is Pat Dale. Pat Dale carves masks.";
@@ -96,10 +101,23 @@ public sealed partial class IdentityIngestionIntegrationTests
         var original = await store.FindByTripleAsync("Bea Wells", "cousin", "Pat Dale", Scope);
         var turn = new Message { MessageId = "turn-2", ConversationId = "conversation", SessionId = "scenario",
             Role = "user", Content = later, TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) };
-        var extraction = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
+        var extractor = services.GetRequiredService<IExtractionStage>();
+        var extraction = withHistory ? await extractor.ExtractWithContextAsync(new()
+        {
+            Targets = [turn], Context = [turn with { MessageId = "turn-1", Content = first,
+                TimestampUtc = turn.TimestampUtc.AddMinutes(-1) }]
+        }, ExtractionTypes.All, Scope) : await extractor.ExtractAsync([turn], ExtractionTypes.All, Scope);
+        extraction.SourceMessageIds.Should().Equal("turn-2");
         var proposed = extraction.IdentityPlans.Single(p => p.Decision.Observation.Name == "Pat Dale").Decision;
         proposed.Status.Should().Be(IdentityDecisionKind.Pending);
         proposed.PendingEntityIds.Should().Contain(id);
+        if (withHistory)
+        {
+            var otherCandidate = extraction.IdentityPlans.Single(p => p.Decision == proposed)
+                .ExpectedCandidates.Single(c => c.Entity.Name == "Bea Wells");
+            otherCandidate.Signals.ContextRooted.Should().BeTrue();
+            proposed.PendingEntityIds.Should().BeEquivalentTo([id, otherCandidate.Entity.EntityId]);
+        }
         var source = extraction.IdentityPlans.Single(p => p.Decision.Observation.Name == "Bea Wells").Decision;
         source.Status.Should().Be(IdentityDecisionKind.Confirmed);
         source.Diagnostics.Should().Contain("writer_reference_implied");

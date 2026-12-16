@@ -4630,6 +4630,24 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("by-role-job-swapped", false)]
     [InlineData("by-role-job-other", false)]
     [InlineData("by-role-full-name", true)]
+    [InlineData("history-user/by-role-full-name", true)]
+    [InlineData("history-user/by-role-first", true)]
+    [InlineData("history-user/broad-qualified", true)]
+    [InlineData("history-unrelated/by-role-full-name", true)]
+    [InlineData("history-assistant/by-role-first", true)]
+    [InlineData("history-user/by-role-full-name-withdrawn", false)]
+    [InlineData("history-user/by-role-full-name-off", false)]
+    [InlineData("history-user/by-role-reverse", false)]
+    [InlineData("history-user/namesake", false)]
+    [InlineData("history-user/unqualified", false)]
+    [InlineData("history-user/old-edited", false)]
+    [InlineData("history-user/old-assistant", false)]
+    [InlineData("history-user/foreign-message", false)]
+    [InlineData("history-altered/by-role-first", false)]
+    [InlineData("history-altered/broad-qualified", false)]
+    [InlineData("history-rival/by-role-first", false)]
+    [InlineData("history-rival/broad-qualified", false)]
+    [InlineData("history-overlap/broad-qualified", false)]
     [InlineData("by-role-full-name-off", false)]
     [InlineData("by-role-full-name-withdrawn", false)]
     [InlineData("by-role-first", true)]
@@ -4728,6 +4746,12 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("assistant", false)]
     public async Task A_person_qualified_by_a_prior_fact_requires_current_independent_evidence(string mode, bool join)
     {
+        string? history = null;
+        if (mode.Split('/') is [var priorTurn, var scenario])
+        {
+            history = priorTurn;
+            mode = scenario;
+        }
         bool byRole = mode.StartsWith("by-role-", StringComparison.Ordinal);
         bool fullNames = mode.StartsWith("by-role-full-name", StringComparison.Ordinal);
         bool broadCase = mode.StartsWith("broad-", StringComparison.Ordinal) || byRole;
@@ -4759,6 +4783,8 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             "no-period" => "Bea Wells's coach is Pat Dale. Pat Dale carves masks",
             _ => "Bea Wells's coach is Pat Dale. Pat Dale carves masks."
         };
+        if (history == "history-overlap")
+            first = first.Replace("Bea Wells", "Cecilia Pat Dale", StringComparison.Ordinal);
         var later = mode switch
         {
             "by-role-proof-brackets" => "Bea Wells’s cousin (Pat Dale) repairs clocks.",
@@ -4815,7 +4841,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var services = write.ServiceProvider;
         // Even a writer that mistakes a denial for part of a name must
         // not turn a denied relationship into confirmation evidence.
-        var source = mode == "denied-source" ? "Not Bea Wells" : "Bea Wells";
+        var source = mode == "denied-source" ? "Not Bea Wells" : history == "history-overlap" ? "Cecilia Pat Dale" : "Bea Wells";
         await Ingest(services, new UnifiedExtractionResult
         {
             Entities = [new() { Name = source, Type = "PERSON" }, new() { Name = "Pat Dale", Type = "PERSON" }],
@@ -4829,10 +4855,54 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var anchor = (await store.FindByTripleAsync("Pat Dale", "carves", "masks", Scope))!;
         var turn = new Message { MessageId = "turn-2", ConversationId = "conversation", SessionId = "scenario",
             Role = "user", Content = later, TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) };
-        var extraction = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
+        var stage = services.GetRequiredService<IExtractionStage>();
+        var past = turn with { MessageId = "turn-1", Content = first, TimestampUtc = turn.TimestampUtc.AddMinutes(-1) };
+        if (history == "history-altered") past = past with { Content = first.Replace("masks", "signs", StringComparison.Ordinal) };
+        if (history == "history-rival")
+        {
+            // A second candidate whose only evidence is a different earlier
+            // conversation cannot stand in for the actual role source.
+            past = past with { MessageId = "rival-turn", Content = "Nia Reed plays piano." };
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (c:Conversation {id:'conversation'})
+                CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'rival-turn', role:'user', content:'Nia Reed plays piano.',
+                    conversation_id:'conversation', session_id:'scenario', timestamp:datetime()-duration('PT3M')})
+                """));
+            await Ingest(services, new UnifiedExtractionResult
+            {
+                Entities = [new() { Name = "Nia Reed", Type = "PERSON" }]
+            }, messageId: past.MessageId, content: past.Content);
+        }
+        if (history is "history-unrelated" or "history-assistant")
+        {
+            past = past with { MessageId = "source", Role = history == "history-assistant" ? "assistant" : "user",
+                Content = "The Acme go live is on December 12, 2026" };
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'source'}) SET m.role=$role, m.timestamp=datetime()-duration('PT2M')",
+                new { role = past.Role }));
+        }
+        var extraction = history is null ? await stage.ExtractAsync([turn], ExtractionTypes.All, Scope) :
+            await stage.ExtractWithContextAsync(new() { Targets = [turn], Context = [past] }, ExtractionTypes.All, Scope);
         extraction.IdentityPlans.Should().HaveCount(fullNames ? 2 : 1);
         var actorPlan = extraction.IdentityPlans.Single(p => p.Decision.Observation.Name == "Pat Dale");
         var proposed = actorPlan.Decision;
+        if (history is not null)
+        {
+            proposed.Context.SourceMessageIds.Should().Equal("turn-2");
+            proposed.Context.Sources.Select(f => f.SourceId).Should().Equal("turn-2", past.MessageId);
+            if (join && history == "history-user" || history == "history-overlap")
+            {
+                var otherCandidate = actorPlan.ExpectedCandidates.Single(c => c.Entity.Name == source);
+                otherCandidate.Signals.ContextRooted.Should().BeTrue();
+                proposed.PendingEntityIds.Should().BeEquivalentTo([id, otherCandidate.Entity.EntityId]);
+            }
+            if (history == "history-rival")
+            {
+                var rival = actorPlan.ExpectedCandidates.Single(c => c.Entity.Name == "Nia Reed");
+                rival.Signals.ContextRooted.Should().BeTrue();
+                proposed.PendingEntityIds.Should().BeEquivalentTo([id, rival.Entity.EntityId]);
+            }
+        }
         if (fullNames)
         {
             var other = extraction.IdentityPlans.Single(p => p.Decision.Observation.Name == source);
@@ -4935,6 +5005,13 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         stored.ConfirmedEntityId.Should().Be(join ? id : null);
         stored.Status.Should().Be(join ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
         var current = (await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope))!;
+        if (history is not null)
+        {
+            current.SourceMessageIds.Should().Equal("turn-2");
+            stored.Observation.SourceMessageIds.Should().Equal("turn-2");
+            stored.Context.SourceMessageIds.Should().Equal("turn-2");
+            if (join) stored.Context.Sources.Select(f => f.SourceId).Should().Equal("turn-2", "turn-1");
+        }
         (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Any(f => f.FactId == current.FactId).Should().Be(join);
         if (!join && !typeCheck) return;
         if (join)

@@ -9,6 +9,33 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("Vera Lila North", "Lila North", false)]
+    [InlineData("Líla North", "Vera Lila North", false)]
+    [InlineData("Líla North", "Lila North", false)]
+    [InlineData("Vera North", "Lila North", true)]
+    [InlineData("Lila Northton", "Lila North", true)]
+    public void The_introducer_cannot_also_hold_the_actors_whole_name(string other, string actor, bool supported)
+    {
+        string text = $"{other}'s cousin is {actor}. {actor} tends orchids.";
+        PersonQualifier.Supports(text, actor, "tends", "orchids").Should().Be(supported);
+    }
+
+    [Fact]
+    public void Read_only_context_cannot_replace_or_share_the_current_statement()
+    {
+        var target = new IdentitySourceFragment { SourceId = "current", Text = "Current", OriginIds = ["current"] };
+        var history = new IdentitySourceFragment { SourceId = "earlier", Text = "Earlier", OriginIds = ["earlier"] };
+        var context = new EntityIdentityResolutionContext { SourceMessageIds = ["current"], Sources = [history, target] };
+        PersonQualifier.CurrentStatement(context).Should().BeSameAs(target);
+        PersonQualifier.CurrentStatement(context with { SourceMessageIds = ["current", "earlier"] }).Should().BeNull();
+        PersonQualifier.CurrentStatement(context with { Sources = [history] }).Should().BeNull();
+        PersonQualifier.CurrentStatement(context with { Sources = [target, target with { Text = "Different" }] }).Should().BeNull();
+        PersonQualifier.CurrentStatement(context with { Sources = [target with { OriginIds = [] }] }).Should().BeNull();
+        PersonQualifier.CurrentStatement(context with { Sources = [target, history with { OriginIds = ["current"] }] }).Should().BeNull();
+        PersonQualifier.CurrentStatement(context with { Sources = [target with { OriginIds = ["earlier"] }] }).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("Lila North — Maya Hall’s coach — still", "Lila North — Maya Hall’s coach —")]
     [InlineData("Lila North (the coach of Maya Hall)", "Lila North (the coach of Maya Hall)")]
     [InlineData("Maya Hall’s coach (Lila North) now", "Maya Hall’s coach (Lila North)")]

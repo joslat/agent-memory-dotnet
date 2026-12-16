@@ -58,12 +58,26 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         string ownerId, CancellationToken cancellationToken = default) =>
         SaveCoreAsync(request, ownerId, HasActiveWriteTransaction ? cue : null, cancellationToken);
 
+    private static string? QualificationTarget(IdentityDecision decision, IdentityPolicyResult fresh, PersonQualifier cue)
+    {
+        if (!decision.PendingEntityIds.SequenceEqual(fresh.PendingEntityIds, StringComparer.Ordinal)) return null;
+        if (fresh.PendingEntityIds is [var only]) return only;
+        // The extra review suggestion must come solely from read-only
+        // context. Keep it pending unless the actual role proves its ID.
+        if (fresh.PendingEntityIds is not [var first, var second] || first == second ||
+            cue.RequiredSourceId is not { } other ||
+            fresh.Reasons.GetValueOrDefault(other) != IdentityPolicy.ContextRootedReview) return null;
+        return other == first ? second : other == second ? first : null;
+    }
+
     private async Task<(IdentityDecision Decision, Support Proof)?> QualifyAsync(IAsyncQueryRunner runner, IdentityDecision decision,
         PersonQualifier cue, string ownerId, string target, CancellationToken cancellationToken)
     {
         if (decision is not { Status: IdentityDecisionKind.Pending, ContextualEvidence: null,
-                Policy.AllowContextualConfirmation: true, Context.Sources: [var current], PendingEntityIds: [var offered] } ||
-            offered != target || !await CanDistinguishAsync(ownerId, current.SourceId, current.Text,
+                Policy.AllowContextualConfirmation: true, Observation.SourceMessageIds: [var root],
+                PendingEntityIds.Count: 1 or 2 } || PersonQualifier.CurrentStatement(decision.Context) is not { } current ||
+            current.SourceId != root || !decision.PendingEntityIds.Contains(target) ||
+            !await CanDistinguishAsync(ownerId, current.SourceId, current.Text,
                 decision.Observation.Name, target, cancellationToken).ConfigureAwait(false)) return null;
         var support = cue.ByRole is { } named
             ? await ReadRoleSupportAsync(runner, ownerId, target, decision.Observation.Name, current, named, clock,
@@ -71,7 +85,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             : await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
                 cue.Predicate, cue.Value, clock, cancellationToken).ConfigureAwait(false);
         if (support is not { } found || Encoding.UTF8.GetByteCount(found.Source.Text) > cue.RemainingBytes ||
-            cue.RequiredSourceId is { } sourceId && found.Proof.Introduction?.SourceEntityId != sourceId) return null;
+            cue.RequiredSourceId is { } sourceId && found.Proof.Introduction?.SourceEntityId != sourceId ||
+            decision.PendingEntityIds.Count == 2 && !decision.Context.Sources.Any(s =>
+                s.SourceId == found.Source.SourceId && s.Text == found.Source.Text)) return null;
         // A shared subject may not be adjacent to the activity. Cite the
         // verified statement verbatim instead of synthesizing a quotation.
         var quote = cue.ByRole is null
