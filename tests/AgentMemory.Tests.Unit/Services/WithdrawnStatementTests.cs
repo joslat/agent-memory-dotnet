@@ -45,6 +45,38 @@ public sealed class WithdrawnStatementTests
     }
 
     [Theory]
+    [InlineData("Bea Wells's coach, Arlo Dean, collects maps.", "Bea Wells's coach, Arlo Dean […]")]
+    [InlineData("Bea Wells’s coach is Arlo Dean, who collects maps.", "Bea Wells’s coach is Arlo Dean […]")]
+    [InlineData("Bea Wells has a coach named Arlo Dean who collects maps.", "Bea Wells has a coach named Arlo Dean […]")]
+    [InlineData("Bea Wells's coach Arlo Dean collects maps.", "Bea Wells's coach Arlo Dean […]")]
+    [InlineData("Bea Wells's coach Arlo Dean never collects maps.", null)]
+    [InlineData("Bea Wells's coach Arlo Dean says Bea Wells collects maps.", null)]
+    [InlineData("If Bea Wells's coach is Arlo Dean, who collects maps.", null)]
+    [InlineData("Bea Wells's coach is Arlo Dean, who collects maps?", null)]
+    [InlineData("Bea Wells's coach is Arlo Dean and Arlo Dean collects maps.", null)]
+    public void Two_quotes_must_overlap_on_the_exact_role_holder(string text, string? expected)
+    {
+        var start = text.IndexOf(Claim.Subject, StringComparison.Ordinal);
+        var stop = start + Claim.Subject.Length;
+        static Dictionary<string, object> Span(int first, int end) => new()
+        {
+            ["source_quote_start"] = first, ["source_quote_end"] = end
+        };
+        var role = new RetainedStatement("Bea Wells", "coach", Claim.Subject, Span(0, stop));
+        var claim = Claim with { Retained = role, Metadata = Span(start, text.Length) };
+        MemoryContextAssembler.StatementExcerpt(text, claim).Should().Be(expected);
+        foreach (var bad in new[] { Span(start + 1, text.Length), Span(start - 1, text.Length),
+            Span(start, text.Length - 1), Span(start, text.Length + 1), Span(0, text.Length), Claim.Metadata })
+            MemoryContextAssembler.StatementExcerpt(text, claim with { Metadata = bad }).Should().BeNull();
+        foreach (var bad in new[] { Span(0, stop + 1), Span(0, stop - 1), Span(1, stop),
+            Span(0, text.Length), Claim.Metadata })
+            MemoryContextAssembler.StatementExcerpt(text, claim with { Retained = role with { Metadata = bad } }).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, claim with { Retained = role with { Subject = "Tom Ray" } })
+            .Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, claim with { Retained = null }).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("Arlo Dean, who repairs clocks, also collects maps.", "Arlo Dean, who repairs clocks, […]")]
     [InlineData("Arlo Dean (the one who repairs clocks) collects maps.", "Arlo Dean (the one who repairs clocks) […]")]
     [InlineData("The same Arlo Dean who repairs clocks collects maps.", "The same Arlo Dean who repairs clocks […]")]

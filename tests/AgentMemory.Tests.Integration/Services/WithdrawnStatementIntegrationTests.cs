@@ -97,6 +97,10 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
 
     [Theory]
     [InlineData("relative", "Cara Hill's mentor is Indra Shaw […]")]
+    [InlineData("overlap", "Cara Hill's mentor is Indra Shaw […]")]
+    [InlineData("overlap-apposition", "Cara Hill’s mentor, Indra Shaw […]")]
+    [InlineData("overlap-drift", null)]
+    [InlineData("overlap-wrong-actor", null)]
     [InlineData("named", "Cara Hill has a mentor named Indra Shaw […]")]
     [InlineData("coordination", "Indra Shaw is Cara Hill’s mentor […]")]
     [InlineData("of", "Indra Shaw is the mentor of Cara Hill […]")]
@@ -128,6 +132,8 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
         var original = mode switch
         {
             "named" => "Cara Hill has a mentor named Indra Shaw who repairs radios.",
+            "overlap-apposition" => "Cara Hill’s mentor, Indra Shaw, repairs radios.",
+            "overlap-wrong-actor" => "Cara Hill's mentor is Indra Shaw, but Noah Wells repairs radios.",
             "coordination" => "Indra Shaw is Cara Hill’s mentor and repairs radios.",
             "of" => "Indra Shaw is the mentor of Cara Hill and repairs radios.",
             "appositive" => "Indra Shaw, Cara Hill's mentor, repairs radios.",
@@ -147,11 +153,20 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
             ["source_quote_start"] = partial ? 2 : 0, ["source_quote_end"] = original.Length
         };
         bool dependent = mode == "dependent-description";
+        bool overlap = mode.StartsWith("overlap", StringComparison.Ordinal);
+        int pivot = original.IndexOf("Indra Shaw", StringComparison.Ordinal);
+        var actionOffsets = Offsets(mode == "partial");
+        var roleOffsets = Offsets(mode == "role-offset");
+        if (overlap)
+        {
+            actionOffsets["source_quote_start"] = pivot;
+            roleOffsets["source_quote_end"] = pivot + "Indra Shaw".Length + (mode == "overlap-drift" ? 1 : 0);
+        }
         var prior = await facts.UpsertAsync(new Fact
         {
             FactId = "old", OwnerId = "local", Subject = "Indra Shaw", Predicate = dependent ? "mentors" : "repairs",
             Object = dependent ? "Noah Wells" : "radios", Confidence = 1, CreatedAtUtc = created,
-            Metadata = dependent ? new Dictionary<string, object>() : Offsets(mode == "partial"),
+            Metadata = dependent ? new Dictionary<string, object>() : actionOffsets,
             SourceMessageIds = [source.MessageId], Embedding = [1, 0, 0, 0]
         });
         var kept = await facts.UpsertAsync(prior with
@@ -161,7 +176,7 @@ public sealed class WithdrawnStatementIntegrationTests(Neo4jIntegrationFixture f
             Object = dependent ? "radios" : mode == "role-target" ? "Noah Wells" : "Indra Shaw",
             OwnerId = mode == "foreign-role" ? "elsewhere" : "local",
             ValidFrom = mode == "future-role" ? created.AddDays(1) : null,
-            Metadata = dependent ? new Dictionary<string, object>() : Offsets(mode == "role-offset")
+            Metadata = dependent ? new Dictionary<string, object>() : roleOffsets
         });
         if (mode == "role-source") await facts.UpsertAsync(kept with { SourceMessageIds = ["another"] });
         if (mode == "role-withdrawn") (await facts.InvalidateAsync(kept.FactId, scope)).Should().BeTrue();

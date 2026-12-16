@@ -165,7 +165,9 @@ with `[…]` while preserving the other sentences. This includes a message
 with two linked facts when the reader can match each to a separate
 sentence and verify that the other fact is current. A single withdrawn
 action can leave a verbatim prefix describing its subject, including
-a still-current role supported by that same sentence. Ambiguous
+a still-current role supported by that same sentence. Two quotes can
+support this excerpt when they cover the sentence and overlap exactly
+on the name of the person who performed the activity. Ambiguous
 clauses and competing claims keep the original message. The option defaults
 to off. It covers recent and relevant message copies. Original records,
 historical reads, independently supplied chat history and other context

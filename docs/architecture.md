@@ -2707,7 +2707,11 @@ exactly two linked facts for the owner. The other fact must be current,
 directly sourced only from this turn and separately grounded. For a role
 and an action with a shared actor in one sentence, the role, both names
 and the exact terminal action must account for the complete user text.
-Any supplied offsets must cover that statement. The reader keeps the role
+The quotes may cover the whole statement or overlap exactly on one
+occurrence of the holder's full name. In the latter case the first
+quote starts with the source person and ends immediately after the name,
+and the second runs from that name through the final period. Both offsets
+on each quote must be present. The reader keeps the role
 prefix verbatim and marks the omitted activity with an ellipsis. It cannot
 use a similar later message as proof of who performed the activity.
 

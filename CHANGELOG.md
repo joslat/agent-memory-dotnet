@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Current conversation excerpts.** `OmitWithdrawnStatements` can now
   retain a qualifying clause or a still-current role verbatim while marking
-  the withdrawal of the main action. It also keeps names that a later
+  the withdrawal of the main action. This works with separate source
+  quotes that overlap exactly on the role holder’s name. It also keeps names that a later
   description may need. The option remains off by default.
 
 - **Person identity.** The opt-in `IdentityResolutionOptions.ConfirmPeopleByPriorFact`

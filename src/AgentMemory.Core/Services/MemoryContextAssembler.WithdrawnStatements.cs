@@ -73,11 +73,9 @@ internal sealed partial class MemoryContextAssembler
         var start = text.IndexOf(sentence, StringComparison.Ordinal);
         if (claim.Retained is { } role && text.EndsWith('.') && text.IndexOf('.') == text.Length - 1 &&
             !role.Metadata.ContainsKey("subject_surface") && !role.Metadata.ContainsKey("object_surface") &&
-            MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&
-            MatchesSourceOffsets(role.Metadata, 0, text.Length - 1) &&
             PersonQualifier.TryPriorAssertion(text, claim.Subject, claim.Predicate, claim.Object, out var introduction) &&
             introduction is { } actor && actor.Source == role.Subject && actor.Role == role.Predicate &&
-            role.Object == claim.Subject)
+            role.Object == claim.Subject && CoversSharedActor(text, role, claim))
         {
             // Both facts share the same subject mention. The complete actor
             // grammar proved that this exact action is the terminal clause.
@@ -174,7 +172,22 @@ internal sealed partial class MemoryContextAssembler
             .Any(word => word.ToLowerInvariant() is "he" or "him" or "his" or "she" or "her" or "hers" or "it" or "its" or
                 "they" or "their" or "theirs" or "them" or "those" or "this" or "these" or "that" or "there");
 
-    private static bool MatchesSourceOffsets(IReadOnlyDictionary<string, object> metadata, int start, int end)
+    private static bool CoversSharedActor(string text, RetainedStatement role, WithdrawnStatement action)
+    {
+        if (MatchesSourceOffsets(action.Metadata, 0, text.Length - 1) &&
+            MatchesSourceOffsets(role.Metadata, 0, text.Length - 1)) return true;
+
+        // Two separate quotes must cover the entire message, meeting only
+        // at the single name shared by the role and the withdrawn activity.
+        var start = text.IndexOf(action.Subject, StringComparison.Ordinal);
+        return start > role.Subject.Length && text.StartsWith(role.Subject, StringComparison.Ordinal) &&
+            start == text.LastIndexOf(action.Subject, StringComparison.OrdinalIgnoreCase) &&
+            MatchesSourceOffsets(role.Metadata, 0, start + action.Subject.Length, exact: true) &&
+            MatchesSourceOffsets(action.Metadata, start, text.Length, exact: true);
+    }
+
+    private static bool MatchesSourceOffsets(IReadOnlyDictionary<string, object> metadata, int start, int end,
+        bool exact = false)
     {
         // A writer may have grounded the fact in a different part of this turn.
         static int? Offset(object? value) => value switch
@@ -185,6 +198,7 @@ internal sealed partial class MemoryContextAssembler
         };
         var hasStart = metadata.TryGetValue(SourceQuoteMetadata.StartKey, out var from);
         var hasEnd = metadata.TryGetValue(SourceQuoteMetadata.EndKey, out var to);
+        if (exact) return Offset(from) == start && Offset(to) == end;
         return !hasStart && !hasEnd || Offset(from) == start && (Offset(to) == end || Offset(to) == end + 1);
     }
 }

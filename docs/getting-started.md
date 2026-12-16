@@ -1051,6 +1051,12 @@ assertion on file for that message and the orchid activity is withdrawn,
 the returned excerpt can read “Lila North, who weaves scarves, […]”.
 The original transcript remains unchanged.
 
+For a role and an activity in one statement, the two source quotes can
+meet on the same full name. For example, “Mira Clay’s sister is Nora Shaw”
+and “Nora Shaw, who collects stamps.” can support the excerpt “Mira Clay’s
+sister is Nora Shaw […]” once the activity is withdrawn. The quotes must
+refer to the same occurrence of the name in the original message.
+
 Neo4j checks the original user message against the withdrawn fact and
 marks an exact sentence with `[…]` in recent and relevant results. A
 second fact can stay visible when each fact has a separate, verifiable
