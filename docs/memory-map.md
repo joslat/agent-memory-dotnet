@@ -183,6 +183,10 @@ a later write or decide whether competing people are the same person.
 The same check covers ranked activities under that holder's name. Each
 needs a current subject with its own evidence even when its verb differs
 from the question. This check depends on the relationship appearing in search.
+The original target text for each binding must still match its current
+message in full. An edit that leaves the old quote intact can therefore
+remove a ranked hit. Historical decisions without that text can lose
+coverage. Ordinary messages are unchanged.
 If a second activity by the same person ranks alongside the answer, a
 successful check of the complete group keeps both activities in place.
 A named role with an adjacent activity inside a longer request can

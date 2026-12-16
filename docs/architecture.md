@@ -2653,6 +2653,18 @@ activities the question did not ask for. Each needs its own settled subject
 and live source. A match on spelling only selects a hit for verification.
 It cannot establish that the actor holds the role. A supported activity can
 survive rejection of a relationship if it was retrieved independently.
+For each binding in this batch the reader compares the complete live user
+statement with the corresponding original fragment in the first decision
+revision. Both the observation and the target list must identify the
+message. Earlier chat, an unchanged message ID or a surviving quote within
+edited text cannot establish a match. Review can change the assignment.
+The first revision supplies only the original words. One missing or
+inconsistent record, a first revision exceeding 65,536 characters or
+combined sources exceeding 65,536 characters per binding withholds the
+affected hit. This may omit valid evidence after a harmless edit or when
+ingestion omitted source text to meet its context budget. The repository
+checks the text inside the same read and returns only facts. This check
+does not validate chat excerpts or direct activities outside this batch.
 An expired budget, failed read or more than 64 combined candidates withholds
 the affected hits. The reader also withholds answers that relied on a
 rejected role. This can omit a valid relationship whose original sources

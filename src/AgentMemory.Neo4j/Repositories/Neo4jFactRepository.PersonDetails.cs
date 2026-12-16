@@ -3,6 +3,7 @@ using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
+using AgentMemory.Core.Resolution;
 using AgentMemory.Neo4j.Infrastructure;
 using AgentMemory.Neo4j.Queries;
 using Neo4j.Driver;
@@ -23,8 +24,36 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 new { roleIds, activityIds, ownerId, ownerScope = "owned:" + ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return rows.Select(row => MapToFact(row["f"].As<Dictionary<string, object>>(), null)).ToArray();
+            return rows.Where(row => row["evidence"].As<List<Dictionary<string, object>>>()
+                    .All(proof => OriginalStatementMatches(proof, ownerId)))
+                .Select(row => MapToFact(row["f"].As<Dictionary<string, object>>(), null)).ToArray();
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The current decision governs the person. Its first revision records
+    // what was actually said, even after a reviewer changed the assignment.
+    // Never use a matching phrase in an unrelated context turn as evidence.
+    private static bool OriginalStatementMatches(Dictionary<string, object> proof, string ownerId)
+    {
+        IdentityDecision original;
+        try { original = IdentityDecisionPayload.Decode(proof["observation"].As<string>()); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException) { return false; }
+        if (original is not { Version: 1, Observation: { Type: "PERSON", SourceMessageIds: { } observed },
+                Context: { SourceMessageIds: { } targets, Sources: { } fragments } } ||
+            original.DecisionId != proof["decision"].As<string>() || original.Observation.OwnerId != ownerId ||
+            original.Observation.Name != proof["surface"].As<string>()) return false;
+        var roots = proof["roots"].As<List<Dictionary<string, object>>>();
+        if (roots.Count == 0 || roots.Count != observed.Count || roots.Count != targets.Count ||
+            roots.Select(r => r["id"].As<string>()).Distinct(StringComparer.Ordinal).Count() != roots.Count) return false;
+        foreach (var root in roots)
+        {
+            string id = root["id"].As<string>();
+            if (string.IsNullOrWhiteSpace(id) || !observed.Contains(id) || !targets.Contains(id) ||
+                fragments.Where(f => f?.SourceId == id).ToArray() is not [{ OriginIds: [var origin] } fragment] ||
+                origin != id || string.IsNullOrWhiteSpace(fragment.Text) || fragment.Text != root["text"].As<string>())
+                return false;
+        }
+        return true;
     }
 
     public async Task<IReadOnlyList<Fact>> ReadRelatedPersonAsync(RelatedPersonRoute route, string ownerId,

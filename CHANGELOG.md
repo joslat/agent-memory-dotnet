@@ -11,7 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the question identifies the role or its holder. An open endpoint or
   a missing source can withhold the relationship even in a one-fact result.
   Ranked activities under the holder's name also need a supported subject,
-  even if the question asks about a different activity.
+  even if the question asks about a different activity. This batch
+  also withholds hits whose original statement is missing or has changed
+  under the same message ID.
 
 - **Person identity.** Read-only turns accompanying a self-contained
   introduction or return no longer prevent prior-fact verification and

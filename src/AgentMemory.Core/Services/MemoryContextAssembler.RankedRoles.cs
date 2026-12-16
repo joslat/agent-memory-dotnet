@@ -73,7 +73,13 @@ internal sealed partial class MemoryContextAssembler
         {
             if (disputed.Length == 0) return result;
             if (!disputed.Any(f => f.FactId == proof.RoleId))
-                return (result.Added, [.. result.Removed, .. disputed]);
+            {
+                // Graph additions were justified by the whole set. If the
+                // final check loses one required activity, keep independently
+                // ranked survivors but do not append an incomplete answer.
+                bool incomplete = disputed.Any(hit => proof.Activities.Any(a => a.FactId == hit.FactId));
+                return (incomplete ? [] : result.Added, [.. result.Removed, .. disputed]);
+            }
             // Withdraw the answer only for this exact route. A separate
             // direct answer cannot be attributed by a shared name alone.
             var dependent = ranked.Where(hit => proof.Activities.Any(a => a.FactId == hit.FactId));

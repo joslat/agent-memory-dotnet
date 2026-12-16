@@ -381,6 +381,8 @@ public sealed record RecallOptions
     /// mentioned by role or holder also needs settled endpoints and a live source.
     /// The same read checks the subjects of ranked activities under that holder's
     /// name, even if the question asks about a different activity.
+    /// The original decision revision must contain each target message's
+    /// unchanged text. Missing or edited statements can remove a hit.
     /// For current, owner-only person recall with a positive related budget.
     /// Unverified hits are left out of the fact section. Messages are unchanged. Off by default with no
     /// additional matching, reads, calls or changed prompt bytes.

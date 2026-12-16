@@ -33,20 +33,28 @@ internal static class PersonDetailQueries
         WHERE all(n IN [binding,d] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
           AND binding.identity_decision_id = d.id AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
           AND size(binding.identity_source_ids) <= 64
-          AND all(source IN binding.identity_source_ids WHERE EXISTS {
-              MATCH (f)-[:EXTRACTED_FROM]->(m:Message)<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
-              WHERE m.id = source AND m.role = 'user' AND m.invalidated_at IS NULL
-                AND m.timestamp <= datetime($now) AND m.conversation_id = c.id
-                AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1
-          })
           AND COUNT { (binding)-[:DECIDED_BY]->() } = 1 AND COUNT { (binding)-[:RESOLVES_TO]->() } = 1
           AND binding.identity_observed_surface = CASE binding.identity_fact_role
               WHEN 'Subject' THEN f.subject WHEN 'Object' THEN f.object END
           AND toUpper(p.type) = 'PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS NULL
+        MATCH (d)-[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {identity_revision:1})
+        WHERE v.owner_id = $ownerId AND v.owner_scope = $ownerScope
+          AND COUNT { (d)-[:HAS_IDENTITY_REVISION]->(:IdentityDecisionRevision {identity_revision:1}) } = 1
+          AND size(v.identity_record_json) <= 65536
+        WITH f, needed, binding, p, d, v,
+             [(f)-[:EXTRACTED_FROM]->(m:Message)<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
+              WHERE m.id IN binding.identity_source_ids AND m.role = 'user' AND m.invalidated_at IS NULL
+                AND m.timestamp <= datetime($now) AND m.conversation_id = c.id
+                AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1
+              | {id:m.id, text:m.content}] AS roots
+        WHERE size(roots) = size(binding.identity_source_ids)
+          AND all(source IN binding.identity_source_ids WHERE single(root IN roots WHERE root.id = source))
+          AND reduce(chars = 0, root IN roots | chars + size(root.text)) <= 65536
         WITH f, needed, count(DISTINCT binding.identity_fact_role) AS slots, count(DISTINCT p.id) AS people,
-             count(DISTINCT d.id) AS decisions
+             count(DISTINCT d.id) AS decisions, collect({decision:d.id, observation:v.identity_record_json,
+                 surface:binding.identity_observed_surface, roots:roots}) AS evidence
         WHERE slots = needed AND people = needed AND decisions = needed
-        RETURN f {.*, embedding:null} AS f
+        RETURN f {.*, embedding:null} AS f, evidence
         """;
 
     /// <summary>

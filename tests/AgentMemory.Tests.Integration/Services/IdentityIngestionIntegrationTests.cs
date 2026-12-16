@@ -2837,6 +2837,12 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("rank-pair", true)]
     [InlineData("rank-actions", true)]
     [InlineData("rank-reviewed", true)]
+    [InlineData("rank-reviewed-edited", false)]
+    [InlineData("rank-reviewed-edited-role", false)]
+    [InlineData("rank-reviewed-missing-record", false)]
+    [InlineData("rank-reviewed-invalid-record", false)]
+    [InlineData("rank-reviewed-oversized-record", false)]
+    [InlineData("changed-retaining-quote", false)]
     [InlineData("rank-pending", false)]
     [InlineData("rank-short", false)]
     [InlineData("rank-exact", true)]
@@ -2876,6 +2882,10 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         // changes the graph between the initial ranking and the broad read.
         bool verification = mode != "late-activity-root-unverified";
         if (!verification) mode = "late-activity-root";
+        string? reviewChange = mode.StartsWith("rank-reviewed-", StringComparison.Ordinal) ? mode : null;
+        if (reviewChange is not null) mode = "rank-reviewed";
+        bool badRecord = reviewChange?.EndsWith("-record", StringComparison.Ordinal) == true;
+        bool badRoleSource = mode is "foreign" or "invalid" or "assistant" or "changed" or "changed-retaining-quote";
         bool separate = mode is "review" or "pending" or "wrong-actor" or "rank-reviewed" or "rank-pending" or "rank-wrong-actor";
         const string prefix = "Robin Grey's cousin is Lara Nash, who builds boats";
         bool extra = mode == "three-activities";
@@ -2938,6 +2948,26 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         await Rank(one, mode is "rank-action" or "rank-pair" or "rank-actions" or "rank-exact" or "rank-short" or "rank-slot"
             or "late-activity-offset" or "late-activity-root");
         await Rank(two, mode is "rank-actions" or "rank-reviewed" or "rank-pending" or "rank-wrong-actor");
+        if (mode == "changed-retaining-quote" || reviewChange is not null)
+        {
+            string messageId = reviewChange == "rank-reviewed-edited" || badRecord ? "turn-2" : "turn-1";
+            string? replacement = reviewChange switch
+            {
+                "rank-reviewed-invalid-record" => "{",
+                "rank-reviewed-oversized-record" => new string(' ', 65537),
+                _ => null
+            };
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                badRecord ? """
+                MATCH (b:IdentityFactBinding)-[:DECIDED_BY]->(d:IdentityDecision)
+                      -[:HAS_IDENTITY_REVISION]->(r:IdentityDecisionRevision {identity_revision:1})
+                WHERE $messageId IN b.identity_source_ids
+                SET r.identity_record_json = $replacement
+                """ : """
+                MATCH (m:Message {id:$messageId})
+                SET m.content = 'I retract this statement. ' + m.content
+                """, new { messageId, replacement }));
+        }
         if (mode == "rank-extra")
             await Rank(new Fact
             {
@@ -3010,7 +3040,20 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             var section = result.Context.RelevantFacts;
             var ids = section.Items.Select(f => f.FactId).ToArray();
             section.Diagnostics!.Returned.Should().Be(ids.Length);
-            if (verify && mode is ("foreign" or "invalid" or "assistant"))
+            if (verify && reviewChange is not null)
+            {
+                bool keepActivity = reviewChange == "rank-reviewed-edited-role";
+                var survivor = keepActivity ? two : role;
+                ids.Should().Equal(survivor.FactId);
+                var previous = originalRank!.Single(hit => hit.ItemId == survivor.FactId);
+                section.RankedItems.Should().Equal(previous with { ContextRank = 1 });
+                var rendered = AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result);
+                rendered.Should().NotContain("builds boats");
+                if (keepActivity) rendered.Should().Contain("carves spoons").And.NotContain("Robin Grey");
+                else rendered.Should().Contain("Robin Grey").And.NotContain("carves spoons");
+                return ids;
+            }
+            if (verify && badRoleSource)
             {
                 // The only ranked hit depends on the unusable source.
                 ids.Should().BeEmpty();
@@ -3066,7 +3109,18 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             (await Ask(true)).Should().Equal(role.FactId);
             return;
         }
-        if (mode is "foreign" or "invalid" or "assistant")
+        if (reviewChange is not null)
+        {
+            (await Ask(false, verify: false)).Should().Equal(role.FactId, two.FactId);
+            var uncheckedAnswer = await Ask(true, verify: false);
+            if (badRecord)
+                uncheckedAnswer.Should().Equal(role.FactId, two.FactId, one.FactId);
+            else uncheckedAnswer.Should().Equal(role.FactId, two.FactId);
+            await Ask(false);
+            await Ask(true);
+            return;
+        }
+        if (badRoleSource)
         {
             (await Ask(false, verify: false)).Should().Equal(role.FactId);
             (await Ask(true, verify: false)).Should().Equal(role.FactId);
@@ -5143,6 +5197,16 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             (await Broad()).Should().BeEquivalentTo(["Pat Dale", "masks", "clocks"]);
         }
         if (mode == "qualified") (await Broad()).Should().BeEmpty();
+        if (introductionWithHistory && join)
+        {
+            // A change to earlier chat must not veto an unchanged target.
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'source'}) SET m.content='Updated unrelated note.'"));
+            var originalRole = (await store.FindByTripleAsync(source, relation, "Pat Dale", Scope))!;
+            var settled = await ((IRelatedPersonRepository)store).ReadSettledPersonHitsAsync(
+                [originalRole.FactId], [anchor.FactId, current.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow);
+            settled.Select(f => f.FactId).Should().BeEquivalentTo([originalRole.FactId, anchor.FactId, current.FactId]);
+        }
         if (mode == "by-role-priority-role")
         {
             var link = (await store.FindByTripleAsync("Bea Wells", relation, "Pat Dale", Scope))!;
