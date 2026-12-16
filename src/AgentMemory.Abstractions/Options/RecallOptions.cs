@@ -350,6 +350,14 @@ public sealed record RecallOptions
     public bool FocusPersonDetails { get; init; }
 
     /// <summary>
+    /// Restrict optional live person details to a single present action. Require
+    /// an owned, unique subject and an answer that fits, including the verified
+    /// role for a related person. Does not filter ordinary search or messages.
+    /// Off by default, with no extra reads, filtering or changed prompt bytes.
+    /// </summary>
+    public bool PersonActionOnly { get; init; }
+
+    /// <summary>
     /// With <see cref="PersonDetails"/> enabled, follow a named person's role in a surviving fact
     /// (for example, "Livia's mentor") to the other person's live subject facts. Requires owned,
     /// decision-backed bindings on both ends. Live recall only. Zero (default) does no extra work

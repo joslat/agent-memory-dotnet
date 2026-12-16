@@ -23,12 +23,13 @@ internal sealed partial class MemoryContextAssembler
 
     // Keep the requested action local. The store verifies the route using only the three IDs.
     internal sealed record RelatedRequest(string FactId, string SourceId, string? TargetId, string Action,
-        IReadOnlyList<string>? PossibleTargets = null);
+        IReadOnlyList<string>? PossibleTargets = null, bool SingleAction = false);
 
     // The complete person page used to name the source also guards the target.
     // Names narrow the search. Only the stored bindings can authorize the hop.
     internal static RelatedRequest? FindRelatedPerson(string question, string sourceId,
-        IReadOnlyList<PersonMentions.Person> people, IReadOnlyList<Fact> facts, bool resolveByBinding = false)
+        IReadOnlyList<PersonMentions.Person> people, IReadOnlyList<Fact> facts, bool resolveByBinding = false,
+        bool allowOf = false)
     {
         // Accept a single possessive subject between the auxiliary and a final
         // verb. A matching prefix ("mentor program") or a negated aside is unsafe.
@@ -44,7 +45,9 @@ internal sealed partial class MemoryContextAssembler
         var sourceNames = PersonMentions.OwnSpellings(people, sourceId);
         var links = facts.Where(f => sourceNames.Contains(f.Subject, StringComparer.OrdinalIgnoreCase) &&
             sourceNames.Any(name => string.Equals(phrase, name + "'s " + MemoryTripleCanonicalizer.Canonical(f.Predicate),
-                StringComparison.OrdinalIgnoreCase))).Take(2).ToArray();
+                StringComparison.OrdinalIgnoreCase) || allowOf &&
+                string.Equals(phrase, "the " + MemoryTripleCanonicalizer.Canonical(f.Predicate) + " of " + name,
+                    StringComparison.OrdinalIgnoreCase))).Take(2).ToArray();
         if (links.Length != 1)
         {
             RelatedOutcome("no_single_role");
@@ -134,7 +137,13 @@ internal sealed partial class MemoryContextAssembler
 
         var dated = lookAhead.Upcoming.Concat(lookAhead.Overlapping).Concat(lookAhead.Window)
             .Concat(due.Expiring).Concat(due.Due);
-        var selected = SelectRelated(direct.First(f => f.FactId == route.FactId).Object, direct, dated, found, now, limit, space,
+        var target = direct.First(f => f.FactId == route.FactId).Object;
+        if (route.SingleAction && SinglePersonAction(target, route.Action, found, scope.OwnerId!, now) is null)
+        {
+            RelatedOutcome(found.Count == 0 ? "no_verified_details" : "none_selected");
+            return [];
+        }
+        var selected = SelectRelated(target, direct, dated, found, now, limit, space,
             focus ? route.Action : null);
         RelatedOutcome(found.Count == 0 ? "no_verified_details" : selected.Count == 0 ? "none_selected" : "added");
         return selected;

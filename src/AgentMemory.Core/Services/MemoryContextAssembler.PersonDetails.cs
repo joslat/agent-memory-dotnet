@@ -87,10 +87,17 @@ internal sealed partial class MemoryContextAssembler
         // REV3-2: only spellings no other person has; a fact about a shared "Ana" stays its own subject.
         var subjects = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var id in named.Concat(resolved?.Chosen.Keys ?? []))
-            foreach (var surface in PersonMentions.OwnSpellings(known, id))
+        {
+            var spellings = PersonMentions.OwnSpellings(known, id);
+            // A detail under a shared alias can contradict the requested action.
+            // Never drop that spelling before deciding whether there is one answer.
+            if (options.PersonActionOnly &&
+                known.Where(p => p.Id == id).SelectMany(p => p.Surfaces).Except(spellings).Any()) return none;
+            foreach (var surface in spellings)
                 subjects.TryAdd(MemoryTripleCanonicalizer.CanonicalValue(surface), id);
+        }
         var route = options.MaxRelatedPersonFacts > 0 && named.Count == 1 && resolved is null
-            ? FindRelatedPerson(question, named[0], known, widened, resolveByBinding) : null;
+            ? FindRelatedPerson(question, named[0], known, widened, resolveByBinding, options.PersonActionOnly) : null;
         return (widened, subjects, resolved, route);
     }
 

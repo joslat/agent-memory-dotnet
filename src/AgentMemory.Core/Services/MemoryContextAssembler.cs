@@ -1093,7 +1093,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         RelatedRequest? route = null;
         var onlyPersonAdditions = false;
         HashSet<string>? personAdditions = null;
-        if (period is null && includeMemory && PersonDetailsOn(recallOpts))
+        if (period is null && includeMemory && !recallOpts.PersonActionOnly && PersonDetailsOn(recallOpts))
         {
             // These fallbacks also cover a name page that could not be completed
             // and a valid route whose direct fact did not survive selection.
@@ -1343,6 +1343,19 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                     static f => f.FactId, cancellationToken).ConfigureAwait(false);
                 if (recallOpts.IncludeDiagnostics)
                     factRanked = BuildRankedItems(facts, factScores, static f => f.FactId);
+            }
+        }
+
+        if (recallOpts.PersonActionOnly && period is null && includeMemory && PersonDetailsOn(recallOpts) &&
+            !truncated && fanOutReport is null)
+        {
+            var additions = await ReadPersonActionAsync(request.Question ?? request.Query, facts, lookAhead,
+                prospective, recallOpts, scope, ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead),
+                budgetClock, cancellationToken).ConfigureAwait(false);
+            if (additions.Count > 0)
+            {
+                facts = [.. facts, .. additions];
+                estimatedChars += ContextBudgetEstimator.EstimateChars(additions);
             }
         }
 

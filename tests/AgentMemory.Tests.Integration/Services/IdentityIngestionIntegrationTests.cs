@@ -2635,6 +2635,62 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         filed.Count.Should().Be(observe ? 2 : 0);
     }
 
+    [Theory]
+    [InlineData("What does Cory Lake's coach sew?", true)]
+    [InlineData("What does the coach of Cory Lake sew?", true)]
+    [InlineData("Can you tell me what Cory Lake's coach sews?", true)]
+    [InlineData("What does Cory Lake’s coach sew these days?", true)]
+    [InlineData("What does Cory Lake's coach paint?", false)]
+    [InlineData("What does the dentist of Cory Lake sew?", false)]
+    [InlineData("What does Cory Lake's coach not sew?", false)]
+    [InlineData("What does Cory Lake's coach usually sew on Friday?", false)]
+    [InlineData("What does Cory Lake's coach sew?", false, true)]
+    public async Task An_action_only_hop_adds_both_facts_together_or_neither(string question, bool supported,
+        bool withdrawn = false)
+    {
+        var first = "Cory Lake enjoys gardening. Cory Lake's coach is Cora Hale. Cora Hale sews coats." +
+            (withdrawn ? " Cory Lake no longer has as coach Cora Hale." : "");
+        await StoreTwoTurns(first, "Thank you.");
+        await using var host = Host(conversationalPolicies: true);
+        await using var write = host.CreateAsyncScope();
+        await Ingest(write.ServiceProvider, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Cory Lake", Type = "PERSON" }, new() { Name = "Cora Hale", Type = "PERSON" }],
+            Facts = [
+                new() { Subject = "Cory Lake", Predicate = withdrawn ? "no longer has as coach" : "enjoys",
+                    Object = withdrawn ? "Cora Hale" : "gardening" },
+                new() { Subject = "Cory Lake", Predicate = "coach", Object = "Cora Hale" },
+                new() { Subject = "Cora Hale", Predicate = "sews", Object = "coats" }]
+        }, messageId: "turn-1", content: first);
+        var store = write.ServiceProvider.GetRequiredService<IFactRepository>();
+        var role = (await store.FindByTripleAsync("Cory Lake", "coach", "Cora Hale", Scope))!;
+        var answer = (await store.FindByTripleAsync("Cora Hale", "sews", "coats", Scope))!;
+        var room = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(new[] { role, answer });
+        async Task<string[]> Ask(int? budget, bool strict = true)
+        {
+            await using var view = Host(conversationalPolicies: true, contextBudget: new() { MaxCharacters = budget });
+            await using var read = view.CreateAsyncScope();
+            var response = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = "pablito", SessionId = "later", Query = question, Question = question, QueryEmbedding = [],
+                Options = new RecallOptions
+                {
+                    Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxFacts = 4, EventDetails = false, PersonDetails = true, MaxRelatedPersonFacts = 1,
+                    FocusRelatedPersonFacts = true, PrioritizeRelatedPair = true, PersonActionOnly = strict
+                }
+            });
+            return response.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
+        }
+        (await Ask(null, false)).Should().Contain(role.FactId);
+        string[] expected = supported ? [role.FactId, answer.FactId] : [];
+        (await Ask(null)).Should().Equal(expected);
+        (await Ask(room)).Should().Equal(expected);
+        (await Ask(room - 1)).Should().BeEmpty();
+        (await store.InvalidateAsync(answer.FactId, Scope)).Should().BeTrue();
+        (await Ask(null)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_focused_role_and_its_verified_answer_can_share_the_budget_of_two_facts()
     {

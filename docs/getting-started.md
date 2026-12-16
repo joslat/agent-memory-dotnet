@@ -985,6 +985,14 @@ stored under the mentor's own name. Enable this on the recall request.
 var options = RecallOptions.Default with { PersonDetails = true, MaxRelatedPersonFacts = 2 };
 ```
 
+For a single action such as “What does the coach of Jo Patel teach?”,
+use `RecallOptions.Default with { Scope = MemoryScope.For(userId, false),
+PersonDetails = true, PersonActionOnly = true, MaxRelatedPersonFacts = 1 }`.
+This limits the person lookup to one supported answer. With zero related
+facts it can still answer a direct question. Use it only when the question
+asks for one present action. A broad request or uncertain match can yield
+no added facts. Ordinary search results and recent messages remain visible.
+
 For a direct question like “What does Jo Patel teach?”, set
 `RecallOptions.Default with { PersonDetails = true, FocusPersonDetails = true }`.
 If the extra person facts include the requested action, recall can leave out

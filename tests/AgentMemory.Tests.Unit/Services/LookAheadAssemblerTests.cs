@@ -205,6 +205,85 @@ public sealed class LookAheadAssemblerTests
         });
 
     [Theory]
+    [InlineData("What does June Bell carve?", true)]
+    [InlineData("What does June Bell play?", false)]
+    [InlineData("Do you know what June Bell carves?", true)]
+    [InlineData("What does June Bell currently carve?", true)]
+    [InlineData("What does June Bell never carve?", false)]
+    [InlineData("What does June Bell carve and paint?", false)]
+    [InlineData("What does June Bell's student carve?", false)]
+    [InlineData("What does the student of June Bell carve?", false)]
+    [InlineData("What did June Bell carve?", false)]
+    [InlineData("What does June Bell carve tomorrow?", false)]
+    public async Task An_action_request_requires_an_answer_before_adding_person_details(string question, bool answer)
+    {
+        RecallOptions.Default.PersonActionOnly.Should().BeFalse();
+        People(Person("jb", "June Bell"));
+        var incoming = Mate with { Subject = "Matt Cole", OwnerId = "owner", Predicate = "tutor", Object = "June Bell" };
+        var detail = incoming with { FactId = "work", Subject = "June Bell", Predicate = "carves", Object = "wood" };
+        var original = incoming with { FactId = "base", Subject = "Edie Reed", Predicate = "plays", Object = "tennis" };
+        _relevant = [original];
+        _personDetails = [incoming, detail];
+        var request = new RecallRequest
+        {
+            SessionId = "s1", UserId = "owner", Query = "a broad embedding query", Question = question,
+            QueryEmbedding = new float[8],
+            Options = RecallOptions.Default with
+            {
+                PersonDetails = true, FocusPersonDetails = true, PersonActionOnly = true,
+                Scope = MemoryScope.For("owner", false)
+            }
+        };
+        var result = await Sut().AssembleContextAsync(request);
+        Fact[] expected = answer ? [original, detail] : [original];
+        result.RelevantFacts.Items.Should().Equal(expected);
+        var ordinary = await AskAboutPersonAsync(question, true);
+        ordinary.RelevantFacts.Items.Should().Equal(original, incoming, detail);
+    }
+
+    [Theory]
+    [InlineData("another answer")]
+    [InlineData("other spelling")]
+    [InlineData("negative")]
+    [InlineData("withdrew")]
+    [InlineData("shared alias")]
+    [InlineData("past question")]
+    [InlineData("later")]
+    [InlineData("wrong owner")]
+    [InlineData("full page")]
+    public async Task Action_only_details_require_one_uncontested_current_answer(string reason)
+    {
+        People(Person("jb", "June Bell", "June"));
+        if (reason == "shared alias") People(Person("jb", "June Bell", "June"), Person("jd", "June Day", "June"));
+        var main = Mate with { Subject = "June Bell", OwnerId = "owner", Predicate = "carves", Object = "wood" };
+        if (reason == "past question") main = main with { Predicate = "carved" };
+        var second = main with { FactId = "other", Object = "stone" };
+        _personDetails = [main, reason switch
+        {
+            "other spelling" => second with { Subject = "June" },
+            "shared alias" => second with { Subject = "June" },
+            "withdrew" => second with { Predicate = "stopped carving", Object = "wood" },
+            "past question" => second with { Predicate = "plays" },
+            "negative" => second with { Predicate = "does not carve" },
+            "later" => second with { ValidFrom = Now.AddDays(1) },
+            "wrong owner" => second with { OwnerId = "other" },
+            "full page" => second with { Predicate = "plays" },
+            _ => second
+        }];
+        var result = await Sut().AssembleContextAsync(new RecallRequest
+        {
+            SessionId = "s1", UserId = "owner", QueryEmbedding = new float[8],
+            Query = reason == "past question" ? "Do you know what June Bell carved?" : "What does June Bell carve?",
+            Options = RecallOptions.Default with
+            {
+                PersonDetails = true, PersonActionOnly = true, MaxPersonDetailFacts = reason == "full page" ? 2 : 8,
+                Scope = MemoryScope.For("owner", false)
+            }
+        });
+        result.RelevantFacts.Items.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("What does Nia Young teach?", "teaches")]
     [InlineData("What does Nia Young study?", "studies")]
     [InlineData("Where does Nia Young work?", "works at")]

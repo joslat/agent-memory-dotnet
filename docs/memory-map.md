@@ -69,6 +69,12 @@ English constructions qualifies, including a named relative followed by a
 cannot establish a repeat or settle an ambiguous name by itself.
 See [eligibility and costs](architecture.md).
 
+**One supported person action — BUILT and WIRED, opt-in.** For narrow
+present-action questions, `PersonActionOnly` can add a single current detail
+or a verified role and detail together. When it cannot verify an answer,
+it skips person enrichment. It cannot remove unrelated search results or
+obsolete conversation history. See [eligibility and costs](architecture.md).
+
 **Selecting a named person's details — BUILT and WIRED, opt-in.** With
 `FocusPersonDetails` enabled, a simple present action question can omit unrelated
 details supplied by person enrichment. The original search results stay in place.

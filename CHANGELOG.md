@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person action questions.** The opt-in `PersonActionOnly` recall option
+  can add a single supported action, including its verified role when
+  needed. It skips uncertain additions and preserves ordinary search results.
+
 - **Related person recall.** With action filtering enabled, the new opt-in
   `ResolveRelatedByBinding` can follow a verified role to an independently
   confirmed detail even when several people have the same name.

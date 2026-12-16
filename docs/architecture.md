@@ -2534,6 +2534,25 @@ holder record per candidate on the name page. If a candidate disappears or retur
 more than once, the resolver skips that name. It can still resolve other names with
 complete evidence from the same read.
 
+**Requiring a supported action.** For a question seeking one present action,
+`PersonActionOnly` replaces normal person expansion with a bounded evidence
+check after search, reranking and budgeting. It requires live person details
+and an owner-only scope. A direct answer needs one current subject fact for
+the requested verb. A positive related allowance also permits one verified
+role and its answer together. The same store check validates both bindings.
+The reader matches the entire subject, including either a possessive or
+“the role of NAME”. It recognizes simple “what does” questions and limited
+embedded forms such as “Do you know what NAME teaches?”. It cannot determine
+the meaning of arbitrary paraphrases or withdrawals written in prose.
+
+The option abstains on incomplete or conflicting evidence, including a full
+detail page, ambiguous names, recognized withdrawals and competing answers.
+It skips enrichment on mixed dated results, namesake filtering or judging,
+fan-out and truncated contexts. Existing search results and messages remain,
+including any unrelated or outdated material they already contain. It uses
+the same bounded name and detail reads and at most one related read, with no
+extra model call. No extra reads, filtering or prompt changes occur by default.
+
 **Selecting one person's details.** Live recall can opt into `RecallOptions.FocusPersonDetails`
 when person enrichment is enabled. The assembler records just the IDs appended by
 the person lookup. They remain in the full pool through value handover, namesake
