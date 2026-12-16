@@ -150,7 +150,8 @@ identity confirmation, or a reference to the first activity that the
 store verified at ingestion and can still verify at recall. The latter
 case supports exactly two activities. A role or activity already selected
 by search can contribute once the whole group is independently verified.
-Unverified writer references, unrelated search hits and unsupported wording can leave the question
+The reader skips broad expansion if removing “currently” could shorten
+the name after “of”. Unverified writer references, unrelated search hits and unsupported wording can leave the question
 unanswered. General coverage is unmeasured.
 
 **Selecting a named person's details — BUILT and WIRED, opt-in.** With

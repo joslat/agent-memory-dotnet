@@ -1004,7 +1004,10 @@ For “What does Jo Patel's sister do?”, use an owner-only scope with
 `ValidTime = ValidTimeMode.Current`, `PersonDetails = true`,
 `PersonActionOnly = true`, `IncludeRelatedActivities = true`,
 `MaxRelatedPersonFacts = 2` and `MaxFacts = 3`. That allows the role
-and two verified activities. The initial message must introduce the
+and two verified activities. For a time qualifier, ask “What does
+Jo Patel's sister currently do?” or “What does the sister of Jo Patel
+do now?” This keeps the qualifier separate from the name.
+The initial message must introduce the
 holder and at least one action. Preserve whole-message source quotes.
 Later actions normally need an explicit identity review. For a second
 activity, a message such as “Lara Nash, who builds boats, also carves

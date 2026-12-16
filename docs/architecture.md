@@ -2614,7 +2614,10 @@ messages. When disabled it performs no matching, reads or prompt changes.
 **Complete activities for one relationship.** When `PersonDetails`,
 `PersonActionOnly` and `IncludeRelatedActivities` are enabled, a broad
 question like “What does Jo Patel's sister do?” can request all supported
-activities together. This requires owner-only current recall. The initial
+activities together. This requires owner-only current recall. In the
+“role of name” form, the word “currently” immediately before “do” or
+“does” could be part of a longer name. The reader declines that broad
+request instead of following a relationship from the shorter name. The initial
 ranked list can be empty or contain a subset of the role and activities.
 Each ranked item must still match its final graph evidence, including
 source IDs, quote offsets and trust. Search order and scores stay intact.

@@ -12,7 +12,7 @@ internal sealed partial class MemoryContextAssembler
 {
     // Match a whole question. The name page and the stored role still have
     // to account for the entire subject between the question and its verb.
-    private static (string Subject, string Verb)? PersonAction(string question)
+    private static (string Subject, string Verb)? PersonAction(string question, bool includeActivities)
     {
         if (string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
         var words = question.Trim().TrimEnd('?').Replace('’', '\'').ToLowerInvariant()
@@ -39,6 +39,10 @@ internal sealed partial class MemoryContextAssembler
         // third-person ending instead of accepting a past or progressive verb.
         if (start != 2 && !words[^1].EndsWith('s')) return null;
         if (trailing != 0 && !theseDays && words[^2] == "currently") return null;
+        // In the "role of name" form an apparent adverb may be the last
+        // word of a longer name. Never shorten it to authorize a group.
+        if (includeActivities && words[^1] is "do" or "does" && words[^2] == "currently" && words[start] == "the")
+            return null;
         var end = words[^2] == "currently" ? words.Length - 2 : words.Length - 1;
         if (end <= start) return null;
         return (string.Join(' ', words[start..end]), words[^1]);
@@ -151,17 +155,17 @@ internal sealed partial class MemoryContextAssembler
     {
         bool canAdd = space > 0 && ranked.Count < options.MaxFacts;
         bool check = options.VerifyRankedPersonActions && options.MaxRelatedPersonFacts > 0;
+        bool includeActivities = options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current;
         if ((!canAdd && !check) || !scope.HasOwnerFilter || scope.IncludeShared || options.NamesakeFilter ||
             options.NamesakeLineJudge || lookAhead.Ids.Count != 0 || !due.IsEmpty ||
-            PersonAction(question) is not { } ask) return ([], []);
+            PersonAction(question, includeActivities) is not { } ask) return ([], []);
         if (!canAdd && RankedRoleActions(ask, ranked, null).Length == 0) return ([], []);
         var canonical = $"what does {ask.Subject} {ask.Verb}";
         var (details, subjects, _, route) = await ExpandPersonDetailsAsync([], lookAhead, due, canonical,
             options with { ResolveContestedNames = false }, false, scope, cancellationToken,
             Remaining(options.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
-        if (options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current &&
-            ask.Verb is "do" or "does" && route?.ActionScope is { } evidence)
+        if (includeActivities && ask.Verb is "do" or "does" && route?.ActionScope is { } evidence)
         {
             // Revalidate the entire set, including any hits already charged
             // to the prompt. A ranked hit alone cannot establish a relationship.

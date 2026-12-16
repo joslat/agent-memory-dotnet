@@ -2865,7 +2865,11 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("wrong-actor", false)]
     [InlineData("offset", false)]
     [InlineData("ignored-time", false)]
-    public async Task Broad_person_activities_need_the_whole_live_answer(string mode, bool complete)
+    [InlineData("longer-name", false, "What does the cousin of Robin Grey Currently do?")]
+    [InlineData("two", true, "What does Robin Grey's cousin currently do?")]
+    [InlineData("two", true, "What does the cousin of Robin Grey do now?")]
+    public async Task Broad_person_activities_need_the_whole_live_answer(string mode, bool complete,
+        string question = "What does Robin Grey's cousin do?")
     {
         bool separate = mode is "review" or "pending" or "wrong-actor" or "rank-reviewed" or "rank-pending" or "rank-wrong-actor";
         const string prefix = "Robin Grey's cousin is Lara Nash, who builds boats";
@@ -2911,6 +2915,12 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var role = (await store.FindByTripleAsync(first.Subject, first.Predicate, first.Object, Scope))!;
         var one = (await store.FindByTripleAsync(detail.Subject, detail.Predicate, detail.Object, Scope))!;
         var two = (await store.FindByTripleAsync(other.Subject, other.Predicate, other.Object, Scope))!;
+        if (mode == "longer-name")
+            await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+            {
+                EntityId = "different", OwnerId = Scope.OwnerId, Name = "Robin Grey Currently", Type = "PERSON",
+                Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch
+            });
         float[] near = [1, 0, 0, 0], query = [0, 1, 0, 0];
         var ranked = new List<string>();
         async Task Rank(Fact fact, bool hit)
@@ -2979,7 +2989,6 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 contextBudget: mode is "one-char-short" or "rank-short" or "rank-exact"
                     ? new() { MaxCharacters = mode == "rank-exact" ? space : space - 1 } : null);
             await using var view = reader.CreateAsyncScope();
-            const string question = "What does Robin Grey's cousin do?";
             var result = await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
             {
                 UserId = Scope.OwnerId, SessionId = "later", Query = question, Question = question, QueryEmbedding = query,
