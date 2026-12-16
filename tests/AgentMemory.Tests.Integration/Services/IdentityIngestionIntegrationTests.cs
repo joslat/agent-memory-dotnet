@@ -4686,6 +4686,17 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("history-rival/by-role-first", false)]
     [InlineData("history-rival/broad-qualified", false)]
     [InlineData("history-overlap/broad-qualified", false)]
+    [InlineData("intro/by-role-first", true)]
+    [InlineData("intro/broad-qualified", true)]
+    [InlineData("intro-both/by-role-first", true)]
+    [InlineData("intro-both/broad-qualified", true)]
+    [InlineData("intro-both/by-role-full-name", true)]
+    [InlineData("intro-both/by-role-full-name-off", false)]
+    [InlineData("intro-both/by-role-withdrawn", false)]
+    [InlineData("intro-both/old-edited", false)]
+    [InlineData("intro-both/old-assistant", false)]
+    [InlineData("intro-both/by-role-reverse", false)]
+    [InlineData("intro-both/unqualified", false)]
     [InlineData("by-role-full-name-off", false)]
     [InlineData("by-role-full-name-withdrawn", false)]
     [InlineData("by-role-first", true)]
@@ -4785,9 +4796,11 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     public async Task A_person_qualified_by_a_prior_fact_requires_current_independent_evidence(string mode, bool join)
     {
         string? history = null;
+        bool introductionWithHistory = false;
         if (mode.Split('/') is [var priorTurn, var scenario])
         {
-            history = priorTurn;
+            introductionWithHistory = priorTurn is "intro" or "intro-both";
+            history = priorTurn switch { "intro" => null, "intro-both" => "history-user", _ => priorTurn };
             mode = scenario;
         }
         bool byRole = mode.StartsWith("by-role-", StringComparison.Ordinal);
@@ -4880,7 +4893,35 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         // Even a writer that mistakes a denial for part of a name must
         // not turn a denied relationship into confirmation evidence.
         var source = mode == "denied-source" ? "Not Bea Wells" : history == "history-overlap" ? "Cecilia Pat Dale" : "Bea Wells";
-        await Ingest(services, new UnifiedExtractionResult
+        if (introductionWithHistory)
+        {
+            var origin = new Message { MessageId = "turn-1", ConversationId = "conversation", SessionId = "scenario",
+                Role = "user", Content = first, TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-2) };
+            var earliest = origin with { MessageId = "source", Content = "The Acme go live is on December 12, 2026",
+                TimestampUtc = origin.TimestampUtc.AddMinutes(-1) };
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'source'}) SET m.role='user', m.timestamp=datetime()-duration('PT3M')"));
+            object[] earlierOps = [
+                new { op = "add", kind = "entity", text = $"{source} (PERSON)", quote = source },
+                new { op = "add", kind = "entity", text = "Pat Dale (PERSON)", quote = "Pat Dale" },
+                new { op = "add", kind = "fact", text = $"{source} | {relation} | Pat Dale", quote = first },
+                new { op = "add", kind = "fact", text = "Pat Dale | carves | masks", quote = first }];
+            static AI.ChatResponse Reply(object[] ops) =>
+                new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
+            client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+                .Returns(Reply(earlierOps), Reply(ops));
+            var initial = await services.GetRequiredService<IExtractionStage>().ExtractWithContextAsync(
+                new() { Targets = [origin], Context = [earliest] }, ExtractionTypes.All, Scope);
+            initial.SourceMessageIds.Should().Equal("turn-1");
+            initial.IdentityPlans.Should().HaveCount(2);
+            foreach (var plan in initial.IdentityPlans)
+            {
+                plan.Decision.Context.Sources.Select(f => f.SourceId).Should().Equal("turn-1", "source");
+                plan.Decision.Status.Should().Be(IdentityDecisionKind.New);
+            }
+            await services.GetRequiredService<IPersistenceStage>().PersistAsync(initial, Scope.OwnerId);
+        }
+        else await Ingest(services, new UnifiedExtractionResult
         {
             Entities = [new() { Name = source, Type = "PERSON" }, new() { Name = "Pat Dale", Type = "PERSON" }],
             Facts = [new() { Subject = source, Predicate = relation, Object = "Pat Dale",
@@ -4891,6 +4932,12 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var store = services.GetRequiredService<IFactRepository>();
         var id = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains("Pat Dale")).EntityId;
         var anchor = (await store.FindByTripleAsync("Pat Dale", "carves", "masks", Scope))!;
+        if (introductionWithHistory)
+        {
+            anchor.SourceMessageIds.Should().Equal("turn-1");
+            var firstRole = (await store.FindByTripleAsync(source, relation, "Pat Dale", Scope))!;
+            firstRole.SourceMessageIds.Should().Equal("turn-1");
+        }
         var turn = new Message { MessageId = "turn-2", ConversationId = "conversation", SessionId = "scenario",
             Role = "user", Content = later, TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) };
         var stage = services.GetRequiredService<IExtractionStage>();

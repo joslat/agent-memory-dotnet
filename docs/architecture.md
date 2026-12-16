@@ -3088,7 +3088,13 @@ another origin cannot provide this evidence. Role corroboration and
 competing assertions use the same test. A successful confirmation cites
 the current message and the earlier statement independently retrieved from
 the store. Earlier chat never becomes a source of the new fact. The first
-introduction still has to meet its own independent proof requirements.
+introduction may itself have read-only history. Both original observations
+must identify the single target of their extraction window. On a broad
+read the role and first activity must still cite that same live statement.
+The reader checks the original decision and binding for each person.
+It only accepts a later automatic confirmation with its own matching
+snapshot and two verified citations. The number of fragments in the
+introduction does not establish a confirmation.
 
 The original introduction may nominate both people for review. In this
 case the store requires one exact actor and one extra candidate nominated

@@ -247,12 +247,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         try { d = IdentityDecisionPayload.Decode(row["payload"].As<string>()); }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return null; }
         if (d is not { Status: IdentityDecisionKind.New, Version: 1, ConfirmedEntityId: null, PendingEntityIds.Count: 0,
-                Observation: { Type: "PERSON", SourceMessageIds: [var original] },
-                Context: { SourceMessageIds: [var prior], Sources: [var source] } } ||
+                Observation: { Type: "PERSON", SourceMessageIds: [var original] } } ||
+            PersonQualifier.CurrentStatement(d.Context) is not { } source ||
             d.Observation.EntityId != role.SourceEntityId || d.Observation.OwnerId != ownerId ||
             d.Observation.Name != cue.Source || d.DecisionId != role.SourceDecisionId ||
-            prior != root || original != root || source.SourceId != root || source.Text != found.Source.Text ||
-            source.OriginIds is not [var origin] || origin != root ||
+            original != root || source.SourceId != root || source.Text != found.Source.Text ||
             !await UniqueRoleNamesAsync(runner, ownerId, cue.Source, role.SourceEntityId, name, target,
                 cue.Role, role.FactId, (time ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false)) return null;
         return (found.Proof with { ByRole = cue }, found.Source);
@@ -340,12 +339,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         try { d = IdentityDecisionPayload.Decode(row["payload"].As<string>()); }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return null; }
         if (d is not { Status: IdentityDecisionKind.New, Version: 1, ConfirmedEntityId: null, PendingEntityIds.Count: 0,
-                Observation: { Type: "PERSON", SourceMessageIds: [var original] },
-                Context: { SourceMessageIds: [var prior], Sources: [var source] } } ||
+                Observation: { Type: "PERSON", SourceMessageIds: [var original] } } ||
+            PersonQualifier.CurrentStatement(d.Context) is not { } source ||
             d.Observation.EntityId != target || d.Observation.OwnerId != ownerId || d.Observation.Name != name ||
             d.DecisionId != row["decision"].As<string>() || BindingId(d.DecisionId, factId, "Subject") != row["binding"].As<string>() ||
-            original != sourceId || prior != sourceId || source.SourceId != sourceId || source.Text != text ||
-            source.OriginIds is not [var origin] || origin != prior) return null;
+            original != sourceId || source.SourceId != sourceId || source.Text != text) return null;
         IntroductionProof? roleProof = null;
         if (introduction is { } intro)
         {

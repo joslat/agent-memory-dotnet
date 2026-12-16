@@ -1302,7 +1302,9 @@ reference must also be confirmed. This route cannot use a role alone.
 When passing earlier conversation to the writer, keep it in
 `ExtractionWindow.Context` and put the single new message in `Targets`.
 The new message must express the qualification itself. Earlier chat can
-help the writer interpret it. The store still verifies the original facts.
+help the writer interpret it. This also applies when the writer first
+encounters the two people. Put the complete introduction in one target.
+The store still verifies the original facts.
 
 If your writer also reports Nina's relationship to Mila in that statement,
 set `IdentityResolutionOptions.PreserveRepeatedRoles = true` alongside

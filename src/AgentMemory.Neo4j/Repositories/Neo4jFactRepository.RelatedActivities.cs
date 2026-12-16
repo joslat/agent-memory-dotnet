@@ -41,7 +41,7 @@ internal sealed partial class Neo4jFactRepository
                 together.Add(Quoted(fact));
                 prior = fact;
             }
-            else if (actor.Context.Sources.Count != 1)
+            else if (snapshots.ContainsKey(actor.DecisionId))
             {
                 // Every return must point back to the original introduction.
                 // Never use a sibling to establish the actor or the occupation.
@@ -109,9 +109,14 @@ internal sealed partial class Neo4jFactRepository
                 decision.Observation.OwnerId != owner || decision.Observation.Name != name ||
                 decision.Observation.Type != "PERSON" || decision.Context.SourceMessageIds is not [var root] || root != id ||
                 decision.Observation.SourceMessageIds is not [var observed] || observed != id ||
-                decision.Context.Sources is not [var source, ..] || source.SourceId != id || source.Text != message ||
-                source.OriginIds is not [var origin] || origin != id)
+                PersonQualifier.CurrentStatement(decision.Context) is not { } source ||
+                source.SourceId != id || source.Text != message)
                 return false;
+            // Read-only turns in an original observation are not a later
+            // confirmation. The statement itself must still prove both
+            // endpoints and the complete activity from this one root.
+            if (decision.Status == IdentityDecisionKind.New)
+                return id == initial && decision.Version == 1 && decision.Observation.EntityId == entity;
             if (decision.Context.Sources.Count != 1)
             {
                 if (f == role || id == initial || proof["later"] is not true ||
@@ -119,8 +124,6 @@ internal sealed partial class Neo4jFactRepository
                     proof["snapshot"] is not string hash) return false;
                 return snapshots.TryAdd(decision.DecisionId, hash);
             }
-            if (decision.Status == IdentityDecisionKind.New)
-                return decision.Version == 1 && decision.Observation.EntityId == entity;
             return decision.Status == IdentityDecisionKind.Confirmed && decision.ConfirmedEntityId == entity &&
                 decision.LatestReview is { Action: IdentityReviewAction.Confirm } review &&
                 review.Version == decision.Version && review.CandidateEntityId == entity;

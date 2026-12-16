@@ -99,7 +99,8 @@ Independent quality after this change is unmeasured.
 
 **Repeat mentions qualified by a prior action — MEASURED on scripted writes, opt-in.**
 `ConfirmPeopleByPriorFact` can link one pending person to an existing identity
-even with read-only conversation alongside the single target message
+even with read-only conversation alongside the single target message at
+the introduction, the return or both,
 when the user explicitly repeats an independently filed action in a qualifying
 clause. The store checks the two messages and the earlier subject binding at
 commit. If the earlier message introduces a relationship, either sentence
