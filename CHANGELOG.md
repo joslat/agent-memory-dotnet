@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The check now recognizes short descriptions before the name and explicit
   distinctions immediately after it, including “a different person” in parentheses.
   Custom person policies that join a sole exact-name candidate respect the same distinction.
+- Added `IdentityResolutionOptions.ObserveQuotedRoleHolders` for a new person
+  named in two facts of one fully quoted role statement. The option defaults off.
   The store-aware writer checks quoted fact endpoints in both ordinary and relationship syntax.
   Optional unresolved-mention recording can retain two distinct full names that share a word
   and counts filtered proposals on the resolution trace.

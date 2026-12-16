@@ -39,7 +39,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
 
     private ServiceProvider Host(bool enabled = true, bool extension = true, IIdentityContextProvider? hostContext = null, EntityIdentityPolicy? identityPolicy = null, IIdentityAdjudicator? adjudicator = null,
         bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false,
-        AI.IChatClient? writerClient = null, bool fullNameMentions = false)
+        AI.IChatClient? writerClient = null, bool fullNameMentions = false, bool observeRoles = false)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -70,6 +70,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         services.Configure<IdentityResolutionOptions>(options =>
         { options.Enabled = enabled; options.MaxAdjudicationsPerIngestion = adjudicator is null ? 0 : 2; if (identityPolicy is not null) options.Policies["EVENT"] = identityPolicy;
           if (conversationalPolicies) options.ApplyConversationalPolicies();
+          options.ObserveQuotedRoleHolders = observeRoles;
           options.OfferRefusedWriterReferences = offerRefusedReferences; });
         if (hostContext is not null) services.AddSingleton(hostContext);
         if (adjudicator is not null) services.AddSingleton(adjudicator);
@@ -2555,6 +2556,78 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         if (joined) follow.Should().ContainSingle().Which.ConfirmedEntityId.Should().Be(original);
         else if (operation != "fact") follow.Should().ContainSingle().Which.Status.Should().Be(IdentityDecisionKind.Pending);
         else follow.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("off", false)]
+    [InlineData("new", true)]
+    [InlineData("existing", false)]
+    [InlineData("concurrent", false)]
+    [InlineData("other", true)]
+    [InlineData("alias", false)]
+    [InlineData("edited", false)]
+    [InlineData("invalidated", false)]
+    [InlineData("assistant", false)]
+    public async Task Quoted_role_holder_requires_a_new_name_and_a_live_user_assertion_at_commit(string setup, bool observe)
+    {
+        const string first = "Hugo Lee paints signs.";
+        const string later = "Eva Dale's brother, Hugo Lee, makes pottery.";
+        await StoreTwoTurns(first, later);
+        await fixture.TransactionRunner.WriteAsync(async runner =>
+            { await runner.RunAsync("MATCH (m:Message {id:'turn-2'}) SET m.role='user'"); });
+        var client = Substitute.For<AI.IChatClient>();
+        object[] ops = [
+            new { op = "add", kind = "entity", text = "Eva Dale (PERSON)", quote = "Eva Dale" },
+            new { op = "add", kind = "fact", text = "Eva Dale | brother | Hugo Lee", quote = later },
+            new { op = "add", kind = "fact", text = "Hugo Lee | makes | pottery", quote = later }];
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops }))));
+        await using var host = Host(conversationalPolicies: true, writerClient: client, observeRoles: setup != "off");
+        async Task Prior()
+        {
+            await using var prior = host.CreateAsyncScope();
+            await Ingest(prior.ServiceProvider, new UnifiedExtractionResult
+            {
+                Entities = [new() { Name = "Hugo Lee", Type = "PERSON", Confidence = 1 }]
+            }, messageId: "turn-1", content: first);
+        }
+        if (setup == "existing") await Prior();
+        await using (var write = host.CreateAsyncScope())
+        {
+            var services = write.ServiceProvider;
+            if (setup is "alias" or "other")
+                await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+                {
+                    EntityId = "existing", Name = "Owen Miles", Type = "PERSON", OwnerId = "pablito",
+                    Confidence = 1, Aliases = setup == "alias" ? ["Hugo Lee"] : [], CreatedAtUtc = DateTimeOffset.UnixEpoch
+                });
+            var turn = new Message { MessageId = "turn-2", ConversationId = "conversation", SessionId = "scenario",
+                Role = "user", Content = later, TimestampUtc = DateTimeOffset.UnixEpoch.AddMinutes(2) };
+            var extraction = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
+            if (setup == "concurrent") await Prior();
+            if (setup is "edited" or "invalidated" or "assistant")
+                await fixture.TransactionRunner.WriteAsync(async runner =>
+                {
+                    await runner.RunAsync("""
+                        MATCH (m:Message {id:'turn-2'})
+                        SET m.content = CASE WHEN $setup='edited' THEN 'Withdrawn.' ELSE m.content END,
+                            m.invalidated_at = CASE WHEN $setup='invalidated' THEN datetime() ELSE null END,
+                            m.role = CASE WHEN $setup='assistant' THEN 'assistant' ELSE m.role END
+                        """, new { setup });
+                });
+            await services.GetRequiredService<IPersistenceStage>().PersistAsync(extraction, Scope.OwnerId);
+        }
+
+        await using var reload = host.CreateAsyncScope();
+        var decisions = await StoredDecisions();
+        decisions.Count(d => d.Observation.Name == "Eva Dale").Should().Be(1);
+        var holders = decisions.Where(d => d.Observation.Name == "Hugo Lee").ToArray();
+        holders.Length.Should().Be(observe || setup is "existing" or "concurrent" ? 1 : 0);
+        (await ExportFile(reload.ServiceProvider)).Facts.Should().HaveCount(2);
+        if (holders.Length == 0) return;
+        var filed = await reload.ServiceProvider.GetRequiredService<IFactRepository>()
+            .GetPersonDetailsAsync([holders.Single().Observation.EntityId], [], 8, Scope);
+        filed.Count.Should().Be(observe ? 2 : 0);
     }
 
     [Fact]

@@ -1114,6 +1114,14 @@ This includes short introductions such as “another teacher named Ruth Lima”
 and explicit distinctions such as “Ruth Lima (a different person)”.
 This also applies when you enable `JoinSoleExactNameCandidate` for people.
 
+For a writer that sometimes omits a new person from its entity list, you can
+enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
+single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when
+both facts quote the full sentence and the writer added only Eva. Use an
+owner-only scope with Neo4j identity evidence, no host identity provider and
+the default setting for sole-name joins. The option defaults off. It can add
+a candidate lookup, a query embedding and a bounded check of the live names.
+
 Host planning, receipt persistence and original-observation assertion indexing are verified for
 the documented cases (511 focused per runtime, 7,899 root and 230 live consumers). Indexing uses the same atomic Neo4j runner and
 scopes as the decision/facts, does not stamp an existing confirmed target or reassert on replay,

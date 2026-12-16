@@ -86,6 +86,17 @@ public sealed class IdentityResolutionOptions
     public bool DecideStoredFactEnds { get; set; }
 
     /// <summary>
+    /// Observe a previously unseen person named only in two quoted facts of a single user statement.
+    /// The statement must directly identify the person as the holder of a role and describe their action.
+    /// Off by default, with no added matching, identity lookup, embedding or write. On, at most one
+    /// additional observation uses the normal candidate checks, which may embed the name for lookup.
+    /// The new observation has no stored embedding. Never adjudicates or confirms a previous identity.
+    /// Requires the store-aware writer and an owner-only scope with Neo4j identity evidence, no
+    /// host identity provider and no automatic sole-name join for people.
+    /// </summary>
+    public bool ObserveQuotedRoleHolders { get; set; }
+
+    /// <summary>
     /// AREAS-P1-FILE; opt-in, for the store only. Today a fact is placed with an identity only where its subject or object
     /// is the decided name (a binding). When set, each fact of a turn is also filed under the turn's identity decision whose
     /// name it says: a word of three letters or more of the decision's name (without a possessive's owner or the place it is

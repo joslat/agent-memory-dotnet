@@ -18,6 +18,7 @@ internal sealed record IdentityConfiguration
     public bool OfferRefusedWriterReferences { get; private init; }
     /// <summary>LINK-FACT-ENDS: <see cref="IdentityResolutionOptions.DecideStoredFactEnds"/>.</summary>
     public bool DecideStoredFactEnds { get; private init; }
+    public bool ObserveQuotedRoleHolders { get; private init; }
     /// <summary>AREAS-P1-FILE: <see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
     public bool FileFactsByNameWord { get; private init; }
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
@@ -104,6 +105,7 @@ internal sealed record IdentityConfiguration
             AdjudicatorMaxOutputTokens = options.AdjudicatorMaxOutputTokens, AdjudicationTimeout = options.AdjudicationTimeout,
             OfferRefusedWriterReferences = options.OfferRefusedWriterReferences,
             DecideStoredFactEnds = options.DecideStoredFactEnds,
+            ObserveQuotedRoleHolders = options.ObserveQuotedRoleHolders,
             FileFactsByNameWord = options.FileFactsByNameWord,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };

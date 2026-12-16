@@ -22,6 +22,9 @@ internal sealed partial class IdentityIngestion
     private readonly TimeProvider _clock;
     public bool Enabled => _configuration.Enabled;
     public int MaxMentions => _configuration.MaxMentionsPerIngestion;
+    public bool ObserveQuotedRoleHolders => _configuration.ObserveQuotedRoleHolders &&
+        _repository is IQuotedRoleHolderStore && _hostContext is null &&
+        !_configuration.PolicyFor("PERSON").JoinSoleExactNameCandidate;
 
     public IdentityIngestion(IdentityConfiguration configuration, TimeProvider clock,
         IIdentityCandidateProvider? candidates = null, IIdentityDecisionRepository? repository = null,
@@ -231,6 +234,26 @@ internal sealed partial class IdentityIngestion
     public Task<T> ExecuteAsync<T>(string? ownerId, bool includeShared, IReadOnlyList<string> sourceMessageIds,
         Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
         _repository!.ExecuteScopedAsync(ownerId, includeShared, sourceMessageIds, work, cancellationToken);
+
+    // Keep an optional, first-mention observation outside the ordinary write
+    // until the store sees the same user assertion and no name collision.
+    internal async Task<ExtractionStageResult> AdmitHolderAsync(ExtractionStageResult extraction,
+        string? ownerId, CancellationToken cancellationToken = default)
+    {
+        if (!ObserveQuotedRoleHolders || _repository is not IQuotedRoleHolderStore store || ownerId is null ||
+            extraction.QuotedHolder is not { } proposal || extraction.IdentityPlans is not [var origin] ||
+            extraction.SourceMessageIds is not [var root] || extraction.FilteredFacts.Count != 2) return extraction;
+        var source = proposal.Decision.Context.Sources.SingleOrDefault(item => item.SourceId == root);
+        var holder = proposal.Decision.Observation.Name;
+        if (source is null || !await store.CanObserveAsync(ownerId, root, source.Text, origin.Decision.Observation.Name,
+                holder, cancellationToken).ConfigureAwait(false)) return extraction;
+        return extraction with
+        {
+            IdentityPlans = [origin, proposal],
+            UnresolvedMentions = extraction.UnresolvedMentions.Where(item =>
+                PersonMentions.Key(item.Said) != PersonMentions.Key(holder)).ToArray()
+        };
+    }
 
     public async Task<EntityPersistenceResult> PersistObservationsAsync(IReadOnlyList<IdentityDecisionWrite> plans,
         IReadOnlyDictionary<string, Entity> prepared, string? ownerId, MemoryTrustLevel trust,

@@ -5,6 +5,7 @@ using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
+using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Services;
@@ -17,11 +18,32 @@ namespace AgentMemory.Neo4j.Repositories;
 
 /// <summary>Atomic, source-preserving decision storage. No model runs inside these transactions.</summary>
 internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionRunner tx, IOptions<Neo4jOptions> options, TimeProvider? clock = null)
-    : IIdentityDecisionRepository
+    : IIdentityDecisionRepository, IQuotedRoleHolderStore
 {
     public bool IsEnabled => options.Value.Extensions.Contains("identity-evidence");
     public bool SupportsAtomicIngestion => IsEnabled && tx is INeo4jAtomicTransactionRunner;
     public bool HasActiveWriteTransaction => tx is INeo4jAtomicTransactionRunner atomic && atomic.HasActiveWriteTransaction;
+
+    public async Task<bool> CanObserveAsync(string ownerId, string messageId, string text, string source, string holder,
+        CancellationToken cancellationToken = default)
+    {
+        if (!HasActiveWriteTransaction) return false;
+        var names = new HashSet<string?> { PersonMentions.Key(source), PersonMentions.Key(holder) };
+        if (names.Count < 2 || names.Contains(null)) return false;
+        return await tx.WriteAsync(async runner =>
+        {
+            var statement = await runner.RunAsync(IdentityDecisionQueries.LockRoleStatement,
+                new { messageId, ownerId, text }).ConfigureAwait(false);
+            if (await statement.ToListAsync().ConfigureAwait(false) is not [var proof] || proof["valid"] is not true)
+                return false;
+            var cursor = await runner.RunAsync(PersonDetailQueries.NamesPage,
+                new { limit = PersonMentions.MaxPeopleRead, hasOwner = true, ownerId, includeShared = false }).ConfigureAwait(false);
+            var page = await cursor.SingleAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return !page["reached"].As<bool>() && page["rows"].As<List<Dictionary<string, object>>>().All(row =>
+                row["complete"].As<bool>() && !row["surfaces"].As<List<string>>().Any(name => names.Contains(PersonMentions.Key(name))));
+        }, cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task<T> ExecuteScopedAsync<T>(string? ownerId, bool includeShared, IReadOnlyList<string> sourceMessageIds,
         Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default)

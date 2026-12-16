@@ -52,6 +52,13 @@ It also protects a custom exact-name policy for people.
 These checks cover specific ingestion and correction cases. General linking and recall gains remain
 unmeasured. See [identity evidence](extensions/identity-evidence.md).
 
+**Filing a new role holder — BUILT and WIRED, opt-in.** With
+`IdentityResolutionOptions.ObserveQuotedRoleHolders`, a single, fully quoted
+statement can supply a missing person for the role object and action subject.
+The writer must also have named the new source person. Only a small set of
+English constructions qualifies. The option cannot resolve repeat mentions
+or ambiguous names. See [eligibility and costs](architecture.md).
+
 **Selecting a named person's details — BUILT and WIRED, opt-in.** With
 `FocusPersonDetails` enabled, a simple present action question can omit unrelated
 details supplied by person enrichment. The original search results stay in place.

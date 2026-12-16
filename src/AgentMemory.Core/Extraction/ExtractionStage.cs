@@ -457,6 +457,31 @@ internal sealed class ExtractionStage : IExtractionStage
             }
         }
 
+        IdentityDecisionWrite? quotedHolder = null;
+        if (_identity is { Enabled: true, ObserveQuotedRoleHolders: true, MaxMentions: >= 2 } &&
+            scope is { OwnerId: not null, IncludeShared: false } && written is { } output &&
+            output.Outcomes.Count == 0 && output.Result.Outcomes.Count == 0 && output.Result.Relationships.Count == 0 &&
+            messages is [{ Role: "user", Content: { } statement }] && rawFacts.Count == validFacts.Count &&
+            identityPlans is [{ Decision.Status: IdentityDecisionKind.New }] &&
+            QuotedRoleHolder.Find(statement, validFacts, toResolve, _options.MinConfidenceThreshold) is { } holder &&
+            EntityValidator.IsValid(holder, _options.Validation))
+        {
+            try
+            {
+                var proposal = await _identity.PlanAsync(holder, window, scope, cancellationToken,
+                    new IdentityAdjudicationBudget(0)).ConfigureAwait(false);
+                if (proposal.Decision.Status == IdentityDecisionKind.New &&
+                    !proposal.Decision.Diagnostics.Contains("exact_lookup_incomplete") &&
+                    !proposal.Decision.Diagnostics.Contains("identity_sources_omitted_budget"))
+                    quotedHolder = proposal;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Skipped optional role holder after candidate lookup failed.");
+            }
+        }
+
         if (_identity?.Enabled == true)
             foreach (var group in identityPlans.DistinctBy(plan => plan.Decision.ObservationKey)
                 .GroupBy(plan => MemoryTripleCanonicalizer.CanonicalValue(plan.Decision.Observation.Name), StringComparer.Ordinal))
@@ -580,6 +605,7 @@ internal sealed class ExtractionStage : IExtractionStage
             RawRelationships = rawRelationships,
             ResolvedEntityMap = resolvedEntityMap,
             IdentityPlans = identityPlans,
+            QuotedHolder = quotedHolder,
             IdentityRelationships = _identity?.Enabled == true
                 ? IdentityIngestion.WithRelationshipEndpoints(identityRelationships, identityPlans) : [],
             IdentityIncludeSharedSources = _identity?.Enabled == true && scope?.IncludeShared == true,

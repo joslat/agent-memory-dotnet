@@ -49,6 +49,14 @@ internal static class IdentityRelationCue
         ["turtle"] = "turtle", ["tortoise"] = "turtle", ["fish"] = "fish", ["goldfish"] = "fish",
     };
 
+    // Omit ambiguous organization roles, pets and collective descriptions
+    // when the role itself would supply the missing person's type.
+    internal static bool IsPersonalRole(string word) => word != "parents" && Words.GetValueOrDefault(word) is
+        "mother" or "father" or "sister" or "brother" or "parent" or "son" or "daughter" or "niece" or "nephew" or
+        "aunt" or "uncle" or "cousin" or "grandmother" or "grandfather" or "granddaughter" or "grandson" or
+        "wife" or "husband" or "friend" or "neighbor" or "roommate" or "colleague" or "teammate" or "boss" or
+        "teacher" or "tutor" or "student" or "mentor" or "doctor" or "dentist" or "nurse";
+
     private static readonly Regex Token = new(@"[\p{L}\p{M}][\p{L}\p{M}'’-]*", RegexOptions.CultureInvariant);
 
     /// <summary>

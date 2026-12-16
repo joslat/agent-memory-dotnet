@@ -13,6 +13,9 @@ internal sealed record ExtractionStageResult
     /// <summary>Side-effect-free original observations and proposed identity decisions, present only in the opt-in mode.</summary>
     public IReadOnlyList<IdentityDecisionWrite> IdentityPlans { get; init; } = Array.Empty<IdentityDecisionWrite>();
 
+    // Kept out of ordinary entity preparation until the live source and roster are rechecked.
+    public IdentityDecisionWrite? QuotedHolder { get; init; }
+
     /// <summary>Frozen original relationship claims with optional decision-owned endpoint support.</summary>
     public IReadOnlyList<IdentityRelationshipObservation> IdentityRelationships { get; init; } = Array.Empty<IdentityRelationshipObservation>();
 

@@ -52,6 +52,16 @@ internal static class IdentityDecisionQueries
             ($ownerId IS NOT NULL AND (c.user_id = $ownerId OR ($includeShared AND c IS NOT NULL AND c.user_id IS NULL)))), false) AS valid
         """;
 
+    // The owner lock is held. Lock the source before comparing its current
+    // author, text and liveness, just as for contextual identity evidence.
+    internal const string LockRoleStatement = """
+        MATCH (m:Message {id: $messageId})<-[:HAS_MESSAGE]-(c:Conversation {user_id: $ownerId})
+        WHERE c.id=m.conversation_id
+        SET c.user_id=c.user_id, m.content=m.content
+        RETURN c.user_id=$ownerId AND m.conversation_id=c.id AND m.role='user'
+          AND m.content=$text AND m.invalidated_at IS NULL AS valid
+        """;
+
     internal const string ReadReplay = """
         MATCH (d:IdentityDecision)
         WHERE d.id = $decisionId OR (d.owner_scope = $ownerScope AND d.identity_observation_key = $observationKey)

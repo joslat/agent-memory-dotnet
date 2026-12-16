@@ -2645,8 +2645,29 @@ existing bounded source context and does not change a verified key decision.
 The same veto runs before a custom person policy can confirm a sole exact-name
 candidate. The built-in option for joining things does not enable that policy for people.
 
-It is explicitly enabled in the synthetic `graph-identity-writer` arm and is not a new global
-Recommended default. Unit controls for the unchanged default prompt and event-shaped writer output
+**First mentions inside a quoted role statement.** With
+`IdentityResolutionOptions.ObserveQuotedRoleHolders` on, the store-aware writer
+can supply two facts about a new person while omitting that person's entity.
+For example, “Eva Dale's brother, Hugo Lee, makes pottery” gives both the
+object of the role and the subject of the action. Extraction accepts a single
+user statement with one new, explicit source person. Both operations must
+quote the statement in full and account for it literally. The holder's name
+must appear once, in a direct apposition or a relative clause. The recognized
+English roles and present-tense forms are deliberately limited.
+
+The additional plan has no reference or adjudication budget. Candidate lookup
+can use the configured embedding service. Only a new decision from a complete
+exact lookup proceeds. The proposal stays outside ordinary entity preparation
+and has no stored embedding. Inside the identity transaction Neo4j locks and
+checks the owned user message and reads a bounded page of names and aliases.
+An edited or withdrawn message, either name already present, or an incomplete
+page drops the proposal. Accepted observations use existing decision and fact
+bindings. The option requires an owner-only scope, room for two mentions,
+no host identity provider and no automatic sole-name join for people. Off by
+default, it adds no matching, candidate read, embedding, query or write.
+
+The synthetic `graph-identity-writer` arm explicitly enables `MemoryWriterEventIdentities`.
+Unit controls for the unchanged default prompt and event-shaped writer output
 pass in the current .NET8/9/10 matrix. The real physical-event hop passes; a remote identity remains Pending, so automatic expansion is not guaranteed.
 
 **Writer references and operation contract (ILC-07/08).** In the same mode every operation carries a
