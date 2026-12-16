@@ -102,10 +102,11 @@ internal sealed partial class MemoryContextAssembler
         {
             // A retraction under any known spelling of either endpoint can
             // veto an action. No spelling can authorize the relationship.
-            var keys = known.Where(p => p.Id == named[0] || p.Id == holder).SelectMany(p => p.Surfaces)
+            var holderKeys = known.Where(p => p.Id == holder).SelectMany(p => p.Surfaces)
                 .Select(MemoryTripleCanonicalizer.CanonicalValue).Distinct(StringComparer.Ordinal).ToArray();
-            if (keys.Length > 64 || keys.Any(key => key.Length == 0)) return none;
-            route = route with { VetoSubjectKeys = keys };
+            var check = new PersonActionScope(route.Action, subjects.Keys.ToArray(), holderKeys);
+            if (check.SubjectKeys.Count > 64 || check.SubjectKeys.Any(key => key.Length == 0)) return none;
+            route = route with { ActionScope = check };
         }
         return (widened, subjects, resolved, route);
     }
@@ -136,7 +137,7 @@ internal sealed partial class MemoryContextAssembler
         if (words[0] == "where" && matched.Any(f =>
             MemoryRelationCardinality.Relation(f.Predicate) is not ("works at" or "lives in"))) return facts;
         var omit = extras.ExceptBy(matched.Select(f => f.FactId), f => f.FactId, StringComparer.Ordinal).ToArray();
-        var thirdPerson = ThirdPerson(action);
+        var thirdPerson = PersonActionEvidence.ThirdPerson(action);
         // A qualified predicate can supply the answer or withdraw it. Retain the
         // full context whenever we cannot separate it from the matched verb.
         if (omit.Any(f => MemoryTripleCanonicalizer.Canonical(f.Predicate).Split(' ')

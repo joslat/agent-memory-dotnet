@@ -2,10 +2,16 @@ using AgentMemory.Abstractions.Domain;
 
 namespace AgentMemory.Abstractions.Repositories;
 
+/// <summary>Known spellings can veto a related action, never establish it.</summary>
+internal sealed record PersonActionScope(string Verb, IReadOnlyList<string> SourceKeys, IReadOnlyList<string> HolderKeys)
+{
+    internal IReadOnlyList<string> SubjectKeys { get; } = [.. SourceKeys, .. HolderKeys];
+}
+
 /// <summary>One visible directed fact. A contested target is a set of possible IDs, never a preferred one.</summary>
 internal sealed record RelatedPersonRoute(string FactId, string SourceId, string? TargetId,
     IReadOnlyList<string>? PossibleTargets = null, Fact? ExpectedRole = null,
-    IReadOnlyList<string>? VetoSubjectKeys = null)
+    PersonActionScope? ActionScope = null)
 {
     // Search, the person lookup and the final binding read can see different
     // versions of a fact with the same ID. Ignore embeddings and ranking data.

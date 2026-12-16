@@ -40,7 +40,7 @@ public sealed class RelatedPersonTests
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(1);
         var role = Link with { SourceMessageIds = ["origin"] };
-        bool Same(Fact hit) => MemoryContextAssembler.SameRankedRole(hit, role, "tenant", now);
+        bool Same(Fact hit) => MemoryContextAssembler.SameRankedEvidence(hit, role, "tenant", now);
         Same(role with { Embedding = [1, 0] }).Should().BeTrue();
         Same(role with { Metadata = role.Metadata.WithTrustLevel(MemoryTrustLevel.ApplicationTrusted) }).Should().BeFalse();
         Same(role with { Confidence = 0.75 }).Should().BeFalse();
@@ -56,7 +56,7 @@ public sealed class RelatedPersonTests
         Same(role with { ValidUntil = now.AddDays(1) }).Should().BeFalse();
         Same(role with { InvalidatedAtUtc = now }).Should().BeFalse();
         Same(role with { OccurredOn = now }).Should().BeFalse();
-        MemoryContextAssembler.SameRankedRole(Link, Link, "tenant", now).Should().BeFalse();
+        MemoryContextAssembler.SameRankedEvidence(Link, Link, "tenant", now).Should().BeFalse();
     }
 
     [Fact]
@@ -66,7 +66,18 @@ public sealed class RelatedPersonTests
         var role = Link with { SourceMessageIds = ["role-source"] };
         var other = role with { FactId = "other", Subject = "Marta Soto", Predicate = "plays", Object = "chess" };
         string[] keys = ["livia cruz", "liv", "tomás luna", "tom"];
-        int? Slots(params Fact[] facts) => MemoryContextAssembler.RequiredActionSlots(facts, role, keys, "tenant", now);
+        int? Slots(params Fact[] facts) => MemoryContextAssembler.RequiredActionSlots(facts, role, keys,
+            "play", "tenant", now, out _);
+        var action = other with { Subject = role.Object };
+        Slots(action).Should().Be(1);
+        Slots(action, action).Should().BeNull();
+        Slots(other, action).Should().BeNull();
+        Slots(action, role).Should().BeNull();
+        Slots(role, action).Should().BeNull();
+        Slots(action with { Predicate = "no longer plays" }).Should().BeNull();
+        Slots(action with { Predicate = "sings" }).Should().BeNull();
+        Slots(action with { OwnerId = "another" }).Should().BeNull();
+        Slots(action with { ValidUntil = now }).Should().BeNull();
         Slots().Should().Be(2);
         Slots(other).Should().Be(2);
         Slots(other, role).Should().Be(1);

@@ -23,8 +23,7 @@ internal sealed partial class MemoryContextAssembler
 
     // Keep the requested action local. Single-action reads also check the evidence behind the role.
     internal sealed record RelatedRequest(string FactId, string SourceId, string? TargetId, string Action,
-        IReadOnlyList<string>? PossibleTargets = null, bool SingleAction = false,
-        IReadOnlyList<string>? VetoSubjectKeys = null);
+        IReadOnlyList<string>? PossibleTargets = null, PersonActionScope? ActionScope = null);
 
     // The complete person page used to name the source also guards the target.
     // Names narrow the search. Only the stored bindings can authorize the hop.
@@ -106,7 +105,7 @@ internal sealed partial class MemoryContextAssembler
         {
             found = await TimedAsync("memory.recall.related-person", () =>
                 repository.ReadRelatedPersonAsync(new RelatedPersonRoute(route.FactId, route.SourceId, route.TargetId,
-                    route.PossibleTargets, route.SingleAction ? role : null, route.VetoSubjectKeys),
+                    route.PossibleTargets, route.ActionScope is null ? null : role, route.ActionScope),
                     scope.OwnerId!, now, token)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (route.PossibleTargets is { } candidates && found.Count != 0)
@@ -141,7 +140,7 @@ internal sealed partial class MemoryContextAssembler
         var dated = lookAhead.Upcoming.Concat(lookAhead.Overlapping).Concat(lookAhead.Window)
             .Concat(due.Expiring).Concat(due.Due);
         var target = role.Object;
-        if (route.SingleAction && SinglePersonAction(target, route.Action, found, scope.OwnerId!, now) is null)
+        if (route.ActionScope is not null && SinglePersonAction(target, route.Action, found, scope.OwnerId!, now) is null)
         {
             RelatedOutcome(found.Count == 0 ? "no_verified_details" : "none_selected");
             return [];
@@ -192,7 +191,7 @@ internal sealed partial class MemoryContextAssembler
             .Where(g => g.Key.Relation is not null && g.Select(f => MemoryTripleCanonicalizer.CanonicalValue(f.Object))
                 .Distinct(StringComparer.Ordinal).Skip(1).Any())
             .Select(g => g.Key).ToHashSet();
-        var thirdPerson = ThirdPerson(action);
+        var thirdPerson = PersonActionEvidence.ThirdPerson(action);
         var relation = MemoryRelationLexicon.Default.Resolve(action);
         return found.Where(f =>
         {
@@ -210,15 +209,5 @@ internal sealed partial class MemoryContextAssembler
                     predicate.StartsWith(thirdPerson + " ", StringComparison.Ordinal)) &&
                 MemoryRelationLexicon.Default.ResolveStored(action) == scalar;
         }).ToArray();
-    }
-
-    private static string ThirdPerson(string action)
-    {
-        if (action.Length > 1 && action.EndsWith('y') && !"aeiou".Contains(action[^2]))
-            return action[..^1] + "ies";
-        if (action.EndsWith('s') || action.EndsWith('x') || action.EndsWith('z') ||
-            action.EndsWith("ch", StringComparison.Ordinal) || action.EndsWith("sh", StringComparison.Ordinal))
-            return action + "es";
-        return action + "s";
     }
 }

@@ -55,40 +55,42 @@ internal sealed partial class MemoryContextAssembler
         if (candidates.Any(f => !CurrentOwnedDetail(f, owner, now) || PersonActionEvidence.PossibleWithdrawal(f.Predicate) ||
             !string.Equals(f.Subject, subject, StringComparison.OrdinalIgnoreCase))) return null;
         if (FocusRelated(verb, subject, candidates, candidates, now) is not [var answer]) return null;
-        var third = ThirdPerson(verb);
-        foreach (var other in candidates)
-        {
-            if (other.FactId == answer.FactId) continue;
-            if (MemoryTripleCanonicalizer.Canonical(other.Predicate).Split(' ')
-                .Any(w => w == verb || w == third)) return null;
-        }
+        if (candidates.Any(other => other.FactId != answer.FactId &&
+            PersonActionEvidence.MayAnswer(other.Predicate, verb))) return null;
         return answer;
     }
 
-    // A ranked copy can save space only after the independent person read
-    // finds the same current relationship. A matching name or ID alone
-    // cannot justify following a changed assertion.
-    internal static bool SameRankedRole(Fact hit, Fact role, string owner, DateTimeOffset now) =>
-        CurrentOwnedDetail(hit, owner, now) && CurrentOwnedDetail(role, owner, now) &&
-        RelatedPersonRoute.SameEvidence(hit, role);
+    // A ranked copy saves space only after an independent read verifies it.
+    internal static bool SameRankedEvidence(Fact hit, Fact verified, string owner, DateTimeOffset now) =>
+        CurrentOwnedDetail(hit, owner, now) && CurrentOwnedDetail(verified, owner, now) &&
+        RelatedPersonRoute.SameEvidence(hit, verified);
 
-    // Reuse one verified copy of the role. Check every other ranked item,
-    // including duplicates, against both endpoints before appending anything.
+    // At most one side of the pair may need completing. A possible action
+    // reserves a slot for its role, but the graph must still verify the action.
     internal static int? RequiredActionSlots(IReadOnlyList<Fact> ranked, Fact role, IReadOnlyList<string> endpointKeys,
-        string owner, DateTimeOffset now)
+        string verb, string owner, DateTimeOffset now, out Fact? rankedAction)
     {
         bool seen = false;
+        rankedAction = null;
         foreach (var hit in ranked)
         {
+            if (!CurrentOwnedDetail(hit, owner, now)) return null;
             if (hit.FactId == role.FactId)
             {
-                if (seen || !SameRankedRole(hit, role, owner, now)) return null;
+                if (seen || !SameRankedEvidence(hit, role, owner, now)) return null;
                 seen = true;
             }
-            else if (!CurrentOwnedDetail(hit, owner, now) ||
-                     endpointKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(hit.Subject)) ||
-                     endpointKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(hit.Object))) return null;
+            else if (endpointKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(hit.Object))) return null;
+            else if (endpointKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(hit.Subject)))
+            {
+                if (rankedAction is not null || !string.Equals(hit.Subject, role.Object, StringComparison.OrdinalIgnoreCase) ||
+                    PersonActionEvidence.PossibleWithdrawal(hit.Predicate) ||
+                    !PersonActionEvidence.MayAnswer(hit.Predicate, verb)) return null;
+                rankedAction = hit;
+            }
         }
+        if (rankedAction is { } candidate)
+            return seen || ranked.Count(f => f.FactId == candidate.FactId) != 1 ? null : 1;
         return seen ? 1 : 2;
     }
 
@@ -120,15 +122,24 @@ internal sealed partial class MemoryContextAssembler
         }
 
         var role = details.Single(f => f.FactId == route.FactId);
-        if (route.VetoSubjectKeys is not { Count: > 0 } keys ||
-            RequiredActionSlots(original, role, keys, owner, now) is not { } slots ||
+        if (route.ActionScope?.SubjectKeys is not { Count: > 0 } keys ||
+            RequiredActionSlots(original, role, keys, route.Action, owner, now, out var rankedAction) is not { } slots ||
             slots > options.MaxFacts - original.Count) return [];
-        bool alreadyShown = slots == 1;
-        int remaining = alreadyShown ? space : space - ContextBudgetEstimator.EstimateItemChars(role);
-        var answer = await ReadRelatedAsync(route with { SingleAction = true }, details, lookAhead, due, scope,
+        bool roleShown = slots == 1 && rankedAction is null;
+        int remaining = roleShown ? space : space - ContextBudgetEstimator.EstimateItemChars(role);
+        if (remaining < 0) return [];
+        // The ranked action is already charged. Limit the verification read
+        // to that item's cost. Only the missing role can be added in this case.
+        if (rankedAction is not null) remaining = ContextBudgetEstimator.EstimateItemChars(rankedAction);
+        var answer = await ReadRelatedAsync(route, details, lookAhead, due, scope,
             canonical, 1, remaining, true,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
-        if (answer is not [var detail] || original.Any(f => f.FactId == detail.FactId)) return [];
-        return alreadyShown ? [detail] : [role, detail];
+        if (answer is not [var detail]) return [];
+        var finalNow = _clock.GetUtcNow();
+        if (!CurrentOwnedDetail(role, owner, finalNow) || !CurrentOwnedDetail(detail, owner, finalNow)) return [];
+        if (rankedAction is not null)
+            return SameRankedEvidence(rankedAction, detail, owner, finalNow) ? [role] : [];
+        if (original.Any(f => f.FactId == detail.FactId)) return [];
+        return roleShown ? [detail] : [role, detail];
     }
 }

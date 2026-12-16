@@ -20,14 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the original subject binding before accepting the link.
 
 - **Connected recall.** With `PersonActionOnly` enabled, a verified
-  relationship found by search can now lead to its missing action even
-  alongside unrelated results. The reader preserves the ranked facts
-  and checks the relationship independently. Direct and related action
+  relationship or activity found by search can now be completed with
+  the missing fact even alongside unrelated results. The reader preserves
+  the ranked facts and checks the relationship independently. Direct and related action
   additions must fit within `MaxFacts` as well as the character budget.
   Both action-only paths that follow a relationship skip additions if
   the final binding read finds different supporting evidence or a
   recognized withdrawal filed separately for either person under the
-  same owner, including a withdrawal under a known alias.
+  same owner. Competing roles and actions can also prevent additions
+  when filed separately under a known alias. The reader checks for
+  spelling changes and expiry during the read.
 
 - **Quoted role holders.** When `ObserveQuotedRoleHolders` is enabled,
   skip the extra person observation for common institutional names, a

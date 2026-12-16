@@ -2552,14 +2552,15 @@ the meaning of arbitrary paraphrases or withdrawals written in prose.
 The reader counts ordinary facts and action additions together against
 `MaxFacts`. A direct action needs one remaining slot. A relationship
 and action need two, or one if exactly one ranked hit already supplies
-the requested relationship. Unrelated hits can precede or follow it.
-The independent person read must return the same live owned fact with
-the same triple, source IDs, confidence, trust level and dates. The related read
-still verifies the bindings and the current action. Every ranked fact
-keeps its place and score. Only the missing detail uses additional space
-when the relationship is already present. A duplicate role, an expired
-or out-of-scope hit, or another hit naming either person as its subject
-or object under a known spelling prevents this addition.
+either side of the pair. Unrelated hits can precede or follow it. A ranked
+action must name the holder exactly. The reader still starts at the person
+in the question and follows the independently verified relationship. The
+corresponding graph read must return the same live owned fact as search,
+including the same triple, source IDs, confidence, trust level and dates.
+The reader verifies both bindings and the current action before appending
+the missing fact. Every ranked fact keeps its place and score. A duplicate,
+an expired or out-of-scope hit, or another hit naming either person as its
+subject or object under a known spelling prevents this addition.
 On either action-only route through a relationship, the final binding
 query returns one copy of the relationship without its embedding alongside
 the ordered details. If the owner, triple, source IDs, confidence, trust level,
@@ -2568,7 +2569,14 @@ is added. In that same query Neo4j checks claims under the same owner
 for both people, using up to 64 canonical subject keys from the name page.
 A recognized withdrawal on a current claim can veto the action even if
 the withdrawal has no binding and leaves the original role untouched.
-These spellings can only veto an addition. Shared names and unrelated
+The reader also abstains on another current claim for the source's role
+or an unverified claim that could answer the action for the holder. It
+checks the two sets of subject spellings separately. If the names, aliases
+and recorded binding spellings in the final read no longer reproduce the
+same set for each person, it abstains. That includes incomplete legacy
+data or a list of more than 64 aliases or recorded spellings. Both facts
+must still be current when the read returns. These spellings can only
+veto an addition. Shared names and unrelated
 negative claims can therefore suppress a valid answer. The reader abstains
 on more than 64 records across those keys including history, or a current
 predicate that is missing, empty after normalization or over 128 characters.

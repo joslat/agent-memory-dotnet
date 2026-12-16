@@ -22,14 +22,16 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 targets.Distinct(StringComparer.Ordinal).Count() != targets.Count) return [];
         }
         else if (string.IsNullOrWhiteSpace(route.TargetId)) return [];
+        if ((route.ExpectedRole is null) != (route.ActionScope is null)) return [];
         return await _tx.ReadSingleAsync<IReadOnlyList<Fact>>(async runner =>
         {
             var statement = route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
                 route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
-            object parameters = route.ExpectedRole is not null ? new
+            object parameters = route.ActionScope is { } check ? new
             {
                 ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId, targetId = route.TargetId,
-                factId = route.FactId, now = nowUtc.ToString("O"), vetoSubjectKeys = route.VetoSubjectKeys
+                factId = route.FactId, now = nowUtc.ToString("O"), vetoSubjectKeys = check.SubjectKeys,
+                sourceKeys = check.SourceKeys, holderKeys = check.HolderKeys
             } : route.PossibleTargets is null ? new
             {
                 ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId,
@@ -42,9 +44,14 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
             var cursor = await runner.RunAsync(statement, parameters).ConfigureAwait(false);
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (route.ExpectedRole is { } expected)
+            if (route.ExpectedRole is { } expected && route.ActionScope is { } scope)
             {
-                if (rows.Count != 1 || rows[0]["predicates"].As<List<string>>().Any(PersonActionEvidence.PossibleWithdrawal) ||
+                static bool SameNames(IReadOnlyList<string> keys, List<string> spellings) =>
+                    keys.ToHashSet(StringComparer.Ordinal).SetEquals(spellings.Select(MemoryTripleCanonicalizer.CanonicalValue));
+                if (rows.Count != 1 || !SameNames(scope.SourceKeys, rows[0]["sourceNames"].As<List<string>>()) ||
+                    !SameNames(scope.HolderKeys, rows[0]["holderNames"].As<List<string>>()) ||
+                    rows[0]["predicates"].As<List<string>>().Any(PersonActionEvidence.PossibleWithdrawal) ||
+                    rows[0]["unverified"].As<List<string>>().Any(p => PersonActionEvidence.MayAnswer(p, scope.Verb)) ||
                     !RelatedPersonRoute.SameEvidence(expected,
                         MapToFact(rows[0]["role"].As<Dictionary<string, object>>(), null))) return Array.Empty<Fact>();
                 return rows[0]["details"].As<List<object>>()

@@ -121,8 +121,8 @@ internal static class PersonDetailQueries
         WITH link, collect(f {.*,embedding:null}) AS details
         // A withdrawal at either endpoint can arrive under another predicate
         // or spelling, without modifying the role or acquiring a binding.
-        WHERE size($vetoSubjectKeys) <= 64 AND link.subject_key IN $vetoSubjectKeys
-          AND link.object_key IN $vetoSubjectKeys
+        WHERE size($vetoSubjectKeys) <= 64 AND link.subject_key IN $sourceKeys
+          AND link.object_key IN $holderKeys
         CALL (link) {
             MATCH (claim:Fact)
             USING INDEX claim:Fact(subject_key, object_key, predicate_key, owner_key)
@@ -136,11 +136,25 @@ internal static class PersonDetailQueries
         WITH link, details, [s IN claims WHERE s.invalidated_at IS NULL
               AND s.created_at <= datetime($now)
               AND coalesce(s.valid_from, s.occurred_on, s.created_at) <= datetime($now)
-              AND (s.valid_until IS NULL OR s.valid_until > datetime($now)) | s.predicate] AS predicates
-        WHERE all(p IN predicates WHERE p IS NOT NULL AND size(p) > 0 AND size(p) <= 128)
+              AND (s.valid_until IS NULL OR s.valid_until > datetime($now)) | s] AS active
+        // A second assertion can contest the role under another spelling.
+        // Only bound details can supply an answer. Keep other holder predicates
+        // for the same action conflict check without returning their values.
+        WHERE all(s IN active WHERE s.predicate IS NOT NULL AND size(s.predicate) > 0 AND size(s.predicate) <= 128)
+          AND none(s IN active WHERE s <> link AND s.subject_key IN $sourceKeys AND s.predicate_key = link.predicate_key)
+        // The name page preceded this read. A changed set would mean that
+        // the search for competing claims missed a spelling at one endpoint.
+        MATCH (source:Entity {id:$sourceId, owner_id:$ownerId}), (holder:Entity {id:$targetId, owner_id:$ownerId})
+        WHERE all(p IN [source,holder] WHERE p.invalidated_at IS NULL AND p.merged_into IS NULL
+            AND size(coalesce(p.aliases, [])) <= 64 AND size(coalesce(p.identity_surfaces, [])) <= 64)
         RETURN link {.id, .owner_id, .subject, .predicate, .object, .confidence, .created_at,
             .valid_from, .valid_until, .occurred_on, .invalidated_at, .valid_from_precision,
-            .valid_until_precision, .occurred_on_precision, .source_message_ids, .metadata} AS role, details, predicates
+            .valid_until_precision, .occurred_on_precision, .source_message_ids, .metadata} AS role, details,
+            [source.name] + coalesce(source.aliases, []) + coalesce(source.identity_surfaces, []) AS sourceNames,
+            [holder.name] + coalesce(holder.aliases, []) + coalesce(holder.identity_surfaces, []) AS holderNames,
+            [s IN active | s.predicate] AS predicates,
+            [s IN active WHERE s.subject_key IN $holderKeys AND none(d IN details WHERE d.id = s.id)
+               | s.predicate] AS unverified
         """;
 
     private static string RelatedQuery(bool byBinding, bool includeRole = false) => $$"""

@@ -2995,6 +2995,124 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         (await Ask(room)).Should().Equal(role.FactId);
     }
 
+    private sealed class ActionClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Theory]
+    [InlineData("alone", true)]
+    [InlineData("alongside", true)]
+    [InlineData("expiry", false)]
+    [InlineData("new-alias", false)]
+    [InlineData("foreign", true)]
+    [InlineData("other-answer", false)]
+    [InlineData("withdrawn", false)]
+    [InlineData("other-role", false)]
+    [InlineData("mismatch", false)]
+    [InlineData("stale", false)]
+    public async Task A_ranked_action_needs_independent_proof_before_adding_its_relationship(string setup, bool supported)
+    {
+        const string first = "Robin Grey's cousin is Lara Nash. Lara Nash builds boats.";
+        await StoreTwoTurns(first, "Thank you.");
+        await using var host = Host(conversationalPolicies: true);
+        await using var write = host.CreateAsyncScope();
+        await Ingest(write.ServiceProvider, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Robin Grey", Type = "PERSON" }, new() { Name = "Lara Nash", Type = "PERSON" }],
+            Facts = [new() { Subject = "Robin Grey", Predicate = "cousin", Object = "Lara Nash" },
+                new() { Subject = "Lara Nash", Predicate = "builds", Object = "boats" }]
+        }, messageId: "turn-1", content: first);
+        var store = write.ServiceProvider.GetRequiredService<IFactRepository>();
+        var role = (await store.FindByTripleAsync("Robin Grey", "cousin", "Lara Nash", Scope))!;
+        var answer = (await store.FindByTripleAsync("Lara Nash", "builds", "boats", Scope))!;
+        float[] query = [0, 1, 0, 0];
+        answer = await store.UpsertAsync(answer with { Embedding = query });
+        var clock = new ActionClock(DateTimeOffset.UtcNow.AddMinutes(1));
+        if (setup == "expiry")
+        {
+            role = await store.UpsertAsync(role with { ValidUntil = clock.Now.AddHours(1) });
+            role.ValidUntil.Should().NotBeNull();
+        }
+        var ranked = new List<Fact> { answer };
+        if (setup is "alongside" or "foreign" or "withdrawn" or "other-answer" or "other-role")
+        {
+            var other = await store.UpsertAsync(new Fact
+            {
+                FactId = "second", OwnerId = setup == "foreign" ? "another" : Scope.OwnerId,
+                Subject = setup switch { "alongside" => "Matt Ong", "other-role" => role.Subject, _ => answer.Subject },
+                Predicate = setup switch { "withdrawn" => "no longer builds", "other-role" => role.Predicate, _ => answer.Predicate },
+                Object = setup switch { "withdrawn" => answer.Object, "other-role" => "Tess James", _ => "kites" },
+                CreatedAtUtc = answer.CreatedAtUtc, Confidence = 1,
+                Embedding = setup == "alongside" ? new float[] { 0.1f, 1, 0, 0 } : null
+            });
+            if (setup == "alongside") ranked.Add(other);
+        }
+        var room = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(ranked.Append(role).ToArray());
+        bool intervene = setup is "stale" or "expiry" or "new-alias";
+        var late = new BeforeRelatedRead(fixture.TransactionRunner, async () =>
+        {
+            if (setup == "expiry") clock.Now = role.ValidUntil!.Value;
+            else if (setup == "new-alias")
+            {
+                var people = write.ServiceProvider.GetRequiredService<IEntityRepository>();
+                var person = (await people.GetByNameAsync(answer.Subject, scope: Scope)).Single();
+                await people.UpsertAsync(person with { Aliases = ["Lara Knox"] });
+                (await people.GetByIdAsync(person.EntityId))!.Aliases.Should().Contain("Lara Knox");
+                await store.UpsertAsync(new Fact
+                {
+                    FactId = "rival", OwnerId = Scope.OwnerId, Subject = "Lara Knox", Predicate = answer.Predicate,
+                    Object = "model trains", CreatedAtUtc = answer.CreatedAtUtc, Confidence = 1
+                });
+            }
+            else await store.UpsertAsync(answer with { SourceMessageIds = ["turn-2"] });
+        });
+        using var listener = ObserveRelatedRead();
+        async Task<string[]> Ask(int budget, int maxFacts, bool allow)
+        {
+            await using var view = Host(conversationalPolicies: true, contextBudget: new() { MaxCharacters = budget },
+                configure: services =>
+                {
+                    services.AddSingleton<TimeProvider>(clock);
+                    if (intervene) services.AddSingleton<INeo4jTransactionRunner>(late);
+                });
+            await using var read = view.CreateAsyncScope();
+            var question = setup == "mismatch" ? "What does Robin Grey's cousin sing?" : "What does Robin Grey's cousin build?";
+            var response = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "later", Query = question, Question = question, QueryEmbedding = query,
+                Options = new RecallOptions
+                {
+                    Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxFacts = maxFacts, MinSimilarityScore = 0.99, EventDetails = false,
+                    PersonDetails = true, MaxRelatedPersonFacts = allow ? 1 : 0, PersonActionOnly = true
+                }
+            });
+            return response.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
+        }
+        var ids = ranked.Select(f => f.FactId).ToArray();
+        int slots = ids.Length + 1;
+        (await Ask(room, slots, false)).Should().Equal(ids);
+        (await Ask(room, slots - 1, true)).Should().Equal(ids);
+        (await Ask(room - 1, slots, true)).Should().Equal(ids);
+        string[] expected = supported ? [.. ids, role.FactId] : ids;
+        var result = await Ask(room, slots, true);
+        late.Interventions.Should().Be(intervene ? 1 : 0);
+        result.Should().Equal(expected);
+    }
+
+    private static ActivityListener ObserveRelatedRead()
+    {
+        var listener = new ActivityListener
+        {
+            ShouldListenTo = s => s == AgentMemoryDiagnostics.Source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData
+        };
+        ActivitySource.AddActivityListener(listener);
+        return listener;
+    }
+
     // Intervene on the final read with a committed write from a different scope.
     // Wait for that write before issuing the read, without sleeps or a race between tasks.
     private sealed class BeforeRelatedRead(INeo4jTransactionRunner inner, Func<Task> change)
@@ -3053,6 +3171,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData(false, "unrelated-target")]
     [InlineData(false, "at-cap")]
     [InlineData(true, "over-cap")]
+    [InlineData(true, "other-activity")]
+    [InlineData(false, "other-activity-alias")]
+    [InlineData(true, "other-holder")]
+    [InlineData(false, "other-holder-alias")]
+    [InlineData(true, "other-activity-expired")]
+    [InlineData(false, "other-activity-elsewhere")]
+    [InlineData(true, "source-activity")]
+    [InlineData(false, "target-role")]
     public async Task An_action_requires_the_same_relationship_evidence_at_the_last_read(bool ranked, string change)
     {
         const string first = "Iris Lang's coach is Andy Wells. Andy Wells sews coats.";
@@ -3071,8 +3197,23 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         var action = (await store.FindByTripleAsync("Andy Wells", "sews", "coats", Scope))!;
         float[] query = ranked ? [0, 1, 0, 0] : [];
         if (ranked) role = await store.UpsertAsync(role with { Embedding = query });
+        Fact Alternative(string subject, string predicate, string value) => new()
+        {
+            FactId = "alternative", OwnerId = Scope.OwnerId, Subject = subject, Predicate = predicate, Object = value,
+            CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-3), Confidence = 1
+        };
         var updated = change switch
         {
+            "other-activity" => Alternative(action.Subject, action.Predicate, "shirts"),
+            "other-activity-alias" => Alternative("Andrew Wells", action.Predicate, "shirts"),
+            "other-holder" => Alternative(role.Subject, role.Predicate, "May Stuart"),
+            "other-holder-alias" => Alternative("Ivy Lang", role.Predicate, "May Stuart"),
+            "other-activity-expired" => Alternative(action.Subject, action.Predicate, "shirts") with
+                { ValidUntil = DateTimeOffset.UtcNow.AddMinutes(-1) },
+            "other-activity-elsewhere" => Alternative(action.Subject, action.Predicate, "shirts") with
+                { OwnerId = "another" },
+            "source-activity" => Alternative(role.Subject, action.Predicate, "shirts"),
+            "target-role" => Alternative(action.Subject, role.Predicate, "May Stuart"),
             "sources" => role with { SourceMessageIds = [.. role.SourceMessageIds, "turn-2"] },
             "confidence" => role with { Confidence = 0.95 },
             "trust" => role with { Metadata = role.Metadata.WithTrustLevel(MemoryTrustLevel.ToolDerived) },
@@ -3120,12 +3261,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             }
             else await store.UpsertAsync(updated);
         });
-        using var listener = new ActivityListener
-        {
-            ShouldListenTo = s => s == AgentMemoryDiagnostics.Source,
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData
-        };
-        ActivitySource.AddActivityListener(listener);
+        using var listener = ObserveRelatedRead();
         async Task<Fact[]> Ask(bool intervene)
         {
             await using var view = Host(conversationalPolicies: true, configure: services =>
@@ -3155,6 +3291,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         {
             string[] expected = change is "withdrawn" or "overlong" or "empty-key" or "action" or "source-alias"
                 or "target-alias" or "over-cap"
+                or "other-activity" or "other-activity-alias" or "other-holder" or "other-holder-alias"
                 ? ranked ? [role.FactId] : []
                 : [role.FactId, action.FactId];
             during.Select(f => f.FactId).Should().Equal(expected);
