@@ -5066,6 +5066,13 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             });
             (await Ask(2, false, ask: openRequest)).Should().Equal("Pat Dale");
             (await Ask(2, true, verify: false, ask: openRequest)).Should().Equal("Pat Dale", "masks");
+            foreach (string wording in new[] { "Any news about Béa Wells's cousin?",
+                         "Any news about Bea   Wells’s cousin?", "Any news about the cousin of Bea\tWells?" })
+            {
+                (await Ask(2, false, verify: false, ask: wording)).Should().Equal("Pat Dale", "masks");
+                (await Ask(2, false, ask: wording)).Should().Equal("Pat Dale");
+                (await Ask(2, true, ask: wording)).Should().Equal("Pat Dale");
+            }
             return;
         }
         if (mode == "by-role-priority")

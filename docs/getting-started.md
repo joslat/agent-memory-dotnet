@@ -1006,6 +1006,8 @@ With current, owner-only verification, “Could you remind me what Jo
 Patel's mentor teaches?” can retrieve a missing pair after checking it.
 If several people share the mentor's name, even a question without a
 clear verb may cause the reader to withhold their activities.
+For this check, a question about “Jo   Patel’s mentor” or “Jó Patel’s
+mentor” can flag the same disputed activity as “Jo Patel’s mentor”.
 If another activity by the same person also ranks, the reader can check
 the whole group and keep every verified hit in its original position.
 With a positive person detail allowance, the same option checks a direct

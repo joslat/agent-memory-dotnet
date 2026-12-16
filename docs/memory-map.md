@@ -170,6 +170,9 @@ is unresolved. This includes a single ranked hit. An adjacent activity
 can trigger verification in a conversational request even when its
 wording cannot trigger an expansion. Messages and the
 review queue are unchanged.
+When a ranked relationship names the holder, accent differences or
+extra horizontal spaces in a question can still trigger the ambiguity
+check. That check can only withhold a disputed activity.
 For a direct request, a verb after a modifier, a direct infinitive or a
 short follow-up with a pronoun can trigger a namesake check. A matching
 word in an unrelated object or another person's clause is insufficient

@@ -2568,6 +2568,10 @@ the holder's ranked actions. The reader withholds ambiguous actions when
 two people share the holder's name, the directory is incomplete, the
 lookup fails or its deadline expires. Caller cancellation still propagates.
 An independent mention of the holder's name prevents this fallback.
+For this ambiguity check, full source names can differ in accents or
+horizontal spacing. Punctuation and sentence breaks still matter. The
+reader folds a copy of the role phrase only to locate a possible conflict.
+This spelling comparison cannot authorize a fact or a relationship lookup.
 If another part of the question names one of the returned activities,
 only matching activities enter this check. A verb far from the role can
 narrow what to verify but cannot identify the actor or add an answer.

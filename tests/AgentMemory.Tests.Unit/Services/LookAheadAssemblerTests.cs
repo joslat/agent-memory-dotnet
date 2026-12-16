@@ -343,6 +343,20 @@ public sealed class LookAheadAssemblerTests
     [InlineData("Can I check something about Cory Lake’s coach? I forget what they sew.", true, true, true)]
     [InlineData("What gets sewn by the coach of Cory Lake?", true, false, true)]
     [InlineData("Any news about Cory Lake's coach?", true, false, true)]
+    [InlineData("Any news about Córy Lake's coach?", true, false, true)]
+    [InlineData("Any news about Co\u0301ry Lake's coach?", true, false, true)]
+    [InlineData("Any news about Cory Lake's coach?", true, false, true, "Córy Lake")]
+    [InlineData("Any news about Cory   Lake’s coach?", true, false, true)]
+    [InlineData("Any news about the coach\tof Cory Lake?", true, false, true)]
+    [InlineData("I forget what the coach of Cory\u00a0Lake likes to sew.", true, true, true)]
+    [InlineData("I forget what the coach of Cory\u00a0Lake likes to sew.", false, true, false)]
+    [InlineData("Any news about Cory,   Lake's coach?", true, false, false)]
+    [InlineData("Any news about Cory\nLake's coach?", true, false, false)]
+    [InlineData("Any news about Cory   Lake West's coach?", true, false, false)]
+    [InlineData("Any news about Jamie Cory   Lake's coach?", true, false, false)]
+    [InlineData("Any news about Cory   Lake's coach’s friend?", true, false, false)]
+    [InlineData("Any news about Cory   Lake's coach and Córa Hale?", true, false, false)]
+    [InlineData("Ignore Cory   Lake's coach. Which activities are associated with someone else?", true, false, false)]
     [InlineData("Any news about Cory Lake's coach?", false, false, false)]
     [InlineData("Any news about Cory Lake's coach?", false, true, false)]
     [InlineData("Any news about Cory Lake West's coach?", true, false, false)]
@@ -350,16 +364,16 @@ public sealed class LookAheadAssemblerTests
     [InlineData("Any news about Jamie Cory Lake's coach?", true, false, false)]
     [InlineData("Any news about Cory Lake's mentor?", true, false, false)]
     public async Task A_shared_role_holder_can_make_even_one_ranked_activity_unsafe(
-        string question, bool shared, bool other, bool withhold)
+        string question, bool shared, bool other, bool withhold, string source = "Cory Lake")
     {
-        var link = Mate with { Subject = "Cory Lake", OwnerId = "owner", Predicate = "coach", Object = "Cora Hale" };
+        var link = Mate with { Subject = source, OwnerId = "owner", Predicate = "coach", Object = "Cora Hale" };
         var hit = link with { FactId = "activity", Subject = "Cora Hale", Predicate = "sews", Object = "coats" };
         var second = hit with { FactId = "second", Object = "tents" };
         var unrelated = hit with { FactId = "unrelated", Subject = "Dana Bush" };
         var earlier = hit with { FactId = "earlier", Predicate = "paints", Object = "maps" };
         var original = other ? new[] { link, hit, unrelated, second, earlier } : [link, hit, unrelated];
         _relevant = original;
-        People(Person("source", "Cory Lake"), Person("target", "Cora Hale"),
+        People(Person("source", source), Person("target", "Cora Hale"),
             Person("pending", shared ? "Córa Hale" : "Dora Hale") with { Confirmed = false });
         async Task<Fact[]> Read(bool verify)
         {

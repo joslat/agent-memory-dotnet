@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Namesake protection.** With ranked person verification enabled,
+  variations in accents and horizontal spacing in a question about a
+  relationship can still flag a disputed activity.
+
 - **Current recall.** With `OmitWithdrawnStatements` enabled, a relationship
   and a separately stated activity can share a whole-message quote. The
   reader can omit either withdrawn sentence while keeping the other

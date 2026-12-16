@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
@@ -87,10 +89,11 @@ internal sealed partial class MemoryContextAssembler
         if (ranked.Count is < 2 or > 64 || string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
         string text = question.Replace('’', '\'');
         var tokens = PersonMentions.Tokens(text).ToArray();
+        string? folded = null;
         foreach (var role in ranked)
         {
-            if (IdentityRelationCue.Relation(role.Predicate) is null ||
-                role.Subject.Split(' ') is not { Length: >= 2 and <= 4 } name ||
+            if (role.Subject.Length > 512 || IdentityRelationCue.Relation(role.Predicate) is null ||
+                role.Subject.Normalize().Split(' ') is not { Length: >= 2 and <= 4 } name ||
                 name.Any(w => w.Length < 2 || !w.All(char.IsLetter))) continue;
             if (Match($"{role.Subject}'s {role.Predicate}", name.Length, 0, role.Object) is { } first) return first;
             if (Match($"the {role.Predicate} of {role.Subject}", name.Length, 3, role.Object) is { } second) return second;
@@ -99,11 +102,19 @@ internal sealed partial class MemoryContextAssembler
 
         (string, string)? Match(string phrase, int length, int offset, string holder)
         {
-            int start = text.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+            string surface = text;
+            int start = surface.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+            bool literal = start >= 0;
+            if (!literal)
+            {
+                surface = folded ??= RoleComparisonText(text);
+                phrase = RoleComparisonText(phrase);
+                start = surface.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+            }
             int end = start + phrase.Length;
-            if (start < 0 || start > 0 && !char.IsWhiteSpace(text[start - 1]) ||
-                end < text.Length && !char.IsWhiteSpace(text[end]) && text[end] is not ('?' or '.' or ',' or '!')) return null;
-            int at = PersonMentions.Tokens(text[..start]).Count();
+            if (start < 0 || start > 0 && !char.IsWhiteSpace(surface[start - 1]) ||
+                end < surface.Length && !char.IsWhiteSpace(surface[end]) && surface[end] is not ('?' or '.' or ',' or '!')) return null;
+            int at = PersonMentions.Tokens(surface[..start]).Count();
             if (at + offset + length > tokens.Length || PersonMentions.Bordered(tokens, at + offset, length)) return null;
             // A separate reference to the holder can name a different person.
             // An excluded role is not the subject of a later question.
@@ -111,6 +122,9 @@ internal sealed partial class MemoryContextAssembler
                 !PersonMentions.Mentions(text, [holder]) &&
                 (at == 0 || tokens[at - 1].Word is not ("ignore" or "except" or "exclude" or "not" or "excluding")))
                 holders.Add(key);
+            // Folded text can only nominate the holder for an ambiguity
+            // check. Never turn it into a request for a specific activity.
+            if (!literal) return null;
             int next = at + length + (offset == 0 ? 2 : 3);
             if (next >= tokens.Length || !tokens[next].Joined || tokens[next].SentenceStart) return null;
             if (tokens[next].Word.EndsWith("ly", StringComparison.Ordinal) ||
@@ -121,6 +135,24 @@ internal sealed partial class MemoryContextAssembler
             return verb.Length >= 2 && verb.All(char.IsLetter) && verb is not ("do" or "does" or "is" or "has") &&
                 RankedRoleActions(ask, ranked, null).Length > 0 ? ask : null;
         }
+    }
+
+    // Keep punctuation and sentence boundaries. A token-only comparison
+    // would read a comma as a space or a lone s as a possessive.
+    private static string RoleComparisonText(string text)
+    {
+        var result = new StringBuilder(text.Length);
+        foreach (var c in text.Normalize(NormalizationForm.FormD))
+        {
+            var category = CharUnicodeInfo.GetUnicodeCategory(c);
+            if (category == UnicodeCategory.NonSpacingMark) continue;
+            if (c == '\t' || category == UnicodeCategory.SpaceSeparator)
+            {
+                if (result.Length == 0 || result[^1] != ' ') result.Append(' ');
+            }
+            else result.Append(c);
+        }
+        return result.ToString();
     }
 
     // A verb can be separated from a role or a direct name. Neither the
