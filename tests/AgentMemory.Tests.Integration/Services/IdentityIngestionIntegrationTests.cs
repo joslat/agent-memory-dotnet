@@ -2981,7 +2981,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         });
         using var listener = ObserveRelatedRead();
         IReadOnlyList<MemoryContextRankedItem>? originalRank = null;
-        async Task<string[]> Ask(bool enabled)
+        async Task<string[]> Ask(bool enabled, bool verify = true)
         {
             int space = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(new[] { role, one, two });
             await using var reader = Host(conversationalPolicies: true,
@@ -2999,12 +2999,22 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                     MinSimilarityScore = 0.99, EventDetails = false, PersonDetails = true, IncludeDiagnostics = true,
                     MaxRelatedPersonFacts = mode is "one-slot" or "rank-slot" ? 1 : extra ? 3 : 2, PersonActionOnly = true,
                     ValidTime = mode == "ignored-time" ? ValidTimeMode.Ignore : ValidTimeMode.Current,
-                    VerifyRankedPersonActions = true, IncludeRelatedActivities = enabled
+                    VerifyRankedPersonActions = verify, IncludeRelatedActivities = enabled
                 }
             });
             var section = result.Context.RelevantFacts;
             var ids = section.Items.Select(f => f.FactId).ToArray();
             section.Diagnostics!.Returned.Should().Be(ids.Length);
+            if (mode == "rank-pending" && verify)
+            {
+                // Verification alone protects the unresolved namesake, even
+                // when the caller requests no additional related activities.
+                ids.Should().Equal(role.FactId);
+                section.RankedItems.Should().Equal(originalRank!.Take(1));
+                AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result).Should()
+                    .Contain("Lara Nash").And.NotContain("carves spoons").And.NotContain("builds boats");
+                return ids;
+            }
             // Only ordinary search results have a retrieval score. Graph additions
             // must count toward Returned without claiming a fabricated rank.
             section.RankedItems.Select(item => item.ItemId).Should().Equal(ids.Take(ranked.Count));
@@ -3023,6 +3033,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result).Should()
                     .Contain("builds boats").And.Contain("carves spoons");
             return ids;
+        }
+        if (mode == "rank-pending")
+        {
+            (await Ask(false, verify: false)).Should().Equal(role.FactId, two.FactId);
+            (await Ask(true, verify: false)).Should().Equal(role.FactId, two.FactId);
+            (await Ask(false)).Should().Equal(role.FactId);
+            (await Ask(true)).Should().Equal(role.FactId);
+            return;
         }
         var before = await Ask(false);
         before.Should().BeEquivalentTo(ranked);

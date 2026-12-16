@@ -170,9 +170,11 @@ is unresolved. This includes a single ranked hit. An adjacent activity
 can trigger verification in a conversational request even when its
 wording cannot trigger an expansion. Messages and the
 review queue are unchanged.
-For a direct request, a separated verb and one matching full name can
-also trigger a check for competing people. This can withhold a disputed
-activity. It cannot establish who performed it.
+For a direct request, a verb after a modifier, a direct infinitive or a
+short follow-up with a pronoun can trigger a namesake check. A matching
+word in an unrelated object or another person's clause is insufficient
+on its own. This can withhold a disputed activity. It cannot establish
+who performed it.
 
 **Prioritizing a named activity — BUILT and WIRED, opt-in.** With
 `PrioritizeVerifiedPersonAction` and ranked action verification, a current

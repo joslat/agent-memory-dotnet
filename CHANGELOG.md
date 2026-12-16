@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Ranked person verification.** Keep unrelated search hits when a
+  question uses an activity word as a noun or asks what another person
+  does. A direct infinitive can still trigger the namesake check.
+
 - **Person identity.** With `ConfirmPeopleByPriorFact` enabled, a full
   name and a role in parentheses, between dashes or at the start of
   the statement can identify an established person. Common modifiers

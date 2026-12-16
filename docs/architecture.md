@@ -2660,10 +2660,13 @@ word boundaries as the person lookup and allows one intervening adverb.
 A short inverted request can also identify an activity. The check never
 adds a fact on that evidence. It does not interpret general prose,
 resolve pronouns or infer the actor from separate clauses.
-When the matching verb occurs elsewhere in the question, a single
-full subject name matching a ranked activity can trigger a bounded check
-for namesakes. Only activities matching a verb in the question qualify
-for this narrower check. Ambiguity, incomplete results, a timeout or
+For a separated verb, a single matching full subject name can trigger
+a bounded namesake check. The reader looks for a predicate after short
+modifiers, a direct infinitive such as “likes to sew”, or a pronoun near
+the start of the next sentence with its own predicate. It does not scan
+the entire rest of a clause for a matching word. For example, “Does Mila
+Ray know what Ian repairs?” cannot flag a repair by Mila on that basis.
+These limited forms can miss other requests. Ambiguity, incomplete results, a timeout or
 a read failure can withhold them. This check cannot supply evidence
 for an addition or reorder the search results.
 This only affects the facts in current context. It neither changes the

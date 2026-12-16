@@ -346,7 +346,7 @@ internal sealed partial class MemoryContextAssembler
                             break;
                         stop++;
                     }
-                    mentioned[name] = words[at..stop];
+                    mentioned[name] = [.. ActionSlots(at, stop)];
                 }
                 if (at < words.Length && tokens[at].Joined &&
                     (words[at].EndsWith("ly", StringComparison.Ordinal) || words[at] is "often" or "always")) at++;
@@ -361,6 +361,36 @@ internal sealed partial class MemoryContextAssembler
 
         bool Matches(string name, string verb) => verb.Length >= 2 && verb.All(char.IsLetter) &&
             verb is not ("is" or "are" or "has" or "have") && RankedDirectActions((name, verb), ranked).Length > 0;
+
+        // A later matching word might be a noun or another person's verb.
+        // Only check the named subject's predicate and a direct infinitive.
+        // An explicit pronoun may resume the subject in the next sentence.
+        IEnumerable<string> ActionSlots(int at, int stop)
+        {
+            int next = at;
+            while (next < stop && !tokens[next].SentenceStart) next++;
+            foreach (var word in Predicate(at, next)) yield return word;
+            if (next == stop) yield break;
+            for (int i = next; i < Math.Min(next + 5, stop); i++)
+            {
+                if (i > next && (tokens[i].SentenceStart || tokens[i].Capitalized && words[i] != "i")) break;
+                if (words[i] is not ("he" or "she" or "they")) continue;
+                foreach (var word in Predicate(i + 1, stop)) yield return word;
+                yield break;
+            }
+        }
+
+        IEnumerable<string> Predicate(int at, int stop)
+        {
+            while (at < stop && tokens[at].Joined &&
+                (words[at].EndsWith("ly", StringComparison.Ordinal) ||
+                    words[at] is "still" or "often" or "always" or "now" or "also" or "can" or "does" or "do"))
+                at++;
+            if (at >= stop || !tokens[at].Joined) yield break;
+            yield return words[at];
+            if (at + 2 < stop && words[at + 1] == "to" && tokens[at + 1].Joined && tokens[at + 2].Joined)
+                yield return words[at + 2];
+        }
     }
 
     // Ordinary search, namesake handling, reranking and budgeting go first.

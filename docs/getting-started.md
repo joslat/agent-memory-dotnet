@@ -1014,6 +1014,8 @@ already filled the fact budget. Two people named Mila Ray can cause that
 activity to be omitted until the assignment can be verified.
 Even “What does Mila Ray like to play?” can trigger a namesake check
 on a ranked activity. This wording alone cannot add an answer.
+“Does Mila Ray know what Ian plays?” does not trigger that check for
+Mila's activities. The verb belongs to Ian.
 The same safeguard can apply to “Please remind me what Mila Ray plays.”
 In that form it only checks a result already found by search. It cannot
 retrieve a missing answer.
