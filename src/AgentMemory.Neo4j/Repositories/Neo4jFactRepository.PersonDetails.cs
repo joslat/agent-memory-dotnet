@@ -25,7 +25,8 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
         if ((route.ExpectedRole is null) != (route.ActionScope is null)) return [];
         return await _tx.ReadSingleAsync<IReadOnlyList<Fact>>(async runner =>
         {
-            var statement = route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
+            var statement = route.ActionScope?.CompleteActivities == true ? PersonDetailQueries.RelatedActivities :
+                route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
                 route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
             object parameters = route.ActionScope is { } check ? new
             {
@@ -51,11 +52,15 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 if (rows.Count != 1 || !SameNames(scope.SourceKeys, rows[0]["sourceNames"].As<List<string>>()) ||
                     !SameNames(scope.HolderKeys, rows[0]["holderNames"].As<List<string>>()) ||
                     rows[0]["predicates"].As<List<string>>().Any(PersonActionEvidence.PossibleWithdrawal) ||
-                    rows[0]["unverified"].As<List<string>>().Any(p => PersonActionEvidence.MayAnswer(p, scope.Verb)) ||
-                    !RelatedPersonRoute.SameEvidence(expected,
-                        MapToFact(rows[0]["role"].As<Dictionary<string, object>>(), null))) return Array.Empty<Fact>();
-                return rows[0]["details"].As<List<object>>()
+                    rows[0]["unverified"].As<List<string>>().Any(p => PersonActionEvidence.MayAnswer(p, scope.Verb)))
+                    return Array.Empty<Fact>();
+                var currentRole = MapToFact(rows[0]["role"].As<Dictionary<string, object>>(), null);
+                if (!RelatedPersonRoute.SameEvidence(expected, currentRole)) return Array.Empty<Fact>();
+                var details = rows[0]["details"].As<List<object>>()
                     .Select(item => MapToFact(item.As<Dictionary<string, object>>(), null)).ToArray();
+                if (scope.CompleteActivities && !SupportedActivities(route, ownerId, currentRole, details,
+                        rows[0]["proofs"].As<List<Dictionary<string, object>>>())) return [];
+                return details;
             }
             if (route.PossibleTargets is not null && rows.Any(row => row["independent"] is not true))
                 return Array.Empty<Fact>();

@@ -2830,6 +2830,155 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     }
 
     [Theory]
+    [InlineData("two", true)]
+    [InlineData("empty", true)]
+    [InlineData("review", true)]
+    [InlineData("pending", false)]
+    [InlineData("changed", false)]
+    [InlineData("assistant", false)]
+    [InlineData("foreign", false)]
+    [InlineData("invalid", false)]
+    [InlineData("incomplete", false)]
+    [InlineData("withdrawn", false)]
+    [InlineData("third", false)]
+    [InlineData("role-only", false)]
+    [InlineData("one-slot", false)]
+    [InlineData("one-fact-short", false)]
+    [InlineData("one-char-short", false)]
+    [InlineData("three-activities", false)]
+    [InlineData("late-offset", false)]
+    [InlineData("late-rival", false)]
+    [InlineData("late-source", false)]
+    [InlineData("future-inferred", false)]
+    [InlineData("wrong-actor", false)]
+    [InlineData("offset", false)]
+    [InlineData("ignored-time", false)]
+    public async Task Broad_person_activities_need_the_whole_live_answer(string mode, bool complete)
+    {
+        bool separate = mode is "review" or "pending" or "wrong-actor";
+        const string prefix = "Robin Grey's cousin is Lara Nash, who builds boats";
+        bool extra = mode == "three-activities";
+        string text = separate ? prefix + "." : prefix + (extra ? ", sews shirts and carves spoons." : " and carves spoons.");
+        string later = mode == "wrong-actor" ? "Lara Nash says Sean Ford carves spoons." : "Lara Nash carves spoons.";
+        await StoreTwoTurns(text, later);
+        await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
+            "MATCH (m:Message) WHERE m.id IN ['turn-1','turn-2'] SET m.role='user', " +
+            "m.timestamp=datetime('2026-11-09T12:00:00Z')"); });
+        await using var host = Host(conversationalPolicies: true);
+        await using var write = host.CreateAsyncScope();
+        var services = write.ServiceProvider;
+        var first = new ExtractedFact { Subject = "Robin Grey", Predicate = "cousin", Object = "Lara Nash",
+            SourceQuoteStart = 0, SourceQuoteEnd = text.Length };
+        var detail = first with { Subject = "Lara Nash", Predicate = "builds", Object = "boats" };
+        var other = detail with { Predicate = "carves", Object = "spoons",
+            SourceQuoteStart = mode == "offset" ? 1 : 0, SourceQuoteEnd = separate ? later.Length : text.Length };
+        var person = new ExtractedEntity { Name = "Lara Nash", Type = "PERSON" };
+        await Ingest(services, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Robin Grey", Type = "PERSON" }, person],
+            Facts = separate ? [first, detail] : extra
+                ? [first, detail, detail with { Predicate = "sews", Object = "shirts" }, other] : [first, detail, other]
+        }, messageId: "turn-1", content: text);
+        if (separate)
+        {
+            await Ingest(services, new UnifiedExtractionResult { Entities = [person], Facts = [other] },
+                messageId: "turn-2", content: later);
+            var decisions = await StoredDecisions();
+            var pending = decisions.Single(d => d.Status == IdentityDecisionKind.Pending);
+            var holder = decisions.Single(d => d.Status == IdentityDecisionKind.New && d.Observation.Name == person.Name);
+            if (mode != "pending")
+                await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
+                {
+                    DecisionId = pending.DecisionId, ExpectedVersion = pending.Version, OperationId = "review-activity",
+                    CandidateEntityId = pending.PendingEntityIds.Single(id => id == holder.Observation.EntityId),
+                    Action = IdentityReviewAction.Confirm,
+                    Actor = "owner", Reason = "The later mention refers to the same person."
+                }, Scope.OwnerId);
+        }
+        var store = services.GetRequiredService<IFactRepository>();
+        var role = (await store.FindByTripleAsync(first.Subject, first.Predicate, first.Object, Scope))!;
+        var one = (await store.FindByTripleAsync(detail.Subject, detail.Predicate, detail.Object, Scope))!;
+        var two = (await store.FindByTripleAsync(other.Subject, other.Predicate, other.Object, Scope))!;
+        float[] near = [1, 0, 0, 0], query = [0, 1, 0, 0];
+        await store.UpsertAsync(role with { Embedding = mode == "empty" ? near : query });
+        await store.UpsertAsync(one with { Embedding = near });
+        await store.UpsertAsync(two with { Embedding = near });
+        if (mode == "withdrawn") (await store.InvalidateAsync(two.FactId, Scope)).Should().BeTrue();
+        if (mode == "future-inferred")
+            await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
+                "MATCH (f:Fact {id:$id}) SET f.valid_from_inferred = datetime() + duration('P10D')",
+                new { id = two.FactId }); });
+        if (mode == "third") await store.UpsertAsync(new Fact
+        {
+            FactId = "extra", OwnerId = Scope.OwnerId, CreatedAtUtc = role.CreatedAtUtc, Confidence = 1,
+            Subject = one.Subject, Predicate = "sews", Object = "shirts"
+        });
+        if (mode is "changed" or "assistant" or "foreign" or "invalid" or "incomplete")
+            await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync("""
+                MATCH (m:Message {id:'turn-1'})<-[:HAS_MESSAGE]-(c:Conversation)
+                SET m.content = CASE WHEN $mode='changed' THEN 'Robin Grey builds boats and Lara Nash carves spoons.' ELSE m.content END,
+                    m.role = CASE WHEN $mode='assistant' THEN 'assistant' ELSE m.role END,
+                    c.user_id = CASE WHEN $mode='foreign' THEN 'elsewhere' ELSE c.user_id END,
+                    m.invalidated_at = CASE WHEN $mode='invalid' THEN datetime() ELSE null END
+                WITH m MATCH (m)<-[r:EXTRACTED_FROM]-(f:Fact {predicate:'carves'})
+                WHERE $mode='incomplete' DELETE r
+                """, new { mode }); });
+
+        var late = new BeforeRelatedRead(fixture.TransactionRunner, async () =>
+        {
+            if (mode is "late-rival" or "late-source")
+            {
+                await fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(
+                    "CREATE (:Entity {id:'rival', owner_id:$owner, name:$name, type:'PERSON'})",
+                    new { owner = Scope.OwnerId, name = mode == "late-rival" ? role.Object : role.Subject }); });
+                return;
+            }
+            var metadata = new Dictionary<string, object>(role.Metadata) { ["source_quote_start"] = 1 };
+            await store.UpsertAsync(role with { Embedding = query, Metadata = metadata });
+        });
+        using var listener = ObserveRelatedRead();
+        async Task<string[]> Ask(bool enabled)
+        {
+            int space = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(new[] { role, one, two });
+            await using var reader = Host(conversationalPolicies: true,
+                configure: s => { if (enabled && mode.StartsWith("late-", StringComparison.Ordinal)) s.AddSingleton<INeo4jTransactionRunner>(late); },
+                contextBudget: mode == "one-char-short" ? new() { MaxCharacters = space - 1 } : null);
+            await using var view = reader.CreateAsyncScope();
+            const string question = "What does Robin Grey's cousin do?";
+            var result = await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "later", Query = question, Question = question, QueryEmbedding = query,
+                Options = new RecallOptions
+                {
+                    Scope = Scope, MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxPreferences = 0,
+                    MaxTraces = 0, MaxRelationships = 0, MaxFacts = mode == "one-fact-short" ? 2 : 3,
+                    MinSimilarityScore = 0.99, EventDetails = false, PersonDetails = true, IncludeDiagnostics = true,
+                    MaxRelatedPersonFacts = mode == "one-slot" ? 1 : extra ? 3 : 2, PersonActionOnly = true,
+                    ValidTime = mode == "ignored-time" ? ValidTimeMode.Ignore : ValidTimeMode.Current,
+                    VerifyRankedPersonActions = true, IncludeRelatedActivities = enabled
+                }
+            });
+            var section = result.Context.RelevantFacts;
+            var ids = section.Items.Select(f => f.FactId).ToArray();
+            section.Diagnostics!.Returned.Should().Be(ids.Length);
+            // Only ordinary search results have a retrieval score. Graph additions
+            // must count toward Returned without claiming a fabricated rank.
+            if (mode == "empty") section.RankedItems.Should().BeEmpty();
+            else section.RankedItems.Select(item => item.ItemId).Should().Equal(role.FactId);
+            if (enabled && complete)
+                AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result).Should()
+                    .Contain("builds boats").And.Contain("carves spoons");
+            return ids;
+        }
+        var before = await Ask(false);
+        before.Should().BeEquivalentTo(mode == "empty" ? Array.Empty<string>() : [role.FactId]);
+        var result = await Ask(mode != "role-only");
+        if (mode.StartsWith("late-", StringComparison.Ordinal)) late.Interventions.Should().Be(1);
+        if (complete) result.Should().BeEquivalentTo([role.FactId, one.FactId, two.FactId]);
+        else result.Should().Equal(before);
+    }
+
+    [Theory]
     [InlineData("unbound", false)]
     [InlineData("unrelated", false)]
     [InlineData("verified", true)]

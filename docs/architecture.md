@@ -2611,6 +2611,28 @@ still applies to a surviving pair but cannot add facts. It cannot detect
 a mistaken confirmed assignment or edit
 messages. When disabled it performs no matching, reads or prompt changes.
 
+**Complete activities for one relationship.** When `PersonDetails`,
+`PersonActionOnly` and `IncludeRelatedActivities` are enabled, a broad
+question like “What does Jo Patel's sister do?” can request all supported
+activities together. This requires owner-only current recall. The initial
+ranked list must be empty or contain only the matching role. The reader
+reserves space for that role. It adds nothing unless the entire group of
+two to eight distinct actions fits the remaining character, fact and
+related-fact allowances. Graph additions have no search score.
+
+The final related-person query checks the complete live set, competing
+claims, both bindings of the role, each activity binding and its current
+decision revision. Each fact requires a sole live owned user message,
+whole-message quote offsets and matching decision text. The initial
+statement must establish a new holder, the relationship and at least one
+activity. Further messages each need a literal named action and an
+explicitly reviewed confirmation for that holder. A writer reference
+alone is insufficient. A second bounded name page checks that the source
+and holder still identify the same unique pair. The read is conservative
+and can decline valid answers. It does not repair earlier assignments or
+edit transcript text. The option defaults off, with no change to query
+text, reads or formatted results when disabled.
+
 **Selecting one person's details.** Live recall can opt into `RecallOptions.FocusPersonDetails`
 when person enrichment is enabled. The assembler records just the IDs appended by
 the person lookup. They remain in the full pool through value handover, namesake

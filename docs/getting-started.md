@@ -1000,6 +1000,16 @@ reader to verify the pair even when both facts already fit. It can leave
 out the activity if the evidence is incomplete. A known, unique alias for
 the person in the question can identify the source. It leaves messages alone.
 
+For “What does Jo Patel's sister do?”, use an owner-only scope with
+`ValidTime = ValidTimeMode.Current`, `PersonDetails = true`,
+`PersonActionOnly = true`, `IncludeRelatedActivities = true`,
+`MaxRelatedPersonFacts = 2` and `MaxFacts = 3`. That allows the role
+and two verified activities. The initial message must introduce the
+holder and at least one action. A later action in its own message needs
+an explicit identity review. Preserve whole-message source quotes.
+The option defaults off. If the set is incomplete or too large, the
+reader keeps ordinary search results without adding a partial answer.
+
 For a direct question like “What does Jo Patel teach?”, set
 `RecallOptions.Default with { PersonDetails = true, FocusPersonDetails = true }`.
 If the extra person facts include the requested action, recall can leave out

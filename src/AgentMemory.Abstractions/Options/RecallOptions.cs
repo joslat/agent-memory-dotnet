@@ -378,6 +378,13 @@ public sealed record RecallOptions
     public bool VerifyRankedPersonActions { get; init; }
 
     /// <summary>
+    /// Allow a broad question about a related person's activities to add a complete verified set.
+    /// Requires current owner-only recall, <see cref="PersonActionOnly"/> and sufficient fact and text budgets.
+    /// Off by default. When off, no additional evidence is read and the original prompt is unchanged.
+    /// </summary>
+    public bool IncludeRelatedActivities { get; init; }
+
+    /// <summary>
     /// With <see cref="PersonDetails"/> enabled, follow a named person's role in a surviving fact
     /// (for example, "Livia's mentor") to the other person's live subject facts. Requires owned,
     /// decision-backed bindings on both ends. Live recall only. Zero (default) does no extra work

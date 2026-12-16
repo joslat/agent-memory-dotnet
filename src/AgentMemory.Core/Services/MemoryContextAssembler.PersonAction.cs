@@ -139,6 +139,28 @@ internal sealed partial class MemoryContextAssembler
             options with { ResolveContestedNames = false }, false, scope, cancellationToken,
             Remaining(options.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
+        if (options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current &&
+            ask.Verb is "do" or "does" && route?.ActionScope is { } evidence)
+        {
+            // Only fill a missing set. Do not mix the set with pre-ranked answers
+            // or let the caller's budget choose which activity seems important.
+            if (options.MaxRelatedPersonFacts < 2 || options.MaxFacts < 3 || ranked.Count > 1 ||
+                details.Count >= options.MaxPersonDetailFacts || subjects.Values.Distinct().Count() != 1)
+                return ([], []);
+            var role = details.Single(f => f.FactId == route.FactId);
+            var now = _clock.GetUtcNow();
+            if (details.Any(f => !CurrentOwnedDetail(f, scope.OwnerId!, now) ||
+                    PersonActionEvidence.PossibleWithdrawal(f.Predicate)) ||
+                ranked is [var hit] && !SameRankedEvidence(hit, role, scope.OwnerId!, now)) return ([], []);
+            int budget = ranked.Count == 0 ? space - ContextBudgetEstimator.EstimateItemChars(role) : space;
+            int capacity = Math.Min(options.MaxRelatedPersonFacts, options.MaxFacts - 1);
+            var verified = await ReadRelatedAsync(route with { ActionScope = evidence with { CompleteActivities = true } },
+                details, lookAhead, due, scope, canonical, capacity, budget, false,
+                Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+            if (verified.Count == 0) return ([], []);
+            return (ranked.Count == 0 ? [role, .. verified] : verified, []);
+        }
+
         // Verify even when the ordinary search filled the last slot. Only
         // the space already occupied by the proposed action can be used.
         var verify = check ? RankedRoleActions(ask, ranked, subjects) : [];

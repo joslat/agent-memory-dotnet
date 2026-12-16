@@ -6,6 +6,7 @@ namespace AgentMemory.Abstractions.Repositories;
 internal sealed record PersonActionScope(string Verb, IReadOnlyList<string> SourceKeys, IReadOnlyList<string> HolderKeys)
 {
     internal IReadOnlyList<string> SubjectKeys { get; } = [.. SourceKeys, .. HolderKeys];
+    internal bool CompleteActivities { get; init; }
 }
 
 /// <summary>One visible directed fact. A contested target is a set of possible IDs, never a preferred one.</summary>

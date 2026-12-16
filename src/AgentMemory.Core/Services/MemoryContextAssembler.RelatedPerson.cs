@@ -108,7 +108,8 @@ internal sealed partial class MemoryContextAssembler
                     route.PossibleTargets, route.ActionScope is null ? null : role, route.ActionScope),
                     scope.OwnerId!, now, token)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (route.PossibleTargets is { } candidates && found.Count != 0)
+            bool broad = route.ActionScope?.CompleteActivities == true;
+            if ((broad || route.PossibleTargets is not null) && found.Count != 0)
             {
                 // Ordinary entity writes can introduce a rival after the initial page, including for
                 // the source. Check the visible names again before relying on the contested route.
@@ -116,9 +117,10 @@ internal sealed partial class MemoryContextAssembler
                 token.ThrowIfCancellationRequested();
                 if (page.BoundReached || page.People.Any(p => !p.Complete)) return [];
                 var people = page.People.Select(p => new PersonMentions.Person(p.EntityId, p.Surfaces)).ToArray();
-                var check = FindRelatedPerson(question, route.SourceId, people, direct, true);
-                if (check?.PossibleTargets is not { } latest || !candidates.ToHashSet(StringComparer.Ordinal).SetEquals(latest) ||
-                    !PersonMentions.Candidates(question, people).SequenceEqual([route.SourceId]))
+                var check = FindRelatedPerson(question, route.SourceId, people, direct, !broad, allowOf: broad);
+                bool same = broad ? check?.TargetId == route.TargetId && check?.FactId == route.FactId :
+                    check?.PossibleTargets is { } latest && route.PossibleTargets!.ToHashSet(StringComparer.Ordinal).SetEquals(latest);
+                if (!same || !PersonMentions.Candidates(question, people).SequenceEqual([route.SourceId]))
                 {
                     RelatedOutcome("changed_names");
                     return [];
@@ -140,6 +142,19 @@ internal sealed partial class MemoryContextAssembler
         var dated = lookAhead.Upcoming.Concat(lookAhead.Overlapping).Concat(lookAhead.Window)
             .Concat(due.Expiring).Concat(due.Due);
         var target = role.Object;
+        if (route.ActionScope is { CompleteActivities: true })
+        {
+            var finalNow = _clock.GetUtcNow();
+            if (found.Count < 2 || found.Count > limit || !CurrentOwnedDetail(role, scope.OwnerId!, finalNow) ||
+                found.Any(f => !CurrentOwnedDetail(f, scope.OwnerId!, finalNow) || f.Subject != target ||
+                    PersonActionEvidence.PossibleWithdrawal(f.Predicate)) ||
+                found.Select(f => f.Predicate).Distinct(StringComparer.OrdinalIgnoreCase).Count() != found.Count ||
+                ContextBudgetEstimator.EstimateChars(found) > space) return [];
+            var group = SelectRelated(target, direct, dated, found, finalNow, limit, space);
+            if (group.Count != found.Count) return [];
+            RelatedOutcome("added");
+            return group;
+        }
         if (route.ActionScope is not null && SinglePersonAction(target, route.Action, found, scope.OwnerId!, now) is null)
         {
             RelatedOutcome(found.Count == 0 ? "no_verified_details" : "none_selected");

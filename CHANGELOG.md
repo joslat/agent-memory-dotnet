@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Connected recall.** Enable `IncludeRelatedActivities` with current
+  person-action recall to return a verified relationship and a complete
+  group of activities when all fit. The option defaults off.
+
 - **Person recall.** Enable `VerifyRankedPersonActions` with related
   `PersonActionOnly` recall to check an activity against its role even
   when search found both facts. The check covers unique aliases for the

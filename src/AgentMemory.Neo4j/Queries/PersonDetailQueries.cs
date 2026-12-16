@@ -79,6 +79,7 @@ internal static class PersonDetailQueries
     internal static readonly string Related = RelatedQuery(false);
     internal static readonly string RelatedByBinding = RelatedQuery(true);
     internal static readonly string RelatedAction = RelatedQuery(false, includeRole: true);
+    internal static readonly string RelatedActivities = RelatedQuery(false, includeRole: true, activities: true);
 
     // Follow the object edge once. The caller supplies no preferred person. Refuse an open proposal,
     // an unowned or missing holder, or a detail that merely shares the role's original observation.
@@ -147,6 +148,10 @@ internal static class PersonDetailQueries
         MATCH (source:Entity {id:$sourceId, owner_id:$ownerId}), (holder:Entity {id:$targetId, owner_id:$ownerId})
         WHERE all(p IN [source,holder] WHERE p.invalidated_at IS NULL AND p.merged_into IS NULL
             AND size(coalesce(p.aliases, [])) <= 64 AND size(coalesce(p.identity_surfaces, [])) <= 64)
+
+        """;
+
+    private const string RoleProjection = """
         RETURN link {.id, .owner_id, .subject, .predicate, .object, .confidence, .created_at,
             .valid_from, .valid_until, .occurred_on, .invalidated_at, .valid_from_precision,
             .valid_until_precision, .occurred_on_precision, .source_message_ids, .metadata} AS role, details,
@@ -157,7 +162,42 @@ internal static class PersonDetailQueries
                | s.predicate] AS unverified
         """;
 
-    private static string RelatedQuery(bool byBinding, bool includeRole = false) => $$"""
+    // Broad questions require the entire group and the original actor evidence
+    // for every binding. Read only the live revision and a single owned user
+    // source per fact. Return no partial group on overflow or incomplete proof.
+    private const string ActivityProofs = """
+        WITH link, details, active, source, holder
+        WHERE size(details) >= 2 AND size(details) <= 8 AND source.name = link.subject AND holder.name = link.object
+          AND none(p IN [source,holder] WHERE EXISTS { (:IdentityDecision)-[:POSSIBLE_SAME_AS]->(p) })
+          AND all(detail IN details WHERE detail.subject = link.object AND detail.subject_key IN $holderKeys
+              AND any(s IN active WHERE s.id = detail.id))
+          AND all(s IN active WHERE NOT s.subject_key IN $holderKeys OR any(detail IN details WHERE s.id = detail.id))
+        CALL (link, details) {
+            UNWIND [link.id] + [item IN details | item.id] AS factId
+            MATCH (claim:Fact {id:factId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(m:Message)
+                  <-[:HAS_MESSAGE]-(conversation:Conversation {user_id:$ownerId}),
+                  (claim)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(p:Entity {owner_id:$ownerId}),
+                  (b)-[:DECIDED_BY]->(d:IdentityDecision)-[:HAS_IDENTITY_REVISION]->(revision:IdentityDecisionRevision)
+            WHERE m.role = 'user' AND m.invalidated_at IS NULL AND size(m.content) <= 2048
+              AND m.timestamp <= datetime($now) AND m.conversation_id = conversation.id
+              AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1 AND COUNT { (claim)-[:EXTRACTED_FROM]->() } = 1
+              AND claim.source_message_ids = [m.id] AND b.identity_source_ids = [m.id]
+              AND coalesce(claim.valid_from, claim.occurred_on, claim.valid_from_inferred, claim.created_at) <= datetime($now)
+              AND COUNT { (claim)-[:HAS_IDENTITY_BINDING]->() } = CASE WHEN claim = link THEN 2 ELSE 1 END
+              AND COUNT { (b)-[:DECIDED_BY]->() } = 1 AND COUNT { (b)-[:RESOLVES_TO]->() } = 1
+              AND b.identity_decision_id = d.id AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+              AND all(n IN [b,d,revision] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
+              AND revision.identity_revision = d.identity_revision AND revision.identity_record_json = d.identity_record_json
+              AND size(d.identity_record_json) <= 32768
+            WITH claim, b, d, p, m LIMIT 11
+            RETURN collect({id:claim.id, slot:b.identity_fact_role, entity:p.id, decision:d.id,
+                payload:d.identity_record_json, version:d.identity_revision, message:m.id, text:m.content}) AS proofs
+        }
+        WITH link, details, active, source, holder, proofs
+        WHERE size(proofs) = size(details) + 2
+        """;
+
+    private static string RelatedQuery(bool byBinding, bool includeRole = false, bool activities = false) => $$"""
         MATCH (x:Entity {id:$sourceId, owner_id:$ownerId}), (link:Fact {id:$factId, owner_id:$ownerId})
         WHERE toUpper(x.type) = 'PERSON' AND x.invalidated_at IS NULL AND x.merged_into IS NULL
           AND link.derivation_key IS NULL AND link.predicate_key IS NOT NULL AND link.owner_key IS NOT NULL
@@ -233,7 +273,8 @@ internal static class PersonDetailQueries
           AND f.invalidated_at IS NULL AND f.created_at <= datetime($now)
           AND coalesce(f.valid_from, f.occurred_on, f.created_at) <= datetime($now)
           AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
-        {{(includeRole ? RoleAndDetails : "RETURN f {.*,embedding:null} AS f" + (byBinding ? IndependentDetail : "") + DetailOrder)}}
+        {{(activities ? RoleAndDetails + ActivityProofs + "\n" + RoleProjection + ", proofs" :
+            includeRole ? RoleAndDetails + RoleProjection : "RETURN f {.*,embedding:null} AS f" + (byBinding ? IndependentDetail : "") + DetailOrder)}}
         """;
 
     /// <summary>

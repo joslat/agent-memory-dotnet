@@ -136,6 +136,14 @@ for the source and checks a pair that survives truncation. It can miss valid
 answers and cannot repair incorrect assignments or old conversation text.
 The activity must name the holder using the spelling in the role.
 
+**Broad activity questions — BUILT and WIRED, opt-in.** For a question about
+what a relative does, `IncludeRelatedActivities` can add a complete group
+of current activities. It requires an unambiguous relationship, exact user
+statements and room for every activity. A later statement needs explicit
+confirmation of the person's identity. Unverified writer references,
+mixed search results and unsupported wording can leave the question
+unanswered. General coverage is unmeasured.
+
 **Selecting a named person's details — BUILT and WIRED, opt-in.** With
 `FocusPersonDetails` enabled, a simple present action question can omit unrelated
 details supplied by person enrichment. The original search results stay in place.
