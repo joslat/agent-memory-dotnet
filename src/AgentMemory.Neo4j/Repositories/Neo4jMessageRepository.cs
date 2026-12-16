@@ -35,7 +35,8 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                 return new WithdrawnStatement(r["id"].As<string>(), r["subject"].As<string>(),
                     r["predicate"].As<string>(), r["object"].As<string>(), DeserializeMetadata(r["metadata"].As<string?>()),
                     kept is null ? null : new RetainedStatement(kept["subject"].As<string>(), kept["predicate"].As<string>(),
-                        kept["object"].As<string>(), DeserializeMetadata(kept["metadata"]?.As<string>())));
+                        kept["object"].As<string>(), DeserializeMetadata(kept["metadata"]?.As<string>())))
+                    { IsSoleClaim = r["sole"].As<bool>() };
             }).ToArray();
         }
         return timeout is { } time

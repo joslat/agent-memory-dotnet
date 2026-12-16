@@ -45,7 +45,7 @@ internal static class MessageQueries
           AND size(kept.subject) <= 128 AND size(kept.predicate) <= 128
           AND size(kept.object) <= 256 AND size(coalesce(kept.metadata,'')) <= 4096)
         RETURN m.id AS id, f.subject AS subject, f.predicate AS predicate, f.object AS object, f.metadata AS metadata,
-               kept {.subject, .predicate, .object, .metadata} AS retained
+               kept {.subject, .predicate, .object, .metadata} AS retained, total = 1 AS sole
         LIMIT 33
         """;
 

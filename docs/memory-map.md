@@ -272,7 +272,10 @@ support this excerpt when they cover the sentence and overlap exactly
 on the name of the person who performed the activity. When both quotes
 cover the complete message, one independent role sentence and one
 activity sentence repeating the holder's full name can be checked in
-either order. The reader can omit either withdrawn sentence. Ambiguous
+either order. The reader can omit either withdrawn sentence. If only the
+activity is filed on this message, its exact full quote can also let the
+reader omit that activity and keep the independent role sentence as chat.
+This does not establish a link or confirm the role. Ambiguous
 clauses and competing claims keep the original message. The option defaults
 to off. It covers recent and relevant message copies. Original records,
 historical reads, independently supplied chat history and other context

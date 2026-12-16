@@ -1133,6 +1133,12 @@ collects stamps.” the reader can keep either independent sentence.
 After the role is withdrawn, current recall can show “[…] Nora Shaw
 collects stamps.” This does not link the two mentions or change history.
 
+If the relationship was recorded earlier and only the stamp collecting
+was filed from this message, a correction can still leave “Mira Clay’s
+sister is Nora Shaw. […]” in current recall. The activity must cite the
+whole message. The first sentence remains the user's words. Its presence
+does not confirm the relationship.
+
 Neo4j checks the original user message against the withdrawn fact and
 marks an exact sentence with `[…]` in recent and relevant results. A
 second fact can stay visible when each fact has a separate, verifiable

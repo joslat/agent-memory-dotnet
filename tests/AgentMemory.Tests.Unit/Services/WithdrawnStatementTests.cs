@@ -18,6 +18,37 @@ public sealed class WithdrawnStatementTests
     [InlineData("Arlo Dean is Bea Wells’s coach.", true)]
     [InlineData("The coach of Bea Wells is Arlo Dean.", true)]
     [InlineData("Arlo Dean is the coach of Bea Wells.", true)]
+    [InlineData("Arlo Dean's coach is Bea Wells.", false)]
+    [InlineData("Arlo Dean is the coach of Arlo Dean Grant.", false)]
+    [InlineData("Bea Wells's coach is another Arlo Dean.", false)]
+    [InlineData("Arlo Dean is not the coach of Bea Wells.", false)]
+    [InlineData("The coach likes tennis.", false)]
+    [InlineData("Arlo Dean is the coach of Bea Wells. That's untrue.", false)]
+    public void One_withdrawn_activity_can_leave_an_independent_role_sentence_verbatim(
+        string relationship, bool independent)
+    {
+        const string activity = "Arlo Dean collects maps.";
+        foreach (bool first in new[] { true, false })
+        {
+            string text = first ? relationship + "\n  " + activity : activity + "\n  " + relationship;
+            string expected = first ? relationship + "\n  […]" : "[…]\n  " + relationship;
+            var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+            var action = Claim with { Metadata = offsets, IsSoleClaim = true };
+            MemoryContextAssembler.StatementExcerpt(text, action with { IsSoleClaim = false }).Should().BeNull();
+            MemoryContextAssembler.StatementExcerpt(text, action).Should().Be(independent ? expected : null);
+            offsets["source_quote_end"] = text.Length - 2;
+            MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+            offsets["source_quote_end"] = text.Length;
+            offsets["source_quote_start"] = 1;
+            MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+        }
+    }
+
+    [Theory]
+    [InlineData("Bea Wells's coach is Arlo Dean.", true)]
+    [InlineData("Arlo Dean is Bea Wells’s coach.", true)]
+    [InlineData("The coach of Bea Wells is Arlo Dean.", true)]
+    [InlineData("Arlo Dean is the coach of Bea Wells.", true)]
     [InlineData("Arlo Dean is not the coach of Bea Wells.", false)]
     [InlineData("Arlo Dean's coach is Bea Wells.", false)]
     [InlineData("The coach of Bea Wells is Arlo Dean?", false)]

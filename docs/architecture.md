@@ -2901,6 +2901,17 @@ identity decision is required or changed. A pronoun, a switched actor,
 inconsistent offsets, or a further sentence prevents this edit. The
 check reuses the same withdrawal evidence and issues no additional read.
 
+The role may already be filed on an earlier message. When the activity
+is the sole fact linked to this message for the owner, its own exact
+whole-message quote can establish the same two independent sentences.
+The reader may omit only the literal activity sentence. It keeps the
+role sentence verbatim as conversation, without validating the role,
+joining the mentions or borrowing an earlier citation. A missing live
+fact alone cannot establish that the activity is the sole fact. The same
+read counts closed claims too. If there are several, this rule cannot
+apply. An extra clause, denial, quote or different name also fails this
+check. Unverified wording can therefore remain in chat.
+
 Otherwise the two sentences must cover the whole message in either order.
 The retained sentence can be a literal triple or an English possessive
 relationship such as “Kelly's mentor is Jo Webb.” The query returns the

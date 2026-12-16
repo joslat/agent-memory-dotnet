@@ -72,10 +72,9 @@ internal sealed partial class MemoryContextAssembler
             return null;
         var sentence = $"{claim.Subject} {claim.Predicate} {claim.Object}";
         var start = text.IndexOf(sentence, StringComparison.Ordinal);
-        if (claim.Retained is { } other &&
-            MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true) &&
-            SourceQuoteMetadata.SameWholeQuote(claim.Metadata, other.Metadata) &&
-            SeparateRoleAndActivity(text, claim, other) is { } excerpt) return excerpt;
+        if (MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true) &&
+            (claim.Retained is { } other ? SourceQuoteMetadata.SameWholeQuote(claim.Metadata, other.Metadata) : claim.IsSoleClaim) &&
+            SeparateRoleAndActivity(text, claim, claim.Retained) is { } excerpt) return excerpt;
         if (claim.Retained is { } role && text.EndsWith('.') && text.IndexOf('.') == text.Length - 1 &&
             !role.Metadata.ContainsKey("subject_surface") && !role.Metadata.ContainsKey("object_surface") &&
             PersonQualifier.TryPriorAssertion(text, claim.Subject, claim.Predicate, claim.Object, out var introduction) &&
@@ -154,24 +153,28 @@ internal sealed partial class MemoryContextAssembler
         return text[..start] + "[…]" + text[stop..];
     }
 
-    // Both quotes can cover the entire turn. The two independent sentences
-    // must partition it exactly. Neither proves that two mentions are the
-    // same person. Only the already withdrawn assertion may be omitted.
-    private static string? SeparateRoleAndActivity(string text, WithdrawnStatement old, RetainedStatement live)
+    // The full quote must split into two independent sentences. A repeated
+    // role may have no fact on this turn. Preserve its words without using
+    // the role to resolve the actor or treating it as a verified fact.
+    private static string? SeparateRoleAndActivity(string text, WithdrawnStatement old, RetainedStatement? live)
     {
         int split = text.IndexOf('.');
         if (split <= 0 || split >= text.Length - 1 || !text.EndsWith('.') ||
             text.IndexOf('.', split + 1) != text.Length - 1 || !char.IsWhiteSpace(text[split + 1])) return null;
-        bool removeRole = old.Object == live.Subject;
-        var (actor, verb, value) = removeRole
+        bool removeRole = live is not null && old.Object == live.Subject;
+        var (actor, verb, value) = removeRole && live is not null
             ? (live.Subject, live.Predicate, live.Object) : (old.Subject, old.Predicate, old.Object);
-        var (source, role, holder) = removeRole
-            ? (old.Subject, old.Predicate, old.Object) : (live.Subject, live.Predicate, live.Object);
-        if (holder != actor || !PersonQualifier.Action(verb, value) || PersonQualifier.UncertainAction(verb, value) ||
+        if (!PersonQualifier.Action(verb, value) || PersonQualifier.UncertainAction(verb, value) ||
             RefersBack(text) || value.Split(' ').Any(w => w is "both" or "former" or "latter" or "same" or "above" or
                 "other" or "too" or "also" or "likewise" or "such") ||
             !PersonQualifier.TryPriorAssertion(text, actor, verb, value, out var relation) ||
-            relation is not { } pair || pair.Source != source || pair.Role != role) return null;
+            relation is not { } pair) return null;
+        if (live is not null)
+        {
+            var (source, role, holder) = removeRole
+                ? (old.Subject, old.Predicate, old.Object) : (live.Subject, live.Predicate, live.Object);
+            if (holder != actor || pair.Source != source || pair.Role != role) return null;
+        }
         int second = text.Length - text.AsSpan(split + 1).TrimStart().Length;
         string action = $"{actor} {verb} {value}.";
         bool actionFirst = text[..(split + 1)] == action;

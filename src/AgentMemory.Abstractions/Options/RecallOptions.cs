@@ -38,6 +38,8 @@ public sealed record RecallOptions
     /// In owner-only current recall, mark exact withdrawn statements in user messages with an ellipsis.
     /// A directly qualified subject or a still-current role can remain as a verbatim excerpt
     /// when the activity sharing that subject was withdrawn.
+    /// If only the activity was filed here, its full quote can also preserve a separate role
+    /// sentence as written. The excerpt makes no identity decision.
     /// Disabled by default. When disabled, there is no evidence read and the original text is unchanged.
     /// </summary>
     public bool OmitWithdrawnStatements { get; init; }

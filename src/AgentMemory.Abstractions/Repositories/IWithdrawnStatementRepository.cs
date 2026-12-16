@@ -3,7 +3,12 @@ using AgentMemory.Abstractions.Domain;
 namespace AgentMemory.Abstractions.Repositories;
 
 internal sealed record WithdrawnStatement(string MessageId, string Subject, string Predicate, string Object,
-    IReadOnlyDictionary<string, object> Metadata, RetainedStatement? Retained = null);
+    IReadOnlyDictionary<string, object> Metadata, RetainedStatement? Retained = null)
+{
+    // No retained fact can also mean that several facts were closed.
+    // Only the source lookup can distinguish that from a single claim.
+    internal bool IsSoleClaim { get; init; }
+}
 
 /// <summary>One still-current fact supported only by the same message.</summary>
 internal sealed record RetainedStatement(string Subject, string Predicate, string Object,
