@@ -1,5 +1,6 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
 
 namespace AgentMemory.Core.Extraction;
 
@@ -14,6 +15,7 @@ internal abstract record ClosingProposal
     {
         public required string ReplacementId { get; init; }
         public required FactClosureReason Reason { get; init; }
+        public SubjectReplacement? ExpectedFacts { get; init; }
         public DateTimeOffset? ChangedAtUtc { get; init; }
     }
 

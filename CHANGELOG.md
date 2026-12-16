@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Writer corrections.** Set `Extraction.RequireSameSubjectForWriterReplacements`
+  to require fresh identity evidence for both facts before the writer can
+  replace one with another. The option defaults to off.
+
 - **Current conversation excerpts.** `RecallOptions.OmitWithdrawnStatements`
   can replace a withdrawn user statement with `[…]` in current, owner-only
   Neo4j recall. It defaults to off and keeps the original transcript intact.

@@ -2588,6 +2588,35 @@ vocabulary. A historical surface cannot match solely by belonging to the same fa
 A missing match adds nothing. The direct result is untouched. This live-only filter
 defaults to false and adds no store read, model request or change to prompt bytes when off.
 
+**Writer replacements and identity.** A writer can name an existing memory
+that a new fact replaces or corrects. Even a high update score and a matching
+owner can describe different people with the same name.
+`ExtractionOptions.RequireSameSubjectForWriterReplacements` adds a check
+after the normal judge approves the pair. It defaults to false. Off adds no
+store call and changes no writer or judge prompt.
+
+With the option on, the closing pipeline asks the Neo4j fact store to verify
+and supersede the pair in one write transaction. The store locks the owner's
+identity scope, both facts, their live target and the source conversations
+and messages. It checks the triples, dates, source lists, binding IDs and
+observed names against the current decisions and immutable revisions. Each
+fact must have one current subject supported by its entire source list.
+An earlier binding whose sources are wholly disjoint cannot block a new
+assertion. Partial support blocks the replacement. Both decisions must still
+resolve to the same entity under their recorded policies, and the original
+user messages must still match. Changes need current values. A correction can
+withdraw a mistaken future plan. The existing supersession and history rules
+apply only after verification.
+
+The check requires a single owner and the `identity-evidence` extension.
+It declines a fact with more than 32 sources or 64 bindings, an unsupported
+store, pending identity, missing proof and applied-once writes. A fact naming
+a live relationship as a target keeps that relationship and any paired fact
+open because this check cannot establish a relationship's subject.
+Independently proposed relationships, preferences, manual supersession and
+other update paths retain their existing rules. A decision reviewed later
+does not automatically apply a previously declined replacement.
+
 **Current conversation excerpts.** A fact can leave the live graph while
 its source sentence still appears in recent and relevant messages.
 `RecallOptions.OmitWithdrawnStatements` is off by default. Off incurs no new

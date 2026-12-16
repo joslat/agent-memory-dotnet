@@ -95,6 +95,12 @@ The controlled integration test covers a correction. Sampled recall spans expose
 the limit applies. A vocabulary match alone cannot authorize a hop. The filter can miss
 paraphrases, and direct items can still include unrelated facts. General recall impact is unmeasured.
 
+**Writer replacement by subject — BUILT.** When enabled, the Neo4j writer
+path requires a current, independently resolved subject on each side of an
+approved fact replacement. An uncertain update can leave two competing facts
+available to recall. The check neither identifies an ambiguous speaker nor
+chooses a person for a later question. Broad recall impact is unmeasured.
+
 **Withdrawn user statements — BUILT.** In owner-only current Neo4j recall,
 `OmitWithdrawnStatements` can replace a single literal withdrawn assertion
 with `[…]` while preserving the other sentences. The option defaults to

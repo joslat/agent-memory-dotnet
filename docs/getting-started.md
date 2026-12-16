@@ -1009,6 +1009,24 @@ If you repeat a fact under a new source, supply identity evidence for that asser
 A bare fact upsert leaves the earlier decision available for review. It cannot transfer
 that decision to another message just because the words match.
 
+When a writer proposes corrections, two people who share a name can also
+share a memory owner. If you have enabled identity resolution, the Neo4j
+`identity-evidence` extension, the memory writer and its update judge, you
+can require both stored facts to resolve to the same person. Supply trusted
+identity evidence for each mention through `IIdentityContextProvider`.
+
+```csharp
+services.Configure<MemoryOptions>(options =>
+{
+    options.Extraction.RequireSameSubjectForWriterReplacements = true;
+});
+```
+
+The option defaults to off. It adds no model call. Missing evidence, an
+unsupported store or a fact that also names a relationship to end leaves the
+old memory in place. Check unresolved updates before relying on a single
+current value. After review, reconcile retained facts explicitly.
+
 To keep a withdrawn sentence out of an otherwise useful conversation turn,
 set the following options on the live recall request.
 

@@ -1,0 +1,81 @@
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Core.Memory;
+using AgentMemory.Core.Resolution;
+using AgentMemory.Neo4j.Queries;
+using Neo4j.Driver;
+
+namespace AgentMemory.Neo4j.Repositories;
+
+internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepository
+{
+    public async Task<bool> TryReplaceForSameSubjectAsync(SubjectReplacement pair, string ownerId, FactClosureReason? reason,
+        DateTimeOffset? changedAtUtc, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) ||
+            pair.Prior.FactId == pair.Current.FactId) return false;
+        Fact[] facts = [pair.Prior, pair.Current];
+        if (facts.Any(f => f.OwnerId != ownerId || f.SourceMessageIds.Count is 0 or > 32)) return false;
+        var expected = facts.Select(f => new
+        {
+            id = f.FactId, subject = f.Subject, predicate = f.Predicate, @object = f.Object,
+            sources = f.SourceMessageIds.ToArray(), start = f.ValidFrom?.ToString("O"),
+            finish = f.ValidUntil?.ToString("O"), eventTime = f.OccurredOn?.ToString("O")
+        }).ToArray();
+        var ownerScope = "owned:" + ownerId;
+        return await _tx.WriteAsync(async runner =>
+        {
+            var now = _clock.GetUtcNow().ToString("O");
+            var locks = await runner.RunAsync(SubjectReplacementQueries.LockFacts,
+                new { ownerScope, ownerId, expected, now, correction = pair.IsCorrection }).ConfigureAwait(false);
+            if ((await locks.SingleAsync().ConfigureAwait(false))["locked"].As<long>() != 2) return false;
+            var evidence = await runner.RunAsync(SubjectReplacementQueries.Subjects,
+                new { ownerScope, ownerId, expected }).ConfigureAwait(false);
+            var rows = await evidence.ToListAsync().ConfigureAwait(false);
+            if (rows.Count != 2 || rows[0]["target"].As<string>() != rows[1]["target"].As<string>() ||
+                rows[0]["factId"].As<string>() == rows[1]["factId"].As<string>()) return false;
+            var sources = new List<object>();
+            foreach (var row in rows)
+            {
+                IdentityDecision decision;
+                try { decision = IdentityDecisionPayload.Decode(row["payload"].As<string>()); }
+                catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException) { return false; }
+                if (decision is not { Observation: { Name.Length: > 0 }, Policy: not null, PendingEntityIds.Count: 0,
+                    Context: { SourceMessageIds: not null, Sources: not null } }) return false;
+                string? target = decision.Status switch
+                {
+                    IdentityDecisionKind.New when decision.ConfirmedEntityId is null => decision.Observation.EntityId,
+                    IdentityDecisionKind.Confirmed => decision.ConfirmedEntityId,
+                    _ => null
+                };
+                if (string.IsNullOrWhiteSpace(target) || target != row["target"].As<string>() ||
+                    decision.DecisionId != row["decision"].As<string>() ||
+                    Neo4jIdentityDecisionRepository.BindingId(decision.DecisionId, row["factId"].As<string>(), "Subject")
+                        != row["binding"].As<string>() || row["surface"].As<string>() != decision.Observation.Name ||
+                    MemoryTripleCanonicalizer.CanonicalValue(row["subject"].As<string>()) !=
+                        MemoryTripleCanonicalizer.CanonicalValue(decision.Observation.Name) ||
+                    decision.Version != row["version"].As<long>() || decision.Observation.OwnerId != ownerId) return false;
+                if (!await Neo4jIdentityDecisionRepository.StillResolvesAsync(runner, decision, target,
+                    row["snapshot"] as string, cancellationToken).ConfigureAwait(false)) return false;
+                foreach (var id in row["sources"].As<List<string>>())
+                {
+                    if (!decision.Context.SourceMessageIds.Contains(id) || !decision.Observation.SourceMessageIds.Contains(id) ||
+                        decision.Context.Sources.Where(s => s.SourceId == id).ToArray() is not [var fragment]) return false;
+                    sources.Add(new { factId = row["factId"].As<string>(), id, text = fragment.Text });
+                }
+            }
+            var verified = await runner.RunAsync(SubjectReplacementQueries.Sources, new { ownerId, sources }).ConfigureAwait(false);
+            if ((await verified.SingleAsync().ConfigureAwait(false))["verified"].As<long>() != sources.Count) return false;
+            cancellationToken.ThrowIfCancellationRequested();
+            var statement = reason is null ? FactQueries.Supersede(true) : FactQueries.SupersedeWithReason(true);
+            var cursor = await runner.RunAsync(statement, new
+            {
+                ownerId, loserId = pair.Prior.FactId, winnerId = pair.Current.FactId, now,
+                reason = reason == FactClosureReason.Correction ? "correction" : "change",
+                changedAt = changedAtUtc?.ToString("O"), reinforceAlpha = _reinforceAlpha
+            }).ConfigureAwait(false);
+            return (await cursor.SingleAsync().ConfigureAwait(false))["superseded"].As<bool>();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+}

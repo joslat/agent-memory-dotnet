@@ -414,6 +414,17 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         return exact;
     }
 
+    // The owner lock is held by the writer replacement. A materialized observation has
+    // no confirmation to replay. Test whether it would still choose its own node today.
+    internal static async Task<bool> StillResolvesAsync(IAsyncQueryRunner runner, IdentityDecision decision,
+        string targetId, string? snapshot, CancellationToken cancellationToken)
+    {
+        var probe = decision with { ConfirmedEntityId = targetId };
+        var candidate = await ReadCurrentTarget(runner, probe, false, cancellationToken).ConfigureAwait(false);
+        if (candidate is not { EvidenceComplete: true } || candidate.Entity.EntityId != targetId) return false;
+        return decision.Status == IdentityDecisionKind.New || Snapshot(candidate, decision.Policy) == snapshot;
+    }
+
     private static async Task<IdentityCandidate?> ReadCurrentTarget(IAsyncQueryRunner runner, IdentityDecision decision,
         bool includeShared, CancellationToken cancellationToken)
     {

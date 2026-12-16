@@ -917,9 +917,10 @@ public sealed class PersistenceStageMemoryWriterTests
         _host.IsEnabled.Returns(true);
     }
 
-    private PersistenceStage CreateSut(bool withJudge = true, bool bitemporal = false, bool withHost = false) =>
+    private PersistenceStage CreateSut(bool withJudge = true, bool bitemporal = false, bool withHost = false, bool sameSubject = false) =>
         new(_orchestrator, _entityRepo, _factRepo, _prefRepo, _relRepo, _clock, _idGen, NullLogger<PersistenceStage>.Instance,
-            new PassThroughMemoryPersistenceTransaction(), Options.Create(new ExtractionOptions { BitemporalChanges = bitemporal }),
+            new PassThroughMemoryPersistenceTransaction(), Options.Create(new ExtractionOptions
+            { BitemporalChanges = bitemporal, RequireSameSubjectForWriterReplacements = sameSubject }),
             updateJudge: withJudge ? _judge : null, fallbackJudge: withHost ? _host : null);
 
     private void HostSays(double p) =>
@@ -1169,6 +1170,21 @@ public sealed class PersistenceStageMemoryWriterTests
         SourceMessageIds = ["msg-1"], SourceText = "We're married!", WrittenByWriter = true,
         FilteredFacts = [new ExtractedFact { Subject = "Owen and Simone", Predicate = "got married on", Object = "18 August", ValidFrom = on, ReplacesId = "rel-engaged" }],
     };
+
+    [Fact]
+    public async Task A_named_fact_cannot_end_a_connection_without_proof_of_the_subject()
+    {
+        EngagementStored();
+        JudgeSays(1);
+        var input = Married();
+        var change = input.FilteredFacts.Single() with { AlsoReplacesIds = ["fact-graz"] };
+        await CreateSut(sameSubject: true).PersistAsync(input with { FilteredFacts = [change] }, ownerId: "lukas");
+
+        await _judge.Received(1).JudgeAsync(Arg.Is<MemoryUpdateRequest>(r => r.Named && r.Pairs.Count == 2),
+            Arg.Any<CancellationToken>());
+        await _relRepo.DidNotReceiveWithAnyArgs().EndAsync(default!, default, default, default);
+        await _factRepo.DidNotReceiveWithAnyArgs().SupersedeAsync(default!, default!, default, default);
+    }
 
     [Fact]
     public async Task A_fact_that_ends_a_named_connection_ends_it_when_the_judge_confirms()

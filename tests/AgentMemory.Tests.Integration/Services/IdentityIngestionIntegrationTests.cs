@@ -41,7 +41,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         bool conversationalPolicies = false, bool extractedItemCaps = true, bool offerRefusedReferences = false,
         AI.IChatClient? writerClient = null, bool fullNameMentions = false, bool observeRoles = false,
         ContextBudget? contextBudget = null, bool retainDistinct = false, IEmbeddingOrchestrator? vectors = null,
-        bool confirmedSources = false)
+        bool confirmedSources = false, Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -83,8 +83,188 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         if (adjudicator is not null) services.AddSingleton(adjudicator);
         services.AddNeo4jAgentMemory(options =>
         { options.Uri = "bolt://unused.test:7687"; options.Username = "unused"; options.Password = "unused"; if (extension) options.Extensions.Add("identity-evidence"); });
+        configure?.Invoke(services);
         return services.BuildServiceProvider();
     }
+
+    [Theory]
+    [InlineData("same", true)]
+    [InlineData("different", false)]
+    [InlineData("pending", false)]
+    [InlineData("declined", false)]
+    [InlineData("default", true)]
+    [InlineData("change", true)]
+    [InlineData("typed-correction", true)]
+    [InlineData("stale-prior", false)]
+    [InlineData("stale-winner", false)]
+    [InlineData("edited", false)]
+    [InlineData("other-owner", false)]
+    [InlineData("restated", true)]
+    [InlineData("transplanted", false)]
+    [InlineData("wrong-surface", false)]
+    [InlineData("late-key-conflict", false)]
+    [InlineData("future-correction", true)]
+    [InlineData("changed-date", false)]
+    [InlineData("revoked", false)]
+    public async Task A_judged_writer_correction_respects_the_identity_of_the_prior_subject(string mode, bool closes)
+    {
+        const string first = "Emil Strand maintains windmills.";
+        const string later = "Emil Strand maintains beacons.";
+        var client = Substitute.For<AI.IChatClient>();
+        var different = mode is "default" or "different";
+        var typed = mode is "change" or "typed-correction" or "changed-date" or "future-correction";
+        var changeOfValue = mode is "change" or "changed-date";
+        string? pendingDecision = null;
+        AI.ChatResponse Answer(string text, string value, bool change) =>
+            new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new
+            {
+                ops = new object[]
+                {
+                    new { op = "add", kind = "entity", text = "Emil Strand (PERSON)", quote = "Emil Strand" },
+                    new { op = change ? (changeOfValue ? "replace" : "correct") : "add", id = change ? "F1" : null,
+                        kind = "fact", text = $"Emil Strand | maintains | {value}", quote = text }
+                }
+            })));
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(Answer(first, "windmills", false), mode == "restated" ? Answer(first, "windmills", false) :
+                Answer(later, "beacons", true), Answer(later, "beacons", true));
+        var authority = Substitute.For<IIdentityContextProvider>();
+        static IdentityHostEvidence Proof(string key) => new()
+        {
+            Keys = [new() { Namespace = "staff", Authority = "directory", SourceId = "staff:" + key,
+                Values = new Dictionary<string, string> { ["employee"] = key } }],
+            Kind = new() { Kind = IdentitySubjectKind.Reference, Authority = "directory", SourceId = "roster" }
+        };
+        authority.GetContextAsync(Arg.Any<ExtractedEntity>(), Arg.Any<EntityIdentityResolutionContext>(),
+                Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(c => c.Arg<EntityIdentityResolutionContext>().SourceMessageIds.Contains("initial")
+                ? Proof("A") : mode == "pending" ? null : Proof(different ? "B" : "A"));
+#pragma warning disable AMGATE001
+        Func<Task>? duringVerdict = null;
+        async Task<IReadOnlyDictionary<string, double>> Verdict(MemoryUpdateRequest request)
+        {
+            if (duringVerdict is not null) await duringVerdict();
+            return request.Pairs.ToDictionary(pair => pair.Key, _ => mode == "declined" ? 0d : 1d);
+        }
+        var judge = Substitute.For<IMemoryUpdateJudge>();
+        judge.IsEnabled.Returns(true);
+        judge.JudgeAsync(Arg.Any<MemoryUpdateRequest>(), Arg.Any<CancellationToken>())
+            .Returns(c => Verdict(c.Arg<MemoryUpdateRequest>()));
+        await using var host = Host(hostContext: authority, conversationalPolicies: true, writerClient: client, configure: services =>
+        {
+            services.AddSingleton(judge);
+            services.Configure<MemoryOptions>(o =>
+            {
+                if (mode != "default") o.Extraction.RequireSameSubjectForWriterReplacements = true;
+                o.Extraction.BitemporalChanges = typed;
+            });
+            services.Configure<IdentityResolutionOptions>(o => o.Policies["PERSON"] =
+                o.Policies["PERSON"] with { IdentityProperties = ["employee"] });
+        });
+        async Task<IdentityDecision> Say(string key, string words, string? target)
+        {
+            await using var unit = host.CreateAsyncScope();
+            var services = unit.ServiceProvider;
+            var history = services.GetRequiredService<IShortTermMemoryService>();
+            if (key == "initial") await history.AddConversationAsync("team", "team", Scope.OwnerId!);
+            var turn = await history.AddMessageAsync(new Message
+            {
+                MessageId = key, ConversationId = "team", SessionId = "team", Role = "user",
+                Content = words, TimestampUtc = DateTimeOffset.UtcNow
+            });
+            var input = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);
+            input.WriterFallbackReason.Should().BeNull();
+            var fact = input.FilteredFacts.Should().ContainSingle().Which;
+            fact.ReplacesId.Should().Be(target);
+            fact.ReplacementIsCorrection.Should().Be(target is not null && !changeOfValue);
+            var plan = input.IdentityPlans.Single().Decision;
+            pendingDecision = plan.DecisionId;
+            await services.GetRequiredService<IPersistenceStage>().PersistAsync(input, Scope.OwnerId);
+            return (await services.GetRequiredService<IIdentityDecisionRepository>().GetAsync(plan.DecisionId, Scope.OwnerId))!;
+        }
+
+        await using var view = host.CreateAsyncScope();
+        var facts = view.ServiceProvider.GetRequiredService<IFactRepository>();
+        var original = await Say("initial", first, null);
+        var prior = await facts.FindByTripleAsync("Emil Strand", "maintains", "windmills", Scope);
+        prior.Should().NotBeNull();
+        if (mode == "restated")
+        {
+            var repeat = await Say("again", first, null);
+            repeat.ConfirmedEntityId.Should().Be(original.Observation.EntityId);
+            (await facts.GetByIdAsync(prior!.FactId))!.SourceMessageIds.Should().Equal("again");
+        }
+        if (mode == "future-correction")
+            await facts.UpsertAsync(prior! with { ValidFrom = DateTimeOffset.UtcNow.AddDays(1) });
+        bool interfered = false;
+        duringVerdict = async () =>
+        {
+            if (mode == "late-key-conflict")
+                await view.ServiceProvider.GetRequiredService<IIdentityEvidenceRepository>()
+                    .AssertKeyAsync(original.Observation.EntityId, Proof("B").Keys[0], ["employee"], Scope.OwnerId);
+            if (mode == "revoked")
+                await view.ServiceProvider.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
+                {
+                    DecisionId = pendingDecision!, OperationId = "withdraw-join", ExpectedVersion = 1,
+                    Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "directory correction"
+                }, Scope.OwnerId);
+            if (mode == "changed-date")
+            {
+                var existing = await facts.FindByTripleAsync("Emil Strand", "maintains", "beacons", Scope);
+                await facts.UpsertAsync(existing! with { ValidFrom = DateTimeOffset.UtcNow.AddDays(-2) });
+            }
+            if (mode is "stale-prior" or "stale-winner")
+            {
+                var existing = mode == "stale-prior" ? prior :
+                    await facts.FindByTripleAsync("Emil Strand", "maintains", "beacons", Scope);
+                await facts.UpsertAsync(existing! with { SourceMessageIds = ["another-message"] });
+            }
+            if (mode is "transplanted" or "wrong-surface")
+                await fixture.TransactionRunner.WriteAsync(async runner =>
+                {
+                    if (mode == "transplanted")
+                        await runner.RunAsync("MATCH (:Fact {object:'windmills'})-[:HAS_IDENTITY_BINDING]->(b) SET b.id = 'foreign-binding'");
+                    else
+                        await runner.RunAsync("MATCH (:Fact {object:'windmills'})-[:HAS_IDENTITY_BINDING]->(b) SET b.identity_observed_surface = 'different name'");
+                });
+            if (mode is "edited" or "other-owner")
+                await fixture.TransactionRunner.WriteAsync(async runner =>
+                {
+                    if (mode == "edited")
+                        await runner.RunAsync("MATCH (m:Message {id:'initial'}) SET m.content = 'Removed'");
+                    else
+                        await runner.RunAsync("MATCH (c:Conversation {id:'team'}) SET c.user_id = 'someone-else'");
+                });
+            interfered = true;
+        };
+        var update = await Say("latest", later, prior!.FactId);
+        interfered.Should().BeTrue();
+        await judge.Received(1).JudgeAsync(Arg.Is<MemoryUpdateRequest>(q => q.Named && q.Pairs.Count == 1), Arg.Any<CancellationToken>());
+#pragma warning restore AMGATE001
+        var originalId = original.ConfirmedEntityId ?? original.Observation.EntityId;
+        if (mode == "revoked") update.ConfirmedEntityId.Should().BeNull();
+        else if (mode == "pending") update.Status.Should().Be(IdentityDecisionKind.Pending);
+        else if (different)
+        {
+            update.Status.Should().Be(IdentityDecisionKind.New);
+            update.Observation.EntityId.Should().NotBe(originalId);
+        }
+        else update.ConfirmedEntityId.Should().Be(originalId);
+        var current = await facts.FindByTripleAsync("Emil Strand", "maintains", "beacons", Scope);
+        current.Should().NotBeNull();
+        current!.InvalidatedAtUtc.Should().BeNull();
+        var saved = await facts.GetByIdAsync(prior.FactId);
+        saved.Should().NotBeNull();
+        (saved!.InvalidatedAtUtc is not null).Should().Be(closes);
+        if (typed && closes) saved.InvalidatedReason.Should().Be(changeOfValue ? "change" : "correction");
+        if (mode == "stale-prior") saved.SourceMessageIds.Should().Equal("another-message");
+        if (mode == "stale-winner") current.SourceMessageIds.Should().Equal("another-message");
+        if (mode is "edited" or "other-owner" or "transplanted" or "wrong-surface") return;
+        var kept = await facts.GetPersonDetailsAsync([originalId!], [], 8, Scope);
+        kept.Any(f => f.FactId == prior.FactId).Should().Be(!closes && mode != "stale-prior");
+        kept.Any(f => f.FactId == current.FactId).Should().Be(!different && mode is not ("pending" or "stale-winner" or "revoked"));
+    }
+
     private static UnifiedExtractionResult Input(string name = "Acme go live", string type = "EVENT") => new()
     {
         Entities = [new ExtractedEntity { Name = name, Type = type, Confidence = 1 }],

@@ -338,6 +338,14 @@ public sealed class ExtractionOptions
     public double NamedClosingThreshold { get; set; } = 0.60;
 
     /// <summary>
+    /// Require the same resolved subject on both facts before applying a writer-named replacement
+    /// or correction. Requires an owner, current identity evidence and a supporting store. Missing
+    /// or conflicting proof keeps both facts. The ordinary update judge still has to approve.
+    /// Off by default. Off makes no extra store call and leaves the judge request unchanged.
+    /// </summary>
+    public bool RequireSameSubjectForWriterReplacements { get; set; }
+
+    /// <summary>
     /// What a turn gets when the store-aware writer's call fails (<see cref="Services.IMemoryWriter"/>): true by
     /// default, the extractors write that turn as they would without a writer, so a model that is down, slow or answers
     /// without JSON costs the turn its writer, never its memory. The step down is logged as a warning, tagged on the
