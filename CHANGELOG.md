@@ -43,7 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   qualifying repeat now yields a separate relationship observation.
   The original citation survives and the disputed role cannot verify
   an answer while the competing claim is live. Apply the identity-evidence
-  v7 migration for the two owner-scoped indexes.
+  migrations through v8. Retrying the same message with fewer operations
+  after deleting a verified repeat's activity now fails. The upgrade needs
+  a surviving subject binding to protect an earlier repeat.
 
 - **Namesake protection.** With ranked person verification enabled,
   variations in accents and horizontal spacing in a question about a

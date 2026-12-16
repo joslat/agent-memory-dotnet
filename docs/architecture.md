@@ -3176,6 +3176,17 @@ causes the atomic write to fail. Applied-once ingestion, corrections, dated clai
 operations and shared scopes are outside this path. Disabled adds no query
 or change to writes or prompts.
 
+For a verified repeat, identity-evidence v8 indexes the later message
+and owner on the original decision revision. The first successful
+activity binding records that key in the write transaction, after
+checking for earlier receipts. A changed extraction containing facts
+must pass the same check even after the owner deletes the activity.
+The lookup reads at most 17 candidates, rejects overflow above 16 and
+verifies the typed receipt. Owner transfer rebuilds the key from the
+remapped receipt. A new message with the same wording has its own key.
+The migration needs a surviving subject binding to identify an older
+receipt. It cannot restore protection for previously deleted bindings.
+
 For a verified repeat only, the two ranges can meet on one occurrence
 of the holder's full name. The first quote begins at the start of the
 statement and ends after the name. The second begins at the name and

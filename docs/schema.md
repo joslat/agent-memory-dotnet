@@ -269,6 +269,10 @@ claims. `identity_role_fact_id` references the original role fact. `identity_rol
 references the later source message for the competing claim. Each property has a composite index
 with `owner_id` as its first key. See the [competing role claim contract](extensions/identity-evidence.md#competing-role-claims-in-version-7).
 
+Version 8 adds the optional `identity_reassertion_root_id` on `IdentityDecisionRevision` and a
+composite index on `(owner_id, identity_reassertion_root_id)` for finding original repeated-role
+receipts. See the [receipt lookup and backfill contract](extensions/identity-evidence.md#repeated-role-receipt-lookup-in-version-8).
+
 ### Event-detail retrieval and portability compatibility
 
 The opt-in event-detail read reuses the identity-evidence v4 fact-binding shapes; it adds no labels,

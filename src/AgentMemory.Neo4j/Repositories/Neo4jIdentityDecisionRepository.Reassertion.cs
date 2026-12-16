@@ -10,6 +10,23 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleStore
 {
+    // A candidate can mention the marker inside caller-supplied evidence.
+    // Only the backend's versioned assertion can identify its own source.
+    internal static string? ReassertionRoot(IdentityDecision decision, string ownerId)
+    {
+        if (decision.Version != 1 || !decision.EvidenceJson.Contains("repeatedRole", StringComparison.Ordinal))
+            return null;
+        using var receipt = System.Text.Json.JsonDocument.Parse(decision.EvidenceJson);
+        if (receipt.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !receipt.RootElement.TryGetProperty("repeatedRole", out _)) return null;
+        if (decision.Observation.OwnerId != ownerId || decision.Observation.SourceMessageIds is not [var root] ||
+            decision.Context.SourceMessageIds is not [var current] || root != current ||
+            ReadContextualSnapshots(decision, out var proof) is null ||
+            proof?.Reassertion is not { } claim || claim.MessageId != root)
+            throw new InvalidOperationException("The original repeated role receipt is inconsistent.");
+        return root;
+    }
+
     public Task<RecordedRole?> CheckRoleReplayAsync(string ownerId, IReadOnlyList<string> sourceIds,
         ExtractedFact? unconfirmedRole, RoleCollision? collision, CancellationToken cancellationToken = default)
     {
@@ -24,9 +41,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
                 cancellationToken.ThrowIfCancellationRequested();
                 if (++count > 16) throw new InvalidOperationException("Too many candidate role receipts to check.");
                 var previous = IdentityDecisionPayload.Decode(cursor.Current["payload"].As<string>());
-                using var receipt = System.Text.Json.JsonDocument.Parse(previous.EvidenceJson);
-                if (receipt.RootElement.TryGetProperty("repeatedRole", out _))
-                    throw new InvalidOperationException("A repeated role requires the original two operations on replay.");
+                if (ReassertionRoot(previous, ownerId) is not { } root) continue;
+                if (root != cursor.Current["root"].As<string>())
+                    throw new InvalidOperationException("The repeated role source disagrees with its receipt.");
+                throw new InvalidOperationException("A repeated role requires the original two operations on replay.");
             }
             var receipts = await runner.RunAsync(CompetingRoleQueries.Receipt,
                 new { ownerId, sourceIds }).ConfigureAwait(false);

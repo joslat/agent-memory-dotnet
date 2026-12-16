@@ -319,18 +319,27 @@ internal static class IdentityDecisionQueries
         LIMIT 2
         """;
 
-    // Start from the messages, including a withdrawn activity's source.
-    // The first revision remains the receipt even after a later review.
+    // The first revision outlives a fact and its binding. The owner and
+    // current message select candidates. Validate the typed receipt next.
     internal const string RoleReceiptForMessages = """
         UNWIND $sourceIds AS root
-        MATCH (m:Message {id:root})<-[:EXTRACTED_FROM]-(f:Fact {owner_id:$ownerId})
-              -[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {owner_id:$ownerId, identity_fact_role:'Subject'})
-              -[:DECIDED_BY]->(d:IdentityDecision {owner_id:$ownerId, owner_scope:$ownerScope})
-              -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {owner_id:$ownerId, identity_revision:1})
-        WHERE b.identity_source_ids=[root] AND b.owner_scope=$ownerScope AND v.owner_scope=$ownerScope
-          AND v.identity_record_json CONTAINS 'repeatedRole'
-        RETURN v.identity_record_json AS payload
+        MATCH (v:IdentityDecisionRevision {owner_id:$ownerId, identity_reassertion_root_id:root})
+        USING INDEX v:IdentityDecisionRevision(owner_id, identity_reassertion_root_id)
+        WHERE v.identity_revision=1 AND v.owner_scope=$ownerScope
+        RETURN root, v.identity_record_json AS payload
         LIMIT 17
+        """;
+
+    // The first binding is later than the replay check, inside the same
+    // transaction. Recording the root earlier would veto the initial write.
+    internal const string ClaimRepeatedActivity = """
+        MATCH (d:IdentityDecision {id:$decisionId, owner_id:$ownerId})-[:HAS_IDENTITY_REVISION]->
+              (v:IdentityDecisionRevision {identity_revision:1, owner_id:$ownerId}),
+              (f:Fact {id:$factId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(:Message {id:$messageId})
+        WHERE d.owner_scope=$ownerScope AND v.owner_scope=$ownerScope AND v.identity_reassertion_root_id IS NULL
+          AND f.invalidated_at IS NULL AND f.subject=$name AND f.source_message_ids=[$messageId]
+        SET v.identity_reassertion_root_id=$messageId
+        RETURN f
         """;
 
     // A pending actor cannot authorize reviving a previously closed role

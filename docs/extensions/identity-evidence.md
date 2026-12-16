@@ -552,6 +552,20 @@ on `(owner_id, identity_role_fact_id)` for competition checks and `identity_role
 `(owner_id, identity_role_root_id)` for replay checks. Existing observations require no backfill.
 The parity delta adds the superset properties `identity_role_fact_id` and `identity_role_root_id`.
 
+### Repeated role receipt lookup in version 8
+
+An initial `IdentityDecisionRevision` for a recorded repeated role can carry the later source
+message ID in `identity_reassertion_root_id`. Migration `0008_repeated_role_receipts.cypher` adds
+the `identity_repeated_role_root` index on `(owner_id, identity_reassertion_root_id)`. The property
+locates candidate receipts after a source message or activity is removed. Readers verify the typed
+receipt marker and its original root before using it.
+
+The backfill considers first revisions with the receipt marker, a matching owner and scope along
+the decision and binding links, and a single unambiguous source among surviving subject bindings.
+It fills missing values and preserves existing values. A source message need not exist for the
+backfill. An older receipt whose bindings were already deleted cannot be attributed by this migration.
+The parity delta adds the superset property `identity_reassertion_root_id`.
+
 ### Name filings (AREAS-P1-FILE, opt-in, no migration)
 
 `IdentityResolutionOptions.FileFactsByNameWord` (default false) files each fact of a turn under the turn's identity

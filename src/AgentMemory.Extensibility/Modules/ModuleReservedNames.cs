@@ -84,6 +84,7 @@ internal static class ModuleReservedNames
         "identity_relationship_observation_id",
         "identity_relationship_observation_owner",
         "identity_relationship_legacy_id",
+        "identity_repeated_role_root",
         "identity_role_claim_fact",
         "identity_role_claim_root",
         "identity_scope_lock",

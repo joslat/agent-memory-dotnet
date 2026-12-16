@@ -143,7 +143,8 @@ public sealed class IdentityResolutionOptions
     /// verified return, two precise quotes may meet on a single full name in
     /// a possessive role statement. For an eligible collision, an incomplete
     /// citation outside that verified overlap fails the entire
-    /// write. Off by default.
+    /// write. Apply identity-evidence through v8 to protect retries of
+    /// verified repeats after activity deletion. Off by default.
     /// Disabled adds no query, changes no write or prompt and calls no model.
     /// </summary>
     public bool PreserveRepeatedRoles { get; set; }

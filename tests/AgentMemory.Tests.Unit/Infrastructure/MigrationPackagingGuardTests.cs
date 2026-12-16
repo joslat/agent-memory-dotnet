@@ -61,12 +61,12 @@ public sealed class MigrationPackagingGuardTests
 
         plan.Where(step => step.ExtensionId is null).Select(step => step.Version).Should().Equal(
             Directory.GetFiles(folder, "*.cypher").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal));
-        extension.Version.Should().Be(7);
+        extension.Version.Should().Be(8);
         plan.Where(step => step.ExtensionId == "identity-evidence").Select(step => step.Version).Should().Equal(
             "ext/identity-evidence/0001_identity_evidence", "ext/identity-evidence/0002_identity_decisions",
             "ext/identity-evidence/0003_identity_owner_stamps", "ext/identity-evidence/0004_identity_relationship_observations",
             "ext/identity-evidence/0005_person_surfaces", "ext/identity-evidence/0006_unresolved_mentions",
-            "ext/identity-evidence/0007_competing_role_claims");
+            "ext/identity-evidence/0007_competing_role_claims", "ext/identity-evidence/0008_repeated_role_receipts");
     }
 
     private static string RepoRoot()

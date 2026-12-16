@@ -103,6 +103,10 @@ cover the statement when they share exactly one occurrence of the full
 name in a possessive role description. The verified repeat keeps both
 ranges, including on retry and connected recall. The repeated role
 cannot establish the original relationship or grant another binding.
+With identity-evidence v8, deleting that activity leaves its repeat
+receipt available for the same owner and message. A shorter retry cannot
+recreate it through this ingestion path. For earlier receipts the
+migration requires a surviving subject binding.
 
 With the same options a competing statement can be retained separately
 when the source is confirmed and the new actor is pending or separate.

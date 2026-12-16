@@ -37,10 +37,16 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             decision.Context.Sources is not [var source, _] ||
             ReadContextualSnapshots(decision, out var proof) is null || proof is null) return false;
         cancellationToken.ThrowIfCancellationRequested();
-        var cursor = await runner.RunAsync(IdentityDecisionQueries.QualifiedBindingFact, new
-        {
-            factId, ownerId, name = decision.Observation.Name, messageId = source.SourceId
-        }).ConfigureAwait(false);
+        var cursor = proof.Reassertion is not null
+            ? await runner.RunAsync(IdentityDecisionQueries.ClaimRepeatedActivity, new
+            {
+                factId, ownerId, ownerScope = Scope(ownerId), decisionId = decision.DecisionId,
+                name = decision.Observation.Name, messageId = source.SourceId
+            }).ConfigureAwait(false)
+            : await runner.RunAsync(IdentityDecisionQueries.QualifiedBindingFact, new
+            {
+                factId, ownerId, name = decision.Observation.Name, messageId = source.SourceId
+            }).ConfigureAwait(false);
         if (await cursor.ToListAsync().ConfigureAwait(false) is not [var row]) return false;
         var fact = Neo4jFactRepository.MapToFact(row["f"].As<INode>(), null);
         if (proof.Reassertion is { } claim ? !claim.MatchesActivity(fact) :

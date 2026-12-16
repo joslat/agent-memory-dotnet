@@ -40,6 +40,71 @@ public sealed class IdentityDecisionIntegrationTests : IAsyncLifetime
                 await _fixture.TransactionRunner.WriteAsync(async runner => { await runner.RunAsync(statement); });
     }
     public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Repeated_role_receipt_migration_backfills_only_unambiguous_owned_initial_revisions()
+    {
+        var marker = JsonSerializer.Serialize(new { EvidenceJson = "{\"repeatedRole\":true}" });
+        await _fixture.TransactionRunner.WriteAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync("""
+                UNWIND ['eligible', 'ambiguous', 'missing', 'foreign', 'foreign-decision',
+                        'later', 'unmarked', 'already-stamped', 'multi-source'] AS scenario
+                CREATE (d:IdentityDecision {id:scenario, owner_id:'alice', owner_scope:'owned:alice'})
+                      -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {id:scenario,
+                        owner_id:'alice', owner_scope:'owned:alice', identity_revision:1, identity_record_json:$marker})
+                SET d.owner_id = CASE WHEN scenario = 'foreign-decision' THEN 'bob' ELSE 'alice' END,
+                    v.identity_revision = CASE WHEN scenario = 'later' THEN 2 ELSE 1 END,
+                    v.identity_record_json = CASE WHEN scenario = 'unmarked' THEN '{}' ELSE $marker END,
+                    v.identity_reassertion_root_id = CASE WHEN scenario = 'already-stamped' THEN 'original' END
+                FOREACH (sources IN CASE scenario
+                    WHEN 'missing' THEN []
+                    WHEN 'ambiguous' THEN [['one'], ['two']]
+                    WHEN 'multi-source' THEN [['one', 'two']]
+                    ELSE [['one']] END |
+                    CREATE (b:IdentityFactBinding {id:scenario + sources[0], identity_decision_id:d.id,
+                      owner_id:CASE WHEN scenario = 'foreign' THEN 'bob' ELSE 'alice' END,
+                      owner_scope:'owned:alice', identity_fact_role:'Subject', identity_source_ids:sources})
+                      -[:DECIDED_BY]->(d))
+                """, new { marker });
+            await cursor.ConsumeAsync();
+        });
+
+        const string migration = "ext/identity-evidence/0008_repeated_role_receipts.cypher";
+        var script = await EmbeddedMigrationScripts.Shipped.ReadAsync(migration, default);
+        foreach (var statement in MigrationRunner.ParseStatements(script))
+            await _fixture.TransactionRunner.WriteAsync(async runner =>
+            {
+                var cursor = await runner.RunAsync(statement);
+                await cursor.ConsumeAsync();
+            });
+
+        var roots = await _fixture.TransactionRunner.ReadAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync("""
+                MATCH (v:IdentityDecisionRevision)
+                WHERE v.identity_reassertion_root_id IS NOT NULL
+                RETURN v.id AS id, v.identity_reassertion_root_id AS root
+                ORDER BY id
+                """);
+            return (await cursor.ToListAsync()).Select(row => (
+                global::Neo4j.Driver.ValueExtensions.As<string>(row["id"]),
+                global::Neo4j.Driver.ValueExtensions.As<string>(row["root"]))).ToArray();
+        });
+        roots.Should().Equal(("already-stamped", "original"), ("eligible", "one"));
+
+        var indexProperties = await _fixture.TransactionRunner.ReadAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync("""
+                SHOW INDEXES YIELD name, labelsOrTypes, properties
+                WHERE name = 'identity_repeated_role_root' AND labelsOrTypes = ['IdentityDecisionRevision']
+                RETURN properties
+                """);
+            return global::Neo4j.Driver.ValueExtensions.As<List<string>>((await cursor.SingleAsync())["properties"]);
+        });
+        indexProperties.Should().Equal("owner_id", "identity_reassertion_root_id");
+    }
+
     private static string Id() => Guid.NewGuid().ToString("N");
     private static VerifiedIdentityKey Key(string id = "42") => new()
     { Namespace = "staff", Authority = "directory", SourceId = "staff:" + id, Values = new Dictionary<string, string> { ["employee_id"] = id } };

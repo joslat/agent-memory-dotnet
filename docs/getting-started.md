@@ -1350,7 +1350,13 @@ an eligible repeat produces a relationship observation and a fresh activity.
 For this pair of operations, incomplete quote ranges on an existing role
 or the proposed activity outside that verified overlap cause the whole write to fail. Supply the complete
 current statement for both and retry. The failed write stores no activity.
-Apply the identity-evidence v7 migration. Keep the relationship outcome's
+Apply the identity-evidence migrations through v8 before enabling this
+option. Once a repeat is verified, retry the same two operations. After
+deleting the activity, replaying that message with a shorter list of facts
+also fails. A new statement needs its own message ID. The upgrade can only
+index earlier repeats whose subject bindings still exist.
+
+Keep the relationship outcome's
 `PersistedId` to inspect the separate claim with
 `IIdentityDecisionRepository.GetRelationshipObservationAsync` or to end it
 through `IRelationshipRepository.EndAsync` in the exact owner scope. The

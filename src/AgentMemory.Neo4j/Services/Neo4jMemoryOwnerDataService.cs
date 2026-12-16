@@ -935,6 +935,15 @@ internal sealed class Neo4jMemoryOwnerDataService(
             if (node.Label is "IdentityDecision" or "IdentityDecisionRevision" or "IdentityRelationshipObservation" &&
                 values.GetValueOrDefault("identity_record_json") is string record)
                 values["identity_record_json"] = Owned(node, record);
+            if (node.Label == "IdentityDecisionRevision")
+            {
+                // Rebuild the lookup from the remapped receipt. Never use an
+                // imported index value as authority over a destination message.
+                values.Remove("identity_reassertion_root_id");
+                if (values.GetValueOrDefault("identity_record_json") is string revision &&
+                    Neo4jIdentityDecisionRepository.ReassertionRoot(IdentityDecisionPayload.Decode(revision), ownerId) is { } root)
+                    values["identity_reassertion_root_id"] = root;
+            }
             if (standalone.ContainsKey(node.Key)) values.Remove("identity_target_snapshot");
             values["id"] = map[node.Key];
             values["owner_id"] = ownerId;

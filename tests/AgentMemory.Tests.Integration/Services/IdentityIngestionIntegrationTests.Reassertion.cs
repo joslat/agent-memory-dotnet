@@ -5,6 +5,7 @@ using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Extraction;
+using AgentMemory.Neo4j.Infrastructure;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Neo4j.Driver;
@@ -18,6 +19,10 @@ public sealed partial class IdentityIngestionIntegrationTests
     [Theory]
     [InlineData("possessive", true)]
     [InlineData("possessive", false)]
+    [InlineData("deleted/possessive", true)]
+    [InlineData("deleted/possessive", false)]
+    [InlineData("deleted/overlap", true)]
+    [InlineData("deleted/overlap", false)]
     [InlineData("overlap", true)]
     [InlineData("overlap", false)]
     [InlineData("overlap-apposition", true)]
@@ -77,6 +82,8 @@ public sealed partial class IdentityIngestionIntegrationTests
     public async Task Repeated_relationship_requires_an_independent_introduction_and_preserves_its_evidence(
         string mode, bool roleFirst)
     {
+        bool deleted = mode.StartsWith("deleted/", StringComparison.Ordinal);
+        if (deleted) mode = mode["deleted/".Length..];
         bool withHistory = mode.StartsWith("with-history/", StringComparison.Ordinal);
         if (withHistory) mode = mode["with-history/".Length..];
         bool partialControl = mode is "partial-first" or "partial-disabled";
@@ -530,6 +537,72 @@ public sealed partial class IdentityIngestionIntegrationTests
         await CheckSupport();
         (await stage.PersistAsync(extraction, Scope.OwnerId)).FactCount.Should().Be(2);
         await CheckSupport();
+        if (deleted)
+        {
+            if (!roleFirst)
+            {
+                // Upgrade a real receipt with the v7 shape before deletion.
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (v:IdentityDecisionRevision {identity_reassertion_root_id:'turn-2'})
+                    REMOVE v.identity_reassertion_root_id
+                    """));
+                var migration = await EmbeddedMigrationScripts.Shipped.ReadAsync(
+                    "ext/identity-evidence/0008_repeated_role_receipts.cypher", default);
+                foreach (var statement in MigrationRunner.ParseStatements(migration))
+                    await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(statement));
+            }
+            (await store.DeleteAsync(current.FactId, Scope)).Should().BeTrue();
+            (await store.GetByIdAsync(current.FactId)).Should().BeNull();
+            Func<Task> replay = () => stage.PersistAsync(extraction, Scope.OwnerId);
+            await replay.Should().ThrowAsync<MemoryIngestionException>();
+
+            // The writer can drop the relationship and its implied source on a
+            // later extraction. This is a new plan over the same stored message.
+            object[] shorter = [actor, action];
+            client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+                .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops = shorter }))));
+            var retry = await extractor.ExtractAsync([turn], ExtractionTypes.All, Scope);
+            retry.FilteredFacts.Select(f => f.Predicate).Should().Equal("repairs");
+            Func<Task> writeAgain = () => stage.PersistAsync(retry, Scope.OwnerId);
+            var failure = await Record.ExceptionAsync(writeAgain);
+            var recovered = await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope);
+            var activities = await Count("(:Fact {predicate:'repairs', owner_id:'pablito'})");
+            using var checks = new FluentAssertions.Execution.AssertionScope();
+            (failure is MemoryIngestionException, recovered is null, activities).Should().Be((true, true, 0));
+            (await store.GetByIdAsync(original!.FactId))!.SourceMessageIds.Should().Equal("turn-1");
+            (await Count("(:Fact {predicate:'cousin', mention_count:1})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_source_ids:['turn-1']})"))
+                .Should().Be(2);
+            (await StoredDecisions()).Should().HaveCount(4);
+            (await Count("(:IdentityDecisionRevision {identity_reassertion_root_id:'turn-2', identity_revision:1, owner_id:'pablito'})"))
+                .Should().Be(1);
+
+            var factsOnly = new[] { action };
+            client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+                .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops = factsOnly }))));
+            var bare = await extractor.ExtractAsync([turn], ExtractionTypes.All, Scope);
+            bare.FilteredFacts.Select(f => f.Predicate).Should().Equal("repairs");
+            Func<Task> onlyActivity = () => stage.PersistAsync(bare, Scope.OwnerId);
+            await onlyActivity.Should().ThrowAsync<MemoryIngestionException>();
+            (await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope)).Should().BeNull();
+
+            // Same text is a new assertion when the message changes. A
+            // different owner's receipt for that ID must never be decoded.
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (c:Conversation {id:'conversation'})
+                CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', conversation_id:'conversation',
+                    session_id:'scenario', role:'user', timestamp:datetime()-duration('PT10S'), content:$later})
+                CREATE (:IdentityDecisionRevision {id:'foreign', owner_id:'other-owner', owner_scope:'owned:other-owner',
+                    identity_reassertion_root_id:'turn-3', identity_revision:1, identity_record_json:'bad'})
+                """, new { later }));
+            client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+                .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops }))));
+            var fresh = await extractor.ExtractAsync([turn with { MessageId = "turn-3", TimestampUtc = DateTimeOffset.UtcNow.AddSeconds(-10) }],
+                ExtractionTypes.All, Scope);
+            (await stage.PersistAsync(fresh, Scope.OwnerId)).FactCount.Should().Be(2);
+            (await store.FindByTripleAsync("Pat Dale", "repairs", "clocks", Scope))!.SourceMessageIds.Should().Equal("turn-3");
+            (await store.GetByIdAsync(original.FactId))!.SourceMessageIds.Should().Equal("turn-1");
+            return;
+        }
         if (mode == "coordinated")
         {
             var detail = extraction.RawFacts.Single(f => f.Predicate == "repairs");
@@ -649,6 +722,16 @@ public sealed partial class IdentityIngestionIntegrationTests
             var marker = copy.Context.SourceMessageIds.Single();
             marker.Should().NotBe("turn-2");
             copied.GetProperty("MessageId").GetString().Should().Be(marker);
+            var copiedRoot = await fixture.TransactionRunner.ReadAsync(async runner =>
+            {
+                var cursor = await runner.RunAsync("""
+                    MATCH (:IdentityDecision {id:$id, owner_id:'copy-owner'})-[:HAS_IDENTITY_REVISION]->
+                        (v:IdentityDecisionRevision {identity_revision:1, owner_id:'copy-owner'})
+                    RETURN v.identity_reassertion_root_id AS root
+                    """, new { id = copy.DecisionId });
+                return ValueExtensions.As<string>((await cursor.SingleAsync())["root"]);
+            });
+            copiedRoot.Should().Be(marker);
             if (split)
             {
                 copied.GetProperty("QuoteEnd").GetInt32().Should().Be(roleStop);
