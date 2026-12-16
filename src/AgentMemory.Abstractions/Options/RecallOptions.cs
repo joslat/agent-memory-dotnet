@@ -371,7 +371,9 @@ public sealed record RecallOptions
     /// <summary>
     /// In single-action mode, verify a ranked role and its matching activity.
     /// A specific action requested by a full personal name also requires an
-    /// independently supported, unique current match. For current, owner-only
+    /// independently supported, unique current match. A nearby verb can trigger
+    /// verification of a search hit even when the question cannot add an answer.
+    /// For current, owner-only
     /// person recall with a positive related budget. Unverified activities are left
     /// out of the fact section. Messages are unchanged. Off by default with no
     /// additional matching, reads, calls or changed prompt bytes.

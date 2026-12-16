@@ -158,6 +158,40 @@ internal sealed partial class MemoryContextAssembler
             !PersonActionEvidence.PossibleWithdrawal(f.Predicate) && PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb))];
     }
 
+    // A missed question frame must not let ordinary search bypass a pending
+    // assignment. Require an adjacent activity and respect the normal name
+    // boundaries. This can only nominate existing hits for the same check.
+    private static (string Subject, string Verb)? MentionedActivity(string question, IReadOnlyList<Fact> ranked)
+    {
+        if (ranked.Count == 0 || string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
+        var names = ranked.Select(f => PersonMentions.Key(f.Subject)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var tokens = PersonMentions.Tokens(question).ToArray();
+        var words = tokens.Select(t => t.Word).ToArray();
+        for (int start = 0; start < words.Length - 1; start++)
+        {
+            if (start > 0 && words[start - 1] == "of") continue;
+            for (int end = start + 1; end < words.Length && end < start + 4; end++)
+            {
+                if (!tokens[end].Joined || tokens[end].SentenceStart) break;
+                var length = end - start + 1;
+                var name = string.Join(' ', words, start, length);
+                if (!names.Contains(name) || PersonMentions.Bordered(tokens, start, length)) continue;
+                int at = end + 1;
+                if (at < words.Length && tokens[at].Joined &&
+                    (words[at].EndsWith("ly", StringComparison.Ordinal) || words[at] is "often" or "always")) at++;
+                if (at < words.Length && tokens[at].Joined && !tokens[at].SentenceStart &&
+                    Matches(name, words[at])) return (name, words[at]);
+                // A short inverted request can put the activity first.
+                if (start == 3 && words[1] == "what" && words[2] is "for" or "in" &&
+                    Matches(name, words[0])) return (name, words[0]);
+            }
+        }
+        return null;
+
+        bool Matches(string name, string verb) => verb.Length >= 2 && verb.All(char.IsLetter) &&
+            verb is not ("is" or "are" or "has" or "have") && RankedDirectActions((name, verb), ranked).Length > 0;
+    }
+
     // Ordinary search, namesake handling, reranking and budgeting go first.
     // Reuse the bounded person lookup without treating a search hit as proof.
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadPersonActionAsync(
@@ -169,16 +203,25 @@ internal sealed partial class MemoryContextAssembler
         bool check = options.VerifyRankedPersonActions && options.MaxRelatedPersonFacts > 0;
         bool includeActivities = options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current;
         if ((!canAdd && !check) || !scope.HasOwnerFilter || scope.IncludeShared || options.NamesakeFilter ||
-            options.NamesakeLineJudge || lookAhead.Ids.Count != 0 || !due.IsEmpty ||
-            PersonAction(question, includeActivities) is not { } ask) return ([], []);
-        var directHits = check && options.ValidTime == ValidTimeMode.Current && options.MaxPersonDetailFacts > 0
-            ? RankedDirectActions(ask, ranked) : [];
+            options.NamesakeLineJudge || lookAhead.Ids.Count != 0 || !due.IsEmpty) return ([], []);
+        var parsed = PersonAction(question, includeActivities);
+        bool direct = check && options.ValidTime == ValidTimeMode.Current && options.MaxPersonDetailFacts > 0;
+        var directHits = direct && parsed is { } request ? RankedDirectActions(request, ranked) : [];
+        bool verifyOnly = false;
+        if (direct && directHits.Length == 0 && MentionedActivity(question, ranked) is { } mention)
+        {
+            parsed = mention;
+            directHits = RankedDirectActions(mention, ranked);
+            verifyOnly = true;
+        }
+        if (parsed is not { } ask) return ([], []);
         if (!canAdd && directHits.Length == 0 && RankedRoleActions(ask, ranked, null).Length == 0) return ([], []);
         var canonical = $"what does {ask.Subject} {ask.Verb}";
         var (details, subjects, _, route, names) = await ExpandPersonDetailsAsync([], lookAhead, due, canonical,
             options with { ResolveContestedNames = false }, false, scope, cancellationToken,
             Remaining(options.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
+        if (verifyOnly && route is not null) return ([], directHits);
         if (directHits.Length != 0 && route is null)
         {
             var key = PersonMentions.Key(ask.Subject);

@@ -1003,6 +1003,9 @@ With a positive person detail allowance, the same option checks a direct
 question like “What does Mila Ray play?” even if a single activity has
 already filled the fact budget. Two people named Mila Ray can cause that
 activity to be omitted until the assignment can be verified.
+The same safeguard can apply to “Please remind me what Mila Ray plays.”
+In that form it only checks a result already found by search. It cannot
+retrieve a missing answer.
 
 For “What does Jo Patel's sister do?”, use an owner-only scope with
 `ValidTime = ValidTimeMode.Current`, `PersonDetails = true`,

@@ -3042,6 +3042,29 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     [InlineData("pending-room", false)]
     [InlineData("pending-other", false)]
     [InlineData("pending-spelling", false)]
+    [InlineData("pending-reminder", false)]
+    [InlineData("pending-long", false)]
+    [InlineData("pending-polite-room", false)]
+    [InlineData("pending-qualified", false)]
+    [InlineData("pending-accent", false)]
+    [InlineData("pending-inversion", false)]
+    [InlineData("pending-place", false)]
+    [InlineData("unique-place", true)]
+    [InlineData("competing", false)]
+    [InlineData("competing-exact", false)]
+    [InlineData("control-actor", true)]
+    [InlineData("control-role", true)]
+    [InlineData("control-comma", true)]
+    [InlineData("control-longer", true)]
+    [InlineData("control-mention", true)]
+    [InlineData("control-phrase", true)]
+    [InlineData("edited-reminder", false)]
+    [InlineData("unique-reminder", true)]
+    [InlineData("unique-polite-room", true)]
+    [InlineData("unregistered", true)]
+    [InlineData("partial-name", true)]
+    [InlineData("partial-verb", true)]
+    [InlineData("unrelated-verb", true)]
     [InlineData("unbound", false)]
     [InlineData("same-value-edited", false)]
     [InlineData("unique", true)]
@@ -3052,21 +3075,28 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
     public async Task A_direct_ranked_activity_requires_a_unique_current_person_when_verification_is_enabled(
         string mode, bool keep)
     {
-        bool pending = mode.StartsWith("pending", StringComparison.Ordinal) || mode is "other-name" or "other-verb";
-        string first = pending || mode == "unbound" ? "Joan Lake paints murals." : "Joan Lake repairs clocks.";
-        const string later = "Another Joan Lake repairs clocks.";
+        bool pending = mode.StartsWith("pending", StringComparison.Ordinal) || mode.StartsWith("control-", StringComparison.Ordinal) ||
+            mode is "other-name" or "other-verb" or "partial-name" or "partial-verb" or "unrelated-verb";
+        bool place = mode.EndsWith("-place", StringComparison.Ordinal);
+        string action = place ? "lives in York" : "repairs clocks";
+        string first = pending || mode == "unbound" ? "Joan Lake paints murals." : $"Joan Lake {action}.";
+        string later = $"Another Joan Lake {action}.";
         await StoreTwoTurns(first, later);
         await using var host = Host(conversationalPolicies: true);
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
         var store = services.GetRequiredService<IFactRepository>();
         var painting = new ExtractedFact { Subject = "Joan Lake", Predicate = "paints", Object = "murals" };
-        var detail = new ExtractedFact { Subject = "Joan Lake", Predicate = "repairs", Object = "clocks" };
-        await Ingest(services, new UnifiedExtractionResult
+        var detail = new ExtractedFact
         {
-            Entities = [new() { Name = "Joan Lake", Type = "PERSON" }],
-            Facts = pending || mode == "unbound" ? [painting] : [detail]
-        }, messageId: "turn-1", content: first);
+            Subject = "Joan Lake", Predicate = place ? "lives in" : "repairs", Object = place ? "York" : "clocks"
+        };
+        if (mode != "unregistered")
+            await Ingest(services, new UnifiedExtractionResult
+            {
+                Entities = [new() { Name = "Joan Lake", Type = "PERSON" }],
+                Facts = pending || mode == "unbound" ? [painting] : [detail]
+            }, messageId: "turn-1", content: first);
         if (pending)
         {
             await Ingest(services, new UnifiedExtractionResult
@@ -3087,7 +3117,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
         float[] query = [0, 1, 0, 0];
         await store.UpsertAsync(fact with
         {
-            Embedding = query, SourceMessageIds = mode == "same-value-edited" ? ["turn-2"] : fact.SourceMessageIds
+            Embedding = query, SourceMessageIds = mode is "same-value-edited" or "edited-reminder" ? ["turn-2"] : fact.SourceMessageIds
         });
         if (mode == "pending-other")
             await store.UpsertAsync(new Fact
@@ -3095,11 +3125,36 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                 FactId = "unrelated", Subject = "Jo Bell", Predicate = "repairs", Object = "locks",
                 OwnerId = Scope.OwnerId, Embedding = [0.1f, 1, 0, 0], CreatedAtUtc = fact.CreatedAtUtc, Confidence = 1
             });
+        bool competing = mode is "competing" or "competing-exact";
+        if (competing)
+            await store.UpsertAsync(new Fact
+            {
+                FactId = "rival", Subject = "Joan Lake", Predicate = "repairs", Object = "radios",
+                OwnerId = Scope.OwnerId, Embedding = [0.1f, 1, 0, 0], CreatedAtUtc = fact.CreatedAtUtc, Confidence = 1
+            });
         string question = mode switch
         {
+            "competing" => "Which items does Joan Lake usually repair?",
             "other-name" => "What does Ian Dale repair?",
             "other-verb" => "What does Joan Lake paint?",
             "pending-spelling" => "What does Jóan Lake repair?",
+            "pending-reminder" or "unique-reminder" or "edited-reminder" or "unregistered" =>
+                "Please remind me what Joan Lake repairs.",
+            "pending-long" => "What exactly does Joan Lake repair?",
+            "pending-polite-room" or "unique-polite-room" => "Which items does Joan Lake usually repair?",
+            "pending-qualified" => "What does Joan Lake repair after work?",
+            "pending-accent" => "And what is it that Jóan Lake repairs?",
+            "pending-inversion" => "Repair what, in Joan Lake’s case?",
+            "pending-place" or "unique-place" => "Which city does Joan Lake live in?",
+            "control-actor" => "Which items does Ian Dale repair with Joan Lake nearby?",
+            "control-role" => "What, exactly, does Joan Lake’s cousin repair?",
+            "control-comma" => "Which items does Joan, Lake repair?",
+            "control-longer" => "Which items does Joan Lake Smith repair?",
+            "control-mention" => "Does Joan Lake know what Ian repairs?",
+            "control-phrase" => "Can Joan Lake give me advice about the repair?",
+            "partial-name" => "Which items does Joan Lakeside repair?",
+            "partial-verb" => "Which items does Joan Lake repaint?",
+            "unrelated-verb" => "Please remind me what Joan Lake paints.",
             _ => "Do you know what Joan Lake repairs?"
         };
         async Task<string[]> Ask(bool verify)
@@ -3114,7 +3169,7 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
                     MaxPersonDetailFacts = 8, VerifyRankedPersonActions = verify, ValidTime = ValidTimeMode.Current,
                     MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxRelationships = 0,
                     MaxPreferences = 0, MaxTraces = 0, MaxFacts = mode.EndsWith("-room", StringComparison.Ordinal) ? 4 :
-                        mode == "pending-other" ? 2 : 1,
+                        mode == "pending-other" || competing ? 2 : 1,
                     MinSimilarityScore = 0.99, EventDetails = false, IncludeDiagnostics = true
                 }
             });
@@ -3123,13 +3178,14 @@ public sealed class IdentityIngestionIntegrationTests(Neo4jIntegrationFixture fi
             section.Diagnostics!.Returned.Should().Be(ids.Length);
             section.RankedItems.Select(item => item.ItemId).Should().Equal(ids);
             var prompt = AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(response);
-            prompt.Contains("repairs clocks", StringComparison.Ordinal).Should().Be(!verify || keep);
+            prompt.Contains(action, StringComparison.Ordinal).Should().Be(!verify || keep);
             return ids;
         }
         var original = await Ask(false);
         original.Should().Contain(fact.FactId);
         if (mode == "pending-other") original.Should().Contain("unrelated");
-        (await Ask(true)).Should().Equal(keep ? original : original.Where(id => id != fact.FactId).ToArray());
+        if (competing) original.Should().Contain("rival");
+        (await Ask(true)).Should().Equal(keep ? original : original.Where(id => id != fact.FactId && id != "rival").ToArray());
         (await store.FindByTripleAsync(detail.Subject, detail.Predicate, detail.Object, Scope))!.FactId.Should().Be(fact.FactId);
     }
 

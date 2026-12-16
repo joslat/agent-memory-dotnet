@@ -2620,6 +2620,12 @@ The bounded name and detail reads must establish a unique person and the
 same live fact with matching provenance. A complete directory with no
 such person leaves the result alone. An incomplete directory, an unresolved
 namesake or an unverified fact can cause the activity to be withheld.
+When the usual question grammar misses a request, a whole ranked name
+beside a matching verb can still trigger this check. It uses the same
+word boundaries as the person lookup and allows one intervening adverb.
+A short inverted request can also identify an activity. The check never
+adds a fact on that evidence. It does not interpret general prose,
+resolve pronouns or infer the actor from separate clauses.
 This only affects the facts in current context. It neither changes the
 identity decision nor removes original messages from the conversation.
 

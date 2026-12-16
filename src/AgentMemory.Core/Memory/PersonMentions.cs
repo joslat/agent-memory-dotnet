@@ -170,12 +170,7 @@ internal static class PersonMentions
         // Only a word joined to the name by a space counts: "Diego, Tomás" are two people.
         // CP3-2: a word that opens the sentence counts too ("Ana García called." when only García is known), unless it is
         // a word questions and requests open with ("Did García call?").
-        bool Bordered(int start, int length) =>
-            tokens[start].Joined && start > 0 && tokens[start - 1] is { Capitalized: true } before && before.Word != "i" &&
-                !Titles.Contains(before.Word) && (!before.SentenceStart || !Openers.Contains(before.Word)) ||
-            start + length < tokens.Length && tokens[start + length].Joined && Capitalised(start + length);
-        bool Capitalised(int at) => at >= 0 && at < tokens.Length && tokens[at].Capitalized && !tokens[at].SentenceStart && tokens[at].Word != "i";
-        IEnumerable<int> Alone(string key) => starts[key].Where(start => !Bordered(start, Length(key)) && !said.Any(other => Length(other) > Length(key) &&
+        IEnumerable<int> Alone(string key) => starts[key].Where(start => !Bordered(tokens, start, Length(key)) && !said.Any(other => Length(other) > Length(key) &&
             starts[other].Any(at => at <= start && start + Length(key) <= at + Length(other))));
         return said.Select(key => (Key: key, Alone: Alone(key).ToList()))
             .Where(name => name.Alone.Count > 0 && owners[name.Key].Count == 1)
@@ -269,7 +264,7 @@ internal static class PersonMentions
     /// The question's words as <see cref="Words"/> makes them, with how each was written and whether only spaces (or an
     /// apostrophe or hyphen) separate it from the word before.
     /// </summary>
-    private static IEnumerable<(string Word, bool Capitalized, bool SentenceStart, bool Joined)> Tokens(string text)
+    internal static IEnumerable<(string Word, bool Capitalized, bool SentenceStart, bool Joined)> Tokens(string text)
     {
         var word = new StringBuilder();
         bool capitalized = false, sentenceStart = true, nextStartsSentence = true, joined = false, nextJoined = false;
@@ -455,6 +450,13 @@ internal static class PersonMentions
                 clause.StartsWith("you ", StringComparison.Ordinal);
         }
     }
+
+    internal static bool Bordered((string Word, bool Capitalized, bool SentenceStart, bool Joined)[] tokens,
+        int start, int length) =>
+        tokens[start].Joined && start > 0 && tokens[start - 1] is { Capitalized: true } before && before.Word != "i" &&
+            !Titles.Contains(before.Word) && (!before.SentenceStart || !Openers.Contains(before.Word)) ||
+        start + length < tokens.Length && tokens[start + length] is
+            { Joined: true, Capitalized: true, SentenceStart: false, Word: not "i" };
 
     internal static string? Key(string? surface)
     {
