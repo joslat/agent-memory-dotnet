@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Omitted people in a standalone family declaration.** The opt-in
+  `ObserveQuotedFamilyDeclarations` setting can recover one or both
+  new people from a single fully quoted relationship fact. Owned writes
+  check for an earlier capture and reject conflicting retries.
+
 - **Corrections after a named return.** With previous-role confirmation,
   standalone declarations and role-qualified replacements enabled,
   an exact withdrawal can follow an activity that explicitly names both

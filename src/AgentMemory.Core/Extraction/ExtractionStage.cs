@@ -510,7 +510,7 @@ internal sealed class ExtractionStage : IExtractionStage
             rawEntities.Count == toResolve.Count && identityPlans.Count == rawEntities.Count &&
             identityPlans.All(plan => plan.Decision.Status == IdentityDecisionKind.New) &&
             messages is [{ Role: "user", Content: { } description }] &&
-            FamilyIntroduction.Find(description, validFacts, rawEntities, _options.MinConfidenceThreshold) is { } candidate)
+            _identity.FindIntroduction(description, validFacts, rawEntities, _options.MinConfidenceThreshold) is { } candidate)
         {
             if (new[] { candidate.Role.Subject, candidate.Role.Object }.All(name =>
                 EntityValidator.IsValid(new() { Name = name, Type = "PERSON" }, _options.Validation)))

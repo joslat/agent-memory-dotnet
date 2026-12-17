@@ -20,6 +20,7 @@ internal sealed record IdentityConfiguration
     public bool DecideStoredFactEnds { get; private init; }
     public bool ObserveQuotedRoleHolders { get; private init; }
     public bool ObserveQuotedFamilyIntroductions { get; private init; }
+    public bool ObserveQuotedFamilyDeclarations { get; private init; }
     public bool ObserveRoleHoldersForConfirmedSources { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
     public bool ConfirmPeopleByPriorFact { get; private init; }
@@ -118,6 +119,7 @@ internal sealed record IdentityConfiguration
             DecideStoredFactEnds = options.DecideStoredFactEnds,
             ObserveQuotedRoleHolders = options.ObserveQuotedRoleHolders,
             ObserveQuotedFamilyIntroductions = options.ObserveQuotedFamilyIntroductions,
+            ObserveQuotedFamilyDeclarations = options.ObserveQuotedFamilyDeclarations,
             ObserveRoleHoldersForConfirmedSources = options.ObserveRoleHoldersForConfirmedSources,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
             ConfirmPeopleByPriorFact = options.ConfirmPeopleByPriorFact,

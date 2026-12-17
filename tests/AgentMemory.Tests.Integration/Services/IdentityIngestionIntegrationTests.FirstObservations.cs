@@ -385,6 +385,164 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await store.GetByIdAsync(role.FactId))!.SourceMessageIds.Should().Equal("turn-1");
     }
 
+    [Theory]
+    [InlineData("none")]
+    [InlineData("actor")]
+    [InlineData("source")]
+    [InlineData("declaration-only")]
+    [InlineData("off")]
+    [InlineData("quoted")]
+    [InlineData("denial")]
+    [InlineData("reverse")]
+    [InlineData("partial")]
+    [InlineData("alias")]
+    [InlineData("tool")]
+    [InlineData("foreign")]
+    [InlineData("edited")]
+    [InlineData("previous-key")]
+    [InlineData("after-close")]
+    [InlineData("after-delete")]
+    [InlineData("after-change")]
+    [InlineData("after-binding")]
+    [InlineData("after-tool")]
+    [InlineData("after-drop")]
+    [InlineData("after-source")]
+    [InlineData("after-people")]
+    [InlineData("after-wrong-reference")]
+    [InlineData("after-confirm")]
+    [InlineData("fresh")]
+    [InlineData("reference")]
+    [InlineData("old-option")]
+    public async Task A_single_quoted_family_declaration_can_only_create_new_people(string mode)
+    {
+        const string source = "Bella Singh";
+        const string actor = "Kai Moss";
+        const string later = "Kai Moss repairs radios.";
+        string first = mode switch
+        {
+            "reverse" => "Bella Singh is Kai Moss's nephew.",
+            "quoted" => "Nora said Kai Moss is Bella Singh's nephew.",
+            "denial" => "Kai Moss is not Bella Singh's nephew.",
+            "source" => "The nephew of Bella Singh is Kai Moss.",
+            "actor" => "Bella Singh has a nephew named Kai Moss.",
+            _ => "Kai Moss is Bella Singh’s nephew."
+        };
+        await SaveInitialMessages(first, later);
+        List<object> ops = [ObserveFact($"{source} | nephew | {actor}", mode == "partial" ? first[..^1] : first)];
+        if (mode == "actor") ops.Insert(0, ObserveName(actor));
+        if (mode is "source" or "after-binding") ops.Insert(0, ObserveName(source));
+        await using var host = FirstObservationHost(actor, ops, later, mode switch
+        {
+            "off" => "declaration", "declaration-only" => "capture-only", _ => "capture"
+        });
+        await using var work = host.CreateAsyncScope();
+        var services = work.ServiceProvider;
+        var store = services.GetRequiredService<IFactRepository>();
+        var save = services.GetRequiredService<IPersistenceStage>();
+        var initial = await services.GetRequiredService<IExtractionStage>()
+            .ExtractAsync([InitialTurn(first)], ExtractionTypes.All, Scope);
+        initial.RawEntities.Should().HaveCount(ops.Count - 1);
+        var proposed = initial.FilteredFacts.Should().ContainSingle().Which;
+        if (mode is "alias" or "tool" or "foreign" or "edited")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(mode switch
+            {
+                "alias" => """
+                    CREATE (:Entity {id:'other',type:'ORGANIZATION',owner_id:$owner,
+                        name:'Music Hall',aliases:['KÁI MOSS'],confidence:1.0,created_at:datetime()})
+                    """,
+                "foreign" => """
+                    MATCH (m:Message {id:'turn-1'})
+                    CREATE (:Conversation {id:'other',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
+                    """,
+                "tool" => "MATCH (m:Message {id:'turn-1'}) SET m.tool_call_ids=['call']",
+                _ => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'"
+            }, new { owner = Scope.OwnerId }));
+        if (mode == "previous-key")
+        {
+            await store.UpsertAsync(new Fact
+            {
+                FactId = "earlier", OwnerId = Scope.OwnerId, Subject = source, Predicate = "nephew", Object = actor,
+                SourceMessageIds = ["turn-1"], Confidence = 1, CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            Func<Task> collision = () => save.PersistAsync(initial, Scope.OwnerId);
+            await collision.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+            (await StoredDecisions()).Should().BeEmpty();
+            return;
+        }
+        var result = await save.PersistAsync(initial, Scope.OwnerId);
+        if (mode is "off" or "quoted" or "denial" or "reverse" or "partial" or "alias" or "tool" or "foreign" or "edited")
+        {
+            (await StoredDecisions()).Should().BeEmpty();
+            return;
+        }
+        (result.EntityCount, result.FactCount).Should().Be((2, 1));
+        var people = await store.GetPersonIdentitiesAsync(8, Scope);
+        var anchor = people.Single(p => p.Surfaces.Contains(source)).EntityId;
+        var holder = people.Single(p => p.Surfaces.Contains(actor)).EntityId;
+        anchor.Should().NotBe(holder);
+        var role = (await store.FindByTripleAsync(source, "nephew", actor, Scope))!;
+        foreach (var endpoint in new[] { anchor, holder })
+            (await store.GetPersonDetailsAsync([endpoint], [], 8, Scope)).Should().ContainSingle(f => f.FactId == role.FactId);
+        if (mode == "fresh")
+        {
+            await using var reextract = FirstObservationHost(actor, ops, later, "capture");
+            await using var read = reextract.CreateAsyncScope();
+            initial = await read.ServiceProvider.GetRequiredService<IExtractionStage>()
+                .ExtractAsync([InitialTurn(first)], ExtractionTypes.All, Scope);
+        }
+        ExtractionStageResult WithReference(string id) => initial with
+        {
+            RawEntities = [new ExtractedEntity
+            {
+                Name = actor, Type = "PERSON", Reference = new() { EntityId = id, Quote = actor, Implied = true }
+            }]
+        };
+        if (mode == "reference") initial = WithReference(holder);
+        await using var switched = FirstObservationHost(actor, ops, later, "declaration");
+        await using var switchedScope = switched.CreateAsyncScope();
+        if (mode == "old-option") save = switchedScope.ServiceProvider.GetRequiredService<IPersistenceStage>();
+        var again = await save.PersistAsync(initial, Scope.OwnerId);
+        (again.EntityCount, again.FactCount).Should().Be((2, 1));
+        again.Outcomes.Where(o => o.Stage == IngestionStage.Persistence).Should()
+            .HaveCount(3).And.OnlyContain(o => o.Effect == MemoryWriteEffect.AlreadyStored);
+        (await Count("(:Fact {mention_count:1})")).Should().Be(1);
+        if (!mode.StartsWith("after-", StringComparison.Ordinal)) return;
+        if (mode == "after-close") (await store.InvalidateAsync(role.FactId, Scope)).Should().BeTrue();
+        if (mode == "after-delete") (await store.DeleteAsync(role.FactId, Scope)).Should().BeTrue();
+        if (mode == "after-change")
+        {
+            var changed = proposed with { Predicate = "uncle" };
+            initial = initial with { RawFacts = [changed], FilteredFacts = [changed], FamilyIntroduction = null };
+        }
+        if (mode == "after-drop")
+            initial = initial with { RawFacts = [], FilteredFacts = [], FamilyIntroduction = null };
+        if (mode == "after-confirm")
+            initial = initial with { RawFacts = [], FilteredFacts = [], FamilyIntroduction = null, ConfirmedFactIds = [role.FactId] };
+        if (mode == "after-wrong-reference") initial = WithReference(anchor);
+        if (mode == "after-people")
+        {
+            var entities = services.GetRequiredService<IEntityRepository>();
+            (await entities.DeleteAsync(anchor, Scope)).Should().BeTrue();
+            (await entities.DeleteAsync(holder, Scope)).Should().BeTrue();
+            var changed = proposed with { Predicate = "cousin" };
+            initial = initial with { RawFacts = [changed], FilteredFacts = [changed], FamilyIntroduction = null };
+        }
+        if (mode is "after-binding" or "after-source" or "after-tool")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(mode switch
+            {
+                "after-binding" => """
+                    MATCH (:Fact {id:$id})-[:HAS_IDENTITY_BINDING]->(s:IdentityFactBinding {identity_fact_role:'Subject'})
+                    SET s.identity_decision_id='changed'
+                    """,
+                "after-tool" => "MATCH (m:Message {id:'turn-1'}) SET m.tool_call_ids=['call']",
+                _ => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'"
+            }, new { id = role.FactId }));
+        Func<Task> replay = () => save.PersistAsync(initial, Scope.OwnerId);
+        await replay.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+        if (mode == "after-close") (await store.GetByIdAsync(role.FactId))!.InvalidatedAtUtc.Should().NotBeNull();
+        if (mode == "after-delete") (await store.GetByIdAsync(role.FactId)).Should().BeNull();
+    }
+
     private async Task SaveInitialMessages(string first, string later)
     {
         await StoreTwoTurns(first, later);
@@ -423,8 +581,9 @@ public sealed partial class IdentityIngestionIntegrationTests
             vectors: vectors, configure: services => services.Configure<IdentityResolutionOptions>(o =>
             {
                 o.ConfirmPeopleByPriorFact = true;
-                o.ObserveQuotedFamilyIntroductions = mode is not ("disabled" or "baseline");
-                o.ConfirmPeopleByFamilyDeclaration = mode == "declaration";
+                o.ObserveQuotedFamilyIntroductions = mode is not ("disabled" or "baseline" or "capture-only");
+                o.ObserveQuotedFamilyDeclarations = mode is "capture" or "capture-only";
+                o.ConfirmPeopleByFamilyDeclaration = mode is "declaration" or "capture";
                 if (mode == "entity-budget") o.MaxMentionsPerIngestion = 1;
             }));
     }

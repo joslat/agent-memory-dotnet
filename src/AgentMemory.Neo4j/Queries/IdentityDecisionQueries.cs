@@ -76,6 +76,28 @@ internal static class IdentityDecisionQueries
         LIMIT 3
         """;
 
+    // Either original person or the bound relationship can survive a
+    // deletion. Check both discovery paths before an ordinary upsert.
+    internal const string FamilyReceiptsBySource = """
+        UNWIND $roots AS root
+        CALL (root) {
+          MATCH (:Message {id:root})<-[:EXTRACTED_FROM]-(e:Entity {owner_id:$ownerId})
+          MATCH (d:IdentityDecision {owner_scope:$ownerScope, identity_observation_key:e.identity_observation_key})
+          WHERE e.identity_observation_key IS NOT NULL
+          RETURN d
+          UNION
+          MATCH (:Message {id:root})<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId})
+            -[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {owner_scope:$ownerScope})
+            -[:DECIDED_BY]->(d:IdentityDecision {owner_scope:$ownerScope})
+          WHERE b.identity_source_ids=[root]
+          RETURN d
+        }
+        MATCH (d)-[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {identity_revision:1, owner_scope:$ownerScope})
+        WHERE v.identity_record_json CONTAINS $receipt
+        RETURN root, v.identity_record_json AS payload
+        LIMIT 3
+        """;
+
     internal const string ReplayFamilyIntroduction = """
         MATCH (c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message {id:$root})
         SET c.user_id=c.user_id, m.content=m.content
@@ -99,6 +121,33 @@ internal static class IdentityDecisionQueries
         RETURN p.id AS anchor, q.id AS actor, r.id AS relation, a.id AS activity,
                r.metadata AS roleCitation, a.metadata AS actionCitation
         LIMIT 2
+        """;
+
+    internal const string ReplayFamilyDeclaration = """
+        MATCH (c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message {id:$root})
+        SET c.user_id=c.user_id, m.content=m.content
+        WITH c,m WHERE m.conversation_id=c.id AND m.role='user' AND m.content=$text
+          AND m.invalidated_at IS NULL AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
+          AND m.timestamp<=datetime($now) AND size(coalesce(m.tool_call_ids,[]))=0
+        MATCH (r:Fact {owner_id:$ownerId, subject:$source, predicate:$role, object:$actor})-[:EXTRACTED_FROM]->(m)
+        SET r.mention_count=r.mention_count
+        WITH m,r WHERE r.source_message_ids=[$root] AND r.invalidated_at IS NULL AND r.derivation_key IS NULL
+          AND r.created_at<=datetime($now) AND coalesce(r.valid_from_inferred,r.created_at)<=datetime($now)
+          AND r.valid_from IS NULL AND r.occurred_on IS NULL AND r.valid_until IS NULL AND r.period_key=''
+          AND COUNT { (r)-[:EXTRACTED_FROM]->() }=1 AND COUNT { (m)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId}) }=1
+        RETURN r.id AS id, r.metadata AS citation
+        LIMIT 2
+        """;
+
+    internal const string LockFamilyDeclaration = RoleStatement + "\n" + """
+          AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1 AND m.timestamp<=datetime($now)
+          AND size(coalesce(m.tool_call_ids,[]))=0 AS valid,
+          EXISTS { (m)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId}) }
+          OR EXISTS {
+            UNWIND $keys AS k
+            MATCH (f:Fact {owner_id:$ownerId, subject_key:k.subject, predicate_key:k.predicate, object_key:k.value})
+            WHERE f.period_key=''
+          } AS collision
         """;
 
     internal const string LockFamilyIntroduction = RoleStatement + "\n" + """

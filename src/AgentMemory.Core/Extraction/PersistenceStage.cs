@@ -449,6 +449,13 @@ internal sealed class PersistenceStage : IPersistenceStage
         var persistedFacts = await _factPersistence.PersistAsync(
             prepared.Facts, persistedEntityMap, userName, ownerId, trustLevel, sourceMessageIds,
             outcomes, failFast, extraction.WrittenByWriter, cancellationToken).ConfigureAwait(false);
+        if (extraction.FamilyIntroduction is { Action: null } declaration &&
+            extraction.IdentityPlans.Any(p => p.Decision.Diagnostics.Contains(FamilyIntroduction.DeclarationReceipt)) &&
+            (persistedFacts.WrittenFacts is not [var writtenRole] || !persistedFacts.CreatedIds.Contains(writtenRole.FactId) ||
+             writtenRole.SourceMessageIds is not [var root] || extraction.SourceMessageIds is not [var target] || root != target ||
+             writtenRole.Subject != declaration.Role.Subject || writtenRole.Predicate != declaration.Role.Predicate ||
+             writtenRole.Object != declaration.Role.Object))
+            throw new InvalidOperationException("The original declaration must create a new relationship.");
         // A natural-key merge could overwrite a namesake's source before
         // the subject guard runs. Roll it back inside the write transaction.
         if (qualifiedRevision &&

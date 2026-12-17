@@ -69,6 +69,44 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         return valid;
     }
 
+    // Both original decisions carry a receipt. Revalidate the exact historical
+    // endpoints even if the writer now supplies the previously omitted names.
+    private async Task<FamilyReplay> ReplayDeclarationAsync(IAsyncQueryRunner runner, string ownerId, string root,
+        FamilyIntroduction current, IReadOnlyList<IdentityDecision> prior, CancellationToken cancellationToken)
+    {
+        string now = (clock ?? TimeProvider.System).GetUtcNow().ToString("O");
+        var relation = current.Role;
+        var matches = await runner.RunAsync(IdentityDecisionQueries.ReplayFamilyDeclaration, new
+        {
+            ownerId, root, now, text = current.Text,
+            source = relation.Subject, role = relation.Predicate, actor = relation.Object
+        }).ConfigureAwait(false);
+        if (prior.Count != 2 || prior.Any(d => !d.Diagnostics.Contains(FamilyIntroduction.DeclarationReceipt)) ||
+            await matches.ToListAsync().ConfigureAwait(false) is not [var role] ||
+            role["citation"] is not string { Length: <= 4096 } json ||
+            !SourceQuoteMetadata.MatchesRange(Neo4jRecordMapper.DeserializeMetadata(json), 0, current.Text.Length))
+            throw new InvalidOperationException("The original family declaration changed.");
+        cancellationToken.ThrowIfCancellationRequested();
+        string id = role["id"].As<string>();
+        var cursor = await runner.RunAsync(IdentityDecisionQueries.DeclarationEndpoints,
+            new { ownerId, ownerScope = Scope(ownerId), id, root, now }).ConfigureAwait(false);
+        var endpoints = await cursor.ToListAsync().ConfigureAwait(false);
+        if (endpoints.Count != 2 || Endpoint("Subject", relation.Subject) is not { } source ||
+            Endpoint("Object", relation.Object) is not { } actor || source == actor)
+            throw new InvalidOperationException("The original family endpoints changed.");
+        return new(source, actor, id, null);
+
+        string? Endpoint(string slot, string name)
+        {
+            if (prior.Where(d => d.Observation.Name == name).ToArray() is not [var decision] ||
+                endpoints.Where(e => e["slot"].As<string>() == slot).ToArray() is not [var row]) return null;
+            return row["name"] as string == name && row["decision"] as string == decision.DecisionId &&
+                row["target"] as string == decision.Observation.EntityId &&
+                row["binding"] as string == BindingId(decision.DecisionId, id, slot)
+                ? decision.Observation.EntityId : null;
+        }
+    }
+
     private static async Task<(Support Proof, IdentitySourceFragment Source)?> ReadDeclarationAsync(
         IAsyncQueryRunner runner, string ownerId, string target, string name, IdentitySourceFragment current,
         PersonQualifier.RoleReference cue, DateTimeOffset nowUtc, CancellationToken cancellationToken)

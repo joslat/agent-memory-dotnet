@@ -9,6 +9,55 @@ namespace AgentMemory.Tests.Unit.Resolution;
 public sealed class FamilyIntroductionTests
 {
     [Theory]
+    [InlineData("ordinary", true)]
+    [InlineData("one", true)]
+    [InlineData("both", false)]
+    [InlineData("relative", false)]
+    [InlineData("organization", false)]
+    [InlineData("alias", false)]
+    [InlineData("assistant", false)]
+    [InlineData("reversed", false)]
+    [InlineData("partial", false)]
+    [InlineData("weak", false)]
+    [InlineData("later", false)]
+    [InlineData("replaces", false)]
+    [InlineData("also", false)]
+    [InlineData("dated", false)]
+    [InlineData("two", false)]
+    public void Missing_names_require_one_complete_directed_declaration(string mode, bool eligible)
+    {
+        new IdentityResolutionOptions().ObserveQuotedFamilyDeclarations.Should().BeFalse();
+        string source = mode == "relative" ? "My Son" : "Erin Hall";
+        string actor = mode == "organization" ? "Lake Academy" : "Teri Dean";
+        string text = mode == "reversed" ? $"{source} is {actor}'s aunt." : $"{actor} is {source}'s aunt.";
+        var role = new ExtractedFact
+        {
+            Subject = source, Predicate = "aunt", Object = actor, SourceQuoteStart = mode == "partial" ? 1 : 0,
+            SourceQuoteEnd = text.Length, SourceTurn = mode == "later" ? 2 : 1,
+            SourceRole = mode == "assistant" ? "assistant" : "user", Confidence = mode == "weak" ? .2 : .9,
+            ValidFrom = mode == "dated" ? DateTimeOffset.UnixEpoch : null,
+            ReplacesId = mode == "replaces" ? "prior" : null, AlsoReplacesIds = mode == "also" ? ["older"] : []
+        };
+        var supplied = new ExtractedEntity { Name = actor, Type = "PERSON" };
+        ExtractedEntity[] mentions = mode switch
+        {
+            "both" => [supplied, supplied with { Name = source }],
+            "one" => [supplied],
+            "alias" => [supplied with { Aliases = [source] }],
+            _ => []
+        };
+        ExtractedFact[] facts = mode == "two" ? [role, role] : [role];
+        FamilyIntroduction.Find(text, facts, mentions, .5).Should().BeNull();
+        var result = FamilyIntroduction.Find(text, facts, mentions, .5, declaration: true);
+        (result is not null).Should().Be(eligible);
+        if (eligible)
+        {
+            result!.Role.Should().Be(role);
+            result.Action.Should().BeNull();
+        }
+    }
+
+    [Theory]
     [InlineData("explicit", true)]
     [InlineData("role-first", true)]
     [InlineData("role-last", true)]

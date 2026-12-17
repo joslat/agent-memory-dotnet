@@ -1619,6 +1619,15 @@ Repeating “a sister of Mira Stone” cannot establish that it is the same pers
 
 For an introduction containing just “Ivy Green is Mira Stone’s sister.”,
 have the writer supply both names and a whole-message relationship quote.
+If the writer can omit one or both entity entries, you can separately
+enable `IdentityResolutionOptions.ObserveQuotedFamilyDeclarations`.
+It still needs the exact relationship fact, both new full names in
+the statement, two mention slots and owner-only identity evidence.
+It adds exact name checks, a source lookup on owned writes and stricter
+retry checks. Keep this option on for retries. A changed operation can
+fail the write. Leave it off to retain ordinary writer behavior.
+
+For a later reference to this person, use the stored relationship.
 Enable `IdentityResolutionOptions.ConfirmPeopleByFamilyDeclaration`
 with `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.
 The next user message can say “Ivy Green, Mira Stone’s sister, repairs

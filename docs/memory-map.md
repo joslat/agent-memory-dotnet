@@ -265,8 +265,14 @@ filing frequency and independent end-to-end gains remain unmeasured.
 `ConfirmPeopleByFamilyDeclaration` and prior-fact confirmation, a
 relationship filed at both original people can support a later named
 action and its correction even if no activity accompanied the introduction.
-The writer must supply both original names, the exact relationship, the
-later activity and whole-message citations. Strict current action recall
+The writer must supply the exact relationship, the later activity and
+whole-message citations. Normally the writer must also supply both
+original person entries. With `ObserveQuotedFamilyDeclarations` a single
+fully quoted relationship can supply either or both omitted entries for
+two new people. Controlled Neo4j tests follow each recovered pair into
+an independently supported return, a correction and the rendered prompt.
+This cannot resolve an existing name by spelling. The frequency of such
+omissions in live writer output is unknown. Strict current action recall
 rechecks the evidence, including a later full-name confirmation when
 one was required. Revoking that confirmation withholds the dependent
 activity without withdrawing independent statements.

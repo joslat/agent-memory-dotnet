@@ -108,6 +108,14 @@ public sealed class IdentityResolutionOptions
     public bool ObserveQuotedFamilyIntroductions { get; set; }
 
     /// <summary>
+    /// Observe one or two omitted people in a fully quoted standalone family declaration.
+    /// Requires a single owner-only writer statement with two previously unseen full names.
+    /// Uses bounded name checks and the owner transaction. It cannot confirm an existing person.
+    /// Off by default. Off adds no matching, reads, calls, writes or prompt changes.
+    /// </summary>
+    public bool ObserveQuotedFamilyDeclarations { get; set; }
+
+    /// <summary>
     /// Allow a new role holder when the source has already been confirmed.
     /// Requires <see cref="ObserveQuotedRoleHolders"/>. A bounded lookup checks
     /// prior live evidence. Both facts must quote the same occurrence of the

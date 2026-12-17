@@ -50,7 +50,8 @@ internal sealed partial class IdentityIngestion
         if (adjudicator is not null && configuration.MaxAdjudicationsPerIngestion > 0)
             _contextual = new(adjudicator, configuration, clock, sources);
         _planner = new(candidates, embeddings, ids, clock, configuration);
-        if (configuration.ObserveQuotedFamilyIntroductions && repository is IFamilyIntroductionStore &&
+        if ((configuration.ObserveQuotedFamilyIntroductions || configuration.ObserveQuotedFamilyDeclarations) &&
+            repository is IFamilyIntroductionStore &&
             hostContext is null && !configuration.PolicyFor("PERSON").JoinSoleExactNameCandidate)
             _firstMentionPlanner = new(candidates, embeddings, ids, clock, configuration,
                 useSemanticCandidates: false, useFuzzyCandidates: false);

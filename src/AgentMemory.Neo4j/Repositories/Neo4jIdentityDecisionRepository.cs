@@ -25,12 +25,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     public bool HasActiveWriteTransaction => tx is INeo4jAtomicTransactionRunner atomic && atomic.HasActiveWriteTransaction;
 
     public async Task<FamilyReplay?> ReadFamilyReplayAsync(string ownerId, IReadOnlyList<string> roots,
-        FamilyIntroduction? current, CancellationToken cancellationToken = default)
+        Lazy<FamilyIntroduction?> input, bool checkDeclarations, CancellationToken cancellationToken = default)
     {
         if (!HasActiveWriteTransaction) throw new InvalidOperationException("Family replay requires a transaction.");
         return await tx.WriteAsync<FamilyReplay?>(async runner =>
         {
-            var receipts = await runner.RunAsync(IdentityDecisionQueries.FamilyReceipts, new
+            var receipts = await runner.RunAsync(checkDeclarations
+                ? IdentityDecisionQueries.FamilyReceiptsBySource : IdentityDecisionQueries.FamilyReceipts, new
             {
                 roots, ownerId, ownerScope = Scope(ownerId), receipt = FamilyIntroduction.Receipt
             }).ConfigureAwait(false);
@@ -38,12 +39,18 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 .Select(r => IdentityDecisionPayload.Decode(r["payload"].As<string>()))
                 .Where(d => d.Diagnostics.Contains(FamilyIntroduction.Receipt)).ToArray();
             if (prior.Length == 0) return null;
+            var current = input.Value;
             if (roots is not [var root] || current is null || prior.Length > 2 ||
                 prior.Any(d => d.Observation.OwnerId != ownerId || d.Status != IdentityDecisionKind.New ||
                     PersonQualifier.CurrentStatement(d.Context) is not { } original || original.SourceId != root ||
                     original.Text != current.Text))
                 throw new InvalidOperationException("The original family introduction changed.");
             cancellationToken.ThrowIfCancellationRequested();
+            if (current.Action is null)
+                return await ReplayDeclarationAsync(runner, ownerId, root, current, prior, cancellationToken)
+                    .ConfigureAwait(false);
+            if (prior.Any(d => d.Diagnostics.Contains(FamilyIntroduction.DeclarationReceipt)))
+                throw new InvalidOperationException("The original family declaration changed.");
             var replay = await runner.RunAsync(IdentityDecisionQueries.ReplayFamilyIntroduction, new
             {
                 root, ownerId, text = current.Text, source = current.Role.Subject, role = current.Role.Predicate,
@@ -67,7 +74,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     {
         if (!HasActiveWriteTransaction || PersonMentions.Key(proposal.Role.Subject) is not { } source ||
             PersonMentions.Key(proposal.Role.Object) is not { } actor || source == actor) return false;
-        var keys = new[] { proposal.Role, proposal.Action }.Select(f => new
+        ExtractedFact[] facts = proposal.Action is { } action ? [proposal.Role, action] : [proposal.Role];
+        var keys = facts.Select(f => new
         {
             subject = MemoryTripleCanonicalizer.CanonicalValue(f.Subject),
             predicate = MemoryTripleCanonicalizer.Canonical(f.Predicate),
@@ -75,7 +83,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         }).ToArray();
         return await tx.WriteAsync(async runner =>
         {
-            var statement = await runner.RunAsync(IdentityDecisionQueries.LockFamilyIntroduction, new
+            var statement = await runner.RunAsync(proposal.Action is null
+                ? IdentityDecisionQueries.LockFamilyDeclaration : IdentityDecisionQueries.LockFamilyIntroduction, new
             {
                 messageId = root, ownerId, text = proposal.Text, keys,
                 now = (clock ?? TimeProvider.System).GetUtcNow().ToString("O")

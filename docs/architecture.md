@@ -4050,6 +4050,37 @@ by this option while their original observation and source still exist.
 Disabled by default, this switch adds no writer prompt, proposal, embedding,
 adjudication, database read or write.
 
+**Missing people in a standalone declaration.** The separate
+`IdentityResolutionOptions.ObserveQuotedFamilyDeclarations` switch
+can recover the two people in “Ivy Green is Mira Stone’s sister.”
+The writer must still supply the single directed relationship as
+a fact with the entire user message as its quote. The option uses the
+same owner, writer, validation, exact name and mention budget checks as
+first introductions with an action. Either or both people can be missing
+from the writer’s entity operations. Both must be new. A partial quote,
+tool call, reference to an existing person, pending identity, alias,
+additional closing or time-qualified fact cannot supply this proof.
+
+The original raw extraction stays intact. The optional lookup uses
+at most two more exact candidate checks without embedding or adjudication.
+Under the owner lock, recheck the statement and the bounded current name
+page. Require a newly created relationship and two new identity decisions.
+An earlier fact on the same message or an existing unversioned triple can
+abort the transaction. Store the recovery on both first decision revisions.
+Neither establishes who the speaker means on a later turn.
+
+With this option on, owned writes with a source check for earlier receipts
+even if the writer drops the entire fact on retry. One lookup covers the
+two people and the bound fact. With a receipt, check the unchanged live
+statement and relationship, then both original decisions and bindings.
+An intact retry reports two people and one fact already stored. Newly
+implied references must agree with those people. A confirmation alone
+lacks the original operation and quote and fails the retry. Neither a
+missing binding nor a changed decision can revive a removed fact. Keep
+the capture option enabled for retry protection. Detection depends on
+the source still being linked to an original entity or the bound fact.
+This option defaults off. Off adds no prompt, lookup, embedding or write.
+
 **First mentions inside a quoted role statement.** With
 `IdentityResolutionOptions.ObserveQuotedRoleHolders` on, the store-aware writer
 can supply a role and one to four actions while omitting the new person's entity.

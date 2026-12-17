@@ -243,8 +243,14 @@ public sealed partial class IdentityIngestionIntegrationTests
     public Task Withdrawal_naming_the_old_object_still_needs_a_current_user_assertion(string scenario) =>
         CheckWriterCorrection(false, "declaration-amend-" + scenario);
 
+    [Theory]
+    [InlineData(true, "front")]
+    [InlineData(false, "plain")]
+    public Task Omitted_people_in_a_declaration_can_support_a_return_and_correction(bool alternate, string form) =>
+        CheckWriterCorrection(alternate, "declaration-amend-" + form, resume: true, recoverDeclaration: true);
+
     private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false,
-        bool resume = false)
+        bool resume = false, bool recoverDeclaration = false)
     {
         bool alternate = missing || resume && mode == "declaration-amend-front";
         string source = alternate ? "Lena Gray" : "Evan Lee";
@@ -388,7 +394,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 SET c.timestamp=b.timestamp-duration({seconds:$seconds})
                 """, new { seconds = mode == "activity-same-time" || amendment == "tie" ? 0 : 20 }));
         List<object> intro = [];
-        if (!missing) intro.AddRange([ObserveName(source), ObserveName(actor)]);
+        if (!missing && !recoverDeclaration) intro.AddRange([ObserveName(source), ObserveName(actor)]);
         intro.Add(ObserveFact($"{source} | {role} | {actor}", first));
         if (!declaration) intro.Add(ObserveFact($"{actor} | draws | portraits", first));
         static AI.ChatResponse Reply(object[] ops) =>
@@ -497,6 +503,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                     if (directed) o.DeferUncertainPersonReferences = true;
                     o.ConfirmPeopleByReciprocalRole = mode.Contains("reverse", StringComparison.Ordinal) && mode != "reverse-off";
                     o.ObserveQuotedFamilyIntroductions = true;
+                    o.ObserveQuotedFamilyDeclarations = recoverDeclaration;
                 });
             });
 #pragma warning restore AMGATE001
