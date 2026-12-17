@@ -376,6 +376,11 @@ activities under shared full names that ranked without the relationship.
 It can withhold an activity with a pending subject even if the verb
 was not recognized. It cannot resolve the pending identity or decide
 whether a different, independently supported person answers the question.
+For recognized family questions with a specific verb, a stored relationship
+that did not rank can veto a matching activity. Both identities must still
+have current evidence, and the activity must belong to the same person.
+This only checks existing claims. An absent relationship supplies no veto,
+and the reader cannot reconstruct a missing answer from names alone.
 An edit to the introduction can invalidate an otherwise current answer.
 This does not prevent stale wording in message history. Whole-source
 checks can also withhold a valid answer after a harmless edit.

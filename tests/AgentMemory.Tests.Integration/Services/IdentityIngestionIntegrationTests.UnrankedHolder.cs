@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using AgentMemory.Abstractions.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
@@ -11,6 +13,185 @@ namespace AgentMemory.Tests.Integration.Services;
 
 public sealed partial class IdentityIngestionIntegrationTests
 {
+    [Theory]
+    [InlineData("unfiled")]
+    [InlineData("reversed-question")]
+    [InlineData("noun")]
+    [InlineData("edited")]
+    [InlineData("different")]
+    [InlineData("mixed")]
+    [InlineData("filed")]
+    public async Task A_verified_activity_does_not_answer_for_an_unverified_relative(string mode)
+    {
+        const string source = "Alan West", actor = "Vera Lin";
+        string holder = mode == "mixed" ? "Jill Park" : actor;
+        string first = $"{holder} is Alan West’s sister.";
+        const string direct = "What does Vera Lin repair?";
+        string question = mode switch
+        {
+            "reversed-question" => "What does the sister of Alan West repair?",
+            "noun" => "What equipment does Alan West's sister repair?",
+            _ => "What does Alan West’s sister repair?"
+        };
+        bool filed = mode is "filed" or "different" or "mixed";
+        string later = mode switch
+        {
+            "filed" => "Vera Lin, Alan West’s sister, repairs radios.",
+            "different" => "Another Vera Lin repairs radios.",
+            _ => "Vera Lin repairs radios."
+        };
+        await SaveInitialMessages(first, later);
+        List<object> intro = [];
+        if (filed) intro.AddRange([ObserveName(source), ObserveName(holder)]);
+        intro.Add(ObserveFact($"{source} | sister | {holder}", first));
+        await using var host = FirstObservationHost(actor, intro, later, "declaration");
+        await using var write = host.CreateAsyncScope();
+        var services = write.ServiceProvider;
+        var stage = services.GetRequiredService<IExtractionStage>();
+        var save = services.GetRequiredService<IPersistenceStage>();
+        var store = services.GetRequiredService<IFactRepository>();
+        await save.PersistAsync(await stage.ExtractAsync([InitialTurn(first)], ExtractionTypes.All, Scope), Scope.OwnerId);
+        (await StoredDecisions()).Should().HaveCount(filed ? 2 : 0);
+        var second = InitialTurn(later) with { MessageId = "turn-2", TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) };
+        await save.PersistAsync(await stage.ExtractAsync([second], ExtractionTypes.All, Scope), Scope.OwnerId);
+        var link = (await store.FindByTripleAsync(source, "sister", holder, Scope))!;
+        var action = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
+        if (mode == "mixed")
+            await store.UpsertAsync(new Fact
+            {
+                FactId = "pending", OwnerId = Scope.OwnerId, Subject = source, Predicate = "sister", Object = actor,
+                Embedding = [0, 0, 1, 0], SourceMessageIds = ["pending"], CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+            });
+        if (mode == "edited")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'"));
+        async Task<RecallResult> Ask(string request, bool linkFirst, bool verify = true, int slots = 2,
+            bool strict = true, bool otherFirst = false)
+        {
+            await using var view = host.CreateAsyncScope();
+            return await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "elsewhere", Query = request, Question = request,
+                QueryEmbedding = otherFirst ? [0.6f, 1, 0, 0] : linkFirst ? [1, 0, 0, 0] : [0, 1, 0, 0],
+                Options = new RecallOptions
+                {
+                    Scope = Scope, PersonDetails = verify, PersonActionOnly = true, IncludeRelatedActivities = true,
+                    VerifyRankedPersonActions = true, VerifyPersonActionSources = strict, VerifyReviewedPersonActions = true,
+                    CompleteRankedPersonPair = true, ValidTime = ValidTimeMode.Current, MaxFacts = slots,
+                    MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxEntities = 0,
+                    MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false, MinSimilarityScore = 0
+                }
+            });
+        }
+        foreach (bool linkFirst in new[] { false, true })
+        {
+            var raw = await Ask(question, linkFirst, verify: false);
+            raw.Context.RelevantFacts.Items.Select(f => f.FactId)
+                .Should().Equal(linkFirst ? [link.FactId, action.FactId] : new[] { action.FactId, link.FactId });
+            if (mode != "different")
+                (await Ask(direct, linkFirst)).Context.RelevantFacts.Items.Should().Contain(f => f.FactId == action.FactId);
+            var related = await Ask(question, linkFirst);
+            string prompt = MemoryContextFormatter.FormatRecallResult(related);
+            if (mode == "filed")
+            {
+                related.Context.RelevantFacts.Items.Select(f => f.FactId).Should().BeEquivalentTo([link.FactId, action.FactId]);
+                prompt.Should().Contain("radios").And.Contain(source);
+            }
+            else
+            {
+                related.Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == action.FactId);
+                prompt.Should().NotContain("radios");
+            }
+        }
+        if (mode == "filed")
+        {
+            // A second spelling can be unresolved even when the first
+            // relationship and activity both fit on the page.
+            var alternate = await store.UpsertAsync(new Fact
+            {
+                FactId = "alternate", OwnerId = Scope.OwnerId, Subject = source, Predicate = "sis", Object = actor,
+                Embedding = [0, 0, 1, 0], SourceMessageIds = ["alternate"], CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+            });
+            (await Ask(question, false, verify: false, otherFirst: true)).Context.RelevantFacts.Items.Select(f => f.FactId)
+                .Should().Equal(action.FactId, link.FactId);
+            (await Ask(question, false, otherFirst: true)).Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == action.FactId);
+            (await store.InvalidateAsync(alternate.FactId, Scope)).Should().BeTrue();
+        }
+        var unrelated = await store.UpsertAsync(new Fact
+        {
+            FactId = "other", OwnerId = Scope.OwnerId, Subject = "The clock", Predicate = "needs", Object = "batteries",
+            Embedding = [1, 1, 0, 0], SourceMessageIds = ["source"], CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+        });
+        (await Ask(question, true, slots: 3)).Context.RelevantFacts.Items.Should().Contain(f => f.FactId == unrelated.FactId);
+        if (mode == "filed")
+        {
+            (await Ask(question, false)).Context.RelevantFacts.Items.Should().Contain(f => f.FactId == action.FactId);
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'"));
+            (await Ask(question, false)).Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == action.FactId);
+            return;
+        }
+        if (mode == "different")
+        {
+            (await Ask(question, false)).Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == action.FactId);
+            return;
+        }
+
+        // A second hit displaces the unbound relationship. The activity
+        // still answers a direct question but cannot speak for the relative.
+        int lookups = 0;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = s => s == AgentMemoryDiagnostics.Source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = a =>
+            {
+                if (a.OperationName == "memory.db.query" &&
+                    a.GetTagItem("db.query.fingerprint") as string == "PersonDetailQueries.MatchingActionRoles")
+                    Interlocked.Increment(ref lookups);
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+        var displaced = await Ask(question, false, verify: false);
+        displaced.Context.RelevantFacts.Items.Select(f => f.FactId).Should().Equal(action.FactId, unrelated.FactId);
+        (await Ask(direct, false)).Context.RelevantFacts.Items.Should().Contain(f => f.FactId == action.FactId);
+        lookups.Should().Be(0);
+        var withoutRole = await Ask(question, false);
+        lookups.Should().Be(1);
+        withoutRole.Context.RelevantFacts.Items.Select(f => f.FactId).Should().Equal(unrelated.FactId);
+        MemoryContextFormatter.FormatRecallResult(withoutRole).Should().NotContain("radios");
+        (await Ask(question, false, strict: false)).Context.RelevantFacts.Items.Select(f => f.FactId)
+            .Should().Equal(action.FactId, unrelated.FactId);
+        lookups.Should().Be(1);
+        (await Ask(question, false, verify: false, otherFirst: true)).Context.RelevantFacts.Items.Select(f => f.FactId)
+            .Should().Equal(unrelated.FactId, action.FactId);
+        (await Ask(question, false, otherFirst: true)).Context.RelevantFacts.Items.Select(f => f.FactId)
+            .Should().Equal(unrelated.FactId);
+
+        const string other = "What does Colin Pike's sister repair?";
+        var untouched = MemoryContextFormatter.FormatRecallResult(await Ask(other, false));
+        untouched.Should().Contain("radios");
+        await store.UpsertAsync(new Fact
+        {
+            FactId = "foreign", OwnerId = "other-owner", Subject = "Colin Pike", Predicate = "sister", Object = actor,
+            Embedding = [1, 0, 0, 0], SourceMessageIds = ["foreign"], CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+        });
+        MemoryContextFormatter.FormatRecallResult(await Ask(other, false)).Should().Be(untouched);
+        (await Ask("What does Alan West's cousin repair?", false)).Context.RelevantFacts.Items
+            .Should().Contain(f => f.FactId == action.FactId);
+        (await Ask("What does Alan West's sis repair?", false)).Context.RelevantFacts.Items
+            .Should().NotContain(f => f.FactId == action.FactId);
+        if (mode == "mixed") return;
+        await store.UpsertAsync(new Fact
+        {
+            FactId = "rival", OwnerId = Scope.OwnerId, Subject = source, Predicate = "sister", Object = "Jill Park",
+            Embedding = [0, 0, 1, 0], SourceMessageIds = ["rival"], CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+        });
+        (await Ask(question, false)).Context.RelevantFacts.Items.Select(f => f.FactId).Should().Equal(unrelated.FactId);
+        (await store.InvalidateAsync(link.FactId, Scope)).Should().BeTrue();
+        (await Ask(direct, false)).Context.RelevantFacts.Items.Should().Contain(f => f.FactId == action.FactId);
+    }
+
     [Theory]
     [InlineData("Could you tell me what it is that Drew Wyatt's sister repairs?", true)]
     [InlineData("Can you tell me what it is Alma Park repairs?", true, true)]

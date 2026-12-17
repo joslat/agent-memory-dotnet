@@ -2722,6 +2722,25 @@ includes graph additions, the directly verified hit and activities
 selected through a relationship. A role can be missing from the ranked
 page even when an activity on that page belongs to its holder.
 
+On a recognized family question with a specific activity verb, a full
+ranked page can hide an unfiled role. For example, the reader may know
+what Lee Chen repairs without knowing whether Lee is Dana Page's sister.
+If the graph added nothing, check remaining full-name activities for the
+requested verb whose exact relationship did not survive the ranked
+source check. Look up the owner's current directed relationship. Use
+the whole source name and the known spellings of that role. A matching
+spelling can require a check. It can never authorize a join or fill a slot.
+
+One discovery read can cover up to 64 ranked candidates. With a matching
+relationship, run the live decision and cited-source checks on both ends
+and the action in one batch. The role's object and the action's subject
+must resolve to the same person. Losing either proof withholds the
+matching activity. A missing relationship leaves the original ranked
+result intact. If discovery exceeds the bound, fails or times out, all
+matching-verb candidates in the check can be withheld, including an
+unrelated one. Caller cancellation still propagates. This check never
+changes a direct question, the stored claims or the conversation text.
+
 On the strict route the reader also recognizes an English object
 question inside a request such as “Do you know what it is that Dana
 Page repairs?” and a generic question such as “What kinds of things

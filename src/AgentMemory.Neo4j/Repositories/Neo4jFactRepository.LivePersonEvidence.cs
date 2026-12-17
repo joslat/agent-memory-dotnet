@@ -15,6 +15,15 @@ internal sealed partial class Neo4jFactRepository
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, ReviewedActionCheck reviewCheck = ReviewedActionCheck.Off,
         CancellationToken cancellationToken = default)
     {
+        var hits = await ReadLiveHitsAsync(roleIds, activityIds, ownerId, nowUtc, reviewCheck, cancellationToken)
+            .ConfigureAwait(false);
+        return hits.Select(hit => hit.Fact).ToArray();
+    }
+
+    private async Task<IReadOnlyList<LiveHit>> ReadLiveHitsAsync(IReadOnlyList<string> roleIds,
+        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, ReviewedActionCheck reviewCheck,
+        CancellationToken cancellationToken = default)
+    {
         const int max = IRelatedPersonRepository.MaxRankedPersonHits;
         cancellationToken.ThrowIfCancellationRequested();
         if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) ||
@@ -22,7 +31,7 @@ internal sealed partial class Neo4jFactRepository
         var ids = roleIds.Concat(activityIds).Distinct(StringComparer.Ordinal).ToArray();
         if (ids.Length != roleIds.Count + activityIds.Count) return [];
         var ownerScope = "owned:" + ownerId;
-        return await _tx.ReadAsync<IReadOnlyList<Fact>>(async runner =>
+        return await _tx.ReadAsync<IReadOnlyList<LiveHit>>(async runner =>
         {
             var discovery = await runner.RunAsync(PersonDetailQueries.SelectedPersonDecisions,
                 new { ids, ownerId, ownerScope, roleIds }).ConfigureAwait(false);
@@ -175,7 +184,7 @@ internal sealed partial class Neo4jFactRepository
                     if (!verified.Contains(i)) expected.Remove(decisions[i]);
             }
             return ids.Where(id => hits.TryGetValue(id, out var item) &&
-                item.Evidence.All(e => Current(e, item.Fact))).Select(id => hits[id].Fact).ToArray();
+                item.Evidence.All(e => Current(e, item.Fact))).Select(id => hits[id]).ToArray();
 
             bool Current(Dictionary<string, object> binding, Fact fact)
             {

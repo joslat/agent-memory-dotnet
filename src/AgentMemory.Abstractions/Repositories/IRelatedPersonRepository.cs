@@ -77,6 +77,11 @@ internal interface IRelatedPersonRepository
     Task<IReadOnlyList<string>> ReadContestedRoleIdsAsync(IReadOnlyList<string> ids, string ownerId,
         DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
 
+    // A current relationship with a missing endpoint can veto an action
+    // under its holder's name. It cannot authorize a traversal or a link.
+    Task<IReadOnlyList<string>> ReadUnfiledRoleActionsAsync(IReadOnlyList<Fact> candidates, string source, string role,
+        string ownerId, DateTimeOffset nowUtc, ReviewedActionCheck reviewCheck, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Fact>> ReadSettledPersonHitsAsync(IReadOnlyList<string> roleIds,
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
 

@@ -594,7 +594,8 @@ internal sealed partial class MemoryContextAssembler
             result = await CheckRankedRolesAsync(proof, question, ranked, result, scope.OwnerId!,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
         if (!strict || proof is null) return result;
-        if (ranked.Count > 0 && MentionsPersonalRole(question))
+        bool asksRole = ranked.Count > 0 && MentionsPersonalRole(question);
+        if (asksRole)
         {
             // Look up only remaining hits which the normal route did not
             // already check. A title-cased business need not be a person.
@@ -611,6 +612,12 @@ internal sealed partial class MemoryContextAssembler
         }
         result = await CheckSelectedSourcesAsync(proof, ranked, result, scope.OwnerId!,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+        if (asksRole && result.Added.Count == 0)
+        {
+            var unfiled = await UnfiledRoleActionsAsync(question, ranked, result.Removed, proof, scope.OwnerId!,
+                Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+            if (unfiled.Length > 0) return ([], [.. result.Removed, .. unfiled]);
+        }
         if (literal is null) return result;
         if (pair)
         {

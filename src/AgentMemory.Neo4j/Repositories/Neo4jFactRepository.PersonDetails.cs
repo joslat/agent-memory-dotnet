@@ -12,6 +12,41 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
 {
+    public async Task<IReadOnlyList<string>> ReadUnfiledRoleActionsAsync(IReadOnlyList<Fact> candidates, string source,
+        string role, string ownerId, DateTimeOffset nowUtc, ReviewedActionCheck reviewCheck,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) ||
+            candidates.Count is 0 or > IRelatedPersonRepository.MaxRankedPersonHits ||
+            candidates.Any(f => f.OwnerId != ownerId) ||
+            string.IsNullOrWhiteSpace(source) || !IdentityRelationCue.IsFamilyRole(role)) return [];
+        var ids = candidates.Select(f => f.FactId).Distinct(StringComparer.Ordinal).ToArray();
+        var matches = await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(PersonDetailQueries.MatchingActionRoles, new
+            {
+                ids, ownerId, now = nowUtc.ToString("O"), subject = MemoryTripleCanonicalizer.CanonicalValue(source),
+                predicates = IdentityRelationCue.RoleSpellings(role)
+            }).ConfigureAwait(false);
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return rows.Select(row => (Id: row["id"].As<string>(), Link: row["link"].As<string>())).ToArray();
+        }, cancellationToken).ConfigureAwait(false);
+        if (matches.Length == 0) return [];
+        if (matches.Length > IRelatedPersonRepository.MaxRankedPersonHits) return ids;
+        // A binding edge can survive a source edit or a reassignment.
+        // Recheck the decisions together and compare people, never names.
+        var hits = await ReadLiveHitsAsync(matches.Select(m => m.Link).Distinct().ToArray(),
+            matches.Select(m => m.Id).Distinct().ToArray(), ownerId, nowUtc, reviewCheck, cancellationToken)
+            .ConfigureAwait(false);
+        var live = hits.ToDictionary(h => h.Fact.FactId, StringComparer.Ordinal);
+        return matches.Where(m => !live.TryGetValue(m.Link, out var link) || !live.TryGetValue(m.Id, out var action) ||
+            !candidates.Where(f => f.FactId == m.Id).All(f => RelatedPersonRoute.SameAnswerEvidence(f, action.Fact)) ||
+            link.Evidence.Single(e => e["slot"].As<string>() == "Object")["person"].As<string>() !=
+            action.Evidence.Single()["person"].As<string>()).Select(m => m.Id).Distinct().ToArray();
+    }
+
     public async Task<IReadOnlyList<string>> ReadContestedRoleIdsAsync(IReadOnlyList<string> ids,
         string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
     {

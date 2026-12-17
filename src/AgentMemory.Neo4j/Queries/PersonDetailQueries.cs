@@ -7,6 +7,21 @@ namespace AgentMemory.Neo4j.Queries;
 /// </summary>
 internal static class PersonDetailQueries
 {
+    // A role can fall outside the ranked page and outside both people's
+    // details. Match only the requested direction and the actual ranked
+    // subjects. Never use an unresolved role as positive evidence.
+    public const string MatchingActionRoles = """
+        UNWIND $ids AS id
+        MATCH (a:Fact {id:id, owner_id:$ownerId})
+        MATCH (r:Fact {owner_id:$ownerId, owner_key:a.owner_key, subject_key:$subject, object_key:a.subject_key})
+        WHERE r.predicate_key IN $predicates AND r.invalidated_at IS NULL AND r.derivation_key IS NULL
+          AND r.created_at<=datetime($now)
+          AND coalesce(r.valid_from,r.occurred_on,r.valid_from_inferred,r.created_at)<=datetime($now)
+          AND (r.valid_until IS NULL OR r.valid_until>datetime($now))
+          AND NOT EXISTS { (r)-[:SUPERSEDED_BY]->() }
+        RETURN DISTINCT id, r.id AS link LIMIT 65
+        """;
+
     internal const string ContestedRoles = $$"""
         UNWIND $ids AS id
         MATCH (f:Fact {id:id, owner_id:$ownerId})

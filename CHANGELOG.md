@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A relative's activity in a full result page.** With strict source
+  verification enabled, an independently supported activity can no
+  longer stand in for a current family relationship with an unresolved
+  endpoint just because search left the relationship out.
+
 - **Omitted people in a standalone family declaration.** The opt-in
   `ObserveQuotedFamilyDeclarations` setting can recover one or both
   new people from a single fully quoted relationship fact. Owned writes

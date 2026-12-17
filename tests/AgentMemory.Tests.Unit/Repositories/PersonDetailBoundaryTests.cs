@@ -78,8 +78,22 @@ public sealed class PersonDetailBoundaryTests
         (await off.ReadSettledPersonHitsAsync(["a"], [], "owner", now)).Should().BeEmpty();
         (await off.ReadLivePersonHitsAsync([], ["a"], "owner", now)).Should().BeEmpty();
         (await off.ReadContestedRoleIdsAsync(["a"], "owner", now)).Should().BeEmpty();
+        (await off.ReadUnfiledRoleActionsAsync([link], link.Subject, "aunt", "owner", now, ReviewedActionCheck.Single))
+            .Should().BeEmpty();
         offTx.ReceivedCalls().Should().BeEmpty();
         var (on, onTx) = Create();
+        (await on.ReadUnfiledRoleActionsAsync([link], link.Subject, "aunt", " ", now, ReviewedActionCheck.Single))
+            .Should().BeEmpty();
+        (await on.ReadUnfiledRoleActionsAsync([link], link.Subject, "aunt", "else", now, ReviewedActionCheck.Single))
+            .Should().BeEmpty();
+        (await on.ReadUnfiledRoleActionsAsync([link], link.Subject, "coach", "owner", now, ReviewedActionCheck.Single))
+            .Should().BeEmpty();
+        (await on.ReadUnfiledRoleActionsAsync([], link.Subject, "aunt", "owner", now, ReviewedActionCheck.Single))
+            .Should().BeEmpty();
+        (await on.ReadUnfiledRoleActionsAsync(Enumerable.Repeat(link, 65).ToArray(), link.Subject, "aunt", "owner", now,
+            ReviewedActionCheck.Single)).Should().BeEmpty();
+        await on.Invoking(r => r.ReadUnfiledRoleActionsAsync([link], link.Subject, "aunt", "owner", now,
+            ReviewedActionCheck.Single, new CancellationToken(true))).Should().ThrowAsync<OperationCanceledException>();
         (await on.ReadSettledPersonHitsAsync([], [], "owner", now)).Should().BeEmpty();
         (await on.ReadLivePersonHitsAsync([], [], "owner", now)).Should().BeEmpty();
         (await on.ReadLivePersonHitsAsync(["role"], ["role"], "owner", now)).Should().BeEmpty();

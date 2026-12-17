@@ -32,6 +32,62 @@ internal sealed partial class MemoryContextAssembler
         _ => false
     };
 
+    // An individually supported action can remain after an unbound
+    // relationship falls out of the ranked page. Check for the missing
+    // endpoint only on a question that actually asks through that role.
+    private async Task<Fact[]> UnfiledRoleActionsAsync(string question, IReadOnlyList<Fact> ranked, Fact[] removed,
+        RankedRoleCheck proof, string owner, TimeSpan? remaining, CancellationToken cancellationToken)
+    {
+        var ask = LiteralObject.Read(question) is { Related: true } literal
+            ? (literal.Subject, literal.Verb) : PersonAction(question, true, true, true);
+        if (ask is not { } target || target.Verb is "do" or "does") return [];
+        var words = target.Subject.Split(' ');
+        var (source, role) = words switch
+        {
+            ["the", var noun, "of", _, _, ..] => (string.Join(" ", words[3..]), noun),
+            [.., _, var last, var noun] when last.EndsWith("'s", StringComparison.Ordinal) =>
+                (string.Join(" ", words[..^1])[..^2], noun),
+            _ => ("", "")
+        };
+        if (source.Length == 0 || !IdentityRelationCue.IsFamilyRole(role)) return [];
+        // The selected-source batch already checked any ranked role and
+        // its actions together. A nominated route, a removed relationship
+        // or a different holder cannot stand in for that surviving pair.
+        bool AlreadyChecked(Fact action) =>
+            proof.RankedActions.Any(a => a.FactId == action.FactId) &&
+            proof.RankedRoles.Any(r => r.Object == action.Subject &&
+                r.Subject.Replace('’', '\'').Equals(source, StringComparison.OrdinalIgnoreCase) &&
+                IdentityRelationCue.Relation(r.Predicate) == IdentityRelationCue.Relation(role) &&
+                !removed.Any(hit => hit.FactId == r.FactId));
+        var candidates = ranked.Where(f => PersonQualifier.FullName(f.Subject) &&
+            PersonQualifier.Action(f.Predicate, f.Object) && PersonActionEvidence.MayAnswer(f.Predicate, target.Verb) &&
+            !removed.Any(hit => hit.FactId == f.FactId) && !AlreadyChecked(f)).ToArray();
+        if (candidates.Length == 0) return [];
+        cancellationToken.ThrowIfCancellationRequested();
+        if (candidates.Length > IRelatedPersonRepository.MaxRankedPersonHits || remaining <= TimeSpan.Zero) return candidates;
+        using var expiry = remaining.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        if (expiry is not null) expiry.CancelAfter(remaining!.Value);
+        var token = expiry?.Token ?? cancellationToken;
+        try
+        {
+            var read = Observed(proof.Repository.ReadUnfiledRoleActionsAsync(candidates,
+                source, role, owner, _clock.GetUtcNow(), proof.ReviewCheck, token));
+            var ids = await read.WaitAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return [.. candidates.Where(f => ids.Contains(f.FactId))];
+        }
+        catch (OperationCanceledException) when (expiry?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        {
+            RelatedOutcome("read_timeout");
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RelatedOutcome("read_error");
+        }
+        return candidates;
+    }
+
     // The question and the unranked link must identify the same source
     // and role. A spelling shared by two people vetoes an attribution.
     // It never establishes a new connection or selects a replacement.

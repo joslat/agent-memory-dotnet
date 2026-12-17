@@ -412,6 +412,10 @@ public sealed record RecallOptions
     /// An English role reference includes simple activities under shared full
     /// names even when the relationship is absent or the verb is unrecognized.
     /// This can add one bounded name lookup when no directory is available.
+    /// A recognized family role and activity verb can add one lookup for
+    /// current relationships and another live batch to verify the holder.
+    /// A missing binding can veto the activity even if the role did not
+    /// rank. A failed lookup can withhold all candidates for that verb.
     /// Also recognize complete current object requests inside an English
     /// question and generic requests for kinds of things. These can trigger
     /// the same lookup and pair selection as a direct question.
