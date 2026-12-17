@@ -27,28 +27,31 @@ internal sealed record RelatedPersonRoute(string FactId, string SourceId, string
     {
         if (!SameEvidence(a, b) || !Range(a, out var first) || !Range(b, out var second)) return false;
         return first == second;
-
-        static bool Range(Fact fact, out (int Start, int End)? range)
-        {
-            range = null;
-            var data = fact.Metadata;
-            if (data.ContainsKey("subject_surface") || data.ContainsKey("object_surface")) return false;
-            if (!data.ContainsKey("source_quote_start") && !data.ContainsKey("source_quote_end")) return true;
-            if (Number(data.GetValueOrDefault("source_quote_start")) is not int from ||
-                Number(data.GetValueOrDefault("source_quote_end")) is not int to || from < 0 || from >= to) return false;
-            range = (from, to);
-            return true;
-        }
-
-        // Neo4j materializes metadata independently on each read. Compare the
-        // integer offsets, never the identity of the backing JSON document.
-        static int? Number(object? value) => value switch
-        {
-            int n => n,
-            JsonElement { ValueKind: JsonValueKind.Number } j when j.TryGetInt32(out var n) => n,
-            _ => null
-        };
     }
+
+    internal static bool QuotesWholeMessage(Fact fact, int length) =>
+        Range(fact, out var span) && span == (0, length);
+
+    private static bool Range(Fact fact, out (int Start, int End)? range)
+    {
+        range = null;
+        var data = fact.Metadata;
+        if (data.ContainsKey("subject_surface") || data.ContainsKey("object_surface")) return false;
+        if (!data.ContainsKey("source_quote_start") && !data.ContainsKey("source_quote_end")) return true;
+        if (Number(data.GetValueOrDefault("source_quote_start")) is not int from ||
+            Number(data.GetValueOrDefault("source_quote_end")) is not int to || from < 0 || from >= to) return false;
+        range = (from, to);
+        return true;
+    }
+
+    // Neo4j materializes metadata independently on each read. Compare the
+    // integer offsets, never the identity of the backing JSON document.
+    private static int? Number(object? value) => value switch
+    {
+        int n => n,
+        JsonElement { ValueKind: JsonValueKind.Number } j when j.TryGetInt32(out var n) => n,
+        _ => null
+    };
 
     internal static bool SameEvidence(Fact a, Fact b) =>
         a.FactId == b.FactId && a.OwnerId == b.OwnerId &&

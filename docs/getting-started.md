@@ -580,6 +580,15 @@ activity to the judge together. The judge may keep or reject the whole
 answer. Direct questions and unrelated memories keep individual decisions.
 The change is opt-in. Test your judge's calibration on the combined input.
 
+If an explicitly rejected activity keeps reappearing in recalled chat,
+you can also set `gate.OmitRejectedPersonActivity = true`. Set
+`VerifyPersonActionSources = true` on recall and use an explicit
+owner-only scope matching the user. For a single verified relationship
+and activity, this can replace the activity with […] in copies of the
+exact cited statement from this session. It preserves stored history.
+The default keeps all of the original text. Leave it off when recent
+chat must be verbatim or your judge often rejects useful answers.
+
 What the Recommended preset adds to the Conversational preset:
 
 - **Automatic query splitting is off** (`FanOut.Enabled = false`). The gate judges candidates for

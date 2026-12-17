@@ -200,8 +200,17 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
                 [(RecallCompanions.JudgedByMetadataKey, decision.AnsweredBy), ("gate.ms", (int)watch.ElapsedMilliseconds)];
             if (decision.Late.Count > 0) more.Add(("gate.late", string.Join("+", decision.Late)));
             if (floorTypes.Count > 0) more.Add(("gate.floorTypes", string.Join(",", floorTypes)));
+            var selected = GateCandidates.Keep(wide, kept, keptFacts);
+            if (o.OmitRejectedPersonActivity && group is { Count: 2 } &&
+                options is { VerifyPersonActionSources: true, Scope: { HasOwnerFilter: true, IncludeShared: false } scope } &&
+                decision.Probabilities.TryGetValue(group.QuestionKey, out var vote) && vote is >= 0 and <= 1 &&
+                Bar(group.QuestionKey) is >= 0 and <= 1 && vote < Bar(group.QuestionKey))
+            {
+                selected = group.ExcerptActivity(wide, selected, request, scope.OwnerId!, out int copies);
+                if (copies != 0) more.Add(("gate.activityExcerpts", copies));
+            }
             var result = WithDeadline(
-                Mark(GateCandidates.Keep(wide, kept, keptFacts), o, span, "judge", null, items, decision.AnsweredBy, watch.ElapsedMilliseconds, [.. more]),
+                Mark(selected, o, span, "judge", null, items, decision.AnsweredBy, watch.ElapsedMilliseconds, [.. more]),
                 span, decision.Late, floorTypes);
             if (companions.Count > 0)
             {

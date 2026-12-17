@@ -1682,6 +1682,7 @@ what that means for it — for most, the query is never issued at all rather tha
 | Schema extensions (§4.3.1) | `Neo4jOptions.Extensions` | empty set | empty is the base schema, byte-identical |
 | Compound-question judging | `MemoryGateOptions.CompoundQuestions` | `false` | Same candidate pool, at most three additional focuses; no planner resolution or extra calls/prompt/metadata changes when off; development comparison did not qualify promotion |
 | Joint relevance for a verified person answer | `MemoryGateOptions.JudgeVerifiedPersonAnswers` | `false` | One semantic question for an explicitly verified relationship and its activities. Off adds no evidence collection, reads or calls and preserves judge and prompt bytes. |
+| Excerpt a declined activity in chat | `MemoryGateOptions.OmitRejectedPersonActivity` | `false` | Requires joint judging and live source checks. Off skips excerpt checks and changes no calls, queries, decisions or prompt bytes. |
 
 **Judging a connected person answer.** With the option enabled in Judge
 mode, the gate requests a transient record of a verified answer from
@@ -1708,8 +1709,26 @@ return the same complete verified group before it can pass the type fallback.
 If another semantic candidate has a score, an unanswered group stays out.
 A failed gate still uses the original full fallback. The grouped decision
 does not govern direct answers, projected contexts, unverified search hits,
-chat, as-of recall or subsequent per-item rendering policies. The ordinary
+as-of recall or subsequent per-item rendering policies. The ordinary
 threshold has no measured calibration for a joint question.
+
+Chat is independent by default. With `OmitRejectedPersonActivity` and
+`RecallOptions.VerifyPersonActionSources`, a valid below-threshold vote
+on one relationship and one activity can also shorten the activity's
+cited message in recalled chat. The explicit owner must match the user
+and both facts. Recent and relevant copies must agree on the live user
+turn in this session. A whole-message quote must match a single literal
+statement by the named actor, optionally qualified by that relationship
+or prefixed with “Correction: ”. The returned copies keep the original
+subject and a visible […] in place of the activity. They lose their
+embeddings. Ordering, scores and the stored conversation stay intact.
+The count in `gate.activityExcerpts` covers the copies actually shortened.
+
+The judge sees the original recall before this step. This changes neither
+the episodic decision nor what a host supplies separately as history.
+An unanswered pair, a fallback without a vote, a partial quote, a tool
+turn or a conflicting copy cannot trigger it. A mistaken rejection can
+hide useful context. This is a relevance option, unsuitable for redaction.
 
 **Compound-question judging** (`AMGATE001`) is optional coordination inside `GatedMemoryContextAssembler`.
 The existing gate first decides on the complete question. `ICompoundQuestionPlanner` can then provide

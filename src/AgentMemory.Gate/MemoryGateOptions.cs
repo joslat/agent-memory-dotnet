@@ -92,6 +92,14 @@ public sealed class MemoryGateOptions
     public bool JudgeVerifiedPersonAnswers { get; set; }
 
     /// <summary>
+    /// In joint Judge mode with live source verification, elide an explicitly
+    /// rejected activity from exact single-statement copies in recalled chat.
+    /// Leaves stored messages and the judge's input unchanged. Off by default
+    /// with no excerpt checks, queries, calls or changes to the prompt.
+    /// </summary>
+    public bool OmitRejectedPersonActivity { get; set; }
+
+    /// <summary>
     /// The judges' deadline. The judges are asked at once; at the deadline the gate keeps whoever answered: each memory type
     /// is judged by the judges that answered it in time (both blended, or one alone at its own
     /// <see cref="SystemOneEndpoint.Threshold"/>), a memory type no judge answered in time takes the similarity floor's

@@ -80,6 +80,118 @@ public sealed class VerifiedPersonAnswerTests
             { JudgeVerifiedPersonAnswers = enable, Mode = mode }), NullLogger<GatedMemoryContextAssembler>.Instance);
 
     [Theory]
+    [InlineData("both", true)]
+    [InlineData("recent", true)]
+    [InlineData("relevant", true)]
+    [InlineData("correction", true)]
+    [InlineData("plain", true)]
+    [InlineData("off", false)]
+    [InlineData("individual", false)]
+    [InlineData("accept", false)]
+    [InlineData("unanswered", false)]
+    [InlineData("floor", false)]
+    [InlineData("invalid-score", false)]
+    [InlineData("no-proof", false)]
+    [InlineData("one-slot", false)]
+    [InlineData("other-owner", false)]
+    [InlineData("other-session", false)]
+    [InlineData("current-turn", false)]
+    [InlineData("uncited", false)]
+    [InlineData("multiple-sources", false)]
+    [InlineData("offset", false)]
+    [InlineData("range-missing", false)]
+    [InlineData("alternate-person", false)]
+    [InlineData("alternate-holder", false)]
+    [InlineData("role", false)]
+    [InlineData("tool", false)]
+    [InlineData("mixed", false)]
+    [InlineData("changed", false)]
+    [InlineData("conflict", false)]
+    [InlineData("conflict-rejected", false)]
+    [InlineData("stale", false)]
+    [InlineData("multiple", false)]
+    public async Task Rejected_activity_excerpt_requires_a_single_cited_statement_and_explicit_refusal(string mode, bool excerpt)
+    {
+        string prefix = mode switch
+        {
+            "plain" => "Rob Vale",
+            "correction" => "Correction: Rob Vale, Tara Hill's mentor,",
+            "alternate-person" => "Rob Vale, Nina Hill's mentor,",
+            _ => "Rob Vale, Tara Hill's mentor,"
+        };
+        string original = prefix + " draws landscapes." + (mode == "mixed" ? " He owns a gallery." : "");
+        var message = new Message
+        {
+            MessageId = "m", Role = mode == "role" ? "assistant" : "user",
+            ConversationId = "chat", SessionId = mode == "other-session" ? "another" : "s",
+            TimestampUtc = DateTimeOffset.UnixEpoch, Embedding = [1, 0],
+            InvalidatedAtUtc = mode == "stale" ? DateTimeOffset.UnixEpoch : null,
+            ToolCallIds = mode == "tool" ? ["call"] : [],
+            Content = mode == "changed" ? original.Replace("draws", "sells") : original
+        };
+        var adjacent = message with { MessageId = "uncited", Content = original };
+        var role = mode == "alternate-holder" ? Role with { Object = "Ian Boyd" } : Role;
+        var activity = Activity with
+        {
+            SourceMessageIds = mode switch { "multiple-sources" => ["m","b"], "uncited" => ["another"], _ => ["m"] },
+            Metadata = mode == "range-missing" ? new Dictionary<string, object>() :
+                new Dictionary<string, object> { ["source_quote_start"] = mode == "offset" ? 1 : 0, ["source_quote_end"] = original.Length }
+        };
+        var copy = mode is "conflict" or "conflict-rejected" ? message with { Content = "Other statement." } : message;
+        var second = Activity with { FactId = "second", Object = "portraits" };
+        var wide = Context() with
+        {
+            VerifiedPersonAnswer = mode == "multiple" ? [role, activity, second] : [role, activity],
+            RelevantFacts = mode == "multiple" ? Section(role, activity, second, Other) : Section(role, activity, Other),
+            RecentMessages = new() { Items = mode == "relevant" ? [adjacent] : [adjacent, message] },
+            RelevantMessages = mode == "recent" ? new() : new()
+            {
+                Items = [copy], RankedItems = [new("m", 0.9, 1, 1)]
+            }
+        };
+        var inner = new Inner(wide, wide);
+        var judge = new Judge(mode switch
+        {
+            "accept" => .99, "unanswered" or "floor" => null, "invalid-score" => -1, _ => .01
+        }, mode == "floor" ? null : .9, mode == "conflict-rejected" ? .01 : .9);
+        var request = Request();
+        var gate = new GatedMemoryContextAssembler(inner, judge, Options.Create(new MemoryGateOptions
+        {
+            JudgeVerifiedPersonAnswers = mode != "individual", OmitRejectedPersonActivity = mode != "off"
+        }), NullLogger<GatedMemoryContextAssembler>.Instance);
+        var result = await gate.AssembleContextAsync(request with
+        {
+            Query = mode == "current-turn" ? original : request.Query,
+            Options = request.Options with
+            {
+                VerifyPersonActionSources = mode != "no-proof", MaxFacts = mode == "one-slot" ? 1 : 4,
+                Scope = MemoryScope.For(mode == "other-owner" ? "other" : "owner", false)
+            }
+        });
+
+        if (mode is not ("current-turn" or "relevant"))
+            judge.Last!.Conversation.Should().Contain(t => t.Text == message.Content);
+        if (mode != "recent")
+            judge.Last!.Candidates.Should().Contain(c => c.MemoryType == "episodic" && c.Text.Contains(copy.Content));
+        result.RecentMessages.Items[0].Should().BeSameAs(adjacent);
+        var copies = result.RecentMessages.Items.Skip(1).Concat(result.RelevantMessages.Items).ToArray();
+        copies.Should().HaveCount(mode is "recent" or "relevant" or "conflict-rejected" ? 1 : 2);
+        if (excerpt)
+        {
+            copies.Should().OnlyContain(m => m.Content == prefix + " […]" && m.Embedding == null);
+            result.RelevantMessages.RankedItems.Should().Equal(wide.RelevantMessages.RankedItems);
+            result.Metadata["gate.activityExcerpts"].Should().Be(copies.Length);
+            message.Content.Should().Be(original);
+            message.Embedding.Should().NotBeNull();
+        }
+        else
+        {
+            result.Metadata.Should().NotContainKey("gate.activityExcerpts");
+            copies.Should().OnlyContain(m => ReferenceEquals(m, message) || ReferenceEquals(m, copy));
+        }
+    }
+
+    [Theory]
     [InlineData(0.9, 0.05, true)]
     [InlineData(0.05, 0.9, false)]
     [InlineData(null, 0.9, false)]

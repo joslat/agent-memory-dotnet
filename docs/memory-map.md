@@ -319,8 +319,18 @@ relevance question about a verified relationship and its activities.
 Each fact keeps its own slot. A direct question still asks about the
 individual activity. Scripted decisions with Neo4j demonstrated both
 the split under individual selection and the joint selection behaviour.
-Live model quality and latency remain unmeasured. Projected recall,
-chat and downstream formatting policies stay separate.
+Live model quality and latency remain unmeasured. Projected recall
+and downstream formatting policies stay separate.
+
+**Cited activity in recalled chat · BUILT and WIRED, opt-in.**
+By default a rejected activity may still appear in chat. With joint
+judging, live source checks and `MemoryGateOptions.OmitRejectedPersonActivity`,
+an explicit rejection of one verified pair can excerpt the activity
+from its exact, fully quoted user statement in recent and relevant
+messages. The judge's conversation and candidate text stay unchanged. A scripted
+Neo4j test checks the rendered prompt and unchanged stored history.
+Other turns, paraphrases and independently supplied history can still
+repeat the answer. An incorrect rejection can also hide useful evidence.
 
 **Live evidence for person actions · BUILT and WIRED, opt-in.**
 `VerifyPersonActionSources` rechecks a selected activity's identity

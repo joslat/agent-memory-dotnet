@@ -58,5 +58,65 @@ internal sealed class VerifiedAnswerGroup
         RelatedPersonRoute.SameAnswerEvidence(_members[0], current[0]) &&
         _members.Skip(1).All(f => current.Skip(1).Any(now => RelatedPersonRoute.SameAnswerEvidence(f, now)));
 
+    internal string QuestionKey => _question.Key;
+
+    // Apply the semantic refusal only to literal copies of its single cited
+    // activity. Inspect both original sections, even if an episodic score
+    // discarded a conflicting copy. The judge and store see the full turns.
+    internal MemoryContext ExcerptActivity(MemoryContext wide, MemoryContext selected, RecallRequest request,
+        string owner, out int copies)
+    {
+        copies = 0;
+        if (_members is not [var role, var action] || role.Object != action.Subject ||
+            role.OwnerId != owner || action.OwnerId != owner || request.UserId != owner ||
+            string.IsNullOrEmpty(request.SessionId) || request.SessionId != wide.SessionId ||
+            action.SourceMessageIds is not [var id] || string.IsNullOrWhiteSpace(id)) return selected;
+
+        var recent = wide.RecentMessages.Items.Where(m => m.MessageId == id).Take(2).ToArray();
+        var relevant = wide.RelevantMessages.Items.Where(m => m.MessageId == id).Take(2).ToArray();
+        if (recent.Length > 1 || relevant.Length > 1 ||
+            (recent.FirstOrDefault() ?? relevant.FirstOrDefault()) is not { } source ||
+            source.Content.Length is 0 or > 4096 || string.IsNullOrWhiteSpace(source.ConversationId) ||
+            !RelatedPersonRoute.QuotesWholeMessage(action, source.Content.Length) ||
+            request.Query.Contains(source.Content, StringComparison.Ordinal) ||
+            request.Question?.Contains(source.Content, StringComparison.Ordinal) == true ||
+            !recent.Concat(relevant).All(m => m.Role == "user" && m.InvalidatedAtUtc is null &&
+                m.ToolCallIds.Count == 0 && m.Content == source.Content && m.SessionId == request.SessionId &&
+                m.ConversationId == source.ConversationId && m.TimestampUtc == source.TimestampUtc)) return selected;
+
+        if (Excerpt(source.Content, role, action) is not { } text) return selected;
+        int changed = 0;
+        MemoryContextSection<Message> Apply(MemoryContextSection<Message> section)
+        {
+            if (!section.Items.Any(m => m.MessageId == id)) return section;
+            changed++;
+            return section with
+            {
+                Items = [.. section.Items.Select(m => m.MessageId == id ? m with { Content = text, Embedding = null } : m)]
+            };
+        }
+        var result = selected with { RecentMessages = Apply(selected.RecentMessages), RelevantMessages = Apply(selected.RelevantMessages) };
+        copies = changed;
+        return result;
+    }
+
+    private static string? Excerpt(string text, Fact role, Fact action)
+    {
+        // A whole-message range can still cover unrelated statements. Accept
+        // only an exact single sentence. Copy the original prefix verbatim.
+        static bool Plain(string s) => s.Length is > 0 and <= 256 && s.Trim() == s &&
+            s.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-');
+        if (!Plain(role.Subject) || !Plain(role.Predicate) || !Plain(action.Subject) ||
+            !Plain(action.Predicate) || !Plain(action.Object)) return null;
+        const string correction = "Correction: ";
+        string statement = text.StartsWith(correction, StringComparison.Ordinal) ? text[correction.Length..] : text;
+        string ending = $" {action.Predicate} {action.Object}.";
+        if (!statement.EndsWith(ending, StringComparison.Ordinal)) return null;
+        string subject = statement[..^ending.Length];
+        string relation = $"{role.Subject}'s {role.Predicate}";
+        return subject == action.Subject || subject == $"{action.Subject}, {relation}," ||
+            subject == $"{relation} {action.Subject}" ? text[..^ending.Length] + " […]" : null;
+    }
+
     internal bool Includes(GateCandidates.Entry candidate) => ReferenceEquals(candidate.Candidate, _question);
 }

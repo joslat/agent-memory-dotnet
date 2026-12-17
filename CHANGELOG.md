@@ -130,6 +130,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its activities in current, owner-only recall. The group must fit the
   requested fact limit. Each member keeps its own rank and trace entry.
 
+- **Chat selection.** `MemoryGateOptions.OmitRejectedPersonActivity`
+  can excerpt a declined activity from copies of its original statement
+  in recent and relevant messages. It defaults off and requires joint
+  judging and live source verification. Stored messages stay unchanged.
+
 - **Person identity.** With `ConfirmPeopleByPriorFact`, a later explicit
   relationship can identify someone introduced in a description such as
   “Mila Ray (Nina Hart’s cousin) fixes clocks.” Both original facts need

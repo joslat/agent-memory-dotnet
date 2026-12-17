@@ -32,6 +32,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 bool keep = policy switch
                 {
                     "all" => true,
+                    "chat" => item.MemoryType == "episodic",
                     "other" => item.Text.Contains("plays | chess", StringComparison.Ordinal),
                     "activity" or "partial" => activity,
                     "relation" => relation && !activity,
@@ -42,6 +43,87 @@ public sealed partial class IdentityIngestionIntegrationTests
             }
             return Task.FromResult(new MemoryGateDecision(decisions, "test"));
         }
+    }
+
+    [Theory]
+    [InlineData("decline")]
+    [InlineData("retain")]
+    [InlineData("fallback")]
+    [InlineData("timeout")]
+    [InlineData("off")]
+    [InlineData("edited")]
+    public async Task Connected_answer_at_the_gate_keeps_the_cited_chat_separate_from_stored_history(string mode)
+    {
+        const string first = "Robin Grey's cousin Lara Nash builds boats.";
+        const string later = "The park opens late.";
+        await SaveInitialMessages(first, later);
+        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+            MATCH (c:Conversation {id:'conversation'})-[:HAS_MESSAGE]->(m:Message) WHERE m.id IN ['turn-1','turn-2']
+            SET c.session_id='scenario', m.embedding=[0.0,1.0,0.0,0.0]
+            """));
+        var gate = new AnswerGate(mode switch
+        {
+            "retain" => "all", "fallback" => "silent", "timeout" => "unavailable", _ => "chat"
+        });
+        await using var host = Host(conversationalPolicies: true, configure: services =>
+        {
+            services.AddSingleton<IMemoryGate>(gate);
+            services.AddAgentMemoryGate(o =>
+            {
+                o.WideLimit = 3;
+                o.JudgeVerifiedPersonAnswers = true;
+                o.OmitRejectedPersonActivity = mode != "off";
+            });
+        });
+        await using var write = host.CreateAsyncScope();
+        await Ingest(write.ServiceProvider, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Robin Grey", Type = "PERSON" }, new() { Name = "Lara Nash", Type = "PERSON" }],
+            Facts = [new() { Subject = "Robin Grey", Predicate = "cousin", Object = "Lara Nash",
+                    SourceQuoteStart = 0, SourceQuoteEnd = first.Length },
+                new() { Subject = "Lara Nash", Predicate = "builds", Object = "boats",
+                    SourceQuoteStart = 0, SourceQuoteEnd = first.Length }]
+        }, messageId: "turn-1", content: first);
+        var facts = write.ServiceProvider.GetRequiredService<IFactRepository>();
+        var role = (await facts.FindByTripleAsync("Robin Grey", "cousin", "Lara Nash", Scope))!;
+        var action = (await facts.FindByTripleAsync("Lara Nash", "builds", "boats", Scope))!;
+        await facts.UpsertAsync(role with { Embedding = [0.1f, 1, 0, 0] });
+        await facts.UpsertAsync(action with { Embedding = [0, 1, 0, 0] });
+        if (mode == "edited")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'turn-1'}) SET m.content=replace(m.content,'boats','roads')"));
+        string stored = mode == "edited" ? first.Replace("boats", "roads") : first;
+        const string question = "Which bridges does Robin Grey's cousin build?";
+        await using var read = host.CreateAsyncScope();
+        var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+        {
+            UserId = Scope.OwnerId, SessionId = "scenario", Query = question, Question = question,
+            QueryEmbedding = [0, 1, 0, 0],
+            Options = new RecallOptions
+            {
+                Scope = Scope, PersonDetails = true, PersonActionOnly = true, VerifyRankedPersonActions = true,
+                VerifyPersonActionSources = true, MaxRelatedPersonFacts = 2, ValidTime = ValidTimeMode.Current,
+                MaxFacts = 3, MaxRecentMessages = 4, MaxRelevantMessages = 4, EventDetails = false,
+                IncludeDiagnostics = true, MinSimilarityScore = 0
+            }
+        });
+        var request = gate.Calls.Single();
+        request.Turn.Should().Be(question);
+        request.Conversation.Should().Contain(m => m.Text == stored);
+        var semantic = request.Candidates.Where(c => c.MemoryType == "semantic");
+        if (mode == "edited") semantic.Should().NotContain(c => c.Text.Contains("builds | boats"));
+        else semantic.Should().ContainSingle(c => c.Text.Contains("builds | boats") && c.Text.Contains("cousin | Lara Nash"));
+        string expected = mode == "decline" ? "Robin Grey's cousin Lara Nash […]" : stored;
+        result.Context.RecentMessages.Items.Should().Contain(m => m.Content == later)
+            .And.Contain(m => m.MessageId == "turn-1" && m.Content == expected);
+        result.Context.RelevantMessages.Items.Should().Contain(m => m.MessageId == "turn-1" && m.Content == expected);
+        if (mode == "decline")
+        {
+            result.Context.RelevantFacts.Items.Should().BeEmpty();
+            MemoryContextFormatter.FormatRecallResult(result).Should().NotContain("boats");
+        }
+        (await write.ServiceProvider.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-1"))!
+            .Content.Should().Be(stored);
     }
 
     [Theory]
