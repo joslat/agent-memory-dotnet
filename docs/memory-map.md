@@ -202,7 +202,9 @@ The source must be new unless `ObserveRoleHoldersForConfirmedSources` also
 allows an independently confirmed person with earlier bound evidence.
 Broader filing can add irrelevant details on other questions. Only a small set of
 English constructions qualifies, including a named relative followed by a
-“who” clause and coordinated statements with the same actor. The option
+“who” clause and coordinated statements with the same actor. Both
+“A’s sister is B, who …” and “The sister of A is B, who …” can support
+the original observation and a subsequent check of that evidence. The option
 cannot establish a repeat or settle an ambiguous name by itself.
 Recognized institution names, a live non-person spelling in the same
 owner's graph, or an explicit alternative inside a single reported action

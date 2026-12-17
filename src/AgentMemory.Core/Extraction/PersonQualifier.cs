@@ -186,6 +186,9 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         // punctuation, direction and the antecedent of a relative clause.
         var tokens = phrase.Remove(index, name.Length).Replace("'s ", " ", StringComparison.Ordinal)
             .Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
+        // In "The sister of A is B, who ..." the article is not part of A.
+        if (tokens is ["The", var label, "of", ..] && IdentityRelationCue.IsPersonalRole(label))
+            tokens = tokens[1..];
         var source = string.Join(' ', tokens.Where(w => char.IsUpper(w[0])));
         if (!FullName(source) || OverlappingNames(source, name) || name.Contains(source, StringComparison.OrdinalIgnoreCase) ||
             source.Contains(name, StringComparison.OrdinalIgnoreCase) ||

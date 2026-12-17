@@ -32,13 +32,31 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(true, "anchor", false)]
     [InlineData(true, "actor", false)]
     [InlineData(true, "neither", false)]
-    public async Task First_observations_support_the_same_return_and_correction(bool description, string supplied, bool enabled = true)
+    public Task First_observations_support_the_same_return_and_correction(bool description, string supplied, bool enabled = true)
+        => CheckFirstObservation(description, supplied, enabled, relative: false);
+
+    [Theory]
+    [InlineData(true, "both")]
+    [InlineData(true, "anchor")]
+    [InlineData(true, "actor")]
+    [InlineData(true, "neither")]
+    [InlineData(false, "both")]
+    [InlineData(false, "anchor")]
+    [InlineData(false, "actor")]
+    [InlineData(false, "neither")]
+    public Task A_relative_clause_names_the_holder_in_either_word_order(bool description, string supplied)
+        => CheckFirstObservation(description, supplied, enabled: true, relative: true);
+
+    private async Task CheckFirstObservation(bool description, string supplied, bool enabled, bool relative)
     {
         string anchor = description ? "Mira Stone" : "Finn Lake";
         string actor = description ? "Ivy Green" : "Tess Reed";
         string role = description ? "sister" : "cousin";
         string first = description ? $"{actor}, the {role} of {anchor}, paints murals." :
             $"{anchor}'s {role} {actor} paints murals.";
+        if (relative)
+            first = description ? $"The {role} of {anchor} is {actor}, who paints murals." :
+                $"{anchor}'s {role} is {actor}, who paints murals.";
         string later = $"{actor}, {anchor}'s {role}, repairs radios.";
         await SaveInitialMessages(first, later);
         var ops = new List<object>();
@@ -157,6 +175,12 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("denied", 0)]
     [InlineData("uncertain", 0)]
     [InlineData("different-actor", 0)]
+    [InlineData("relative-source", 0)]
+    [InlineData("relative-uncertain", 0)]
+    [InlineData("relative-antecedent", 0)]
+    [InlineData("relative-denial", 0)]
+    [InlineData("relative-pronoun", 0)]
+    [InlineData("relative-namesake", 0)]
     [InlineData("source-alias", 0)]
     [InlineData("canonical", 0)]
     [InlineData("organization", 0)]
@@ -173,6 +197,12 @@ public sealed partial class IdentityIngestionIntegrationTests
             "denied" => "Kai Moss (not Iris White's nephew) restores chairs.",
             "uncertain" => "Iris White's nephew Kai Moss might restore chairs.",
             "different-actor" => "Iris White's nephew Kai Moss says Tim Rose restores chairs.",
+            "relative-source" => "The nephew of Nora Lane is Kai Moss, who restores chairs.",
+            "relative-uncertain" => "The nephew of Iris White might be Kai Moss, who restores chairs.",
+            "relative-antecedent" => "Kai Moss is the nephew of Iris White, who restores chairs.",
+            "relative-denial" => "The nephew of Iris White is not Kai Moss, who restores chairs.",
+            "relative-pronoun" => "Kai Moss is the nephew of Iris White, and he restores chairs.",
+            "relative-namesake" => "The nephew of Iris White is another Kai Moss, who restores chairs.",
             _ => "Iris White's nephew Kai Moss restores chairs."
         };
         await SaveInitialMessages(first, later);
@@ -189,7 +219,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         initial.RawEntities.Should().BeEmpty();
         initial.IdentityPlans.Should().BeEmpty();
         initial.FilteredFacts.Should().HaveCount(ops.Count);
-        if (mode is "disabled" or "entity-budget" or "fact-only" or "missing-activity" or "denied" or "uncertain" or "different-actor")
+        if (mode is "disabled" or "entity-budget" or "fact-only" or "missing-activity" or "denied" or "uncertain" or "different-actor" ||
+            mode.StartsWith("relative-", StringComparison.Ordinal))
             initial.FamilyIntroduction.Should().BeNull();
         else initial.FamilyIntroduction!.Missing.Should().HaveCount(2);
         if (mode is "source-alias" or "organization" or "foreign-name" or "actor-exists" or "canonical" or "name-overflow")

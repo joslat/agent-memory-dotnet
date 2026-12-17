@@ -1410,6 +1410,8 @@ The same option can use a relationship stated in both turns. This includes
 some occupations such as coach when both names are already verified people.
 For example,
 start with “Nina Hart’s cousin is Mila Ray. Mila Ray fixes clocks.”
+You can also introduce both facts in one statement, such as “The cousin
+of Nina Hart is Mila Ray, who fixes clocks.”
 Later, “Mila Ray, Nina Hart’s cousin, plays chess.” or
 “Mila Ray (Nina Hart’s cousin) plays chess.” can identify Mila
 if the writer proposes her full name and quotes that whole turn for

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person identity.** Quoted role capture and prior-fact confirmation
+  now recognize “The sister of A is B, who …” when both people are named
+  in full. A clause following the other person still cannot identify B.
+
 - **Person recall.** With live source verification enabled, a ranked
   activity under a shared full name on an English role question must pass
   its subject check even when the relationship did not rank or the

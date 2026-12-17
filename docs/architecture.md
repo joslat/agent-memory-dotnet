@@ -3659,7 +3659,10 @@ occurrence and together account for the entire assertion. The holder's name
 must appear once. The check separates the literal action from the words that
 attribute it. It accepts a direct apposition, a relative clause introduced
 by “who” immediately after the holder, or two predicates sharing that holder
-as subject. “B is the brother of A, who makes pottery” leaves the actor
+as subject. “The brother of A is B, who makes pottery” and “A’s brother
+is B, who makes pottery” both place B directly before the clause. The
+same direction check applies when verifying the original evidence for
+a later activity. “B is the brother of A, who makes pottery” leaves the actor
 unclear and supplies no new observation. The recognized English roles and
 present-tense forms are deliberately limited.
 

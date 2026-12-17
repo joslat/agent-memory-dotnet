@@ -179,7 +179,8 @@ internal static class QuotedRoleHolder
         if (!phrase.EndsWith(" who", StringComparison.Ordinal)) return false;
         var antecedent = phrase[..^4];
         if (antecedent.EndsWith(',')) antecedent = antecedent[..^1];
-        if (antecedent == $"{possessive} is {holder}") return true;
+        if (antecedent == $"{possessive} is {holder}" ||
+            antecedent == $"The {role} of {source} is {holder}") return true;
         var article = "aeiou".Contains(role[0]) ? "an" : "a";
         var introduction = $"{source} has {article} {role}";
         return antecedent == $"{introduction}, {holder}" || antecedent == $"{introduction} named {holder}" ||

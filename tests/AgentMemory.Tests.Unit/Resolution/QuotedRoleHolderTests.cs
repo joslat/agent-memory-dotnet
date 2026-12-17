@@ -143,6 +143,8 @@ public sealed class QuotedRoleHolderTests
     [InlineData(Claim)]
     [InlineData("Zora Reyes, Elio Page’s tutor, studies art.")]
     [InlineData("Elio Page's tutor is Zora Reyes, who studies art.")]
+    [InlineData("The tutor of Elio Page is Zora Reyes, who studies art.")]
+    [InlineData("The tutor of Elio Page is Zora Reyes who studies art.")]
     [InlineData("Elio Page has a tutor, Zora Reyes, who studies art.")]
     [InlineData("Elio Page has a tutor named Zora Reyes who studies art.")]
     [InlineData("Zora Reyes is Elio Page’s tutor and studies art.")]
@@ -173,10 +175,28 @@ public sealed class QuotedRoleHolderTests
     [InlineData("Zora Reyes is Elio Page's tutor and Theo studies art.")]
     [InlineData("Zora Reyes is Elio Page's tutor and maybe studies art.")]
     [InlineData("Zora Reyes is the tutor of Elio Page, who studies art.")]
+    [InlineData("The tutor of Zora Reyes is Elio Page, who studies art.")]
+    [InlineData("The tutor of Elio Page is another Zora Reyes, who studies art.")]
+    [InlineData("The tutor of Elio Page is Zora Reyes, who never studies art.")]
     [InlineData("Zora Reyes is no longer Elio Page's tutor and studies art.")]
     [InlineData("Elio Page is Zora Reyes's tutor and studies art.")]
     public void Two_literal_names_cannot_establish_a_joint_assertion(string text) =>
         QuotedRoleHolder.Find(text, Facts(text), [Person("Elio Page")], 0.6).Should().BeNull();
+
+    [Theory]
+    [InlineData("The sister of Elio Page is Zora Reyes, who studies art.", true)]
+    [InlineData("The sister of Elio Page is Zora Reyes who studies art.", true)]
+    [InlineData("Zora Reyes is the sister of Elio Page, who studies art.", false)]
+    [InlineData("The sister of Zora Reyes is Elio Page, who studies art.", false)]
+    [InlineData("The sister of Elio Page could be Zora Reyes, who studies art.", false)]
+    [InlineData("The sister of Elio Page is Zora Reyes, who no longer studies art.", false)]
+    public void The_prior_action_requires_the_named_antecedent(string text, bool supported)
+    {
+        PersonQualifier.TryPriorAssertion(text, "Zora Reyes", "studies", "art", out var introduction)
+            .Should().Be(supported);
+        if (supported) introduction.Should().Be(("Elio Page", "sister"));
+        else introduction.Should().BeNull();
+    }
 
     [Fact]
     public void Repeated_names_and_ambiguous_types_cannot_create_a_person()
