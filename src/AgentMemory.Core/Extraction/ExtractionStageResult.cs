@@ -91,7 +91,10 @@ internal sealed record ExtractionStageResult
     /// </summary>
     public bool WrittenByWriter { get; init; }
 
-    /// <summary>Stored facts the writer said the turn says again: persistence reinforces them.</summary>
+    /// <summary>Apply the same source check to the stored fact once the proposed identifier resolves.</summary>
+    internal bool CheckFamilyConfirmations { get; init; }
+
+    /// <summary>Stored facts the writer said the turn says again, subject to reinforcement checks.</summary>
     public IReadOnlyList<string> ConfirmedFactIds { get; init; } = Array.Empty<string>();
 
     /// <summary>Stored preferences the writer said the turn says again: persistence reinforces them.</summary>

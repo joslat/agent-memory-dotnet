@@ -67,6 +67,72 @@ public sealed partial class IdentityIngestionIntegrationTests
     private const string LocalStatement = "Amelia Ortiz is Rosa Baker's aunt.";
 
     [Theory]
+    [InlineData("denied")]
+    [InlineData("question")]
+    [InlineData("report")]
+    [InlineData("retracted")]
+    [InlineData("mixed")]
+    [InlineData("positive")]
+    [InlineData("writer-off")]
+    [InlineData("guard-off")]
+    [InlineData("observation-off")]
+    public async Task Local_declaration_requires_a_supported_confirmation_before_reinforcement(string mode)
+    {
+        const string assertion = "Leon Banks is Lena Rose's uncle.";
+        string turn = mode switch
+        {
+            "positive" => assertion + " I have no pets.",
+            "question" => "Is Leon Banks Lena Rose's uncle?",
+            "report" => "I heard that " + assertion,
+            "retracted" => assertion + " I retract that.",
+            "mixed" => "Leon Banks is not Lena Rose's uncle. The studio overlooks gardens.",
+            _ => "Leon Banks is not Lena Rose's uncle."
+        };
+        await SaveInitialMessages(turn, "Rain tomorrow.");
+        var client = Substitute.For<AI.IChatClient>();
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var context = call.Arg<IEnumerable<AI.ChatMessage>>().Last(m => m.Role == AI.ChatRole.User).Text;
+                var match = System.Text.RegularExpressions.Regex.Match(context, @"(?m)^(F[0-9]+): Lena Rose \| uncle \| Leon Banks");
+                List<object> ops = [new { op = "confirm", id = match.Groups[1].Value, kind = "fact", text = "", quote = "Leon Banks" }];
+                if (mode == "mixed") ops.Add(ObserveFact("studio | overlooks | gardens", "The studio overlooks gardens."));
+                return new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant,
+                    System.Text.Json.JsonSerializer.Serialize(new { ops })));
+            });
+        await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true, configure: s =>
+        {
+            s.Configure<IdentityResolutionOptions>(o =>
+            {
+                o.ObserveQuotedFamilyDeclarations = mode != "observation-off";
+                o.DeferUncertainPersonReferences = mode != "guard-off";
+            });
+            s.Configure<LlmExtractionOptions>(o => o.MemoryWriterReadFamilyDeclarations = mode != "writer-off");
+            s.Configure<MemoryOptions>(o => o.ConfidenceReinforcementAlpha = 0.1);
+        });
+        await using var work = host.CreateAsyncScope();
+        var services = work.ServiceProvider;
+        var store = services.GetRequiredService<IFactRepository>();
+        await store.UpsertAsync(new Fact
+        {
+            FactId = "former", OwnerId = Scope.OwnerId, Subject = "Lena Rose", Predicate = "uncle", Object = "Leon Banks",
+            SourceMessageIds = ["source"], Confidence = 0.75, CreatedAtUtc = DateTimeOffset.UtcNow, Embedding = [1, 0, 0, 0]
+        });
+        var input = await services.GetRequiredService<IExtractionStage>()
+            .ExtractAsync([InitialTurn(turn)], ExtractionTypes.All, Scope);
+        input.ConfirmedFactIds.Should().Equal("former");
+        await services.GetRequiredService<IPersistenceStage>().PersistAsync(input, Scope.OwnerId);
+        var old = (await store.GetByIdAsync("former"))!;
+        bool reinforce = mode is "positive" or "writer-off" or "guard-off" or "observation-off";
+        old.InvalidatedAtUtc.Should().BeNull();
+        old.ValidUntil.Should().BeNull();
+        old.Confidence.Should().BeApproximately(reinforce ? 0.85 : 0.75, 1e-8);
+        (await Count(reinforce ? "(:Fact {id:'former', mention_count:2})" : "(:Fact {id:'former', mention_count:1})"))
+            .Should().Be(1);
+        if (mode == "mixed") (await store.FindByTripleAsync("studio", "overlooks", "gardens", Scope)).Should().NotBeNull();
+    }
+
+    [Theory]
     [InlineData("correct")]
     [InlineData("replace")]
     public async Task Local_declaration_does_not_retire_a_fact_on_a_denied_replacement(string operation)

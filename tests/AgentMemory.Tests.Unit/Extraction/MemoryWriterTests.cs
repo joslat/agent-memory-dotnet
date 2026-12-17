@@ -1418,6 +1418,32 @@ public sealed class PersistenceStageMemoryWriterTests
     }
 
     [Fact]
+    public async Task A_denied_confirmation_does_not_block_other_confirmations_or_repeat_the_lookup()
+    {
+        _factRepo.GetByIdAsync("family", Arg.Any<CancellationToken>()).Returns(Graz with
+        {
+            FactId = "family", Subject = "Lena Rose", Predicate = "uncle", Object = "Leon Banks"
+        });
+        _prefRepo.GetByIdAsync("train", Arg.Any<CancellationToken>()).Returns(new Preference
+        {
+            PreferenceId = "train", Category = "general", PreferenceText = "Prefers the train", Confidence = 0.8,
+            CreatedAtUtc = DateTimeOffset.UnixEpoch, OwnerId = "lukas"
+        });
+        var sut = new ConfirmedMemoryReinforcement(_factRepo, _prefRepo, 0.05, NullLogger.Instance);
+        await sut.ApplyAsync(new ExtractionStageResult
+        {
+            SourceMessageIds = ["msg-1"], SourceText = "Leon Banks is not Lena Rose's uncle. Still in Graz, still taking the train.",
+            WrittenByWriter = true, CheckFamilyConfirmations = true,
+            ConfirmedFactIds = ["family", "fact-graz", "family"], ConfirmedPreferenceIds = ["train"]
+        }, "lukas", CancellationToken.None);
+
+        await _factRepo.Received(1).GetByIdAsync("family", Arg.Any<CancellationToken>());
+        await _factRepo.DidNotReceive().MarkDeduplicatedAsync("family", Arg.Any<double>(), Arg.Any<CancellationToken>());
+        await _factRepo.Received(1).MarkDeduplicatedAsync("fact-graz", Arg.Any<double>(), Arg.Any<CancellationToken>());
+        await _prefRepo.Received(1).MarkDeduplicatedAsync("train", Arg.Any<double>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task A_confirm_of_a_closed_memory_or_another_owner_s_reinforces_nothing()
     {
         _factRepo.GetByIdAsync("fact-old", Arg.Any<CancellationToken>()).Returns(Graz with { FactId = "fact-old", InvalidatedAtUtc = DateTimeOffset.UnixEpoch });

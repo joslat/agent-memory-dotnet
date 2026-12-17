@@ -310,17 +310,20 @@ internal sealed class ExtractionStage : IExtractionStage
         // A declined local declaration can still reach the writer. Check the
         // target itself before a proposed fact can supply an implicit person,
         // a stored endpoint or a replacement. Keep raw proposals for audit.
-        if (written is not null && localDeclaration is null && validFacts.Count != 0 &&
+        bool checkConfirmations = false;
+        if (written is { } proposed && localDeclaration is null &&
+            (validFacts.Count != 0 || proposed.Result.ConfirmedFactIds.Count != 0) &&
             writer is IFamilyDeclarationWriter { ReadFamilyDeclarations: true } &&
             _identity is { Enabled: true, CheckFamilyAssertions: true } &&
             AgentMemory.Core.Services.SharedScopes.WriteOwner(scope) is { Length: > 0 } &&
             messages is [{ Role: "user", Content: { } targetText }])
+        {
+            checkConfirmations = proposed.Result.ConfirmedFactIds.Count != 0;
             validFacts = Validated(validFacts, fact =>
-                IdentityRelationCue.IsFamilyRole(fact.Predicate) &&
-                PersonQualifier.FullName(fact.Subject) && PersonQualifier.FullName(fact.Object) &&
-                AgentMemory.Core.Memory.PersonMentions.UncertainFamilyAssertion(targetText, fact.Subject, fact.Object)
+                FamilyIntroduction.UncertainClaim(targetText, fact.Subject, fact.Predicate, fact.Object)
                     ? "The source does not affirm this family relationship." : null,
                 MemoryItemKind.Fact, _ => "family relationship", MemoryErrorCodes.FactValidationFailed, outcomes);
+        }
         var validPreferences = Validated(rawPreferences, preference => ExtractedItemValidator.Preference(preference, itemRules),
             MemoryItemKind.Preference, preference => preference.PreferenceText, MemoryErrorCodes.PreferenceValidationFailed, outcomes);
         var validRelationships = Validated(rawRelationships, relationship => ExtractedItemValidator.Relationship(relationship, itemRules),
@@ -747,6 +750,7 @@ internal sealed class ExtractionStage : IExtractionStage
                 : preExtracted is not null ? ExtractionPath.PreExtracted
                 : writerFallback is not null ? ExtractionPath.WriterFallback
                 : writer is not null ? ExtractionPath.Writer : ExtractionPath.Extractors,
+            CheckFamilyConfirmations = checkConfirmations,
             ConfirmedFactIds = writer is not null && written is { } confirmed ? confirmed.Result.ConfirmedFactIds : [],
             ConfirmedPreferenceIds = writer is not null && written is { } confirmedToo ? confirmedToo.Result.ConfirmedPreferenceIds : [],
             WriterFallbackReason = writerFallback,

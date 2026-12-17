@@ -347,9 +347,10 @@ this path.
 With the local reader and uncertain-reference deferral enabled, a
 writer's proposed family fact can also be refused when the original
 user statement questions, denies or retracts it. Controlled tests
-include a shortened quote that omits the denial. Raw testimony stays
-available. This check covers named pairs in one sentence and does
-not establish that every surviving role is correct.
+include a shortened quote that omits the denial. A confirmation of
+the same relationship by ID can also be refused before its weight
+increases. Raw testimony stays available. This check covers named
+pairs in one sentence. A surviving role can still be wrong.
 
 With previous-role confirmation and role-qualified corrections, a user
 can explicitly return to both named people, state an activity, then

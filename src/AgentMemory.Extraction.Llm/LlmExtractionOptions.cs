@@ -205,7 +205,8 @@ public sealed class LlmExtractionOptions
     /// ObserveQuotedFamilyDeclarations. The host's fact embedding service still runs. Persistence requires
     /// two fresh identities or an intact, identical retry. With DeferUncertainPersonReferences, ingestion
     /// also checks proposed family facts about two full names against the original user turn when the
-    /// writer handles it. Off by default, with no parsing, extra reads
+    /// writer handles it. The same check can prevent reinforcing a stored family fact by ID.
+    /// Off by default, with no parsing, extra reads
     /// or changes to the writer request. Does not affect direct calls to the writer.
     /// </summary>
     public bool MemoryWriterReadFamilyDeclarations { get; set; }

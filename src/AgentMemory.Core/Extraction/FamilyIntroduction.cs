@@ -24,6 +24,11 @@ internal sealed record FamilyIntroduction(string Text, ExtractedFact Role, Extra
     internal const string Receipt = "identity_quoted_family_introduction";
     internal const string DeclarationReceipt = "identity_quoted_family_declaration";
 
+    internal static bool UncertainClaim(string text, string subject, string predicate, string holder) =>
+        IdentityRelationCue.IsFamilyRole(predicate) &&
+        PersonQualifier.FullName(subject) && PersonQualifier.FullName(holder) &&
+        PersonMentions.UncertainFamilyAssertion(text, subject, holder);
+
     internal static FamilyIntroduction? Find(string text, IReadOnlyList<ExtractedFact> facts,
         IReadOnlyList<ExtractedEntity> mentions, double minimum, bool declaration = false)
     {

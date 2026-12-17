@@ -4432,9 +4432,15 @@ cannot remove these cues by shortening its quote.
 The original message and raw proposal remain available. A veto records
 a skipped `FactValidationFailed` outcome before the fact can supply a
 person, support an identity decision, persist or replace an earlier fact.
+When the writer instead confirms an existing fact by ID, reinforcement
+applies the same check to the live, owned fact it already loaded.
+A veto skips both the mention increment and the confidence boost.
+The proposed ID remains available for audit. The fact stays live and
+other confirmations proceed. No additional lookup is needed.
+
 Explicit entity operations are still evaluated separately. This check
 does not validate direction or prove truth. It does not cover short
-names, separate relationship operations, confirmations or prior records.
+names or separate relationship operations, or repair prior records.
 
 With the switch off there is no parsing, query or change to a request.
 The same applies to custom writers, imports and pre-extracted results.
