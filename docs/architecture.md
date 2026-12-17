@@ -2678,6 +2678,28 @@ extra condition or different time cannot be dropped to make a question fit.
 Recognition can trigger the existing graph reads and pair selection.
 With live verification off the original parser runs unchanged.
 
+On an empty ranked page, a constrained request such as “Which radios
+does Dana Page repair?” can reach the same graph route. Keep the final
+object noun alongside the full name or directed role and verb. Check
+it after selecting one supported current activity and verifying its
+original source. Require an exact final word of a simple object such
+as “portable radios”. The construction “what kind of” also requires a
+describing word. A reference through a role must retain both the role
+and activity before the pair can be passed to a relevance judge. A
+missing match yields neither item. The original question stays intact.
+
+The noun check can add the same graph reads as a generic request.
+It cannot establish membership in a broader category, distinguish
+different meanings of a word or repair an ambiguous link. With
+`CompleteRankedPersonPair` enabled, a full page of two activities
+by the same person can also use this check. Only one must match the
+requested verb, and its object must meet the literal restriction.
+The existing pair proof must independently verify both activities
+before exchanging the other one for the missing relationship. Keep
+the requested activity in its original form. The noun check is not
+a general relevance filter. An incompatible ranked result can still
+appear when the literal check declines to make an exchange.
+
 For an English possessive or “role of” reference, a simple full-name
 activity may enter through ranking alone, even for an unrecognized
 question or a different verb. Reuse the owner's complete directory or

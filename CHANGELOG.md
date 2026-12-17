@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Current activity questions.** On an empty ranked page, strict person
+  action recall can check an explicit object noun against one verified
+  activity. A question about a relative also requires the relationship.
+  With the ranked pair option, this can also recover a missing relationship
+  when two verified activities by the same person filled both slots.
+
 - **Family relationship evidence.** Opt in to `ConfirmPeopleByFamilyDeclaration`
   with prior-fact confirmation to use a fully cited relationship between
   two people as evidence for a later explicitly named activity. The first

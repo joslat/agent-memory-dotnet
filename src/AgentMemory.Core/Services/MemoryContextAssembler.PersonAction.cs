@@ -130,6 +130,58 @@ internal sealed partial class MemoryContextAssembler
             IdentityRelationCue.Relation(role) is not null ? ask : null;
     }
 
+    // Keep an object restriction outside the name and verb lookup. It can
+    // veto a unique verified result, never choose between people or facts.
+    private sealed record LiteralObject(string Subject, string Verb, string Noun, bool Kind, bool Related)
+    {
+        internal static LiteralObject? Read(string question)
+        {
+            if (string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
+            var text = question.Trim().Replace('’', '\'');
+            if (text.EndsWith('?')) text = text[..^1];
+            var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length < 6) return null;
+            var lower = words.Select(w => w.ToLowerInvariant()).ToArray();
+            int start = lower switch
+            {
+                ["what" or "which", "kind" or "kinds" or "type" or "types", "of", _, "does", ..] => 5,
+                ["what" or "which", _, "does", ..] => 3,
+                _ => 0
+            };
+            if (start == 0 || words.Length < start + 3) return null;
+            string noun = lower[start - 2], verb = lower[^1];
+            if (noun is "items" or "things" or "objects" or "exactly" || noun.Length < 2 || !noun.All(char.IsLetter) ||
+                verb is "do" or "does" || verb.Length < 2 || !verb.All(char.IsLetter)) return null;
+            string subject = string.Join(" ", lower[start..^1]);
+            bool related = subject.Contains("'s ", StringComparison.Ordinal) || subject.StartsWith("the ", StringComparison.Ordinal);
+            if (related)
+            {
+                if (RoleObjectQuestion(["what", "does", .. lower[start..]], true) != (subject, verb)) return null;
+                var name = words[start..^1];
+                if (name is [_, _, _, ..] && lower[start] == "the" && lower[start + 2] == "of") name = name[3..];
+                else
+                {
+                    if (name.Length < 3 || !name[^2].EndsWith("'s", StringComparison.Ordinal)) return null;
+                    name = name[..^1];
+                    name[^1] = name[^1][..^2];
+                }
+                if (!PersonQualifier.FullName(string.Join(' ', name))) return null;
+            }
+            else if (!PersonQualifier.FullName(string.Join(' ', words[start..^1]))) return null;
+            return new(subject, verb, noun, start == 5, related);
+        }
+
+        internal bool Matches(Fact fact)
+        {
+            if (!PersonQualifier.Action(fact.Predicate, fact.Object) ||
+                PersonQualifier.UncertainAction(fact.Predicate, fact.Object) ||
+                !PersonActionEvidence.MayAnswer(fact.Predicate, Verb)) return false;
+            var words = fact.Object.Split(' ');
+            int first = words[0] is "the" or "an" or "a" ? 1 : 0;
+            return words[^1] == Noun && (Kind ? words.Length - first == 2 : words.Length - first is 1 or 2);
+        }
+    }
+
     // Only nominate an existing role and activity for verification. A phrase
     // inside a longer request cannot establish what else the caller asked for.
     private static (string Subject, string Verb)? MentionedRoleActivity(string question, IReadOnlyList<Fact> ranked,
@@ -523,7 +575,19 @@ internal sealed partial class MemoryContextAssembler
         bool strict = direct && options.VerifyPersonActionSources;
         var proof = direct && (ranked.Count > 0 || strict) && _longTerm is LongTermMemoryService { RelatedPeople: { } repository }
             ? new RankedRoleCheck(repository, strict) : null;
-        var result = await ReadActivityAsync(question, ranked, lookAhead, due, options, scope, space, budgetClock,
+        // A full page may already contain the answer but lack its role.
+        // Only the explicit pair option can exchange another verified
+        // activity by that same person for the missing relationship.
+        bool pair = strict && proof is not null && options.CompleteRankedPersonPair && space > 0 && options.MaxFacts == 2 &&
+            ranked is [var first, var second] && first.Subject == second.Subject &&
+            PersonQualifier.FullName(first.Subject) && PersonQualifier.Action(first.Predicate, first.Object) &&
+            PersonQualifier.Action(second.Predicate, second.Object);
+        var literal = proof is { VerifySources: true } && (canAdd && ranked.Count == 0 || pair)
+            ? LiteralObject.Read(question) : null;
+        if (pair && literal is not null && (!literal.Related ||
+            ranked.Where(f => PersonActionEvidence.MayAnswer(f.Predicate, literal.Verb)).ToArray() is not [var hit] ||
+            !literal.Matches(hit))) literal = null;
+        var result = await ReadActivityAsync(question, ranked, lookAhead, due, options, scope, space, budgetClock, literal,
             canAdd, check, direct, proof, strict && proof is not null ? Track : direct ? capture : null,
             cancellationToken).ConfigureAwait(false);
         if (proof is not null)
@@ -545,14 +609,33 @@ internal sealed partial class MemoryContextAssembler
                 proof.HolderHits = [.. proof.HolderHits, .. disputed];
             }
         }
-        return await CheckSelectedSourcesAsync(proof, ranked, result, scope.OwnerId!,
+        result = await CheckSelectedSourcesAsync(proof, ranked, result, scope.OwnerId!,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+        if (literal is null) return result;
+        if (pair)
+        {
+            if (result.Added is not [var link] || proof.RoleId != link.FactId ||
+                proof.Activities is not [var live] || !literal.Matches(live) ||
+                result.Removed is not [var displaced] || displaced.FactId == live.FactId ||
+                ranked.SingleOrDefault(f => f.FactId == live.FactId) is not { } kept)
+                return ([], result.Removed);
+            capture?.Invoke(link, [kept]);
+        }
+        else if (literal.Related)
+        {
+            if (result.Added is not [var role, var activity] || proof.RoleId != role.FactId ||
+                proof.Activities is not [var verified] || verified.FactId != activity.FactId ||
+                !literal.Matches(activity)) return ([], []);
+            capture?.Invoke(role, [activity]);
+        }
+        else if (result.Added is not [var action] || !literal.Matches(action)) return ([], []);
+        return result;
 
         void Track(Fact role, IReadOnlyList<Fact> activities)
         {
             proof!.RoleId = role.FactId;
             proof.Activities = activities;
-            capture?.Invoke(role, activities);
+            if (literal is null) capture?.Invoke(role, activities);
         }
     }
 
@@ -634,11 +717,13 @@ internal sealed partial class MemoryContextAssembler
 
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadActivityAsync(
         string question, IReadOnlyList<Fact> ranked, LookAheadResult lookAhead, ProspectiveDueResult due,
-        RecallOptions options, MemoryScope scope, int space, Stopwatch? budgetClock, bool canAdd, bool check, bool direct,
-        RankedRoleCheck? proof, Action<Fact, IReadOnlyList<Fact>>? capture, CancellationToken cancellationToken = default)
+        RecallOptions options, MemoryScope scope, int space, Stopwatch? budgetClock,
+        LiteralObject? literal, bool canAdd, bool check, bool direct, RankedRoleCheck? proof,
+        Action<Fact, IReadOnlyList<Fact>>? capture, CancellationToken cancellationToken = default)
     {
         bool includeActivities = options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current;
-        var parsed = PersonAction(question, includeActivities, direct, proof?.VerifySources == true);
+        var parsed = literal is null ? PersonAction(question, includeActivities, direct, proof?.VerifySources == true)
+            : (literal.Subject, literal.Verb);
         if (options.VerifyReviewedPersonActions && proof is { VerifySources: true })
             proof.ReviewCheck = includeActivities && parsed is { Verb: "do" or "does" }
                 ? ReviewedActionCheck.GroupRequired : ReviewedActionCheck.Single;

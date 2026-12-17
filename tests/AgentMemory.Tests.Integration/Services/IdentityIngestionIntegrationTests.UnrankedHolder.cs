@@ -43,16 +43,36 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("What kinds of things did Alma Park repair?", false)]
     [InlineData("What kinds of things does Alma Park usually repair?", false)]
     [InlineData("What kinds of things does the sister of Drew Wyatt repair next year?", false)]
-    public async Task Current_object_request_preserves_actor_and_scope(string question, bool supported, bool direct = false)
+    [InlineData("Which radios does Alma Park repair?", true, true, "portable radios")]
+    [InlineData("What kind of radios does Drew Wyatt’s sister repair?", true, false, "portable radios")]
+    [InlineData("Which radios does the sister of Drew Wyatt repair?", true, false, "car radios")]
+    [InlineData("What types of radios does Alma Park repair?", true, true, "shortwave radios")]
+    [InlineData("What clocks does Drew Wyatt's sister repair?", true, false, "wall clocks")]
+    [InlineData("Which radios does Alma Park repair?", false, false, "radiostands")]
+    [InlineData("Which radio does Alma Park repair?", false, false, "radio cabinets")]
+    [InlineData("Which cabinets does Drew Wyatt’s sister repair?", false, false, "portable radios")]
+    [InlineData("What kind of radios does Drew Wyatt's brother repair?", false, false, "portable radios")]
+    [InlineData("What kind of radios does Drew Wyatt's other sister repair?", false, false, "portable radios")]
+    [InlineData("What kind of radios does the sister of Drew Wyatt West repair?", false, false, "portable radios")]
+    [InlineData("Which radios does Alma Park never repair?", false, false, "car radios")]
+    [InlineData("Which radios did Alma Park repair?", false, false, "car radios")]
+    [InlineData("Which radios does Alma Park repair for her friend?", false, false, "car radios")]
+    [InlineData("Which radios does Alma Park sell or repair?", false, false, "car radios")]
+    [InlineData("Which radios does Alma Park usually repair?", false, false, "car radios")]
+    [InlineData("Which radios does Alma Park repair now?", false, false, "car radios")]
+    [InlineData("What kind of radios does Alma repair?", false, false, "car radios")]
+    [InlineData("What kind of radios does Alma Park repair?", false, false, "radios")]
+    public async Task Current_object_request_preserves_actor_and_scope(string question, bool supported, bool direct = false,
+        string item = "radios")
     {
         const string first = "Drew Wyatt's sister Alma Park draws portraits.";
-        const string later = "Alma Park, Drew Wyatt's sister, repairs radios.";
+        string later = $"Alma Park, Drew Wyatt's sister, repairs {item}.";
         await SaveInitialMessages(first, later);
         await using var host = FirstObservationHost("Alma Park", [
             ObserveName("Drew Wyatt"), ObserveName("Alma Park"),
             ObserveFact("Drew Wyatt | sister | Alma Park", first),
             ObserveFact("Alma Park | draws | portraits", first)
-        ], later);
+        ], later, repaired: item);
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
         var stage = services.GetRequiredService<IExtractionStage>();
@@ -63,9 +83,9 @@ public sealed partial class IdentityIngestionIntegrationTests
         var second = InitialTurn(later) with { MessageId = "turn-2", TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) };
         await save.PersistAsync(await stage.ExtractAsync([second], ExtractionTypes.All, Scope), Scope.OwnerId);
         var link = (await store.FindByTripleAsync("Drew Wyatt", "sister", "Alma Park", Scope))!;
-        var action = (await store.FindByTripleAsync("Alma Park", "repairs", "radios", Scope))!;
+        var action = (await store.FindByTripleAsync("Alma Park", "repairs", item, Scope))!;
 
-        async Task<string[]> Ask(string request, bool verify, int slots = 2, bool ranked = false)
+        async Task<string[]> Ask(string request, bool verify, int slots = 2, bool ranked = false, bool complete = true)
         {
             await using var view = host.CreateAsyncScope();
             var recall = await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
@@ -76,7 +96,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, VerifyPersonActionSources = verify,
-                    VerifyReviewedPersonActions = true, CompleteRankedPersonPair = true,
+                    VerifyReviewedPersonActions = true, CompleteRankedPersonPair = complete,
                     ValidTime = ValidTimeMode.Current, MaxFacts = slots, MaxRelatedPersonFacts = 2,
                     MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxEntities = 0, MaxRelationships = 0,
                     MaxPreferences = 0, MaxTraces = 0, EventDetails = false, MinSimilarityScore = 0
@@ -92,11 +112,20 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await Ask(question, true)).Should().BeEquivalentTo(expected);
         if (!supported || direct) return;
         (await Ask(question, true, slots: 1)).Should().BeEmpty();
+        if (item != "radios")
+        {
+            var other = (await store.FindByTripleAsync("Alma Park", "draws", "portraits", Scope))!;
+            var existing = new[] { other.FactId, action.FactId };
+            (await Ask(question, true, ranked: true, complete: false)).Should().BeEquivalentTo(existing);
+            (await Ask("Which cameras does Drew Wyatt's sister repair?", true, ranked: true))
+                .Should().BeEquivalentTo(existing);
+        }
         (await Ask(question, true, ranked: true)).Should().BeEquivalentTo(pair);
     }
 
     [Theory]
     [InlineData("Which equipment does Drew Wyatt's sister repair?")]
+    [InlineData("Which radios does Drew Wyatt's sister repair?")]
     [InlineData("What has the sister of Drew Wyatt been repairing?")]
     [InlineData("Tell me about Drew Wyatt’s sister and repairs.")]
     [InlineData("What does Drew Wyatt's sister fix?")]

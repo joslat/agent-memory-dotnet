@@ -315,6 +315,12 @@ In current person action recall it can also recognize an embedded
 object question and a request for the kinds of things a person acts
 on. This requires the full subject and a matching current activity.
 It cannot infer a missing link from the question.
+With an empty ranked page the same opt-in checks can restrict a new
+graph answer to a literal noun. “Which clocks” can find “wall clocks”.
+Matching a whole final word is limited to simple objects. It does not
+establish a broader category. With the opt-in pair check it can help
+restore the missing relationship on a two-activity page. Existing
+ranked hits can still include items outside the requested category.
 On an explicit English role question, the check also covers simple
 activities under shared full names that ranked without the relationship.
 It can withhold an activity with a pending subject even if the verb

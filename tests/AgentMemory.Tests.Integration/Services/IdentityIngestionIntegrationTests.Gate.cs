@@ -132,7 +132,9 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("silent")]
     [InlineData("partial")]
     [InlineData("together")]
-    public async Task Connected_answer_at_the_gate_requires_the_relationship_and_the_activity(string policy)
+    [InlineData("together", true)]
+    [InlineData("neither", true)]
+    public async Task Connected_answer_at_the_gate_requires_the_relationship_and_the_activity(string policy, bool literal = false)
     {
         const string first = "Robin Grey's cousin is Lara Nash. Lara Nash builds boats.";
         await StoreTwoTurns(first, "Lara Nash builds bridges.");
@@ -168,14 +170,15 @@ public sealed partial class IdentityIngestionIntegrationTests
                 Options = new RecallOptions
                 {
                     Scope = scope, PersonDetails = true, PersonActionOnly = true, VerifyRankedPersonActions = true,
+                    VerifyPersonActionSources = literal,
                     MaxRelatedPersonFacts = 1, ValidTime = ValidTimeMode.Current, MaxFacts = slots, MaxRecentMessages = 0,
                     MaxRelevantMessages = 0, MaxRelationships = 0, MaxPreferences = 0, MaxEntities = 0, MaxTraces = 0,
                     EventDetails = false, IncludeDiagnostics = true
                 }
             });
         }
-        const string direct = "What does Lara Nash build?";
-        const string related = "What does Robin Grey's cousin build?";
+        string direct = literal ? "Which boats does Lara Nash build?" : "What does Lara Nash build?";
+        string related = literal ? "Which boats does Robin Grey's cousin build?" : "What does Robin Grey's cousin build?";
         static string[] Facts(RecallResult result) => result.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
         Facts(await Ask(host, direct)).Should().Equal(action.FactId);
         Facts(await Ask(host, related)).Should().Equal(role.FactId, action.FactId);
@@ -186,6 +189,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         Facts(directResult).Should().Equal(directKeep ? new[] { action.FactId } : []);
         judge.Calls.Single().Candidates.Where(c => c.MemoryType == "semantic").Should().ContainSingle();
         var result = await Ask(gated, related);
+        judge.Calls[1].Turn.Should().Be(related);
         var candidates = judge.Calls[1].Candidates.Where(c => c.MemoryType == "semantic").ToArray();
         string prompt = MemoryContextFormatter.FormatRecallResult(result);
         var observed = (candidates.Length, Facts(result).Contains(role.FactId), Facts(result).Contains(action.FactId),
@@ -215,6 +219,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             .Should().Be(MemoryContextFormatter.FormatRecallResult(directResult));
         Facts(await Ask(gated, related, 1)).Should().BeEmpty();
         Facts(await Ask(gated, related, otherOwner: "other-owner")).Should().BeEmpty();
+        if (literal)
+            Facts(await Ask(gated, "Which bridges does Robin Grey's cousin build?")).Should().BeEmpty();
         judge.Calls.Skip(2).SelectMany(q => q.Candidates).Should().NotContain(c => c.MemoryType == "semantic");
         if (policy == "all")
         {

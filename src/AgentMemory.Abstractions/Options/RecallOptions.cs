@@ -415,6 +415,11 @@ public sealed record RecallOptions
     /// Also recognize complete current object requests inside an English
     /// question and generic requests for kinds of things. These can trigger
     /// the same lookup and pair selection as a direct question.
+    /// With no ranked facts, a single literal object noun can restrict the
+    /// verified graph answer. The noun must match the final word exactly.
+    /// With <see cref="CompleteRankedPersonPair"/> the same literal check can enable
+    /// the pair exchange on a full page of two activities by the same person.
+    /// This does not classify or suppress unrelated ranked results.
     /// Direct role and activity corrections can add three bounded reads for
     /// competing people, types and roles across the selected batch. Direct
     /// corrections need writer role qualification enabled on the reader.
