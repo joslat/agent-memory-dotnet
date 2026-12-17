@@ -1780,6 +1780,12 @@ conversation stays untouched.
 This option defaults off. Leave it off when your agent needs to reason
 over both unverified claims or the wording of a possible correction.
 
+With `IncludeDiagnostics = true`, check
+`result.Context.RelevantFacts.Diagnostics?.UnverifiedActivityPairOmitted == true`
+to distinguish this omission from an empty search. The host can ask
+for clarification. The flag says neither which activity is current nor
+whether both claims describe the same person.
+
 For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
 single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when

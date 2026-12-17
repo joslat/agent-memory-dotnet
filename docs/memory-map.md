@@ -115,7 +115,10 @@ from all visible copies in recent and relevant chat. It requires strict
 source verification, both user citations somewhere on the combined page,
 agreement across copies and a live check that supports only the relationship.
 This can hide useful evidence too. It leaves both stored statements intact
-and does not decide which is correct. The effect on answer quality in an
+and does not decide which is correct. Requested fact diagnostics expose
+`UnverifiedActivityPairOmitted` when the assembler shortens the pair.
+The host can detect that decision even if a later gate drops an excerpt.
+The effect on answer quality in an
 independent workload remains unmeasured.
 
 **Recognizing the opposite side of a family role — WIRED, opt-in.**

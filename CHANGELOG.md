@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Activity omissions in recall diagnostics.** When requested, fact
+  diagnostics now report when both unverified activity endings were
+  omitted from chat. The signal carries no claim text or identifiers.
 - **Connected recall on a full person page.** With strict source checks
   enabled, a current single-action question can still reach an older
   relationship when newer details fill the page and no facts ranked.

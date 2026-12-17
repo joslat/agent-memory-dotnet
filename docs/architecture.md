@@ -2747,6 +2747,14 @@ requested verb, two excluded objects for its holder, no third answer and
 no graph additions. The question must specify one activity. This is a
 context policy. It never authorizes a link, update or withdrawal.
 
+With diagnostics enabled, the operation sets
+`RelevantFacts.Diagnostics.UnverifiedActivityPairOmitted` only after
+the owned copies have been shortened. It records an assembly decision
+before downstream gating. A later gate may remove an excerpt. The
+signal does not imply a shared identity, a contradiction or an empty
+store. It adds no query, model call or prompt text and is omitted from
+the default JSON representation when false.
+
 The check runs on the final message page after withdrawal processing,
 before projection and any downstream gate. Each activity must cite a
 different whole user turn on the combined recent and relevant page.

@@ -9,6 +9,7 @@ using AgentMemory.Abstractions.Services;
 using AgentMemory.Core;
 using AgentMemory.Core.Extraction;
 using AgentMemory.Extraction.Llm;
+using AgentMemory.Gate;
 using AgentMemory.Neo4j.Infrastructure;
 using AgentMemory.Neo4j.Repositories;
 using AgentMemory.Neo4j.Services;
@@ -5711,6 +5712,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("cousin", "activity-reference")]
     [InlineData("coach", "activity-reference")]
     [InlineData("cousin", "chat-pending")]
+    [InlineData("cousin", "chat-gated")]
     [InlineData("cousin", "chat-recent")]
     [InlineData("cousin", "chat-relevant")]
     [InlineData("cousin", "chat-short")]
@@ -5743,6 +5745,11 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             {
                 services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true);
                 services.AddSingleton<INeo4jTransactionRunner>(intercepted);
+                if (damage == "chat-gated")
+                {
+                    services.AddSingleton<IMemoryGate>(new AnswerGate("all"));
+                    services.AddAgentMemoryGate(o => o.WideLimit = 4);
+                }
             });
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
@@ -5815,11 +5822,12 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             }
             await CheckChat(false);
             await CheckChat(true);
+            await CheckChat(true, diagnostics: false);
             await CheckChat(false);
             return;
         }
         (await BroadAsync()).Should().BeEquivalentTo("Pat Dale", "masks", "clocks");
-        async Task CheckChat(bool omit)
+        async Task CheckChat(bool omit, bool diagnostics = true)
         {
             await using var read = host.CreateAsyncScope();
             string question = $"What does Bea Wells's {relation} repair?";
@@ -5831,6 +5839,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, VerifyPersonActionSources = true, OmitUnverifiedActivityPair = omit,
+                    IncludeDiagnostics = diagnostics,
                     ValidTime = ValidTimeMode.Current, MaxFacts = 4, MaxRelatedPersonFacts = 2,
                     MaxRelevantMessages = damage == "chat-recent" ? 0 : 4,
                     MaxRecentMessages = damage switch { "chat-relevant" => 0, "chat-short" => 1, _ => 4 },
@@ -5838,7 +5847,17 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                     MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false
                 }
             });
-            bool excerpt = omit && damage is "chat-pending" or "chat-recent" or "chat-relevant" or "chat-short";
+            bool excerpt = omit && damage is "chat-pending" or "chat-recent" or "chat-relevant" or "chat-short" or "chat-gated";
+            if (damage == "chat-gated") result.Context.Metadata.Should().ContainKey(MemoryGateTrace.MetadataKey);
+            var report = result.Context.RelevantFacts.Diagnostics;
+            if (!diagnostics) report.Should().BeNull();
+            else
+            {
+                report!.UnverifiedActivityPairOmitted.Should().Be(excerpt);
+                var json = JsonSerializer.SerializeToElement(report);
+                json.TryGetProperty("UnverifiedActivityPairOmitted", out var omitted).Should().Be(excerpt);
+                if (excerpt) omitted.GetBoolean().Should().BeTrue();
+            }
             if (damage == "chat-recent") result.Context.RelevantMessages.Items.Should().BeEmpty();
             if (damage == "chat-relevant") result.Context.RecentMessages.Items.Should().BeEmpty();
             foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })

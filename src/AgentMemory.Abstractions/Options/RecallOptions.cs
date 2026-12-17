@@ -446,6 +446,8 @@ public sealed record RecallOptions
     /// related-person questions only. Both source messages must appear somewhere in recent
     /// or relevant chat. All copies must agree. A lone citation is left intact.
     /// Both claims can still be true. Never changes the archive.
+    /// With diagnostics, the relevant facts section reports a completed
+    /// omission through <c>UnverifiedActivityPairOmitted</c>.
     /// Can add one bounded verification of three facts and one read of up to 32 owned
     /// recent messages for the session. Off by default with no additional
     /// lookups, filtering or prompt changes.

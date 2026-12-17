@@ -166,7 +166,7 @@ public sealed class ActivityCopyTests
             "reader-error" => Task.FromException<IReadOnlyList<Message>>(new InvalidOperationException()),
             _ => Task.FromResult<IReadOnlyList<Message>>(originals)
         });
-        Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant)> Act() =>
+        Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant, bool Omitted)> Act() =>
             MemoryContextAssembler.OmitActivityCopiesAsync(request, "owner", ranked, removed, recent, relevant,
                 repo, reader, TimeProvider.System, mode == "expired" ? TimeSpan.Zero : null, new CancellationToken(mode == "cancelled"));
         if (mode == "cancelled")
@@ -181,8 +181,10 @@ public sealed class ActivityCopyTests
         {
             result.Recent.Should().BeSameAs(recent);
             result.Relevant.Should().BeSameAs(relevant);
+            result.Omitted.Should().BeFalse();
             return;
         }
+        result.Omitted.Should().BeTrue();
         string excerpt = last.Content[..^" repairs flutes.".Length] + " […]";
         string Expected(Message m) => m.MessageId switch
         {

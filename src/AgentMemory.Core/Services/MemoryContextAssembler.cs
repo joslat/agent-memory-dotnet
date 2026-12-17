@@ -475,7 +475,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         IReadOnlyList<T> items,
         IReadOnlyList<MemoryContextRankedItem> ranked,
         double minimumScore,
-        bool timedOut = false)
+        bool timedOut = false,
+        bool activityPairOmitted = false)
     {
         // Scores come from the ranked items, which exist only when the provider could supply them.
         // An unscoreable section reports null rather than a placeholder: zero is a real score.
@@ -487,7 +488,10 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         }
 
         return new MemoryContextSectionDiagnostics(
-            searched, requestedLimit, items.Count, top, low, minimumScore, timedOut);
+            searched, requestedLimit, items.Count, top, low, minimumScore, timedOut)
+        {
+            UnverifiedActivityPairOmitted = activityPairOmitted
+        };
     }
 
     /// <summary>
@@ -1449,11 +1453,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             estimatedChars += ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages) - charsBefore;
         }
 
+        bool activityPairOmitted = false;
         if (excludedActivities is { } pair && scope?.OwnerId is { } activityOwner && _messages is IOwnedMessageReader reader &&
             _longTerm is LongTermMemoryService { RelatedPeople: { } sourceCheck })
         {
             var before = ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages);
-            (recentMessages, relevantMessages) = await OmitActivityCopiesAsync(request, activityOwner, pair.Ranked, pair.Removed,
+            (recentMessages, relevantMessages, activityPairOmitted) = await OmitActivityCopiesAsync(request, activityOwner, pair.Ranked, pair.Removed,
                 recentMessages, relevantMessages, sourceCheck, reader, _clock, Remaining(recallOpts.LatencyBudget, budgetClock),
                 cancellationToken).ConfigureAwait(false);
             estimatedChars += ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages) - before;
@@ -1545,7 +1550,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 RankedItems = factRanked,
                 Diagnostics = recallOpts.IncludeDiagnostics
                     ? Diagnose(vectorSearchRan && recallOpts.MaxFacts > 0,
-                        recallOpts.MaxFacts, facts, factRanked, minScore, droppedFacts)
+                        recallOpts.MaxFacts, facts, factRanked, minScore, droppedFacts, activityPairOmitted)
                     : null
             },
             SimilarTraces = new MemoryContextSection<ReasoningTrace>

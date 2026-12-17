@@ -9,13 +9,13 @@ namespace AgentMemory.Core.Services;
 
 internal sealed partial class MemoryContextAssembler
 {
-    internal static async Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant)> OmitActivityCopiesAsync(
+    internal static async Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant, bool Omitted)> OmitActivityCopiesAsync(
         RecallRequest request, string owner, IReadOnlyList<Fact> ranked, IReadOnlyList<Fact> removed,
         IReadOnlyList<Message> recent, IReadOnlyList<Message> relevant, IRelatedPersonRepository repository,
         IOwnedMessageReader reader, TimeProvider clock, TimeSpan? remaining, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var original = (recent, relevant);
+        var original = (recent, relevant, false);
         if (remaining <= TimeSpan.Zero || request.UserId != owner || string.IsNullOrWhiteSpace(request.SessionId) ||
             recent.Count > 32 || relevant.Count > 32 || recent.Count + relevant.Count < 2 || ranked.Count is < 3 or > 64 ||
             removed is not [var first, var second] || first.Subject != second.Subject ||
@@ -91,7 +91,7 @@ internal sealed partial class MemoryContextAssembler
 
         Message Copy(Message source) => source.MessageId == left ? source with { Content = a.Content, Embedding = null } :
             source.MessageId == right ? source with { Content = b.Content, Embedding = null } : source;
-        return (recent.Select(Copy).ToArray(), relevant.Select(Copy).ToArray());
+        return (recent.Select(Copy).ToArray(), relevant.Select(Copy).ToArray(), true);
     }
 
     private static bool SameActivityTurn(Message copy, Message source) =>
