@@ -99,6 +99,16 @@ public sealed record MemoryContextSectionDiagnostics(
     public bool UnverifiedActivityPairOmitted { get; init; }
 
     /// <summary>
+    /// On the relevant facts section, both excluded activity sources still
+    /// appeared in recalled chat at assembly. Only the relationship verified.
+    /// A later gate may remove them. This establishes neither identity nor
+    /// truth. False also covers unchecked or incomplete evidence. Requires
+    /// the omission policy and diagnostics. Adds no prompt text or model call.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UnverifiedActivityPairVisible { get; init; }
+
+    /// <summary>
     /// This section was abandoned because the recall latency budget expired (rank 13).
     /// </summary>
     /// <remarks>

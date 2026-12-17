@@ -165,7 +165,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The two citations may be split across recent and relevant chat or
   appear together in just one section. All copies must agree. This
   hides both unsupported endings, including a possible correction.
-  It leaves stored history unchanged and defaults off.
+  It leaves stored history unchanged and defaults off. Requested fact
+  diagnostics can also report `UnverifiedActivityPairVisible` when
+  both excluded activities remain in chat after a live check. This
+  check can add reads on pairs that could not safely be shortened.
 
 - **Correcting the last statement about a named relative.** With
   full-name mentions, family declarations, previous-role confirmation

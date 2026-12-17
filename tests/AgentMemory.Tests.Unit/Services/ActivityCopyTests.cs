@@ -62,6 +62,21 @@ public sealed class ActivityCopyTests
     [InlineData("split-owner-missing")]
     [InlineData("split-owner-duplicate")]
     [InlineData("split-unrelated")]
+    [InlineData("visible")]
+    [InlineData("visible-disabled")]
+    [InlineData("visible-changed")]
+    [InlineData("visible-different-person")]
+    [InlineData("visible-different-object")]
+    [InlineData("visible-future")]
+    [InlineData("visible-retired")]
+    [InlineData("visible-simultaneous")]
+    [InlineData("visible-split")]
+    [InlineData("visible-unsupported")]
+    [InlineData("visible-supported")]
+    [InlineData("visible-foreign")]
+    [InlineData("visible-duplicate")]
+    [InlineData("visible-failure")]
+    [InlineData("visible-mismatch")]
     public async Task Both_user_activities_require_the_same_complete_refusal(string mode)
     {
         const string question = "What does Lana Vale's sister repair?";
@@ -92,6 +107,8 @@ public sealed class ActivityCopyTests
         var intro = Turn("intro", "Lana Vale's sister is Nina West.", 1);
         var first = Turn("first", "Nina West repairs horns.", 2);
         var last = Turn("last", "Another Nina West repairs flutes.", 3);
+        bool warn = mode.StartsWith("visible", StringComparison.Ordinal);
+        if (warn) last = last with { Content = "As I recall, another Nina West repairs flutes." };
         last = mode switch
         {
             "other-actor" => last with { Content = "Nina West says Sam Wood repairs flutes." },
@@ -112,7 +129,7 @@ public sealed class ActivityCopyTests
         var two = Hit("two", "Nina West", "repairs", "flutes", last);
         two = mode switch
         {
-            "other-owner" => two with { OwnerId = "other" },
+            "other-owner" or "visible-foreign" => two with { OwnerId = "other" },
             "source-quote" => two with { Metadata = new Dictionary<string, object>() },
             "overlap" => two with { SourceMessageIds = [first.MessageId] },
             _ => two
@@ -123,6 +140,11 @@ public sealed class ActivityCopyTests
             "other-conversation" => last with { ConversationId = "other" },
             "tool" => last with { ToolCallIds = ["tool"] },
             "partial" => last with { Content = last.Content + " More." },
+            "visible-different-person" => last with { Content = last.Content.Replace("Nina West", "Nina Ward", StringComparison.Ordinal) },
+            "visible-different-object" => last with { Content = last.Content.Replace("flutes", "organs", StringComparison.Ordinal) },
+            "visible-future" => last with { TimestampUtc = DateTimeOffset.UtcNow.AddDays(1) },
+            "visible-retired" => last with { InvalidatedAtUtc = DateTimeOffset.UtcNow },
+            "visible-simultaneous" => last with { TimestampUtc = first.TimestampUtc },
             _ => last
         };
         var repo = Substitute.For<IRelatedPersonRepository>();
@@ -131,9 +153,9 @@ public sealed class ActivityCopyTests
             .Returns(_ => mode switch
             {
                 "failure" => Task.FromException<IReadOnlyList<Fact>>(new InvalidOperationException()),
-                "supported" or "split-verified" => Task.FromResult<IReadOnlyList<Fact>>([role, one]),
+                "supported" or "split-verified" or "visible-supported" => Task.FromResult<IReadOnlyList<Fact>>([role, one]),
                 "changed-role" => Task.FromResult<IReadOnlyList<Fact>>([role with { Predicate = "friend" }]),
-                "absent" => Task.FromResult<IReadOnlyList<Fact>>([]),
+                "absent" or "visible-unsupported" => Task.FromResult<IReadOnlyList<Fact>>([]),
                 _ => Task.FromResult<IReadOnlyList<Fact>>([role])
             });
         Fact[] ranked = mode == "third" ? [role, one, two, one with { FactId = "three", Object = "drums" }] : [role, one, two];
@@ -143,6 +165,8 @@ public sealed class ActivityCopyTests
         Message[] recent = mode == "duplicate" ? [intro, first, last, last] : [intro, first, last];
         Message[] relevant = [mode == "conflicting-copy" ? last with { Content = "Another Nina West repairs pianos." } : last, first, intro];
         Message[] originals = [intro, first, last];
+        if (mode == "visible-split") { recent = [first]; relevant = [last]; }
+        if (mode == "visible-mismatch") relevant = [last with { Content = "Changed." }, first];
         if (mode == "recent-only") relevant = [];
         if (mode == "relevant-only") recent = [];
         if (mode == "unequal") recent = [last];
@@ -161,14 +185,16 @@ public sealed class ActivityCopyTests
         reader.GetOwnedRecentAsync("owner", "session", 32, null, Arg.Any<CancellationToken>()).Returns(_ => mode switch
         {
             "other-parent" or "split-owner-missing" => Task.FromResult<IReadOnlyList<Message>>([first]),
-            "split-owner-duplicate" => Task.FromResult<IReadOnlyList<Message>>([first, last, last]),
+            "split-owner-duplicate" or "visible-duplicate" => Task.FromResult<IReadOnlyList<Message>>([first, last, last]),
+            "visible-changed" => Task.FromResult<IReadOnlyList<Message>>([first, last with { Content = "Changed." }]),
             "late-edit" or "split-edit" => Task.FromResult<IReadOnlyList<Message>>([first, last with { Content = "Another Nina West repairs pianos." }]),
-            "reader-error" => Task.FromException<IReadOnlyList<Message>>(new InvalidOperationException()),
+            "reader-error" or "visible-failure" => Task.FromException<IReadOnlyList<Message>>(new InvalidOperationException()),
             _ => Task.FromResult<IReadOnlyList<Message>>(originals)
         });
-        Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant, bool Omitted)> Act() =>
+        Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant, bool Omitted, bool Visible)> Act() =>
             MemoryContextAssembler.OmitActivityCopiesAsync(request, "owner", ranked, removed, recent, relevant,
-                repo, reader, TimeProvider.System, mode == "expired" ? TimeSpan.Zero : null, new CancellationToken(mode == "cancelled"));
+                repo, reader, TimeProvider.System, mode == "expired" ? TimeSpan.Zero : null,
+                warn && mode != "visible-disabled", new CancellationToken(mode == "cancelled"));
         if (mode == "cancelled")
         {
             Func<Task> act = Act;
@@ -176,6 +202,12 @@ public sealed class ActivityCopyTests
             return;
         }
         var result = await Act();
+        result.Visible.Should().Be(mode is "visible" or "visible-split");
+        if (mode == "visible-disabled")
+        {
+            repo.ReceivedCalls().Should().BeEmpty();
+            reader.ReceivedCalls().Should().BeEmpty();
+        }
         if (mode is not ("unverified" or "typed" or "complete-description" or "fronted" or "restrictive" or
                          "recent-only" or "relevant-only" or "split" or "unequal" or "split-unrelated"))
         {

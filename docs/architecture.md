@@ -2755,6 +2755,16 @@ signal does not imply a shared identity, a contradiction or an empty
 store. It adds no query, model call or prompt text and is omitted from
 the default JSON representation when false.
 
+With both options on, the same checks can run when a turn contains
+the full name and literal activity ending but the subject cannot be
+isolated for an excerpt. If only the relationship verifies and both
+owner copies match, the assembler leaves both turns intact and sets
+`RelevantFacts.Diagnostics.UnverifiedActivityPairVisible`. Neither flag
+is a safety certificate. A missing source, changed ending or failed
+verification leaves both flags false. A later gate can still remove a
+message. Without diagnostics, the additional check is skipped. The
+visible flag is absent from the default JSON representation when false.
+
 The check runs on the final message page after withdrawal processing,
 before projection and any downstream gate. Each activity must cite a
 different whole user turn on the combined recent and relevant page.

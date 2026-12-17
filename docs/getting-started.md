@@ -1832,7 +1832,8 @@ you can also set `RecallOptions.OmitUnverifiedActivityPair = true`.
 Use an explicit owner and session, current person action recall and the
 verification options above. If both competing activities were removed
 from the fact list, the reader can check all three facts again. When
-only the family relationship verifies, it shortens the two cited user
+only the family relationship verifies and both subjects can be isolated,
+it shortens the two cited user
 turns wherever they appear in recent and relevant messages. You can set
 either message limit to zero. Both turns must still appear on the combined
 page and all copies must agree. A lone turn stays intact. The original
@@ -1845,6 +1846,14 @@ With `IncludeDiagnostics = true`, check
 to distinguish this omission from an empty search. The host can ask
 for clarification. The flag says neither which activity is current nor
 whether both claims describe the same person.
+
+If `result.Context.RelevantFacts.Diagnostics?.UnverifiedActivityPairVisible == true`,
+both excluded activities were still in chat at assembly. Consider asking
+which person the speaker meant before passing the context to an answer
+model. This warning adds no text to the prompt. With diagnostics enabled,
+checking a pair that could not be shortened can also cost a live evidence
+check and an owned message lookup. A later gate may remove a message.
+Both flags can be absent when evidence is incomplete.
 
 For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a

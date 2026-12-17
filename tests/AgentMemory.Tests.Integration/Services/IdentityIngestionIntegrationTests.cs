@@ -5718,6 +5718,8 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("cousin", "chat-short")]
     [InlineData("cousin", "chat-verified")]
     [InlineData("cousin", "chat-edited")]
+    [InlineData("cousin", "chat-visible")]
+    [InlineData("cousin", "chat-visible-edited")]
     public async Task Several_returning_activities_need_their_own_current_receipts(string relation, string damage)
     {
         bool chat = damage.StartsWith("chat-", StringComparison.Ordinal);
@@ -5725,6 +5727,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         string intro = $"Bea Wells's {relation} is Pat Dale. Pat Dale carves masks.";
         string first = pending ? "A different Pat Dale repairs clocks." : $"Pat Dale, Bea Wells's {relation}, repairs clocks.";
         string second = damage == "activity-reference" ? "Pat Dale, who carves masks, bakes pies." :
+            damage is "chat-visible" or "chat-visible-edited" ? "For clarity, another Pat Dale repairs boats." :
             pending ? "Another Pat Dale repairs boats." :
             chat ? $"Pat Dale, Bea Wells's {relation}, repairs boats." :
             $"Pat Dale, Bea Wells's {relation}, bakes pies.";
@@ -5813,9 +5816,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                     m.timestamp=coalesce(m.timestamp,datetime()-duration('PT4M')),
                     m.session_id='scenario', m.conversation_id=c.id
                 """));
-            if (damage == "chat-edited")
+            if (damage is "chat-edited" or "chat-visible-edited")
             {
-                second = "Another Pat Dale repairs drums.";
+                second = second.Replace("boats", "drums", StringComparison.Ordinal);
                 await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                     MATCH (m:Message {id:'turn-3'}) SET m.content=$second
                     """, new { second }));
@@ -5857,6 +5860,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                 var json = JsonSerializer.SerializeToElement(report);
                 json.TryGetProperty("UnverifiedActivityPairOmitted", out var omitted).Should().Be(excerpt);
                 if (excerpt) omitted.GetBoolean().Should().BeTrue();
+                bool warn = omit && damage == "chat-visible";
+                json.TryGetProperty("UnverifiedActivityPairVisible", out var retained).Should().Be(warn);
+                if (warn) retained.GetBoolean().Should().BeTrue();
             }
             if (damage == "chat-recent") result.Context.RelevantMessages.Items.Should().BeEmpty();
             if (damage == "chat-relevant") result.Context.RecentMessages.Items.Should().BeEmpty();

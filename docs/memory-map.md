@@ -117,9 +117,11 @@ agreement across copies and a live check that supports only the relationship.
 This can hide useful evidence too. It leaves both stored statements intact
 and does not decide which is correct. Requested fact diagnostics expose
 `UnverifiedActivityPairOmitted` when the assembler shortens the pair.
-The host can detect that decision even if a later gate drops an excerpt.
-The effect on answer quality in an
-independent workload remains unmeasured.
+When both cited turns still contain the name and activity, the same
+policy can flag an unexcerpted pair with `UnverifiedActivityPairVisible`.
+The flags describe assembly before any later gate. A missing flag does
+not certify the chat. The effect on answer quality in an independent
+workload remains unmeasured.
 
 **Recognizing the opposite side of a family role — WIRED, opt-in.**
 With prior-fact confirmation and the full-name scan,

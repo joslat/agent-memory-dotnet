@@ -451,7 +451,9 @@ public sealed record RecallOptions
     /// or relevant chat. All copies must agree. A lone citation is left intact.
     /// Both claims can still be true. Never changes the archive.
     /// With diagnostics, the relevant facts section reports a completed
-    /// omission through <c>UnverifiedActivityPairOmitted</c>.
+    /// omission through <c>UnverifiedActivityPairOmitted</c>. If both sources contain
+    /// the name and literal endings but cannot be safely shortened, diagnostics
+    /// can also run the checks below and report <c>UnverifiedActivityPairVisible</c>.
     /// Can add one bounded verification of three facts and one read of up to 32 owned
     /// recent messages for the session. Off by default with no additional
     /// lookups, filtering or prompt changes.

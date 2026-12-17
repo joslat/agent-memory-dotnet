@@ -9,13 +9,13 @@ namespace AgentMemory.Core.Services;
 
 internal sealed partial class MemoryContextAssembler
 {
-    internal static async Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant, bool Omitted)> OmitActivityCopiesAsync(
+    internal static async Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant, bool Omitted, bool Visible)> OmitActivityCopiesAsync(
         RecallRequest request, string owner, IReadOnlyList<Fact> ranked, IReadOnlyList<Fact> removed,
         IReadOnlyList<Message> recent, IReadOnlyList<Message> relevant, IRelatedPersonRepository repository,
-        IOwnedMessageReader reader, TimeProvider clock, TimeSpan? remaining, CancellationToken cancellationToken = default)
+        IOwnedMessageReader reader, TimeProvider clock, TimeSpan? remaining, bool reportVisible, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var original = (recent, relevant, false);
+        var original = (recent, relevant, false, false);
         if (remaining <= TimeSpan.Zero || request.UserId != owner || string.IsNullOrWhiteSpace(request.SessionId) ||
             recent.Count > 32 || relevant.Count > 32 || recent.Count + relevant.Count < 2 || ranked.Count is < 3 or > 64 ||
             removed is not [var first, var second] || first.Subject != second.Subject ||
@@ -49,8 +49,8 @@ internal sealed partial class MemoryContextAssembler
             CurrentOwnedDetail(fact, owner, now) && ranked.Count(f => ReferenceEquals(f, fact)) == 1 &&
             !ranked.Any(f => !ReferenceEquals(f, fact) && (f.FactId == fact.FactId || f.SourceMessageIds.Contains(id)));
 
-        if (ActivityCopy(role, first, left, recent, relevant, request, now) is not { } a ||
-            ActivityCopy(role, second, right, recent, relevant, request, now) is not { } b ||
+        if (ActivityCopy(role, first, left, recent, relevant, request, now, reportVisible) is not { } a ||
+            ActivityCopy(role, second, right, recent, relevant, request, now, reportVisible) is not { } b ||
             a.Source.ConversationId != b.Source.ConversationId || a.Source.TimestampUtc == b.Source.TimestampUtc)
             return original;
         // A tie on the ranked page is not evidence that either assertion is
@@ -89,9 +89,13 @@ internal sealed partial class MemoryContextAssembler
             return original;
         }
 
+        // Neither copy may be shortened unless both endings can be separated
+        // from the surrounding testimony. Visibility alone says nothing about
+        // the truth of the statements or which person they refer to.
+        if (a.Content is null || b.Content is null) return (recent, relevant, false, true);
         Message Copy(Message source) => source.MessageId == left ? source with { Content = a.Content, Embedding = null } :
             source.MessageId == right ? source with { Content = b.Content, Embedding = null } : source;
-        return (recent.Select(Copy).ToArray(), relevant.Select(Copy).ToArray(), true);
+        return (recent.Select(Copy).ToArray(), relevant.Select(Copy).ToArray(), true, false);
     }
 
     private static bool SameActivityTurn(Message copy, Message source) =>
@@ -99,8 +103,8 @@ internal sealed partial class MemoryContextAssembler
         copy.ConversationId == source.ConversationId && copy.TimestampUtc == source.TimestampUtc &&
         copy.Content == source.Content && copy.Role == "user" && copy.ToolCallIds.Count == 0 && copy.InvalidatedAtUtc is null;
 
-    private static (Message Source, string Content)? ActivityCopy(Fact role, Fact fact, string id, IReadOnlyList<Message> recent,
-        IReadOnlyList<Message> relevant, RecallRequest request, DateTimeOffset now)
+    private static (Message Source, string? Content)? ActivityCopy(Fact role, Fact fact, string id, IReadOnlyList<Message> recent,
+        IReadOnlyList<Message> relevant, RecallRequest request, DateTimeOffset now, bool reportVisible)
     {
         // The two sections have independent limits. Require this citation on
         // the combined page and reject duplicates within either section.
@@ -126,9 +130,19 @@ internal sealed partial class MemoryContextAssembler
         var body = prefix.Replace('’', '\'');
         int boundary = body.LastIndexOf(". ", StringComparison.Ordinal);
         string clause = boundary < 0 ? body : body[(boundary + 2)..];
-        if (prefix.Contains(ending, StringComparison.Ordinal) ||
-            !ActivitySubject(clause, role, fact.Subject.Replace('’', '\''))) return null;
-        return (message, prefix + " […]");
+        if (prefix.Contains(ending, StringComparison.Ordinal)) return null;
+        var actor = fact.Subject.Replace('’', '\'');
+        if (ActivitySubject(clause, role, actor)) return (message, prefix + " […]");
+        if (!reportVisible) return null;
+
+        // A whole name and the literal ending in one clause suffice to
+        // report the text. The stronger subject check above owns clipping.
+        int start = clause.IndexOf(actor, StringComparison.Ordinal);
+        if (start < 0 || start != clause.LastIndexOf(actor, StringComparison.Ordinal) ||
+            (start > 0 && clause[start - 1] is not (' ' or '(' or ',')) ||
+            (start + actor.Length < clause.Length && clause[start + actor.Length] is not (' ' or ')' or ',')))
+            return null;
+        return (message, null);
     }
 
     private static bool ActivitySubject(string clause, Fact role, string actor)
