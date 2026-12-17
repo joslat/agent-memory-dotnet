@@ -18,6 +18,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
 {
     internal sealed record RoleReference(string Source, string Role, string Predicate, string Value, int SubjectEnd);
     internal RoleReference? ByRole { get; init; }
+    internal string? AgreementTarget { get; init; }
     internal string? RequiredSourceId { get; init; }
     internal RoleAssertion? Reassertion { get; init; }
     internal WriterRevision? Revision { get; init; }
@@ -45,7 +46,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // The store still has to revalidate it and prove both original bindings.
     internal static (IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue)?
         WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, RoleAssertion? assertion = null,
-            bool allowRevision = false)
+            bool allowRevision = false, bool allowAgreement = false)
     {
         bool repeated = assertion is not null;
         if (extraction is not { IdentityPlans: [var actor, var source],
@@ -67,7 +68,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             CurrentStatement(actor.Decision.Context) is not { } subject || subject.Text != current.Text) return null;
         var onlyActor = extraction with { RawEntities = [person], IdentityPlans = [actor] };
         if (FindCore(onlyActor, actor, ownerId, maxBytes, assertion?.ActionQuoteStart ?? 0,
-            allowRevision && !repeated) is not { ByRole: { } named } cue ||
+            allowRevision && !repeated, allowAgreement && !repeated) is not { ByRole: { } named } cue ||
             named.Source != other.Name || cue.RequiredSourceId is { } required && required != id) return null;
         return (source, actor, cue with { RequiredSourceId = id });
     }
@@ -174,34 +175,66 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         return QuotedRoleHolder.NamesActor(phrase, source, role, name) ? (source, role) : null;
     }
 
+    // A contextual decision can cite the introduction first. Keep its exact evidence
+    // and require both full, independently sourced statements in either order.
+    internal static bool CitesBothStatements(IdentityDecision decision)
+    {
+        if (decision.Context.Sources is not [var current, var prior] || current.SourceId == prior.SourceId ||
+            decision.ContextualEvidence?.Citations is not [var a, var b]) return false;
+        if (a.SourceId == prior.SourceId && decision.Diagnostics.Contains("contextual_confirmed")) (a, b) = (b, a);
+        return a.SourceId == current.SourceId && a.Quote == current.Text &&
+            b.SourceId == prior.SourceId && b.Quote == prior.Text;
+    }
+
+    internal static string? AgreedPerson(IdentityDecision d) =>
+        d is { Status: IdentityDecisionKind.Confirmed, Version: 1, LatestReview: null,
+            ConfirmedEntityId: { } id, PendingEntityIds.Count: 0, Observation.Type: "PERSON",
+            ContextualEvidence: { Verdict: IdentityAdjudicationVerdict.Same, CandidateId: { } selected } } &&
+        selected == id && d.Diagnostics.Contains("contextual_confirmed") &&
+        d.Diagnostics.All(r => r is "embedding_unavailable" or "contextual_confirmed" or "contextual_candidate_sources_hydrated") &&
+        CitesBothStatements(d) ? id : null;
+
     internal static PersonQualifier? Find(ExtractionStageResult extraction, IdentityDecisionWrite request,
-        string ownerId, int maxBytes, bool allowRevision = false) =>
-        FindCore(extraction, request, ownerId, maxBytes, 0, allowRevision);
+        string ownerId, int maxBytes, bool allowRevision = false, bool allowAgreement = false) =>
+        FindCore(extraction, request, ownerId, maxBytes, 0, allowRevision, allowAgreement);
 
     private static PersonQualifier? FindCore(ExtractionStageResult extraction, IdentityDecisionWrite request,
-        string ownerId, int maxBytes, int quoteStart, bool allowRevision)
+        string ownerId, int maxBytes, int quoteStart, bool allowRevision, bool allowAgreement)
     {
         var d = request.Decision;
+        var agreed = allowAgreement ? AgreedPerson(d) : null;
+        if (agreed is null && (d is not { Status: IdentityDecisionKind.Pending, ContextualEvidence: null,
+                PendingEntityIds.Count: 1 or 2 } || d.Diagnostics.Any(reason => reason != "embedding_unavailable"))) return null;
         if (extraction is not { Path: ExtractionPath.Writer, WrittenByWriter: true, IdentityPlans.Count: 1,
                 RawEntities: [{ Type: "PERSON", Reference: null, Aliases.Count: 0, Attributes.Count: 0 } person],
                 RawFacts: [var detail], FilteredFacts: [var selected], SourceMessageIds: [var root],
                 RawRelationships.Count: 0, RawPreferences.Count: 0, IdentityIncludeSharedSources: false } ||
             detail != selected || detail.Subject != person.Name || detail.Replaces is not null ||
-            detail.ReplacesId is not null && !allowRevision ||
+            detail.ReplacesId is not null && (!allowRevision || agreed is not null) ||
             detail.ValidFrom is not null || detail.ValidUntil is not null || detail.OccurredOn is not null ||
             request.IncludeShared || request.ExpectedCandidates.Any(c => !c.EvidenceComplete) ||
-            d is not { Status: IdentityDecisionKind.Pending, ContextualEvidence: null, PendingEntityIds.Count: 1 or 2,
-                Policy: { AllowContextualConfirmation: true, JoinSoleExactNameCandidate: false },
+            d is not { Policy: { AllowContextualConfirmation: true, JoinSoleExactNameCandidate: false },
                 Observation.SourceMessageIds: [var message] } || CurrentStatement(d.Context) is not { } current ||
             d.Observation.Name != person.Name || message != root || current.SourceId != root ||
-            d.Diagnostics.Any(reason => reason != "embedding_unavailable") || IdentityPolicy.IntroducesNamesake(person, d.Context) ||
+            IdentityPolicy.IntroducesNamesake(person, d.Context) ||
             detail.SourceQuoteStart != quoteStart || detail.SourceQuoteEnd != current.Text.Length) return null;
-        var candidates = request.ExpectedCandidates.Where(c => d.PendingEntityIds.Contains(c.Entity.EntityId)).ToArray();
-        if (candidates.Length != d.PendingEntityIds.Count ||
+        IReadOnlyList<string> targets = agreed is null ? d.PendingEntityIds : [agreed];
+        var candidates = request.ExpectedCandidates.Where(c => targets.Contains(c.Entity.EntityId)).ToArray();
+        if (candidates.Length != targets.Count ||
             candidates.Any(c => c.Entity.OwnerId != ownerId || c.Entity.Type != "PERSON") ||
             candidates.Where(c => c.Entity.Name == person.Name).ToArray() is not [var exact]) return null;
         var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
             WriterRevision.Qualify(extraction, detail, current.Text, maxBytes);
+        if (agreed is not null)
+        {
+            if (cue is not { ByRole: { } named }) return null;
+            // Fact preparation skips equal endpoints and may resolve a named
+            // object to its stored spelling. Neither is a literal new action.
+            var value = MemoryTripleCanonicalizer.CanonicalValue(detail.Object);
+            if (value == MemoryTripleCanonicalizer.CanonicalValue(person.Name) ||
+                value == MemoryTripleCanonicalizer.CanonicalValue(named.Source)) return null;
+            return cue with { AgreementTarget = agreed };
+        }
         if (cue is null || candidates.Length == 1) return cue;
 
         // A prior introduction can nominate both people for review. The

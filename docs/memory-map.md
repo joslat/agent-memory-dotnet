@@ -155,6 +155,14 @@ repeats. All had a candidate but none of the follow-up statements were
 recognized. The later single-sentence and apposition changes have only
 development evidence. No general rate is known.
 
+**BUILT and WIRED** · `PreservePriorFactOnAgreement` lets an owner-only
+writer retain independent evidence for a new activity even when the
+contextual adjudicator already selected the person. Both statements must
+be cited in full and the same named role must be verified independently.
+This can restore a related activity in ranked recall and a grouped answer.
+Coverage of different wording and reliability of a real adjudicator remain
+unmeasured. The option does not change how a bare name is judged.
+
 **Distinct people named only in facts — BUILT and WIRED, opt-in.**
 `RetainDistinctPersonMentions` can preserve an explicit distinction from a
 quoted fact as a pending observation. It can stop a later update from joining

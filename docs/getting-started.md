@@ -1366,6 +1366,15 @@ must still be unambiguous and current. You can leave
 `MemoryWriterFullNameMentions` on. If the scan picks up Nina, her
 reference must also be confirmed. This route cannot use a role alone.
 
+If you also use a contextual adjudicator, set
+`IdentityResolutionOptions.PreservePriorFactOnAgreement = true` together
+with `ConfirmPeopleByPriorFact` and `DeferUncertainPersonReferences`.
+When the adjudicator selects Mila and cites both messages in full, the
+writer can still check the earlier introduction and activity. This gives
+verified activity recall independent evidence for the new action. The
+option defaults off. Enabling it can add database reads at ingestion and
+does not request another model call.
+
 The first turn can also say “Mila Ray (Nina Hart’s cousin) fixes clocks.”
 Have the writer identify both people and quote the entire turn for both
 the relationship and the activity. The later statement must name Mila,

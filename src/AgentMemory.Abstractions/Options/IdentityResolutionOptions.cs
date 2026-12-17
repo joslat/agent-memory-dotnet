@@ -143,6 +143,16 @@ public sealed class IdentityResolutionOptions
     public bool ConfirmPeopleByPriorFact { get; set; }
 
     /// <summary>
+    /// With <see cref="ConfirmPeopleByPriorFact"/> and <see cref="DeferUncertainPersonReferences"/>,
+    /// also verify the earlier introduction and activity when a contextual decision
+    /// cites both complete messages and selects the same person for a named role.
+    /// Keep the original citations and record the independent proof for recall.
+    /// Off by default. Disabled adds no query or model call and changes no prompt,
+    /// decision or stored evidence.
+    /// </summary>
+    public bool PreservePriorFactOnAgreement { get; set; }
+
+    /// <summary>
     /// With <see cref="ConfirmPeopleByPriorFact"/>, preserve a separately verified
     /// introduction when one user statement repeats its exact directed role and
     /// adds a new activity. Record a proven repetition on the new decision. With

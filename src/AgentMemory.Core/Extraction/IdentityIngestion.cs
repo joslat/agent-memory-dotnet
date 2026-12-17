@@ -292,6 +292,8 @@ internal sealed partial class IdentityIngestion
         List<IngestionItemOutcome> outcomes, bool revisions, CancellationToken cancellationToken)
     {
         bool allowRevision = revisions && prepared.Facts is [{ AdditionalClosings.Count: 0 }];
+        bool allowAgreement = _configuration.PreservePriorFactOnAgreement && _configuration.DeferUncertainPersonReferences &&
+            prepared.Facts is [{ AdditionalClosings.Count: 0 }];
         var beforeIntroduction = extraction;
         if (extraction.FamilyIntroduction is not null)
             extraction = await AdmitIntroductionAsync(extraction, prepared, ownerId, cancellationToken).ConfigureAwait(false);
@@ -321,7 +323,8 @@ internal sealed partial class IdentityIngestion
             else decision = _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
                 _repository is IQualifiedPersonStore store && ownerId is not null &&
                 prepared.Facts is [var detail] && extraction.FilteredFacts is [var fact] && fact == detail.Item &&
-                (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes, allowRevision)) is { } cue
+                (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes,
+                    allowRevision, allowAgreement)) is { } cue
                     ? await store.SaveQualifiedPersonAsync(request, cue, ownerId, cancellationToken).ConfigureAwait(false)
                     : await _repository!.SaveAsync(request, ownerId, cancellationToken).ConfigureAwait(false);
             var entity = decision.Observation with { EntityId = decision.ConfirmedEntityId ?? decision.Observation.EntityId };
@@ -340,14 +343,15 @@ internal sealed partial class IdentityIngestion
             _repository is IQualifiedPersonStore && prepared.Facts is [var preparedAction] &&
             extraction.FilteredFacts is [var selected] && selected == preparedAction.Item &&
             PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes,
-                allowRevision: allowRevision) is { } pair)
+                allowRevision: allowRevision, allowAgreement: allowAgreement) is { } pair)
         {
             // A proposed source may be downgraded during the write. Only its
             // committed identity can be checked against the prior relationship.
             await SaveAsync(pair.Source).ConfigureAwait(false);
             var source = saved[0].Decision;
             await SaveAsync(pair.Actor, source.Status == IdentityDecisionKind.Confirmed &&
-                source.ConfirmedEntityId == pair.Cue.RequiredSourceId ? pair.Cue : null).ConfigureAwait(false);
+                source.ConfirmedEntityId == pair.Cue.RequiredSourceId &&
+                (pair.Cue.AgreementTarget is null || source is { Version: 1, LatestReview: null }) ? pair.Cue : null).ConfigureAwait(false);
         }
         else
         {

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Connected recall.** `IdentityResolutionOptions.PreservePriorFactOnAgreement`
+  can keep the earlier role and activity proof alongside a contextual
+  confirmation so verified recall can use the new action. It defaults off.
+
 - **Writer corrections.** `ExtractionOptions.QualifyWriterReplacementsByRole`
   can file a quoted replacement on a person identified by earlier, independent
   evidence. The existing update judge and same-subject checks still govern

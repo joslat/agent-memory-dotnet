@@ -3175,6 +3175,23 @@ Bare repetitions, host identity contexts,
 namesake introductions, distinct aliases for the same spelling, multiple
 eligible candidates, reduced evidence and shared scopes cannot qualify.
 
+**Agreement with a contextual decision.** A contextual confirmation normally
+finishes identity selection before the prior fact check. To keep independent
+support for a later activity, enable `PreservePriorFactOnAgreement` together
+with `ConfirmPeopleByPriorFact` and `DeferUncertainPersonReferences`.
+The writer must propose one new action and name the actor and the same
+directed role. Both complete statements must be cited, in either order.
+The store checks the candidate snapshot and re-evaluates the person policy
+under the owner lock. Only a single eligible person matching the verdict can
+receive the proof. The original introduction, endpoints, activity and source
+must then pass the same checks as a pending proposal. The store keeps the
+verdict and its citation order. If the extra check fails, ordinary contextual
+revalidation still applies. A contextual verdict alone cannot supply this
+proof. A stored triple with the same current key, an object matching either
+name, a replacement, a repeated relationship write or a reviewed decision
+cannot use the option. It defaults off and then adds no queries, calls,
+prompt changes or receipt fields.
+
 Another supported subject names both people and their exact personal role.
 For an already established pair of people this can include an individual
 occupation such as coach, lawyer or architect. The same role must occur

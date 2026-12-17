@@ -68,6 +68,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
 
     private static string? QualificationTarget(IdentityDecision decision, IdentityPolicyResult fresh, PersonQualifier cue)
     {
+        if (cue.AgreementTarget is { } agreed)
+            return cue is { ByRole: not null, Revision: null, Reassertion: null } &&
+                fresh.PendingEntityIds is [var actor] && actor == agreed &&
+                PersonQualifier.AgreedPerson(decision) == actor ? actor : null;
         if (!decision.PendingEntityIds.SequenceEqual(fresh.PendingEntityIds, StringComparer.Ordinal)) return null;
         if (fresh.PendingEntityIds is [var only]) return only;
         // The extra review suggestion must come solely from read-only
@@ -81,10 +85,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
     private async Task<(IdentityDecision Decision, Support Proof)?> QualifyAsync(IAsyncQueryRunner runner, IdentityDecision decision,
         PersonQualifier cue, string ownerId, string target, CancellationToken cancellationToken)
     {
-        if (decision is not { Status: IdentityDecisionKind.Pending, ContextualEvidence: null,
-                Policy.AllowContextualConfirmation: true, Observation.SourceMessageIds: [var root],
-                PendingEntityIds.Count: 1 or 2 } || PersonQualifier.CurrentStatement(decision.Context) is not { } current ||
-            current.SourceId != root || !decision.PendingEntityIds.Contains(target) ||
+        bool agreement = cue.AgreementTarget is not null;
+        if (!agreement && (decision is not { Status: IdentityDecisionKind.Pending, ContextualEvidence: null,
+                PendingEntityIds.Count: 1 or 2 } || !decision.PendingEntityIds.Contains(target))) return null;
+        if (decision is not { Policy.AllowContextualConfirmation: true, Observation.SourceMessageIds: [var root] } ||
+            PersonQualifier.CurrentStatement(decision.Context) is not { } current || current.SourceId != root ||
             !await CanDistinguishAsync(ownerId, current.SourceId, current.Text,
                 decision.Observation.Name, target, cancellationToken).ConfigureAwait(false)) return null;
         var support = cue.ByRole is { } named
@@ -93,11 +98,25 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             : await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
                 cue.Predicate, cue.Value, null, clock, cancellationToken).ConfigureAwait(false);
         if (support is not { } found || Encoding.UTF8.GetByteCount(found.Source.Text) > cue.RemainingBytes ||
+            agreement && (decision.Context.Sources is not [var cited, var prior] || cited != current ||
+                prior.SourceId != found.Source.SourceId || prior.Text != found.Source.Text) ||
             cue.Revision is { } proposed && (found.Proof.FactId == proposed.PriorId ||
                 found.Proof.Introduction?.FactId == proposed.PriorId) ||
             cue.RequiredSourceId is { } sourceId && found.Proof.Introduction?.SourceEntityId != sourceId ||
             decision.PendingEntityIds.Count == 2 && !decision.Context.Sources.Any(s =>
                 s.SourceId == found.Source.SourceId && s.Text == found.Source.Text)) return null;
+        if (agreement && cue.ByRole is { } action)
+        {
+            // A present-tense merge can reuse an earlier fact. Its prior sources
+            // cannot be treated as the single quoted action in this message.
+            var existing = await runner.RunAsync(IdentityDecisionQueries.LockRepeatedRoleState, new
+            {
+                ownerId, subjectKey = MemoryTripleCanonicalizer.CanonicalValue(decision.Observation.Name),
+                predicateKey = MemoryTripleCanonicalizer.Canonical(action.Predicate),
+                objectKey = MemoryTripleCanonicalizer.CanonicalValue(action.Value)
+            }).ConfigureAwait(false);
+            if ((await existing.ToListAsync().ConfigureAwait(false)).Count != 0) return null;
+        }
         // A shared subject may not be adjacent to the activity. Cite the
         // verified statement verbatim instead of synthesizing a quotation.
         var quote = cue.ByRole is null
@@ -108,7 +127,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             Diagnostics = [.. decision.Diagnostics, QualifiedByFact],
             // Keep the new assertion's roots unchanged. The earlier turn is context only.
             Context = decision.Context with { Sources = [current, found.Source] },
-            ContextualEvidence = new()
+            ContextualEvidence = agreement ? decision.ContextualEvidence : new()
             {
                 Verdict = IdentityAdjudicationVerdict.Same, CandidateId = target,
                 Citations = [new() { SourceId = current.SourceId, Quote = current.Text },
@@ -140,9 +159,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             holder.Observation.EntityId != target || holder.ConfirmedEntityId is not null ||
             holder.PendingEntityIds.Count != 0 || prior.SourceMessageIds is not [var initial] ||
             earlier.SourceId != initial || earlier.Text != text || earlier.OriginIds is not [var origin] || origin != initial ||
-            currentCitation.SourceId != current.SourceId || currentCitation.Quote != current.Text ||
-            priorCitation.SourceId != initial ||
-            priorCitation.Quote != (named is null ? PriorQuote(text, prior.Subject, prior.Predicate, prior.Object) : text))
+            (named is not null ? !PersonQualifier.CitesBothStatements(later) :
+                currentCitation.SourceId != current.SourceId || currentCitation.Quote != current.Text ||
+                priorCitation.SourceId != initial ||
+                priorCitation.Quote != PriorQuote(text, prior.Subject, prior.Predicate, prior.Object)))
             return false;
 
         Dictionary<string, string>? expected;
@@ -210,10 +230,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
     {
         if (decision.Observation.OwnerId is not string ownerId || decision.ConfirmedEntityId is not string target ||
             decision.Context.Sources is not [var current, var prior]) return false;
-        if (proof.ByRole is not null &&
-            (decision.ContextualEvidence?.Citations is not [var second, var first] ||
-             second.SourceId != current.SourceId || second.Quote != current.Text ||
-             first.SourceId != prior.SourceId || first.Quote != prior.Text)) return false;
+        if (proof.ByRole is not null && !PersonQualifier.CitesBothStatements(decision)) return false;
         var support = proof.ByRole is { } named
             ? await ReadRoleSupportAsync(runner, ownerId, target, decision.Observation.Name, current, named, proof.Revision, time,
                 cancellationToken).ConfigureAwait(false)
