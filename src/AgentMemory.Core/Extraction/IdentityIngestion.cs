@@ -138,7 +138,10 @@ internal sealed partial class IdentityIngestion
         else if (_configuration.ConfirmPeopleByPreviousRole && _configuration.ConfirmPeopleByPriorFact &&
             plan.Result.Decision == IdentityDecisionKind.Pending && mention.Type == "PERSON" &&
             window.Targets is [{ Role: "user", Content: { } referenceText }] && facts is [var activity] &&
-            (PreviousPersonRole.Read(referenceText, mention.Name, activity.Predicate, activity.Object) is not null ||
+            (PreviousPersonRole.Read(referenceText, mention.Name, activity.Predicate, activity.Object,
+                allowResumption: _configuration.ConfirmPeopleByFamilyDeclaration && activity.Subject == mention.Name &&
+                    activity.SourceQuoteStart == 0 && activity.SourceQuoteEnd == referenceText.Length &&
+                    activity.ReplacesId is null && activity.Replaces is null) is not null ||
              revisions && mention is { Reference: null, Attributes.Count: 0, Aliases.Count: 0 } &&
              activity is { SourceRole: "user", SourceTurn: null or 1, ReplacementIsCorrection: true, ReplacesId: { } prior,
                  Replaces: null, AlsoReplacesIds.Count: 0, ValidFrom: null, ValidUntil: null, OccurredOn: null, SourceQuoteStart: 0 } &&
@@ -397,7 +400,10 @@ internal sealed partial class IdentityIngestion
             PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes,
                 allowRevision: allowRevision, allowAgreement: allowAgreement,
                 allowReciprocal: _configuration.ConfirmPeopleByReciprocalRole &&
-                    preparedAction.AdditionalClosings.Count == 0) is { } pair)
+                    preparedAction.AdditionalClosings.Count == 0,
+                allowResumption: CheckDeclarations && _configuration.ConfirmPeopleByPreviousRole &&
+                    selected.ReplacesId is null && selected.Replaces is null && preparedAction.AdditionalClosings.Count == 0)
+                is { } pair)
         {
             // A proposed source may be downgraded during the write. Only its
             // committed identity can be checked against the prior relationship.
@@ -409,7 +415,7 @@ internal sealed partial class IdentityIngestion
                     ? pair.Cue with { AllowFamilyDeclaration = true } : pair.Cue;
             await SaveAsync(pair.Actor, source.Status == IdentityDecisionKind.Confirmed &&
                 source.ConfirmedEntityId == pair.Cue.RequiredSourceId &&
-                (pair.Cue.AgreementTarget is null && pair.Cue.ByRole?.Reciprocal != true ||
+                (pair.Cue.AgreementTarget is null && pair.Cue.ByRole?.Reciprocal != true && pair.Cue.Previous is null ||
                     source is { Version: 1, LatestReview: null }) ? cue : null).ConfigureAwait(false);
         }
         else

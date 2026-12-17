@@ -24,6 +24,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         public string? CounterpartDecisionId { get; init; }
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? PreviousContext { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Resumed { get; init; }
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public PreviousPersonRole.Withdrawal? Prior { get; init; }
         internal bool Previous => PreviousContext is not null;
@@ -39,7 +41,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             PreviousContext is { } context ? context.Length == 64 && context.All(Uri.IsHexDigit) &&
                 !Reciprocal && FullName(Source) && (revision switch
                 {
-                    null => PreviousPersonRole.Read(text, name, predicate, value),
+                    null => PreviousPersonRole.Read(text, name, predicate, value, allowResumption: Resumed),
                     { Correction: true, Activity: null } => PreviousPersonRole.ReadCorrection(
                         text, name, predicate, value, revision.PriorId),
                     _ => null
@@ -79,7 +81,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // The store still has to revalidate it and prove both original bindings.
     internal static (IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue)?
         WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, RoleAssertion? assertion = null,
-            bool allowRevision = false, bool allowAgreement = false, bool allowReciprocal = false)
+            bool allowRevision = false, bool allowAgreement = false, bool allowReciprocal = false,
+            bool allowResumption = false)
     {
         bool repeated = assertion is not null;
         if (extraction is not { IdentityPlans: [var actor, var source],
@@ -102,8 +105,10 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         var onlyActor = extraction with { RawEntities = [person], IdentityPlans = [actor] };
         if (FindCore(onlyActor, actor, ownerId, maxBytes, assertion?.ActionQuoteStart ?? 0,
             allowRevision && !repeated, allowAgreement && !repeated,
-            allowReciprocal && !repeated ? confirmed.DecisionId : null) is not { ByRole: { } named } cue ||
-            named.Source != other.Name || cue.RequiredSourceId is { } required && required != id) return null;
+            allowReciprocal && !repeated ? confirmed.DecisionId : null, allowPrevious: allowResumption,
+            allowDeclaration: allowResumption) is not { } cue ||
+            (cue.ByRole?.Source ?? cue.Previous?.RepeatedSource) != other.Name ||
+            cue.RequiredSourceId is { } required && required != id) return null;
         return (source, actor, cue with { RequiredSourceId = id });
     }
 
@@ -289,7 +294,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
             WriterRevision.Qualify(extraction, detail, current.Text, maxBytes, counterpart, allowPrevious && allowDeclaration);
         if (allowPrevious && cue is null && detail.ReplacesId is null && agreed is null &&
-            PreviousPersonRole.Read(current.Text, detail.Subject, detail.Predicate, detail.Object) is { } previous)
+            PreviousPersonRole.Read(current.Text, detail.Subject, detail.Predicate, detail.Object,
+                allowResumption: allowDeclaration) is { } previous)
         {
             int remaining = maxBytes - Encoding.UTF8.GetByteCount(current.Text);
             if (remaining <= 0) return null;
@@ -446,6 +452,11 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             w is "today" or "yesterday" or "tomorrow" or "sometimes" or "often" or "now" or "again" or "still" or
                 "here" or "there" or "outside" or "inside" or "elsewhere" or "abroad" or "alone" or "away" or
                 "together" or "always" or "nothing" or "nobody" or "none" or "nowhere" or "yet" or "instead");
+
+    // The writer may have included an addition or hedge in the proposed
+    // noun phrase. It cannot establish a replacement or a resumed action.
+    internal static bool IncludesModifier(string value) =>
+        value.Split(' ').Any(word => word is "also" or "too" or "perhaps");
 
     // The writer proposed a literal action. Accept a new subject shape
     // only when the rest of the statement can be consumed as one person

@@ -155,13 +155,51 @@ public sealed partial class IdentityIngestionIntegrationTests
         return CheckReturningRole(role, description, mode, previous: true, declaration: true, introduction: first);
     }
 
+    [Theory]
+    [InlineData("Back to Joan Heath's niece.", "right")]
+    [InlineData("Returning to Joan Heath’s niece.", "replay")]
+    [InlineData("Back to Joan Heath's niece for a moment.", "right")]
+    [InlineData("Back to Joan Heath’s niece.", "late-revoke-source")]
+    [InlineData("Back to Joan Heath's niece.", "late-rival")]
+    [InlineData("Back to Joan Heath's niece.", "late-withdrawn")]
+    [InlineData("Back to Joan Heath's niece.", "late-insert")]
+    [InlineData("Back to Joan Heath's niece.", "late-redirect")]
+    [InlineData("Back to Joan Heath's niece.", "other-conversation")]
+    [InlineData("Back to Joan Heath's niece.", "eager-other")]
+    [InlineData("Back to Joan Heath's niece.", "assistant-introduction")]
+    [InlineData("Back to Joan Heath's niece.", "same-time")]
+    [InlineData("Back to Joan Heath's niece.", "late-session")]
+    [InlineData("Back to Joan Heath's niece.", "late-move-both")]
+    [InlineData("Back to Joan Heath's niece.", "different-session")]
+    [InlineData("Back to Joan Heath's niece.", "intervening")]
+    [InlineData("Back to Joan Heath's niece.", "off")]
+    [InlineData("Back to Joan Heath's niece.", "no-declaration")]
+    [InlineData("Back to Joan Heath's niece.", "correction-flag")]
+    [InlineData("Back to Joan Heath's niece.", "confirmed-operation")]
+    [InlineData("Back to Joan Heath's niece.", "foreign")]
+    [InlineData("Back to Joan Heath's niece.", "edited")]
+    [InlineData("Back to Joan Heath's niece.", "same-name")]
+    [InlineData("Back to Joan Heath's niece.", "competing")]
+    [InlineData("Back to Joan Heath's niece.", "denied")]
+    [InlineData("Back to Joan Heath's niece.", "other-actor")]
+    [InlineData("Back to Joan Heath's niece.", "second-by-alias")]
+    [InlineData("Back to Joan Heath's aunt.", "wrong-role")]
+    [InlineData("Back to Lily Winter's niece.", "wrong-source")]
+    [InlineData("Back to the niece.", "bare")]
+    [InlineData("Back to Joan Heath's niece?", "question")]
+    [InlineData("Speaking of Joan Heath's niece.", "topic")]
+    [InlineData("About Joan Heath's niece.", "topic")]
+    public Task Resuming_a_named_relationship_needs_two_current_proofs(string lead, string mode)
+        => CheckReturningRole("niece", "", mode, previous: true, declaration: true, lead: lead);
+
     private async Task CheckReturningRole(string role, string description, string mode, bool previous,
-        bool declaration = false, string? introduction = null)
+        bool declaration = false, string? introduction = null, string? lead = null)
     {
         const string anchor = "Joan Heath", actor = "Dana Page";
         string first = introduction ?? (declaration ? $"{actor} is {anchor}'s {role}." : $"{anchor}'s {role} {actor} draws portraits.");
         var modifier = mode switch { "denied" => "never ", "other-actor" => "says Sam Reed ", _ => "" };
-        string later = previous && char.IsUpper(description[0])
+        string later = lead is not null ? $"{lead} {actor} {modifier}repairs radios." :
+            previous && char.IsUpper(description[0])
             ? $"{description}, {actor}, {modifier}repairs radios." : $"{actor}, {description}, {modifier}repairs radios.";
         await SaveInitialMessages(first, later);
         async Task Move() => await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
@@ -373,6 +411,16 @@ public sealed partial class IdentityIngestionIntegrationTests
         if (mode == "late-insert") await Intervene("assistant");
         else if (mode == "late-delete") (await store.DeleteAsync(current.FactId, Scope)).Should().BeTrue();
         else if (mode == "late-withdrawn") (await store.InvalidateAsync(relation.FactId, Scope)).Should().BeTrue();
+        else if (mode == "late-revoke-source")
+        {
+            var reference = next.IdentityPlans.Single(p => p.Decision.Observation.Name == anchor).Decision;
+            await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
+            {
+                DecisionId = reference.DecisionId, OperationId = "withdraw-reference", ExpectedVersion = reference.Version,
+                Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "The later source was wrong."
+            }, Scope.OwnerId);
+            await RetireReferenceObservation(reference);
+        }
         else if (mode == "late-redirect")
         {
             var change = next.FilteredFacts.Single() with { Object = "ovens" };

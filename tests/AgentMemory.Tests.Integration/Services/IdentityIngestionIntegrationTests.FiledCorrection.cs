@@ -145,7 +145,32 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "declaration-amend-after-rival")]
     [InlineData(false, "declaration-amend-after-delete")]
     [InlineData(false, "declaration-amend-second-revoked")]
-    public async Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
+    public Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
+        => CheckWriterCorrection(missing, mode);
+
+    [Theory]
+    [InlineData("declaration", "I was wrong about what he repairs.")]
+    [InlineData("declaration-previous", "I mixed up what he repairs.")]
+    [InlineData("declaration-resumed", "I was mistaken about what he repairs.")]
+    [InlineData("declaration-revoke", "I was mistaken about what he repairs.")]
+    [InlineData("declaration-declined", "I got what he repairs wrong.")]
+    [InlineData("scope-intervening", "I mixed up what he repairs.")]
+    [InlineData("scope-other-session", "I mixed up what he repairs.")]
+    [InlineData("scope-live-rival", "I got what he repairs wrong.")]
+    [InlineData("scope-label", "I was wrong about what he repairs.")]
+    [InlineData("scope-other", "I was wrong about what he repairs.")]
+    [InlineData("scope-disabled", "I got what he repairs wrong.")]
+    [InlineData("scope-uncertain", "Maybe I mixed up what he repairs.")]
+    [InlineData("scope-denied", "I was not wrong about what he repairs.")]
+    [InlineData("scope-unrelated", "I mixed up what he builds.")]
+    [InlineData("scope-addition", "I mixed up what he repairs.")]
+    [InlineData("scope-hedge", "I mixed up what he repairs.")]
+    [InlineData("scope-pronoun", "I mixed up what he repairs.")]
+    [InlineData("scope-new", "I mixed up what he repairs.")]
+    public Task Self_correction_separates_the_person_from_the_previous_claim(string mode, string lead)
+        => CheckWriterCorrection(false, mode, lead);
+
+    private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
         string actor = missing ? "Leon Dale" : "Sam Cole";
@@ -162,6 +187,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         string priorName = mode switch
         {
             "declaration-previous" => $"That same {role}, {actor},",
+            "declaration-resumed" => $"Returning to {source}'s {role}. {actor}",
             "both-reverse" => inverse,
             "activity-both" => $"{actor}, who draws portraits,",
             "reminder" => $"Remember {actor}, who draws portraits? {actor}",
@@ -213,6 +239,20 @@ public sealed partial class IdentityIngestionIntegrationTests
             "change" or "change-as-correction" => $"{identification} now repairs lamps.",
             _ => $"{identification} repairs lamps."
         };
+        string replacement = mode switch
+        {
+            "scope-addition" => "lamps too",
+            "scope-hedge" => "lamps perhaps",
+            _ => "lamps"
+        };
+        if (lead is not null)
+            correction = mode switch
+            {
+                "scope-pronoun" => $"{lead} As for {actor}, he repairs lamps.",
+                "scope-new" => $"{lead} Another {identification} repairs lamps.",
+                "scope-other" => $"{lead} {actor}, Ivy Hart's {role}, repairs lamps.",
+                _ => $"{lead} {identification} repairs {replacement}."
+            };
         bool isCorrection = amendment != "change" && mode is not ("change" or "correction-as-change" or "activity-change" or "scope-change");
         bool shouldJoin = amend ? amendment is "plain" or "front" or "declined" or "altered" or "foreign" ||
             amendment.StartsWith("after-", StringComparison.Ordinal) :
@@ -269,7 +309,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     op = offered ? (isCorrection ? "correct" : "replace") : "add",
                     id = offered ? match.Groups[1].Value : null,
-                    kind = "fact", text = $"{actor} | repairs | lamps",
+                    kind = "fact", text = $"{actor} | repairs | {replacement}",
                     quote = amendment == "eager-partial" ? correction["Scratch the radios. ".Length..] : correction
                 }]);
             });
@@ -328,7 +368,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     o.ConfirmPeopleByPriorFact = true;
                     o.ConfirmPeopleByFamilyDeclaration = declaration;
-                    o.ConfirmPeopleByPreviousRole = mode == "declaration-previous" || amend && amendment != "off";
+                    o.ConfirmPeopleByPreviousRole = mode is "declaration-previous" or "declaration-resumed" ||
+                        amend && amendment != "off";
                     o.ConfirmPeopleByReciprocalRole = mode.Contains("reverse", StringComparison.Ordinal) && mode != "reverse-off";
                     o.ObserveQuotedFamilyIntroductions = true;
                 });
@@ -426,7 +467,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             await RevokeSource(second);
         var saved = await save.PersistAsync(third, Scope.OwnerId);
         judgements.Should().Be(1);
-        var current = (await store.FindByTripleAsync(actor, "repairs", "lamps", Scope))!;
+        var current = (await store.FindByTripleAsync(actor, "repairs", replacement, Scope))!;
         var written = (await StoredDecisions()).Single(d => d.DecisionId == person.DecisionId);
         var old = (await store.GetByIdAsync(prior.FactId))!;
         var closed = saved.Outcomes.SelectMany(o => o.Closed).ToArray();

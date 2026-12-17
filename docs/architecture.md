@@ -3037,6 +3037,22 @@ directed relationship and the action must have the verified holder as
 its subject. A reference to a prior activity or the reciprocal role
 still requires the existing literal correction prefix.
 
+An admission such as “I was wrong about what she tends” can also
+introduce a correction. The verb in that sentence must match the new
+assertion exactly. The second sentence must give a full actor, a named
+relative, a directed family role and one literal action. Do not infer the
+actor from a pronoun. The original source offsets include both sentences.
+The statement can establish a new claim even when the earlier one lacks
+the binding or message order required to withdraw it.
+
+An independently confirmed identity can arrive without a role receipt.
+When the same verification options are enabled, a verb-specific correction
+on this path can retire only an immediately preceding plain assertion in
+the same conversation. Both statements must give the same full subject
+and verb. An identity key cannot override the scope of the correction.
+An additive or uncertain word such as “too” or “perhaps” inside a proposed
+object prevents it from serving as an unambiguous activity.
+
 For these conversational introductions, withdrawal needs one further
 check under the source locks. The transaction verifies that the target
 statement immediately precedes the correction, with one common owned
@@ -3389,6 +3405,19 @@ With previous-role confirmation enabled too, a following statement such as
 actor. A topic followed by a separate assertion does not qualify. The
 same checks on both names, competing holders and original user statements
 apply on replay and verified recall.
+
+**Explicitly returning to a named relationship.** When both options
+are enabled, “Back to Joan Heath's aunt. Dana Page repairs radios” can
+resume the preceding declaration. This is a contextual inference. A
+speaker who silently switches to an unknown namesake could be misread.
+Require the preceding standalone declaration and the exact full name of
+its sole known holder in the action. The repeated source must have a
+separate, current full-name confirmation. Retain the conversation and
+session check alongside that confirmation on the receipt. Replay,
+strict direct recall and related recall recheck both. A different
+source, an intervening turn, a conflicting relative or a general topic
+such as “Speaking of …” blocks this path. This form cannot replace the
+independently named middle action in a three-message withdrawal.
 
 The original activity check runs first. With no such activity, the store
 locks the unique live relationship and original and later user messages,

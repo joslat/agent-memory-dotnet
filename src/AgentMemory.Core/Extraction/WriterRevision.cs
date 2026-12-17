@@ -2,6 +2,7 @@ using System.Text;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Core.Memory;
+using AgentMemory.Core.Resolution;
 
 namespace AgentMemory.Core.Extraction;
 
@@ -40,7 +41,8 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
         if (input.SourceText != text || input.ConfirmedFactIds.Count != 0 || input.ConfirmedPreferenceIds.Count != 0 ||
             item is not { SourceRole: "user", SourceTurn: null or 1, AlsoReplacesIds.Count: 0,
                 ReplacesId: { Length: > 0 and <= 4096 } prior, SourceQuoteStart: 0 } ||
-            string.IsNullOrWhiteSpace(prior) || text.Length is 0 or > 2048) return null;
+            string.IsNullOrWhiteSpace(prior) || text.Length is 0 or > 2048 ||
+            PersonQualifier.IncludesModifier(item.Object)) return null;
         var revision = new WriterRevision(prior, item.ReplacementIsCorrection);
         int remaining = maxBytes - Encoding.UTF8.GetByteCount(text);
         if (remaining <= 0) return null;
@@ -79,7 +81,9 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
     internal PersonQualifier.RoleReference? Read(string text, string name, string verb, string value,
         string? counterpart = null)
     {
-        var direct = ReadRole(text, name, verb, value, Correction);
+        // Existing receipts retain their original grammar. Fresh writer
+        // operations are checked for object modifiers in Qualify.
+        var direct = ParseRole(text, name, verb, value, Correction);
         if (direct is not null || counterpart is null || !Correction || text.Length > 2048 ||
             !text.StartsWith(Prefix, StringComparison.Ordinal)) return direct;
         // A reciprocal reference can identify a correction only when
@@ -91,14 +95,33 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
     // A lead can describe what the speaker is doing, but cannot supply
     // either endpoint or modify the following assertion. Consume it in
     // full and preserve the boundary in the original UTF-16 string.
-    internal static int CorrectionStart(string text)
+    internal static int CorrectionStart(string text) => CorrectionStart(text, out _);
+
+    internal static int CorrectionStart(string text, out string? statedVerb)
     {
+        statedVerb = null;
         if (text.Length is 0 or > 2048) return 0;
         if (text.StartsWith(Prefix, StringComparison.Ordinal)) return Prefix.Length;
         int split = text.IndexOfAny(['.', ':', ',']);
-        if (split is < 1 or > 96 || split + 2 >= text.Length ||
-            text[split + 1] != ' ' || !text.EndsWith('.')) return 0;
+        if (split is < 1 or > 96) return 0;
         var lead = text[..split].ToLowerInvariant().Split(' ');
+        // A speaker can withdraw what they said about an activity without
+        // naming its object. Retain the verb as a restriction. The pronoun
+        // cannot supply either person or identify a fact to retire.
+        if (text[split] == '.')
+        {
+            statedVerb = lead switch
+            {
+                ["i", "was", "wrong" or "mistaken", "about", "what", "he" or "she", var action] => action,
+                ["i", "mixed", "up", "what", "he" or "she", var action] => action,
+                ["i", "got", "what", "he" or "she", var action, "wrong"] => action,
+                _ => null
+            };
+        }
+        // Preserve the announced verb even for a malformed assertion.
+        // The independently confirmed path must still veto that closure.
+        if (split + 2 >= text.Length || text[split + 1] != ' ' || !text.EndsWith('.')) return 0;
+        if (statedVerb is not null) return split + 2;
         bool complete = lead.AsSpan() switch
         {
             ["to", "correct", .. var target] => PreviousStatement(target),
@@ -118,11 +141,26 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
         }
     }
 
+    // An independently resolved name can appear without a relationship.
+    // The identity check still leaves the scope of the correction to prove.
+    internal static bool MatchesDirectCorrection(string priorText, string assertion, string statedVerb,
+        Fact prior, Fact current) =>
+        prior.Subject == current.Subject && PersonQualifier.FullName(current.Subject) &&
+        prior.Predicate == statedVerb && current.Predicate == statedVerb && prior.Object != current.Object &&
+        !PersonQualifier.IncludesModifier(prior.Object) && !PersonQualifier.IncludesModifier(current.Object) &&
+        PersonQualifier.Action(statedVerb, prior.Object) && !PersonQualifier.UncertainAction(statedVerb, prior.Object) &&
+        PersonQualifier.Action(statedVerb, current.Object) && !PersonQualifier.UncertainAction(statedVerb, current.Object) &&
+        priorText == $"{prior.Subject} {statedVerb} {prior.Object}." &&
+        assertion == $"{current.Subject} {statedVerb} {current.Object}.";
+
     internal static PersonQualifier.RoleReference? ReadRole(string text, string name, string verb, string value,
+        bool correction) => PersonQualifier.IncludesModifier(value) ? null : ParseRole(text, name, verb, value, correction);
+
+    private static PersonQualifier.RoleReference? ParseRole(string text, string name, string verb, string value,
         bool correction)
     {
         if (text.Length is 0 or > 2048) return null;
-        int start = CorrectionStart(text);
+        int start = CorrectionStart(text, out var statedVerb);
         bool marked = start != 0;
         string body = text.EndsWith('.') ? text[..^1] : text;
         bool change = body.EndsWith($" now {verb} {value}", StringComparison.Ordinal);
@@ -131,7 +169,12 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
             body.EndsWith($" still {verb} {value}", StringComparison.Ordinal) ||
             body.EndsWith($" currently {verb} {value}", StringComparison.Ordinal)) return null;
         var role = PersonQualifier.NamedRole(text[start..], name, verb, value);
-        return role is null ? null : role with { SubjectEnd = start + role.SubjectEnd };
+        if (role is null) return null;
+        int end = start + role.SubjectEnd;
+        if (statedVerb is not null && (start == 0 || statedVerb != verb || PersonQualifier.IncludesModifier(value) ||
+            !IdentityRelationCue.IsFamilyRole(role.Role) ||
+            text[end..] != $" {verb} {value}.")) return null;
+        return role with { SubjectEnd = end };
     }
 }
 

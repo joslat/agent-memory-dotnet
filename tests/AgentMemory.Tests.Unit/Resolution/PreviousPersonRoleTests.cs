@@ -11,6 +11,23 @@ public sealed class PreviousPersonRoleTests
     public void The_previous_role_option_defaults_off() =>
         new IdentityResolutionOptions().ConfirmPeopleByPreviousRole.Should().BeFalse();
 
+    [Fact]
+    public void An_explicit_resumption_pins_the_named_source_and_the_earlier_conversation()
+    {
+        const string text = "Returning to Sarah Hunt’s niece. Lucy Lowe repairs bicycles.";
+        PreviousPersonRole.Read(text, "Lucy Lowe", "repairs", "bicycles").Should().BeNull();
+        var parsed = PreviousPersonRole.Read(text, "Lucy Lowe", "repairs", "bicycles", allowResumption: true)!;
+        parsed.RepeatedSource.Should().Be("Sarah Hunt");
+        text[parsed.SubjectEnd..].Should().Be(" repairs bicycles.");
+        var held = parsed.From("Sarah Hunt", new string('A', 64));
+        held.Matches(text, "Lucy Lowe", "repairs", "bicycles").Should().BeTrue();
+        (held with { Source = "Sarah Hyatt" }).Matches(text, "Lucy Lowe", "repairs", "bicycles").Should().BeFalse();
+        (held with { PreviousContext = null }).Matches(text, "Lucy Lowe", "repairs", "bicycles").Should().BeFalse();
+        (held with { Resumed = false }).Matches(text, "Lucy Lowe", "repairs", "bicycles").Should().BeFalse();
+        PreviousPersonRole.ReadWithdrawal("Scratch the cars. " + text, "Lucy Lowe", "repairs", "bicycles")
+            .Should().BeNull();
+    }
+
     [Theory]
     [InlineData("The same niece, Lucy Lowe, repairs bicycles.")]
     [InlineData("That same niece, Lucy Lowe, repairs bicycles.")]

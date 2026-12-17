@@ -203,6 +203,10 @@ a new activity. It may introduce a named relative using “a” or “an”.
 The return must still identify the actor. For example, “the aunt I just
 mentioned” next to her full name can refer back to the preceding message.
 Competing live relatives block this path.
+An explicit return to the same named relationship in the next message
+can also qualify a fully named actor. This inference requires both
+confirmations to remain live. It cannot detect an unannounced switch
+to an unknown namesake. An ordinary topic change is insufficient.
 When role-based writer corrections are enabled as well,
 an intervening activity naming both people can support an explicit
 withdrawal of the old value followed by the same named relative and
@@ -269,6 +273,12 @@ A separate correction announcement can precede the full name,
 relationship and action. This form can withdraw only a fact from the
 immediately preceding message in the same conversation and session.
 An independent pronoun or bare name cannot establish the link.
+If the speaker corrects what someone does, the verb can restrict a new
+statement that separately names both relatives and the actor. A mismatch
+blocks this path. Declining to retire the older fact can leave two claims
+in storage and the older statement in chat.
+With a separately confirmed identity and these options enabled, the
+same verb restriction and message order apply to bare named assertions.
 
 A marked correction can repeat the original activity to identify a person
 by full name. The original statement must still establish the activity

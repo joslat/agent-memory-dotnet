@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Corrections to a relative's activity.** With role-based writer
+  corrections enabled, an admission about a specific activity can
+  precede a fully named family assertion. The two verbs must agree.
+  Closing the old fact still requires independent evidence for both
+  statements and an approved update.
+- **Names in consecutive messages.** With family declarations and
+  previous-role confirmation enabled together, an explicit return to
+  the named relationship can qualify a full-name action. Both endpoint
+  confirmations must remain valid. A directory match no longer bypasses
+  the scope of a verb-specific correction under the same writer checks.
+
 - **Returning relatives.** Optional family confirmation can use a
   declaration that names one relative, including “has a cousin named …”.
   With previous-role confirmation, an explicit reference such as “that

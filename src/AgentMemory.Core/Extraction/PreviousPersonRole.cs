@@ -3,15 +3,17 @@ using AgentMemory.Core.Security;
 
 namespace AgentMemory.Core.Extraction;
 
-// The speaker supplied a role and a full name. The store alone can
-// supply the other endpoint from a still-current introduction.
+// The store supplies the other endpoint from a still-current introduction.
+// If the user repeats it, both the original and the repeat must agree.
 internal sealed record PreviousPersonRole(string Role, string Predicate, string Value, int SubjectEnd)
 {
     internal sealed record Withdrawal(string FactId, string Predicate, string Value, string Replacement);
     internal Withdrawal? Prior { get; init; }
+    internal string? RepeatedSource { get; init; }
 
     internal PersonQualifier.RoleReference From(string source, string context) =>
-        new(source, Role, Predicate, Value, SubjectEnd) { PreviousContext = context, Prior = Prior };
+        new(RepeatedSource ?? source, Role, Predicate, Value, SubjectEnd)
+            { PreviousContext = context, Prior = Prior, Resumed = RepeatedSource is not null };
 
     // The old object can rule out a correction. Only the complete second
     // sentence supplies a person and a direction for the relationship.
@@ -45,7 +47,8 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         _ => 0
     };
 
-    internal static PreviousPersonRole? Read(string text, string name, string predicate, string value)
+    internal static PreviousPersonRole? Read(string text, string name, string predicate, string value,
+        bool allowResumption = false)
     {
         if (text.Length is 0 or > 2048 || !PersonQualifier.FullName(name) ||
             !PersonQualifier.Action(predicate, value) || PersonQualifier.UncertainAction(predicate, value) ||
@@ -53,6 +56,9 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         string action = $" {predicate} {value}.";
         if (!text.EndsWith(action, StringComparison.Ordinal)) return null;
         string subject = text[..^action.Length];
+        if (allowResumption && !PersonQualifier.IncludesModifier(value) &&
+            subject.EndsWith(". " + name, StringComparison.Ordinal))
+            return ReadResumption(subject, name, predicate, value);
         if (subject.EndsWith(" also", StringComparison.Ordinal)) subject = subject[..^5];
         if (subject.Split(", ", StringSplitOptions.None) is not [var outer, var inner] || !inner.EndsWith(',')) return null;
         inner = inner[..^1];
@@ -72,5 +78,28 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         };
         return role is not null && role.All(char.IsLower) && IdentityRelationCue.IsFamilyRole(role)
             ? new(role, predicate, value, subject.Length) : null;
+    }
+
+    // Both names and the whole role are repeated. An arbitrary topic,
+    // independent statement or role without its owner cannot nominate them.
+    private static PreviousPersonRole? ReadResumption(string subject, string name, string predicate, string value)
+    {
+        string lead = subject[..^(name.Length + 2)].Replace('’', '\'');
+        int start = lead switch
+        {
+            _ when lead.StartsWith("Back to ", StringComparison.Ordinal) => "Back to ".Length,
+            _ when lead.StartsWith("Returning to ", StringComparison.Ordinal) => "Returning to ".Length,
+            _ => 0
+        };
+        if (start == 0 || lead[start..].Split("'s ", StringSplitOptions.None) is not [var source, var phrase] ||
+            !PersonQualifier.FullName(source) || source == name) return null;
+        var role = phrase.Split(' ') switch
+        {
+            [var relation] => relation,
+            [var relation, "for", "a", "moment" or "second" or "minute"] => relation,
+            _ => null
+        };
+        return role is not null && role.All(char.IsLower) && IdentityRelationCue.IsFamilyRole(role)
+            ? new(role, predicate, value, subject.Length) { RepeatedSource = source } : null;
     }
 }

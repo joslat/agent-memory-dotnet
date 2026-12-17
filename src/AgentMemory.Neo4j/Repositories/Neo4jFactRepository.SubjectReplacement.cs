@@ -73,11 +73,30 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                 !await Neo4jIdentityDecisionRepository.MatchesRevisionAsync(runner, priorSubject, currentSubject,
                     pair.Prior, pair.Current, pair.IsCorrection, cancellationToken).ConfigureAwait(false)) return false;
             bool revision = currentSubject.Diagnostics.Contains(WriterRevision.Receipt);
-            var verified = await runner.RunAsync(revision ? SubjectReplacementQueries.OrderedSources : SubjectReplacementQueries.Sources,
+            bool directCorrection = false;
+            if (_checkDirectCorrections && !revision)
+            {
+                // A verified directory key can establish who the person is
+                // before role qualification runs. It cannot redirect a
+                // correction to a different activity or conversation.
+                foreach (var fragment in currentSubject.Context.Sources)
+                {
+                    if (!pair.Current.SourceMessageIds.Contains(fragment.SourceId)) continue;
+                    int start = WriterRevision.CorrectionStart(fragment.Text, out var verb);
+                    if (verb is null) continue;
+                    if (!pair.IsCorrection || pair.Current.SourceMessageIds.Count != 1 ||
+                        pair.Prior.SourceMessageIds is not [var priorRoot] ||
+                        priorSubject.Context.Sources.Where(s => s.SourceId == priorRoot).ToArray() is not [var priorText] ||
+                        !WriterRevision.MatchesDirectCorrection(priorText.Text, fragment.Text[start..], verb,
+                            pair.Prior, pair.Current)) return false;
+                    directCorrection = true;
+                }
+            }
+            var verified = await runner.RunAsync(revision || directCorrection ? SubjectReplacementQueries.OrderedSources : SubjectReplacementQueries.Sources,
                 new { ownerId, sources }).ConfigureAwait(false);
             var result = await verified.SingleAsync().ConfigureAwait(false);
             if (result["verified"].As<long>() != sources.Count) return false;
-            if (revision)
+            if (revision || directCorrection)
             {
                 if (result["times"].As<List<Dictionary<string, object>>>() is not [var a, var b]) return false;
                 if (a["fact"].As<string>() == pair.Current.FactId) (a, b) = (b, a);
@@ -93,12 +112,13 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     return false;
                 // A new conversational lead identifies the preceding claim.
                 // Its scope limits withdrawal, independently of who spoke.
-                if (pair.IsCorrection && currentSubject.Context.Sources is [var assertion, _] &&
+                if (directCorrection || pair.IsCorrection && currentSubject.Context.Sources is [var assertion, _] &&
                     !assertion.Text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
                     WriterRevision.CorrectionStart(assertion.Text) > 0)
                 {
                     if (pair.Prior.SourceMessageIds is not [var priorId] ||
-                        pair.Current.SourceMessageIds is not [var currentId] || currentId != assertion.SourceId) return false;
+                        pair.Current.SourceMessageIds is not [var currentId] ||
+                        !directCorrection && currentId != currentSubject.Context.Sources[0].SourceId) return false;
                     var adjacent = await runner.RunAsync(SubjectReplacementQueries.AdjacentSources,
                         new { ownerId, priorId, currentId }).ConfigureAwait(false);
                     if (!(await adjacent.SingleAsync().ConfigureAwait(false))["adjacent"].As<bool>()) return false;

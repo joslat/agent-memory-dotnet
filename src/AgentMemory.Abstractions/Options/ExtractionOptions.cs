@@ -351,6 +351,8 @@ public sealed class ExtractionOptions
     /// <see cref="RequireSameSubjectForWriterReplacements"/> and <see cref="BitemporalChanges"/>.
     /// With a conversational correction announcement before a full role assertion, verify
     /// the immediately preceding message and its conversation in one extra read at closure.
+    /// An admission about what someone does can restrict the verb of a separate,
+    /// fully named family assertion. The admission alone never identifies either person.
     /// With standalone declarations and previous-role confirmation, an explicit withdrawal
     /// can use the two preceding user statements. This adds checks of the intervening
     /// activity, its source and their original decisions at write, retry and strict recall.

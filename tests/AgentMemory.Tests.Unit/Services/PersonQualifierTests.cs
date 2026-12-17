@@ -9,6 +9,57 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("orchids too")]
+    [InlineData("orchids also")]
+    [InlineData("orchids additionally")]
+    [InlineData("orchids as well")]
+    [InlineData("orchids perhaps")]
+    [InlineData("orchids maybe")]
+    public void An_addition_or_uncertainty_is_not_part_of_the_object_to_correct(string value)
+    {
+        string text = $"I was wrong about what she tends. Lila North, Maya Hall's aunt, tends {value}.";
+        WriterRevision.ReadRole(text, Detail.Subject, Detail.Predicate, value, true).Should().BeNull();
+        WriterRevision.ReadRole($"Correction: Lila North, Maya Hall's aunt, tends {value}.",
+            Detail.Subject, Detail.Predicate, value, true).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("I got what she tends wrong.")]
+    [InlineData("I was mistaken about what she tends.")]
+    [InlineData("I was wrong about what she tends.")]
+    [InlineData("I mixed up what she tends.")]
+    public void A_self_correction_describes_the_activity_but_cannot_supply_an_actor(string lead)
+    {
+        string text = $"{lead} Lila North, Maya Hall's aunt, tends orchids.";
+        var claim = WriterRevision.ReadRole(text, Detail.Subject, Detail.Predicate, Detail.Object, true);
+        claim.Should().NotBeNull();
+        claim!.Source.Should().Be("Maya Hall");
+        claim.Role.Should().Be("aunt");
+        text[claim.SubjectEnd..].Should().Be(" tends orchids.");
+        claim.Matches(text, Detail.Subject, Detail.Predicate, Detail.Object, new("old", true)).Should().BeTrue();
+        claim.Matches(text, Detail.Subject, Detail.Predicate, Detail.Object, new("old", false)).Should().BeFalse();
+        WriterRevision.ReadRole($"{lead} Lila North tends orchids.", Detail.Subject, "tends", "orchids", true).Should().BeNull();
+        WriterRevision.ReadRole($"{lead} She tends orchids.", Detail.Subject, "tends", "orchids", true).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("I was wrong about what she sells. Lila North, Maya Hall's aunt, tends orchids.")]
+    [InlineData("I wasn't wrong about what she tends. Lila North, Maya Hall's aunt, tends orchids.")]
+    [InlineData("I mixed up what she tends. Lila North, Maya Hall's aunt, also tends orchids.")]
+    [InlineData("I mixed up what she tends. Lila North, Maya Hall's aunt, might tend orchids.")]
+    [InlineData("I mixed up what she tends. Lila North, Maya Hall's coach, tends orchids.")]
+    [InlineData("I mixed up what she tends. Lila North, Maya Hall's aunt, tends orchids?")]
+    [InlineData("I mixed up what she tends. Lila North, Maya Hall's aunt, tends orchids")]
+    [InlineData("I mixed up what she tends. “Lila North, Maya Hall's aunt, tends orchids.”")]
+    [InlineData("I mixed up what she tends. Lila North, Maya Hall's aunt, tends orchids. Perhaps.")]
+    [InlineData("I mixed up what she tends. Lila North, Maya Hall's aunt, now tends orchids.")]
+    [InlineData("Maybe I mixed up what she tends. Lila North, Maya Hall's aunt, tends orchids.")]
+    [InlineData("If I mixed up what she tends. Lila North, Maya Hall's aunt, tends orchids.")]
+    [InlineData("I mixed up what Vera Gold tends. Lila North, Maya Hall's aunt, tends orchids.")]
+    public void A_correction_must_apply_to_the_named_subject_and_the_exact_activity(string text) =>
+        WriterRevision.ReadRole(text, Detail.Subject, Detail.Predicate, Detail.Object, true).Should().BeNull();
+
+    [Theory]
     [InlineData("Lila North, a sister of Maya Hall, tends orchids.", "sister")]
     [InlineData("Lila North (an aunt of Maya Hall) tends orchids.", "aunt")]
     [InlineData("Lila North, who is a cousin of Maya Hall, tends orchids.", "cousin")]

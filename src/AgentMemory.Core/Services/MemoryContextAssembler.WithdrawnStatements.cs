@@ -96,7 +96,8 @@ internal sealed partial class MemoryContextAssembler
         if (claim is { IsSoleClaim: true, Retained: null, VerifiedRepeat: false, OriginalSubjectText: true } &&
             MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true))
         {
-            if (previousRole && PreviousPersonRole.Read(text, claim.Subject, claim.Predicate, claim.Object) is { } earlier)
+            if (previousRole && PreviousPersonRole.Read(text, claim.Subject, claim.Predicate, claim.Object,
+                allowResumption: declarations) is { } earlier)
                 return text[..earlier.SubjectEnd] + " […]";
             if (previousRole && declarations && revisions &&
                 PreviousPersonRole.ReadWithdrawal(text, claim.Subject, claim.Predicate, claim.Object) is { } withdrawal)

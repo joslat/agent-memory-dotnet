@@ -94,7 +94,7 @@ internal sealed partial class Neo4jFactRepository
                 .Where(h => h.Evidence.All(e => OriginalStatementMatches(e, ownerId, h.Fact)))
                 .ToDictionary(h => h.Fact.FactId, StringComparer.Ordinal);
             var namedDeclarations = expected.Values.Where(item =>
-                item.Support is { Declaration: true, ByRole.Previous: false }).ToArray();
+                item.Support is { Declaration: true, ByRole: { Previous: false } or { Resumed: true } }).ToArray();
             if (namedDeclarations.Length > 0)
             {
                 var checks = namedDeclarations.Select(item => new Neo4jIdentityDecisionRepository.NamedReference(

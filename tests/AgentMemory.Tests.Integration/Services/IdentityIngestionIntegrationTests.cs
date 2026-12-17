@@ -104,15 +104,31 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("wrong-surface", false)]
     [InlineData("late-key-conflict", false)]
     [InlineData("future-correction", true)]
+    [InlineData("verb-matched", true)]
+    [InlineData("verb-mismatch", false)]
+    [InlineData("verb-elsewhere", false)]
+    [InlineData("verb-off", true)]
+    [InlineData("verb-pronoun", false)]
+    [InlineData("verb-question", false)]
+    [InlineData("verb-no-period", false)]
     [InlineData("changed-date", false)]
     [InlineData("revoked", false)]
     public async Task A_judged_writer_correction_respects_the_identity_of_the_prior_subject(string mode, bool closes)
     {
         const string first = "Emil Strand maintains windmills.";
-        const string later = "Emil Strand maintains beacons.";
+        bool announces = mode.StartsWith("verb-", StringComparison.Ordinal);
+        string later = mode switch
+        {
+            "verb-mismatch" or "verb-off" => "I mixed up what he builds. Emil Strand maintains beacons.",
+            "verb-pronoun" => "I mixed up what he maintains. As for Emil Strand, he maintains beacons.",
+            "verb-question" => "I mixed up what he maintains. Emil Strand maintains beacons?",
+            "verb-no-period" => "I mixed up what he builds. Emil Strand maintains beacons",
+            _ when announces => "I mixed up what he maintains. Emil Strand maintains beacons.",
+            _ => "Emil Strand maintains beacons."
+        };
         var client = Substitute.For<AI.IChatClient>();
         var different = mode is "default" or "different";
-        var typed = mode is "change" or "typed-correction" or "changed-date" or "future-correction";
+        var typed = announces || mode is "change" or "typed-correction" or "changed-date" or "future-correction";
         var changeOfValue = mode is "change" or "changed-date";
         string? pendingDecision = null;
         AI.ChatResponse Answer(string text, string value, bool change) =>
@@ -157,7 +173,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             {
                 if (mode != "default") o.Extraction.RequireSameSubjectForWriterReplacements = true;
                 o.Extraction.BitemporalChanges = typed;
+                o.Extraction.QualifyWriterReplacementsByRole = announces && mode != "verb-off";
             });
+            if (announces) services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true);
             services.Configure<IdentityResolutionOptions>(o => o.Policies["PERSON"] =
                 o.Policies["PERSON"] with { IdentityProperties = ["employee"] });
         });
@@ -167,9 +185,11 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             var services = unit.ServiceProvider;
             var history = services.GetRequiredService<IShortTermMemoryService>();
             if (key == "initial") await history.AddConversationAsync("team", "team", Scope.OwnerId!);
+            string conversation = mode == "verb-elsewhere" && key == "latest" ? "another" : "team";
+            if (conversation == "another") await history.AddConversationAsync(conversation, conversation, Scope.OwnerId!);
             var turn = await history.AddMessageAsync(new Message
             {
-                MessageId = key, ConversationId = "team", SessionId = "team", Role = "user",
+                MessageId = key, ConversationId = conversation, SessionId = conversation, Role = "user",
                 Content = words, TimestampUtc = DateTimeOffset.UtcNow
             });
             var input = await services.GetRequiredService<IExtractionStage>().ExtractAsync([turn], ExtractionTypes.All, Scope);

@@ -158,6 +158,8 @@ public sealed class IdentityResolutionOptions
     /// Require both original people, their relationship and a different verified action,
     /// unless <see cref="ConfirmPeopleByFamilyDeclaration"/> supplies a verified standalone
     /// declaration. The reference alone can only identify a new action.
+    /// With both options, an explicit return to the same named relationship
+    /// also needs independent confirmation of the repeated source person.
     /// With both options and role-based writer corrections, an exact withdrawal after a
     /// fully named action can refer to the same person across three consecutive statements.
     /// Off by default. Off adds no matching, reads, calls or prompt changes.

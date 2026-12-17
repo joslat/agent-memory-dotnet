@@ -108,7 +108,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                 [new(cue.Source, role.SourceEntityId, name, target, cue.PriorSpellings(), id, cue.Previous)],
                 nowUtc, checkOtherTypes: true, cancellationToken).ConfigureAwait(false);
             if (!valid.Contains(0)) return null;
-            if (!cue.Previous && !(await CurrentDeclarationReferencesAsync(runner, ownerId,
+            if ((!cue.Previous || cue.Resumed) && !(await CurrentDeclarationReferencesAsync(runner, ownerId,
                 [new(cue.Source, role.SourceEntityId, current)], cancellationToken).ConfigureAwait(false)).Contains(0))
                 return null;
             if (cue.Previous && !await MatchesPreviousAsync(runner, ownerId, name, current.SourceId,

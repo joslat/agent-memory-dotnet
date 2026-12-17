@@ -103,7 +103,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             var matches = await PreviousRolesAsync(runner, ownerId,
                 [new(decision.Observation.Name, previous.Role, current.SourceId, previous.Prior)],
                 (clock ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false);
-            if (!matches.TryGetValue(0, out var endpoint)) return null;
+            if (!matches.TryGetValue(0, out var endpoint) ||
+                previous.RepeatedSource is { } repeated && (!cue.AllowFamilyDeclaration || repeated != endpoint.Source))
+                return null;
             cue = cue with { ByRole = previous.From(endpoint.Source, endpoint.Context) };
         }
         var support = cue.ByRole is { } named
@@ -217,7 +219,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (named is { Reciprocal: true } && !(await CurrentReferencesAsync(runner, owner, nowUtc,
                 [new(named, role.FactId, source.Observation.EntityId, role.Object, target, current, initial)],
                 cancellationToken).ConfigureAwait(false)).Contains(0)) return false;
-        if (declaration && named is { Previous: false } && !(await CurrentDeclarationReferencesAsync(runner, owner,
+        if (declaration && named is { Previous: false } or { Resumed: true } && !(await CurrentDeclarationReferencesAsync(runner, owner,
             [new(named.Source, source.Observation.EntityId, current)], cancellationToken).ConfigureAwait(false)).Contains(0))
             return false;
         if (named is { Previous: true } &&
@@ -323,7 +325,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             IdentityRelationCue.IsFamilyRole(cue.Role))
             return await ReadDeclarationAsync(runner, ownerId, target, name, current, cue,
                 (time ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false);
-        if (cue.Prior is not null || matches is not [var anchor]) return null;
+        if (cue.Resumed || cue.Prior is not null || matches is not [var anchor]) return null;
         cancellationToken.ThrowIfCancellationRequested();
         string verb = anchor["verb"].As<string>(), value = anchor["value"].As<string>();
         if (verb == cue.Predicate || !PersonQualifier.Action(verb, value)) return null;
