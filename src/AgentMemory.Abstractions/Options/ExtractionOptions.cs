@@ -348,12 +348,17 @@ public sealed class ExtractionOptions
     /// <summary>
     /// With <see cref="RequireSameSubjectForWriterReplacements"/>, require an explicit
     /// correction in the live user statement before Neo4j retires a writer-named fact
-    /// as a mistake. Keep the identity, the new fact and the judge request unchanged.
+    /// as a mistake. With role qualification enabled, an explicit addition proposed
+    /// as a correction can still identify its subject through two independently
+    /// verified activities and the same family relationship. Its receipt pins the
+    /// operation for replay and never permits a withdrawal. This requires extra
+    /// evidence reads on write, retry and strict recall.
     /// Requires bitemporal changes. An independently identified person needs a complete
     /// direct correction. A role-based correction still requires its own verified
     /// revision. Both require consecutive user statements in one conversation,
     /// which can cost one additional read. Temporal changes are unaffected. Off by default.
-    /// Off adds no reads, writes, calls or prompt changes.
+    /// Off admits no new additions through this rule. Existing identity receipts
+    /// retain their replay and withdrawal protections.
     /// </summary>
     public bool RequireExplicitSubjectCorrections { get; set; }
 

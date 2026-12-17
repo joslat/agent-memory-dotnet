@@ -3044,7 +3044,9 @@ and role. The first is a plain assertion. The next user message must say
 The store checks the live sources in one owned conversation and session,
 strict timestamp order and no intervening turn between the two returns.
 Both checks of the complete set verify the receipts and order. The reader
-excludes tool calls, revisions, reassertions and single-valued predicates.
+excludes tool calls, reassertions and single-valued predicates. The only
+permitted revision receipt is the identity-only addition described under
+explicit corrections. It must name the other activity as its predecessor.
 It preserves verified ranked copies, charging only missing items. A focused
 answer needs the role and both activities. A broad answer additionally
 needs any activity from the introduction. If a member fails the final check or the
@@ -3054,8 +3056,10 @@ answer or join a verified group. For broad role questions, repeated
 ranked activities with the same verb also require the group proof.
 For a focused role question with `CompleteRankedPersonPair` enabled,
 three ranked activities can fill the page while omitting the relationship.
-If both answers and one different activity from the same verified group
-are present, the relationship may replace that different activity. Only
+If two of the three required facts and one different activity from the
+same verified group are present, the missing fact may replace that
+different activity. The missing fact can be the relationship or one of
+the two answers. Only
 its cost can be reclaimed. Keep all three in the final live check so that
 a failed exchange can retain the unrelated activity if still valid. No
 exchange is allowed with match-quality annotation or a truncated page.
@@ -3234,6 +3238,27 @@ point where a writer-named fact would be retired as a correction.
 The writer, judge and subject binding retain their existing roles.
 The revision receipt identifies the proposal and pins its target on
 replay. A receipt by itself cannot authorize retirement under this option.
+
+When role qualification is enabled, a single, fully quoted user statement
+can explicitly add a second activity despite a writer correction proposal.
+Admit only an unmodified family role followed by “also”, the same
+multi-valued predicate and a distinct object. Resolve the introduction
+independently, then check the targeted preceding fact under lock. Require
+an independent first-version subject binding through that introduction,
+the two full-name references, the exact source ranges, and consecutive
+messages in one owned conversation and session. A revision cannot serve
+as the preceding activity. A collision with an existing fact aborts the write.
+
+The revision stores an optional identity-only marker, omitted on older
+forms. Preserve the operation and predecessor for exact retry. The marker
+vetoes same-subject withdrawal even if the current policy is less strict.
+The existing identity transaction checks for bound receipts during source
+validation so that a retry with a different configuration or omitted actor
+cannot bypass verification. An existing actor decision also blocks ordinary
+recreation after deletion. This protection applies to identity-aware
+ingestion. The low-level fact APIs are separate. Strict reads recheck the
+activity, its order, the two references and owner before using the receipt.
+This adds database work. The correction parser for chat excerpts is unchanged.
 
 Require a single source for the new fact and a dated correction policy.
 Check the correction announcement, named relationship correction or

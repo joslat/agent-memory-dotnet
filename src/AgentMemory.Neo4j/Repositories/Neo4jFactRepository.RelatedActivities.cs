@@ -150,13 +150,16 @@ internal sealed partial class Neo4jFactRepository
                     action.Predicate != firstAction.Predicate || PersonQualifier.IncludesModifier(action.Object) ||
                     PersonQualifier.UncertainAction(action.Predicate, action.Object) ||
                     Neo4jIdentityDecisionRepository.ReadContextualSnapshots(decision, out var receipt) is null ||
-                    receipt is not { Revision: null, Reassertion: null } ||
+                    receipt is not { Reassertion: null } ||
                     PersonQualifier.CurrentStatement(decision.Context) is not { } statement ||
                     named.SubjectEnd < 1 || named.SubjectEnd >= statement.Text.Length) return false;
                 var suffix = statement.Text[named.SubjectEnd..];
                 var claim = $" {action.Predicate} {action.Object}.";
-                if (suffix == claim) priorId = statement.SourceId;
-                else if (suffix == " also" + claim) currentId = statement.SourceId;
+                if (suffix == claim && receipt.Revision is null) priorId = statement.SourceId;
+                else if (suffix == " also" + claim && (receipt.Revision is null ||
+                    receipt.Revision is { IdentityOnlyAddition: true } revision &&
+                    qualified.Any(q => q.Activity.FactId == revision.PriorId && q.Activity.FactId != action.FactId)))
+                    currentId = statement.SourceId;
                 else return false;
             }
             return priorId is not null && currentId is not null;

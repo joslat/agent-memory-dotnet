@@ -263,8 +263,26 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "without-judge")]
     [InlineData(false, "declaration-amend-plain")]
     [InlineData(false, "declaration-directed-short")]
+    [InlineData(false, "additional")]
+    [InlineData(true, "additional")]
+    [InlineData(false, "declaration-additional")]
+    [InlineData(false, "additional-revoke")]
+    [InlineData(false, "additional-revoke-current")]
+    [InlineData(false, "additional-settings")]
+    [InlineData(false, "additional-no-actor")]
+    [InlineData(false, "additional-retire")]
+    [InlineData(false, "additional-deleted")]
+    [InlineData(false, "additional-collision")]
+    [InlineData(false, "additional-altered")]
+    [InlineData(false, "additional-foreign")]
+    [InlineData(false, "additional-mixed")]
+    [InlineData(false, "addition-disabled")]
+    [InlineData(false, "addition-disputed")]
+    [InlineData(false, "addition-redirect")]
+    [InlineData(false, "addition-foreign")]
+    [InlineData(false, "addition-intervening")]
     public Task Strict_subject_correction_keeps_a_second_activity_without_a_withdrawal(bool alternate, string mode) =>
-        CheckWriterCorrection(alternate, mode, strict: true);
+        CheckWriterCorrection(alternate, mode, strict: mode != "addition-disabled");
 
     private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false,
         bool resume = false, bool recoverDeclaration = false, bool strict = false)
@@ -275,6 +293,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         string role = alternate ? "nephew" : "brother";
         bool activity = mode.StartsWith("activity", StringComparison.Ordinal);
         bool declaration = mode.StartsWith("declaration", StringComparison.Ordinal);
+        bool additional = mode.StartsWith("additional", StringComparison.Ordinal) || mode == "declaration-additional";
         bool amend = mode.StartsWith("declaration-amend-", StringComparison.Ordinal);
         bool directed = mode.StartsWith("declaration-directed-", StringComparison.Ordinal);
         var amendment = amend ? mode["declaration-amend-".Length..] : directed ? mode["declaration-directed-".Length..] : "";
@@ -310,6 +329,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             "declaration-amend-different" => $"Scratch the radios. Another {actor}, the {role} I mentioned, repairs lamps.",
             _ when amend => $"Scratch the radios. {actor}, the {role} I mentioned, repairs lamps.",
             "scope-live-ordinary" => $"Correction: {identification} repairs lamps.",
+            "addition-disputed" => $"Correction: {identification} also repairs lamps.",
+            _ when additional || mode.StartsWith("addition-", StringComparison.Ordinal) => $"{identification} also repairs lamps.",
             _ when declaration => $"One correction. {identification} repairs lamps.",
             _ when mode.StartsWith("scope-live-", StringComparison.Ordinal) => $"One correction. {identification} repairs lamps.",
             "scope-label" => $"A small correction. {identification} repairs lamps.",
@@ -380,7 +401,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             amendment.StartsWith("after-", StringComparison.Ordinal) :
             amend ? amendment is "plain" or "front" or "declined" or "altered" or "foreign" ||
             amendment.StartsWith("after-", StringComparison.Ordinal) :
-            declaration || mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
+            declaration || additional || mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
             "reverse" or "both-reverse" or "reverse-revoked" or "reverse-declined" or "reminder" or
             "activity" or "activity-front" or "activity-both" or "activity-declined" or "activity-withdrawn" or
             "activity-live-company" or "activity-live-rival" or "activity-live-role" or
@@ -396,7 +417,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', role:'user', content:$text,
                 conversation_id:c.id, session_id:c.session_id, timestamp:datetime(), embedding:[1.0,0.0,0.0,0.0]})
             """, new { text = correction }));
-        if (mode is "scope-intervening" or "strict-prefix-intervening" || amendment == "extra")
+        if (mode is "scope-intervening" or "strict-prefix-intervening" or "addition-intervening" || amendment == "extra")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (c:Conversation {id:'conversation'}), (b:Message {id:'turn-2'})
                 CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'other', role:'user', content:'One more point.',
@@ -455,6 +476,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             });
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
         vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            additional && call.Arg<string>().Contains("portraits", StringComparison.Ordinal) ? new float[] { 0, 0, 1, 0 } :
+            additional && call.Arg<string>().StartsWith(actor, StringComparison.Ordinal) ? new float[] { 0.6f, 0.8f, 0, 0 } :
             call.Arg<string>().StartsWith(actor, StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
 #pragma warning disable AMGATE001
         var judge = Substitute.For<IMemoryUpdateJudge>();
@@ -500,17 +523,17 @@ public sealed partial class IdentityIngestionIntegrationTests
                 return (IReadOnlyDictionary<string, double>)call.Arg<MemoryUpdateRequest>().Pairs
                     .ToDictionary(p => p.Key, _ => amendment == "declined" || mode is "declined" or "reverse-declined" or "activity-declined" or "declaration-declined" ? 0d : 1d);
             });
-        ServiceProvider Start(IIdentityAdjudicator? model = null) =>
+        ServiceProvider Start(IIdentityAdjudicator? model = null, bool disableReplacements = false) =>
             Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true,
                 vectors: vectors, adjudicator: model, configure: services =>
             {
                 services.AddSingleton(judge);
                 services.Configure<MemoryOptions>(o =>
                 {
-                    o.Extraction.RequireSameSubjectForWriterReplacements = mode != "legacy-closure";
+                    o.Extraction.RequireSameSubjectForWriterReplacements = mode != "legacy-closure" && !disableReplacements;
                     o.Extraction.DeferCorrectionsForPendingSubjects = deferPending;
-                    o.Extraction.RequireExplicitSubjectCorrections = strict;
-                    o.Extraction.QualifyWriterReplacementsByRole = amendment is not ("disabled" or "eager-off") &&
+                    o.Extraction.RequireExplicitSubjectCorrections = strict && !disableReplacements;
+                    o.Extraction.QualifyWriterReplacementsByRole = !disableReplacements && amendment is not ("disabled" or "eager-off") &&
                         mode is not ("disabled" or "activity-disabled" or "scope-disabled");
                     o.Extraction.BitemporalChanges = mode != "undated-policy";
                 });
@@ -590,7 +613,17 @@ public sealed partial class IdentityIngestionIntegrationTests
             return;
         }
         var person = third.IdentityPlans.Single(p => p.Decision.Observation.Name == actor).Decision;
-        if (mode == "collision")
+        if (mode == "addition-redirect")
+        {
+            var other = proposal with { ReplacesId = original.FactId };
+            third = third with { RawFacts = [other], FilteredFacts = [other] };
+        }
+        if (mode == "addition-foreign")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (m:Message {id:'turn-2'})
+                CREATE (:Conversation {id:'other',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
+                """));
+        if (mode is "collision" or "additional-collision")
         {
             var other = await store.UpsertAsync(new Fact
             {
@@ -691,7 +724,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             closed.Should().BeEmpty();
             return;
         }
-        bool keepBoth = strict && mode is "explicit" or "declined" or "without-judge";
+        bool keepBoth = strict && (additional || mode is "explicit" or "declined" or "without-judge");
         if (mode is "strict-prefix-intervening" or "strict-prefix-other-session")
         {
             written.ConfirmedEntityId.Should().Be(id);
@@ -724,7 +757,9 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
-                    VerifyPersonActionSources = declaration || activity || mode.Contains("reverse", StringComparison.Ordinal) ||
+                    IncludeAdditivePersonActions = additional, CompleteRankedPersonPair = additional,
+                    VerifyReviewedPersonActions = additional,
+                    VerifyPersonActionSources = additional || declaration || activity || mode.Contains("reverse", StringComparison.Ordinal) ||
                         mode.StartsWith("scope-", StringComparison.Ordinal),
                     MaxFacts = resume ? 2 : 3, MaxRelatedPersonFacts = 2,
                     MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
@@ -736,6 +771,15 @@ public sealed partial class IdentityIngestionIntegrationTests
         bool Present(RecallResult result) => result.Context.RelevantFacts.Items.Any(f => f.FactId == current.FactId);
         var direct = await Ask(false);
         var related = await Ask(true);
+        if (mode == "additional-mixed")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (f:Fact {owner_id:$owner})
+                SET f.embedding = CASE f.id
+                    WHEN $intro THEN [0.6,0.8,0.0,0.0]
+                    WHEN $prior THEN [0.7,0.7,0.0,0.0]
+                    WHEN $current THEN [1.0,0.0,0.0,0.0]
+                    ELSE [0.8,0.6,0.0,0.0] END
+                """, new { owner = Scope.OwnerId, intro = original.FactId, prior = prior.FactId, current = current.FactId }));
         var chatResult = await Ask(true, true, true);
         var prompt = MemoryContextFormatter.FormatRecallResult(chatResult);
         var result = (offered, proposal.ReplacesId == prior.FactId, written.ConfirmedEntityId == id,
@@ -753,6 +797,15 @@ public sealed partial class IdentityIngestionIntegrationTests
             current.InvalidatedAtUtc.Should().BeNull();
             var details = await store.GetPersonDetailsAsync([id], [], 8, Scope);
             details.Select(f => f.FactId).Should().Contain([prior.FactId, current.FactId]);
+            if (additional)
+            {
+                offered.Should().BeTrue();
+                proposal.ReplacesId.Should().Be(prior.FactId);
+                proposal.ReplacementIsCorrection.Should().BeTrue();
+                foreach (var (route, answer) in new[] { ("graph", related), ("ranked", await Ask(true, true)), ("chat", chatResult) })
+                    answer.Context.RelevantFacts.Items.Select(f => f.FactId).Should().HaveCount(3, $"expected the full {route} group")
+                        .And.Contain([relationship.FactId, prior.FactId, current.FactId]);
+            }
             prompt.Should().Contain("radios").And.Contain("lamps");
             var links = await fixture.TransactionRunner.ReadAsync(async runner =>
             {
@@ -763,6 +816,52 @@ public sealed partial class IdentityIngestionIntegrationTests
             links.Should().BeEmpty();
             var retry = await save.PersistAsync(third, Scope.OwnerId);
             retry.Outcomes.SelectMany(o => o.Closed).Should().BeEmpty();
+            if (additional)
+            {
+                retry.Outcomes.Should().ContainSingle(o =>
+                    o.PersistedId == current.FactId && o.Effect == MemoryWriteEffect.AlreadyStored);
+                foreach (var changed in new[]
+                {
+                    proposal with { ReplacesId = original.FactId },
+                    proposal with { ReplacementIsCorrection = false },
+                    proposal with { ReplacesId = null, ReplacementIsCorrection = false }
+                })
+                {
+                    Func<Task> redirect = () => save.PersistAsync(third with
+                    {
+                        RawFacts = [changed], FilteredFacts = [changed]
+                    }, Scope.OwnerId);
+                    await redirect.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                }
+                if (mode is "additional-settings" or "additional-no-actor")
+                {
+                    await using var changedHost = Start(disableReplacements: true);
+                    await using var context = changedHost.CreateAsyncScope();
+                    var changedStage = context.ServiceProvider.GetRequiredService<IPersistenceStage>();
+                    var input = mode == "additional-settings" ? third : third with { RawEntities = [], IdentityPlans = [] };
+                    Func<Task> unguarded = () => changedStage.PersistAsync(input, Scope.OwnerId);
+                    await unguarded.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                }
+                else if (mode.StartsWith("additional-", StringComparison.Ordinal))
+                {
+                    if (mode == "additional-deleted")
+                        (await store.DeleteAsync(current.FactId, Scope)).Should().BeTrue();
+                    else if (mode == "additional-retire")
+                        (await store.InvalidateAsync(current.FactId, Scope)).Should().BeTrue();
+                    else if (mode is "additional-revoke" or "additional-revoke-current")
+                        await RevokeSource(mode == "additional-revoke" ? second : third);
+                    else await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                        mode == "additional-altered" ? "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'" :
+                        "MATCH (m:Message {id:'turn-2'}) CREATE (:Conversation {id:'other',user_id:'foreign'})-[:HAS_MESSAGE]->(m)"));
+                    Func<Task> replay = () => save.PersistAsync(third, Scope.OwnerId);
+                    await replay.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                    if (mode == "additional-retire") (await store.GetByIdAsync(current.FactId))!.InvalidatedAtUtc.Should().NotBeNull();
+                    if (mode == "additional-deleted") (await store.GetByIdAsync(current.FactId)).Should().BeNull();
+                    foreach (var answer in new[] { await Ask(true), await Ask(true, true) })
+                        answer.Context.RelevantFacts.Items.Select(f => f.FactId)
+                            .Should().NotContain(current.FactId, "a complete group needs all three live statements");
+                }
+            }
             (await store.GetByIdAsync(prior.FactId))!.InvalidatedAtUtc.Should().BeNull();
             return;
         }

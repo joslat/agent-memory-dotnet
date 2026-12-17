@@ -52,6 +52,19 @@ internal static class IdentityDecisionQueries
                 (c.user_id IS NOT NULL AND c.user_id <> $ownerId)))) THEN 1 END) = 0 AS valid
         """;
 
+    // Include existing receipts in the outer transaction's source check.
+    // A changed writer policy or an omitted actor must not bypass replay.
+    internal const string ValidateIngestionRoots = ValidateRoots + """
+        , collect(COLLECT {
+            MATCH (m)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId})
+                  -[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {owner_id:$ownerId, identity_fact_role:'Subject'})
+                  -[:DECIDED_BY]->(:IdentityDecision {owner_id:$ownerId})
+                  -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {owner_id:$ownerId, identity_revision:1})
+            WHERE sourceId IN b.identity_source_ids AND v.identity_record_json CONTAINS $addition
+            RETURN DISTINCT v.identity_record_json LIMIT 3
+        }) AS receipts
+        """;
+
     // Lock only visible rows, retaining existing values. Re-read both text and owner after the
     // locks: ordinary message/conversation writers need not participate in identity scope locks.
     internal const string ValidateContextualSources = """

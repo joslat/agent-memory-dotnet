@@ -8,6 +8,7 @@ namespace AgentMemory.Core.Extraction;
 
 internal interface IWriterRevisionStore
 {
+    bool HasAdditionReceipt => false;
     Task<RevisionReplay?> ReadRevisionAsync(string owner, IReadOnlyList<string> roots,
         string text, ExtractedFact? candidate, bool declaration, CancellationToken cancellationToken = default);
 }
@@ -29,6 +30,11 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CorrectedAction? Activity { get; init; }
 
+    // Keep the proposed operation intact for replay, even when the quote
+    // explicitly adds another activity and cannot authorize a withdrawal.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IdentityOnlyAddition { get; init; }
+
     internal bool MatchesOperation(string priorId, bool correction) =>
         PriorId == priorId && Correction == correction && (Activity is null || correction);
 
@@ -45,7 +51,8 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
         PreviousPersonRole.ReadCorrection(text, actor.Name, op.Predicate, op.Object, target)?.RepeatedSource == other.Name;
 
     internal static PersonQualifier? Qualify(ExtractionStageResult input, ExtractedFact item, string text, int maxBytes,
-        string? counterpart = null, bool allowPreviousCorrection = false, bool allowNamedCorrection = false)
+        string? counterpart = null, bool allowPreviousCorrection = false, bool allowNamedCorrection = false,
+        bool allowAddition = false)
     {
         if (input.SourceText != text || input.ConfirmedFactIds.Count != 0 || input.ConfirmedPreferenceIds.Count != 0 ||
             item is not { SourceRole: "user", SourceTurn: null or 1, AlsoReplacesIds.Count: 0,
@@ -58,6 +65,12 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
         if (revision.Read(text, item.Subject, item.Predicate, item.Object, counterpart) is { } role)
             return new(role.Role, role.Source, remaining) { ByRole = role, Revision = revision };
         if (!revision.Correction) return null;
+        if (allowAddition && text.EndsWith($" also {item.Predicate} {item.Object}.", StringComparison.Ordinal))
+        {
+            var addition = revision with { IdentityOnlyAddition = true };
+            if (addition.Read(text, item.Subject, item.Predicate, item.Object) is not { } actor) return null;
+            return new(actor.Role, actor.Source, remaining) { ByRole = actor, Revision = addition };
+        }
         if ((allowPreviousCorrection || allowNamedCorrection) &&
             PreviousPersonRole.ReadCorrection(text, item.Subject, item.Predicate, item.Object, prior) is { } previous &&
             (previous.RepeatedSource is null ? allowPreviousCorrection && counterpart is null : allowNamedCorrection))
@@ -92,6 +105,15 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
     internal PersonQualifier.RoleReference? Read(string text, string name, string verb, string value,
         string? counterpart = null)
     {
+        if (IdentityOnlyAddition)
+        {
+            if (!Correction || Activity is not null || counterpart is not null || CorrectionStart(text) != 0 ||
+                MemoryRelationCardinality.IsSingleValued(verb) || PersonQualifier.IncludesModifier(value) ||
+                PersonQualifier.NamedRole(text, name, verb, value) is not { } actor ||
+                !IdentityRelationCue.IsFamilyRole(actor.Role) || actor.SubjectEnd < 1 ||
+                text[actor.SubjectEnd..] != $" also {verb} {value}.") return null;
+            return actor;
+        }
         // Existing receipts retain their original grammar. Fresh writer
         // operations are checked for object modifiers in Qualify.
         var direct = ParseRole(text, name, verb, value, Correction);
@@ -206,6 +228,8 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
 
 internal sealed partial class IdentityIngestion
 {
+    internal bool HasAdditionReceipt => _repository is IWriterRevisionStore { HasAdditionReceipt: true };
+
     internal bool CheckDeclarations => _configuration.ConfirmPeopleByFamilyDeclaration &&
         _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
         _repository is IWriterRevisionStore and IQualifiedPersonStore;

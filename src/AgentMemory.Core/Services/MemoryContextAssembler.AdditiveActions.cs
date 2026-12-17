@@ -84,12 +84,13 @@ internal sealed partial class MemoryContextAssembler
             return ([], copies);
         if (missing.Length > options.MaxFacts - ranked.Count)
         {
-            // Only a different, independently verified activity of the
-            // requested holder may give up its slot for the missing link.
+            // With two verified members already ranked, the missing one
+            // can be the link or either answer. Only a different verified
+            // activity by the same person can give up its slot.
             if (!options.CompleteRankedPersonPair || broad || route.ForNamedActor || space <= 0 ||
                 ResolveProjectionOptions(options.Projection).AnnotateMatchQuality ||
-                options.MaxFacts != 3 || ranked.Count != 3 || proof.HolderHits.Count != 3 ||
-                missing is not [var linkToAdd] || linkToAdd.FactId != role.FactId ||
+                options.MaxFacts != 3 || ranked.Count != 3 || copies.Length != 2 || missing is not [var member] ||
+                proof.HolderHits.Count != (member.FactId == role.FactId ? 3 : 2) ||
                 ranked.Except(copies).ToArray() is not [var other] || other.Subject != role.Object ||
                 PersonActionEvidence.MayAnswer(other.Predicate, ask.Verb) ||
                 !live.Any(f => SameRankedEvidence(other, f, scope.OwnerId!, now) &&

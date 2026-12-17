@@ -6,11 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A writer can mislabel an addition as a correction.** With explicit
+  subject corrections and role qualification enabled, Neo4j can file a
+  second, explicitly added activity under the verified person. Both facts
+  stay active. This requires two independently verified sources and a
+  common family introduction.
+
 - **Explicit additions after family introductions.** Strict additive
   recall can now verify two activities against a standalone family
   declaration when enabled. With `CompleteRankedPersonPair` it can
   replace a third activity by the same person with the missing relationship
-  on a full three-fact page.
+  or either missing answer on a full three-fact page.
 
 - **Competing activities on a full page.** With strict additive recall
   and `CompleteRankedPersonPair` enabled, a role question restricted by

@@ -407,6 +407,8 @@ internal sealed class PersistenceStage : IPersistenceStage
         if (extraction.LocalDeclaration is null && ownerId is not null && _identity is { Enabled: true } && (revisions || _identity.CheckDeclarations) &&
             await _identity.ReplayRevisionAsync(extraction, prepared, ownerId, outcomes,
                 revisions, cancellationToken).ConfigureAwait(false) is { } retry) return retry;
+        if (_identity is { Enabled: true, HasAdditionReceipt: true } && prepared.Facts.Count != 0)
+            throw new InvalidOperationException("The original added activity requires a verified replay.");
         var closings = new List<(string Winner, string Loser)>();
         PersistenceClosingJournal.Begin(closings);
 
@@ -427,7 +429,8 @@ internal sealed class PersistenceStage : IPersistenceStage
         bool qualifiedRevision = false;
         if (_identity?.Enabled == true)
             (extraction, persistedEntities, repeat, recorded, qualifiedRevision) = await _identity.PersistObservationsAsync(
-                extraction, prepared, ownerId, trustLevel, outcomes, revisions, cancellationToken).ConfigureAwait(false);
+                extraction, prepared, ownerId, trustLevel, outcomes, revisions,
+                _options.RequireExplicitSubjectCorrections, cancellationToken).ConfigureAwait(false);
         else
             persistedEntities = await _entityPersistence.PersistAsync(
                 prepared.Entities, userName, ownerId, trustLevel, sourceMessageIds, outcomes, failFast, cancellationToken).ConfigureAwait(false);

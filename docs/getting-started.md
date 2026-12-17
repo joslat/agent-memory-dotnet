@@ -1172,7 +1172,9 @@ question also needs room for any activity in the introduction. This opt-in can a
 database reads. A second statement alone does not establish coexistence.
 With `CompleteRankedPersonPair` enabled, if both repairs and painting
 take up all three slots, the relationship can replace painting for the
-focused repair question. The complete group still has to pass verification.
+focused repair question. If the relationship already ranked and one of
+the repairs is missing, that repair can replace painting instead. The
+complete group still has to pass verification.
 If you also enable `CompleteRankedPersonPair`, a question such as
 “Which clocks does Jo Patel's sister repair?” can trigger a lookup
 of the role holder. With only two slots, two competing repair facts
@@ -1260,6 +1262,18 @@ a genuine implicit or delayed correction open. The user must correct
 the immediately preceding statement in the same conversation and session.
 To qualify identities by family
 relationships, enable the separate role option below.
+
+With both options enabled, a speaker might say “Kai Park, the brother
+of Elle Reed, also repairs lamps.” If the preceding message identified
+the same person by the same relationship and said he repairs radios,
+the writer can still propose a correction. The store can attach the new
+activity to Kai while preserving both statements. It must verify the
+original introduction, the two names in each statement, both quotes
+and the proposed target. The two activity statements must be consecutive
+in the same session. An explicit correction lead combined with “also”
+does not qualify for this rule. Keep the identity configuration stable
+when replaying messages. A retry that cannot verify a stored addition
+can fail instead of updating an existing fact.
 
 To skip judging a single writer correction while its subject is still
 pending, enable the second option alongside the same-subject check.

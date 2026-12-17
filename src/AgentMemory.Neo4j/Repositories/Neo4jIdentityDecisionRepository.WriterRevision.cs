@@ -29,7 +29,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
             previous is { Version: 1, LatestReview: null, Status: IdentityDecisionKind.Confirmed } &&
             previous.Diagnostics.Contains(QualifiedByFact) &&
             ReadContextualSnapshots(decision, out var proof) is not null &&
-            proof?.Revision?.MatchesOperation(prior.FactId, correction) == true &&
+            proof?.Revision is { IdentityOnlyAddition: false } revision && revision.MatchesOperation(prior.FactId, correction) &&
             prior.Subject == current.Subject && prior.Predicate == current.Predicate && prior.Object != current.Object &&
             !prior.SourceMessageIds.Intersect(current.SourceMessageIds, StringComparer.Ordinal).Any() &&
             await MatchesQualifiedBindingAsync(runner, previous, prior.FactId, cancellationToken).ConfigureAwait(false) &&

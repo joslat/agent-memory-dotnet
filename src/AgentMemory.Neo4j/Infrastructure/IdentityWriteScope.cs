@@ -15,11 +15,16 @@ internal static class IdentityWriteScope
     /// (<see cref="HoldAsync"/>): RVW-IDENTITY-SHARED-LOCK, an owner ingestion takes the shared scope only when one of its
     /// decisions involves a shared entity, so owners whose ingestions touch none no longer wait on each other.
     /// </param>
-    public static IDisposable Enter(INeo4jTransactionRunner runner, IReadOnlyList<string> scopes, IReadOnlyList<string>? deferred = null)
+    /// <param name="hasAddition">A source already has a committed identity-only addition.</param>
+    public static IDisposable Enter(INeo4jTransactionRunner runner, IReadOnlyList<string> scopes,
+        IReadOnlyList<string>? deferred = null, bool hasAddition = false)
     {
         if (Current.Value is not null) throw new InvalidOperationException("An identity write scope is already active.");
-        var lease = new Lease(runner, scopes, deferred ?? []); Current.Value = lease; return lease;
+        var lease = new Lease(runner, scopes, deferred ?? [], hasAddition); Current.Value = lease; return lease;
     }
+
+    public static bool HasAddition(INeo4jTransactionRunner runner) =>
+        Current.Value is { IsActive: true, HasAddition: true } lease && ReferenceEquals(lease.Runner, runner);
 
     public static bool Reuse(INeo4jTransactionRunner runner, IEnumerable<string> scopes)
     {
@@ -50,8 +55,10 @@ internal static class IdentityWriteScope
         return true;
     }
 
-    private sealed class Lease(INeo4jTransactionRunner runner, IReadOnlyList<string> scopes, IReadOnlyList<string> deferred) : IDisposable
+    private sealed class Lease(INeo4jTransactionRunner runner, IReadOnlyList<string> scopes,
+        IReadOnlyList<string> deferred, bool hasAddition) : IDisposable
     {
+        public bool HasAddition { get; } = hasAddition;
         private int _active = 1;
         public INeo4jTransactionRunner Runner { get; } = runner;
         public HashSet<string> Scopes { get; } = scopes.ToHashSet(StringComparer.Ordinal);

@@ -270,6 +270,13 @@ This can preserve an obsolete fact when a speaker corrects it implicitly.
 The option cannot prevent a mistaken proposal classified as a temporal
 change. Live frequency and independent answer quality are unmeasured.
 
+With role qualification enabled, a writer correction for a fully quoted
+family assertion with an explicit “also” can identify the actor while
+keeping both activities active. The new receipt protects the original
+target on retry. Strict recall verifies the previous activity and both
+name references again. This adds database work and covers one narrow
+form of explicit addition. It does not interpret implicit updates.
+
 **Private evidence in the public service.** Owner-only relationship
 proofs require private candidates and sources. A normal tenant read
 can include shared rows, so finding the person in the candidate list
@@ -516,7 +523,7 @@ standalone family declaration qualifies when the corresponding identity
 checks are enabled. The relationship and both activities must fit together.
 A broad question also requires room for any activity in the introduction.
 On a full three-fact page, `CompleteRankedPersonPair` can exchange one
-other verified activity by that person for the missing relationship.
+other verified activity by that person for the missing relationship or answer.
 With `CompleteRankedPersonPair`
 also enabled, a two-slot role question about a specific object type can
 withhold two competing activities even when the role did not rank.

@@ -27,7 +27,9 @@ internal static class SubjectReplacementQueries
 
     // Ignore a restatement's superseded bindings only when their support is entirely
     // disjoint. A partial overlap, missing provenance or another live subject vetoes.
-    internal const string Subjects = """
+    internal const string Subjects = SubjectBindings + "\nSET t.name = t.name\n" + SubjectTargets;
+    private const string ReadSubjects = SubjectBindings + "\n" + SubjectTargets;
+    private const string SubjectBindings = """
         UNWIND $expected AS item
         MATCH (f:Fact {id:item.id, owner_id:$ownerId})
         WHERE COUNT { (f)-[:HAS_IDENTITY_BINDING]->() } <= 64
@@ -54,7 +56,8 @@ internal static class SubjectReplacementQueries
               AND revision.identity_record_json = d.identity_record_json
           }
         WITH f, b, d, t ORDER BY t.id
-        SET t.name = t.name
+        """;
+    private const string SubjectTargets = """
         WITH f, b, d, t
         WHERE t.owner_id = $ownerId AND t.invalidated_at IS NULL AND t.merged_into IS NULL
           AND EXISTS { (b)-[:RESOLVES_TO]->(t) }
@@ -116,14 +119,41 @@ internal static class SubjectReplacementQueries
               -[:HAS_MESSAGE]->(m:Message {id:$currentId})
         """ + "\n" + Adjacent + "\nRETURN count(*)=1 AS adjacent";
 
+    // Lock the proposed predecessor before checking its versioned subject
+    // binding, citation and position between introduction and addition.
+    internal const string ReadAdditionBase = AdditionBase + "\n" + AdditionEvidence +
+        "\nCALL () {\n" + ReadSubjects + "\n}\nRETURN * LIMIT 2";
+    internal const string LockAdditionBase = AdditionBase +
+        "\nSET f.mention_count=f.mention_count, p.content=p.content, c.user_id=c.user_id\n" + AdditionEvidence +
+        "\nCALL () {\n" + Subjects + "\n}\nRETURN * LIMIT 2";
+    private const string AdditionBase = """
+        MATCH (f:Fact {id:$factId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(p:Message)
+              <-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
+        """;
+    private const string AdditionEvidence = """
+        WITH f,p,c
+        WHERE f.owner_id=$ownerId AND f.subject=$name AND f.predicate=$predicate
+          AND f.source_message_ids=[p.id] AND f.invalidated_at IS NULL AND f.derivation_key IS NULL
+          AND f.valid_from IS NULL AND f.valid_until IS NULL AND f.occurred_on IS NULL
+          AND f.created_at<=datetime($now) AND coalesce(f.valid_from_inferred,f.created_at)<=datetime($now)
+          AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() } AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1
+          AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() }=1 AND c.user_id=$ownerId
+          AND c.id=p.conversation_id AND size(p.content)<=2048
+          AND EXISTS { (c)-[:HAS_MESSAGE]->(p)<-[:EXTRACTED_FROM]-(f) }
+        MATCH (c)-[:HAS_MESSAGE]->(m:Message {id:$currentId}), (c)-[:HAS_MESSAGE]->(i:Message {id:$introId})
+        """ + "\n" + ActivityOrder + "\n" + """
+        WITH p.id AS message, p.content AS statement, f.object AS value, f.metadata AS citation
+        """;
+
     internal const string ConsecutiveActivities = """
         MATCH (p:Message {id:$priorId})<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
               -[:HAS_MESSAGE]->(m:Message {id:$currentId}), (c)-[:HAS_MESSAGE]->(i:Message {id:$introId})
-        """ + "\n" + Adjacent + "\n" + """
+        """ + "\n" + ActivityOrder + "\nRETURN count(*)=1 AS adjacent";
+
+    private const string ActivityOrder = Adjacent + "\n" + """
           AND i.conversation_id=c.id AND i.session_id=c.session_id AND i.timestamp<p.timestamp
           AND all(t IN [i,p,m] WHERE t.role='user' AND t.invalidated_at IS NULL
               AND size(coalesce(t.tool_call_ids,[]))=0 AND COUNT { ()-[:HAS_MESSAGE]->(t) }=1)
-        RETURN count(*)=1 AS adjacent
         """;
 
     // A direct correction can supply a single activity only while the

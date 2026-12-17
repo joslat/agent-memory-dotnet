@@ -23,6 +23,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     public bool IsEnabled => options.Value.Extensions.Contains("identity-evidence");
     public bool SupportsAtomicIngestion => IsEnabled && tx is INeo4jAtomicTransactionRunner;
     public bool HasActiveWriteTransaction => tx is INeo4jAtomicTransactionRunner atomic && atomic.HasActiveWriteTransaction;
+    public bool HasAdditionReceipt => IdentityWriteScope.HasAddition(tx);
 
     public async Task ValidateOwnedTurnAsync(OwnedTurnEvidence evidence, CancellationToken cancellationToken = default)
     {
@@ -239,6 +240,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             {
                 return await atomic.ExecuteAtomicWriteAsync(async ct =>
                 {
+                    bool hasAddition = false;
                     await tx.WriteAsync(async runner =>
                     {
                         foreach (var scope in upFront)
@@ -248,11 +250,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                             if (rows.Count != 1 || rows[0]["acquired"].As<long>() != 1)
                                 throw new InvalidOperationException("Identity scope-lock infrastructure is missing or duplicated; migrate the owned schema.");
                         }
-                        await ValidateRoots(runner, sourceIds, ownerId, includeShared, ct).ConfigureAwait(false);
+                        hasAddition = await ValidateRoots(runner, sourceIds, ownerId, includeShared, ct, ingestion: true).ConfigureAwait(false);
                     }, ct).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
                     callbackStarted = true;
-                    using var heldScopes = IdentityWriteScope.Enter(tx, upFront, deferred);
+                    using var heldScopes = IdentityWriteScope.Enter(tx, upFront, deferred, hasAddition);
                     return await work(ct).ConfigureAwait(false);
                 }, cancellationToken).ConfigureAwait(false);
             }
@@ -367,7 +369,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 current = IdentityDecisionPayload.Decode(replay[0]["identity_record_json"].As<string>());
                 // A verified declaration replay returns before ordinary
                 // persistence. A missing activity or binding cannot re-create it.
-                if (HasActiveWriteTransaction && frozen.Bindings.Count == 0 && current.Diagnostics.Contains(QualifiedByDeclaration))
+                if (HasActiveWriteTransaction && frozen.Bindings.Count == 0 &&
+                    (current.Diagnostics.Contains(QualifiedByDeclaration) || IsAddition(current)))
                     throw new InvalidOperationException("The original declaration-based activity is unavailable.");
                 if (current.ObservationKey != proposed.ObservationKey || current.Observation.Name != proposed.Observation.Name ||
                     current.Observation.Type != proposed.Observation.Type || current.Observation.OwnerId != ownerId ||
@@ -693,6 +696,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         if (decision.Diagnostics.Contains(WriterRevision.Receipt) != (proof?.Revision is not null) ||
             proof?.Revision is { } revision && (proof is not { Legacy: false, Reassertion: null, Introduction: { } introduction } ||
                 string.IsNullOrWhiteSpace(revision.PriorId) ||
+                revision.IdentityOnlyAddition && (!revision.Correction || revision.Activity is not null ||
+                    proof.ByRole is not { Previous: false, Reciprocal: false, Prior: null, Resumed: false } ||
+                    !PersonQualifier.CitesBothStatements(decision)) ||
                 revision.PriorId == proof.FactId || revision.PriorId == introduction.FactId ||
                 PersonQualifier.CurrentStatement(decision.Context) is not { } turn ||
                 (revision.Activity is not null
@@ -845,14 +851,25 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         if (rows.Count != 1 || !rows[0]["valid"].As<bool>()) throw new InvalidOperationException("The reserved observation ID collides with another entity.");
     }
 
-    private static async Task ValidateRoots(IAsyncQueryRunner runner, IReadOnlyList<string> sourceIds,
-        string? ownerId, bool includeShared, CancellationToken cancellationToken)
+    private static bool IsAddition(IdentityDecision decision) =>
+        decision.Diagnostics.Contains(WriterRevision.Receipt) && ReadContextualSnapshots(decision, out var proof) is not null &&
+        proof?.Revision?.IdentityOnlyAddition == true;
+
+    private static async Task<bool> ValidateRoots(IAsyncQueryRunner runner, IReadOnlyList<string> sourceIds,
+        string? ownerId, bool includeShared, CancellationToken cancellationToken, bool ingestion = false)
     {
-        var cursor = await runner.RunAsync(IdentityDecisionQueries.ValidateRoots, new { sourceIds, ownerId, includeShared }).ConfigureAwait(false);
+        var cursor = ingestion && ownerId is not null
+            ? await runner.RunAsync(IdentityDecisionQueries.ValidateIngestionRoots,
+                new { sourceIds, ownerId, includeShared, addition = nameof(WriterRevision.IdentityOnlyAddition) }).ConfigureAwait(false)
+            : await runner.RunAsync(IdentityDecisionQueries.ValidateRoots, new { sourceIds, ownerId, includeShared }).ConfigureAwait(false);
         var rows = await cursor.ToListAsync().ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (rows.Count != 1 || !rows[0]["valid"].As<bool>())
             throw new InvalidOperationException("An identity source root belongs to an unauthorized conversation.");
+        if (!ingestion || ownerId is null) return false;
+        // Quoted text containing a field name is never an identity receipt.
+        return rows[0]["receipts"].As<List<List<string>>>().Any(group =>
+            group.Count > 2 || group.Any(payload => IsAddition(IdentityDecisionPayload.Decode(payload))));
     }
 
     private void Check(CancellationToken cancellationToken)

@@ -338,7 +338,7 @@ internal sealed partial class IdentityIngestion
     public async Task<(ExtractionStageResult Extraction, EntityPersistenceResult Entities, RepeatedRole? Repeat,
         RecordedRole? Recorded, bool QualifiedRevision)> PersistObservationsAsync(
         ExtractionStageResult extraction, PreparedEmbeddings prepared, string? ownerId, MemoryTrustLevel trust,
-        List<IngestionItemOutcome> outcomes, bool revisions, CancellationToken cancellationToken)
+        List<IngestionItemOutcome> outcomes, bool revisions, bool explicitCorrections, CancellationToken cancellationToken)
     {
         bool allowRevision = revisions && prepared.Facts is [{ AdditionalClosings.Count: 0 }];
         bool allowAgreement = _configuration.PreservePriorFactOnAgreement && _configuration.DeferUncertainPersonReferences &&
@@ -408,6 +408,8 @@ internal sealed partial class IdentityIngestion
             extraction.FilteredFacts is [var selected] && selected == preparedAction.Item &&
             PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes,
                 allowRevision: allowRevision, allowAgreement: allowAgreement,
+                allowAddition: explicitCorrections && allowRevision && SingleWriterOperation(extraction, prepared) is
+                    { ReplacementIsCorrection: true, ReplacesId: not null },
                 allowReciprocal: _configuration.ConfirmPeopleByReciprocalRole &&
                     preparedAction.AdditionalClosings.Count == 0,
                 allowResumption: CheckDeclarations && _configuration.ConfirmPeopleByPreviousRole &&

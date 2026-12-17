@@ -122,7 +122,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             cue.RequiredSourceId is { } sourceId && found.Proof.Introduction?.SourceEntityId != sourceId ||
             decision.PendingEntityIds.Count == 2 && !decision.Context.Sources.Any(s =>
                 s.SourceId == found.Source.SourceId && s.Text == found.Source.Text)) return null;
-        if (cue.ByRole is { } action && (agreement || action.Reciprocal || action.Previous || found.Proof.Declaration))
+        if (cue.ByRole is { } action && (agreement || action.Reciprocal || action.Previous || found.Proof.Declaration ||
+            cue.Revision?.IdentityOnlyAddition == true))
         {
             // A present-tense merge can reuse an earlier fact. Its prior sources
             // cannot be treated as the single quoted action in this message.
@@ -132,7 +133,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 predicateKey = MemoryTripleCanonicalizer.Canonical(action.Predicate),
                 objectKey = MemoryTripleCanonicalizer.CanonicalValue(action.Value)
             }).ConfigureAwait(false);
-            if ((await existing.ToListAsync().ConfigureAwait(false)).Count != 0) return null;
+            if ((await existing.ToListAsync().ConfigureAwait(false)).Count != 0)
+            {
+                if (cue.Revision?.IdentityOnlyAddition == true)
+                    throw new InvalidOperationException("An added activity cannot overwrite an existing fact.");
+                return null;
+            }
         }
         // A shared subject may not be adjacent to the activity. Cite the
         // verified statement verbatim instead of synthesizing a quotation.
@@ -201,6 +207,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 proof with { Reassertion = null, Revision = null } != new Support(prior.FactId, holder.DecisionId, prior.Predicate, prior.Object,
                     new(role.FactId, source.Observation.EntityId, source.DecisionId))
                     { ByRole = named, Declaration = declaration }) return false;
+            if (proof.Revision is { IdentityOnlyAddition: true } addition &&
+                !await VerifyAdditionAsync(runner, later.Observation.OwnerId!, target, role.Object, current, proof,
+                    earlier, named!, addition.PriorId, null, cancellationToken, nowUtc).ConfigureAwait(false)) return false;
             // Corroboration records a second writer operation. As in a turn
             // with just the activity, the original independently proven
             // relationship and the activity's own subject govern recall.
@@ -300,6 +309,16 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         CancellationToken cancellationToken)
     {
         if (!cue.Matches(current.Text, name, cue.Predicate, cue.Value, revision)) return null;
+        if (revision is { IdentityOnlyAddition: true })
+        {
+            // Prove the original introduction independently of the proposed target.
+            var source = await ReadRoleSupportAsync(runner, ownerId, target, name, current, cue, null, time,
+                allowDeclaration, cancellationToken).ConfigureAwait(false);
+            if (source is not { } introduction || !await VerifyAdditionAsync(runner, ownerId, target, name, current,
+                introduction.Proof, introduction.Source, cue, revision.PriorId, time ?? TimeProvider.System,
+                cancellationToken).ConfigureAwait(false)) return null;
+            return introduction;
+        }
         var storedRole = cue.Role;
         if (cue.Reciprocal)
         {
