@@ -2,6 +2,7 @@ using System.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Services.Budgeting;
@@ -53,7 +54,22 @@ internal sealed partial class MemoryContextAssembler
             var one = await ReadRelatedAsync(route, [role], lookAhead, due, scope, question, 1, int.MaxValue, true,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (one is [var only] && SameRankedEvidence(hit, only, scope.OwnerId!, _clock.GetUtcNow()) &&
-                RelatedPersonRoute.SameAnswerEvidence(hit, only)) return null;
+                RelatedPersonRoute.SameAnswerEvidence(hit, only))
+            {
+                // An isolated proof cannot displace anything. Remember it only
+                // in case the ordinary source check independently frees a slot.
+                // Projected pages cannot carry the live group into the gate.
+                if (options.CompleteRankedPersonPair && space > 0 && ranked.Count == options.MaxFacts &&
+                    ranked.Count is >= 2 and <= IRelatedPersonRepository.MaxRankedPersonHits &&
+                    proof.HolderHits.Count == ranked.Count && route.PossibleTargets is null &&
+                    !_projector.Features.Any(feature => feature.IsEnabled(ResolveProjectionOptions(options.Projection))) &&
+                    ranked.All(f => f.Subject == role.Object && PersonQualifier.Action(f.Predicate, f.Object) &&
+                        !PersonActionEvidence.PossibleWithdrawal(f.Predicate) && CurrentOwnedDetail(f, scope.OwnerId!, start) &&
+                        !evidence.SubjectKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(f.Object))) &&
+                    ranked.Select(f => f.FactId).Distinct(StringComparer.Ordinal).Count() == ranked.Count)
+                    proof.MissingRole = (role, hit, route with { ForRankedRole = true }, question);
+                return null;
+            }
         }
         bool declarations = _identity?.CheckFamilyDeclarations == true;
         var check = route with

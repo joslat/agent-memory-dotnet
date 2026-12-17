@@ -6,6 +6,7 @@ using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Services;
+using AgentMemory.Gate;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,6 +14,94 @@ namespace AgentMemory.Tests.Integration.Services;
 
 public sealed partial class IdentityIngestionIntegrationTests
 {
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task A_vacated_slot_can_restore_only_the_proven_relationship(int slots)
+    {
+        const string source = "Drew Wyatt", actor = "Alma Park";
+        const string first = "Drew Wyatt's sister Alma Park draws portraits.";
+        const string later = "Alma Park, Drew Wyatt's sister, repairs radios.";
+        const string question = "What does Drew Wyatt's sister repair?";
+        await SaveInitialMessages(first, later);
+        await using var host = FirstObservationHost(actor, [
+            ObserveName(source), ObserveName(actor),
+            ObserveFact($"{source} | sister | {actor}", first),
+            ObserveFact($"{actor} | draws | portraits", first)
+        ], later);
+        await using var write = host.CreateAsyncScope();
+        var services = write.ServiceProvider;
+        var stage = services.GetRequiredService<IExtractionStage>();
+        var save = services.GetRequiredService<IPersistenceStage>();
+        var store = services.GetRequiredService<IFactRepository>();
+        await save.PersistAsync(await stage.ExtractAsync([InitialTurn(first)], ExtractionTypes.All, Scope), Scope.OwnerId);
+        var second = InitialTurn(later) with { MessageId = "turn-2", TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) };
+        await save.PersistAsync(await stage.ExtractAsync([second], ExtractionTypes.All, Scope), Scope.OwnerId);
+        var role = (await store.FindByTripleAsync(source, "sister", actor, Scope))!;
+        var answer = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
+        var prior = (await store.FindByTripleAsync(actor, "draws", "portraits", Scope))!;
+        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+            "MATCH (f:Fact {id:$id}) SET f.embedding=[0.5,1.0,0.0,0.0]", new { id = prior.FactId }));
+        var unverified = await store.UpsertAsync(new Fact
+        {
+            FactId = "unverified", OwnerId = Scope.OwnerId, Subject = actor, Predicate = "collects", Object = "coins",
+            Embedding = [0, 1, 0, 0], SourceMessageIds = ["missing"], CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+        });
+        async Task<string[]> Ask(bool complete, bool strict = true, string request = question, AnswerGate? gate = null,
+            bool project = false)
+        {
+            await using var gated = gate is null ? null : Host(conversationalPolicies: true, configure: s =>
+            {
+                s.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true);
+                s.AddSingleton<IMemoryGate>(gate);
+                s.AddAgentMemoryGate(o =>
+                {
+                    o.WideLimit = slots;
+                    o.JudgeVerifiedPersonAnswers = true;
+                });
+            });
+            await using var view = (gated ?? host).CreateAsyncScope();
+            var recall = await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "elsewhere", Query = request, Question = request,
+                QueryEmbedding = [0, 1, 0, 0],
+                Options = new RecallOptions
+                {
+                    Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
+                    VerifyRankedPersonActions = true, VerifyPersonActionSources = strict, VerifyReviewedPersonActions = true,
+                    IncludeAdditivePersonActions = true, CompleteRankedPersonPair = complete,
+                    Projection = project ? new MemoryProjectionOptions { AttachSourceQuotes = true } : MemoryProjectionOptions.Default,
+                    ValidTime = ValidTimeMode.Current, MaxFacts = slots, MaxRelatedPersonFacts = 2,
+                    MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxEntities = 0, MaxRelationships = 0,
+                    MaxPreferences = 0, MaxTraces = 0, EventDetails = false, MinSimilarityScore = 0
+                }
+            });
+            if (strict) MemoryContextFormatter.FormatRecallResult(recall).Should().NotContain("coins");
+            if (gate is not null)
+                gate.Calls.Single().Candidates.Should().ContainSingle(c => c.MemoryType == "semantic" &&
+                    c.Text.Contains("sister | Alma Park") && c.Text.Contains("repairs | radios"));
+            return recall.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
+        }
+
+        string[] retained = slots == 2 ? [answer.FactId] : [answer.FactId, prior.FactId];
+        (await Ask(false, false)).Should().BeEquivalentTo([.. retained, unverified.FactId]);
+        (await Ask(false)).Should().Equal(retained);
+        (await Ask(true, request: "What does Drew Wyatt's sister collect?")).Should().NotContain(role.FactId);
+        (await Ask(true)).Should().Equal([.. retained, role.FactId]);
+        (await Ask(true, project: true)).Should().Equal(retained);
+        (await Ask(true, gate: new AnswerGate("all"))).Should().BeEquivalentTo([.. retained, role.FactId]);
+        (await Ask(true, gate: new AnswerGate("neither"))).Should().BeEmpty();
+        if (slots == 3)
+            (await Ask(true, gate: new AnswerGate("portraits"))).Should().Equal(prior.FactId);
+        var withdraw = new AnswerGate("all")
+        {
+            BeforeVote = async () => await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'"))
+        };
+        (await Ask(true, gate: withdraw)).Should().BeEmpty();
+        (await Ask(true)).Should().NotContain(role.FactId);
+    }
+
     [Theory]
     [InlineData("unfiled")]
     [InlineData("reversed-question")]
@@ -72,7 +161,10 @@ public sealed partial class IdentityIngestionIntegrationTests
             return await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
             {
                 UserId = Scope.OwnerId, SessionId = "elsewhere", Query = request, Question = request,
-                QueryEmbedding = otherFirst ? [0.6f, 1, 0, 0] : linkFirst ? [1, 0, 0, 0] : [0, 1, 0, 0],
+                // Keep both intended hits above the off-page pending
+                // relationship even when the index breaks ties differently.
+                QueryEmbedding = otherFirst ? [0.6f, 1, 0, 0] :
+                    linkFirst ? [1, 0.1f, 0, 0] : [0.1f, 1, 0, 0],
                 Options = new RecallOptions
                 {
                     Scope = Scope, PersonDetails = verify, PersonActionOnly = true, IncludeRelatedActivities = true,

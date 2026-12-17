@@ -566,22 +566,32 @@ internal sealed partial class MemoryContextAssembler
     {
         var members = SelectedPersonAnswer(evidence, facts, owner, _clock.GetUtcNow());
         if (members is null || proof is not { VerifySources: true }) return members;
+        return WatchPersonAnswer(members, owner, proof, budget, clock);
+    }
 
-        // The gate can spend time waiting on an external decision. Recheck
-        // the approved facts and their proof without repeating extraction,
-        // ranking or any model call.
+    // A late addition and a decision made outside the reader both need
+    // fresh sources and names. Neither requires another ranking or vote.
+    private LivePersonAnswer WatchPersonAnswer(Fact[] members, string owner, RankedRoleCheck proof,
+        TimeSpan? budget, Stopwatch? clock)
+    {
         var saved = proof.VerifiedRoute;
+        var independent = proof.IndependentHits;
         var check = new RankedRoleCheck(proof.Repository, true)
         {
-            RoleId = members[0].FactId, Activities = members[1..], ReviewCheck = proof.ReviewCheck
+            RoleId = members[0].FactId, Activities = members[1..], ReviewCheck = proof.ReviewCheck,
+            HolderHits = independent
         };
-        return new LivePersonAnswer(members, async token =>
+        return new LivePersonAnswer(members, independent, async (checkAnswer, token) =>
         {
-            if (saved is not { } original || original.Route.FactId != members[0].FactId ||
-                original.Route.ActionScope is not { } scope) return false;
-            var result = await CheckSelectedSourcesAsync(check, members, ([], []), owner,
+            IReadOnlyList<Fact> selected = !checkAnswer ? independent :
+                independent.Count == 0 ? members : [.. members, .. independent];
+            var result = await CheckSelectedSourcesAsync(check, selected, ([], []), owner,
                 Remaining(budget, clock), token).ConfigureAwait(false);
-            if (result.Removed.Length != 0) return false;
+            if (!checkAnswer) return result.Removed;
+            var refused = result.Removed.Where(f => independent.Any(other => other.FactId == f.FactId)).ToArray();
+            if (refused.Length != result.Removed.Length || saved is not { } original ||
+                original.Route.FactId != members[0].FactId || original.Route.ActionScope is not { } scope)
+                return [.. members, .. refused];
 
             // Repeat the same bounded proof, including any activities that
             // supported a narrower answer. Only a veto can leave this read.
@@ -590,9 +600,10 @@ internal sealed partial class MemoryContextAssembler
                 original.Question, original.Activities.Count, int.MaxValue, !scope.CompleteActivities,
                 Remaining(budget, clock), token).ConfigureAwait(false);
             var now = _clock.GetUtcNow();
-            return !(Remaining(budget, clock) <= TimeSpan.Zero) && CurrentOwnedDetail(members[0], owner, now) &&
+            bool current = !(Remaining(budget, clock) <= TimeSpan.Zero) && CurrentOwnedDetail(members[0], owner, now) &&
                 live.Count == original.Activities.Count && original.Activities.All(prior =>
                     live.Any(f => SameRankedEvidence(prior, f, owner, now) && RelatedPersonRoute.SameAnswerEvidence(prior, f)));
+            return current ? refused : [.. members, .. refused];
         });
     }
 
@@ -654,6 +665,8 @@ internal sealed partial class MemoryContextAssembler
                 proof.HolderHits = [.. proof.HolderHits, .. disputed];
             }
         }
+        var missing = result is { Added.Count: 0, Removed.Length: 0 } && proof.VerifiedRoute is null
+            ? proof.MissingRole : null;
         result = await CheckSelectedSourcesAsync(proof, ranked, result, scope.OwnerId!,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
         if (proof.Additive)
@@ -679,6 +692,27 @@ internal sealed partial class MemoryContextAssembler
             var unfiled = await UnfiledRoleActionsAsync(question, ranked, result.Removed, proof, scope.OwnerId!,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (unfiled.Length > 0) return ([], [.. result.Removed, .. unfiled]);
+            // Never spend a slot taken by a supported hit. The removed
+            // activity failed source verification on its own. Check the
+            // pair afresh, including the role absent from that first read.
+            if (missing is { } pairProof && result.Removed is [var refused] &&
+                refused.FactId != pairProof.Hit.FactId &&
+                (long)space + ContextBudgetEstimator.EstimateItemChars(refused) >=
+                    ContextBudgetEstimator.EstimateItemChars(pairProof.Role))
+            {
+                proof.Activities = [pairProof.Hit];
+                proof.IndependentHits = ranked.Where(f => f.FactId != pairProof.Hit.FactId &&
+                    f.FactId != refused.FactId).ToArray();
+                proof.VerifiedRoute = (pairProof.Route, pairProof.Question, proof.Activities);
+                var pending = WatchPersonAnswer([pairProof.Role, pairProof.Hit], scope.OwnerId!, proof,
+                    options.LatencyBudget, budgetClock);
+                var veto = await pending.RefusedAsync(true, cancellationToken).ConfigureAwait(false);
+                if (veto.Any(f => f.FactId == pairProof.Hit.FactId))
+                    return ([], [refused, .. veto.Where(f => f.FactId != pairProof.Role.FactId)]);
+                proof.IndependentHits = proof.IndependentHits.ExceptBy(veto.Select(f => f.FactId), f => f.FactId).ToArray();
+                Forward(pairProof.Role, proof.Activities);
+                return ([pairProof.Role], [refused, .. veto]);
+            }
         }
         if (literal is null) return result;
         if (pair)

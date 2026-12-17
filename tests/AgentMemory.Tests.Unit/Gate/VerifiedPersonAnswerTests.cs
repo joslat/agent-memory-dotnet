@@ -89,12 +89,12 @@ public sealed class VerifiedPersonAnswerTests
         using var caller = new CancellationTokenSource();
         var context = Context() with
         {
-            VerifiedPersonAnswer = new LivePersonAnswer([Role, Activity], ct =>
+            VerifiedPersonAnswer = new LivePersonAnswer([Role, Activity], [], (_, ct) =>
             {
                 if (failure is "caller-cancelled" or "stalled") caller.Cancel();
-                if (failure == "stalled") return new TaskCompletionSource<bool>().Task;
-                return failure == "provider-timeout" ? Task.FromException<bool>(new TimeoutException()) :
-                    Task.FromException<bool>(new OperationCanceledException(ct));
+                if (failure == "stalled") return new TaskCompletionSource<Fact[]>().Task;
+                return failure == "provider-timeout" ? Task.FromException<Fact[]>(new TimeoutException()) :
+                    Task.FromException<Fact[]>(new OperationCanceledException(ct));
             })
         };
         var inner = new Inner(context, Context());
@@ -125,12 +125,12 @@ public sealed class VerifiedPersonAnswerTests
         var judge = new Judge(accepted ? .98 : .01, .98, .98);
         var wide = Context() with
         {
-            VerifiedPersonAnswer = new LivePersonAnswer([Role, Activity], ct =>
+            VerifiedPersonAnswer = new LivePersonAnswer([Role, Activity], [], (_, ct) =>
             {
                 ct.ThrowIfCancellationRequested();
                 judge.Last.Should().NotBeNull();
                 checks++;
-                return Task.FromResult(current);
+                return Task.FromResult<Fact[]>(current ? [] : [Role, Activity]);
             })
         };
         var inner = new Inner(wide, Context());
@@ -421,6 +421,53 @@ public sealed class VerifiedPersonAnswerTests
         inner.Reads.Should().HaveCount(2).And.OnlyContain(r => r.CapturePersonAnswer);
         result.RelevantFacts.Items.Should().Equal(include ? new[] { Activity, Role } : []);
         result.DueFacts.Items.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("current")]
+    [InlineData("changed")]
+    [InlineData("other-owner")]
+    [InlineData("partial")]
+    [InlineData("refused")]
+    [InlineData("capped")]
+    [InlineData("capped-floor")]
+    [InlineData("floor-withdrawn")]
+    public async Task A_separate_activity_has_its_own_vote_and_current_source(string mode)
+    {
+        int reads = 0;
+        var wide = Context() with
+        {
+            VerifiedPersonAnswer = new LivePersonAnswer([Role, Activity], [Other], (answer, _) =>
+            {
+                reads++;
+                return Task.FromResult<Fact[]>(mode is "refused" or "capped" or "floor-withdrawn" ? [Other] : []);
+            })
+        };
+        var other = mode switch
+        {
+            "changed" or "capped-floor" => Other with { SourceMessageIds = ["different"] },
+            "other-owner" => Other with { OwnerId = "another-owner" },
+            _ => Other
+        };
+        var inner = new Inner(wide, Context() with { RelevantFacts = Section(Activity, other, Role) });
+        var judge = new Judge(null, mode is "partial" or "refused" or "capped" ? .99 : null, .99);
+        var request = Request();
+        var result = await Wrap(inner, judge).AssembleContextAsync(request with
+        {
+            Options = request.Options! with
+            {
+                VerifyPersonActionSources = true, MaxFacts = mode is "capped" or "capped-floor" ? 1 : 4
+            }
+        });
+        reads.Should().Be(mode is "changed" or "other-owner" or "capped-floor" ? 0 : 1);
+        Fact[] expected = mode switch
+        {
+            "partial" => [Other],
+            "refused" or "capped" or "capped-floor" => [],
+            "current" => [Activity, Other, Role],
+            _ => [Activity, Role]
+        };
+        result.RelevantFacts.Items.Should().Equal(expected);
     }
 
     [Fact]

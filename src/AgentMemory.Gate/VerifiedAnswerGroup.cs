@@ -12,6 +12,7 @@ internal sealed class VerifiedAnswerGroup
     private readonly IReadOnlyList<Fact> _members;
     private readonly MemoryGateCandidate _question;
     internal int Count => _members.Count;
+    internal bool HasIndependentActivities => _members is LivePersonAnswer { Independent.Count: > 0 };
 
     private VerifiedAnswerGroup(IReadOnlyList<Fact> members, MemoryGateCandidate question)
     {
@@ -60,17 +61,31 @@ internal sealed class VerifiedAnswerGroup
 
     internal string QuestionKey => _question.Key;
 
-    // A vote can arrive after a withdrawal. The gate can veto only its
-    // own semantic members, even when another section shares a fact ID.
-    internal async Task RecheckAsync(HashSet<string> kept, CancellationToken deadline,
+    // The floor supplies IDs, but the gate renders the original page.
+    // Never let a newly filed citation authorize an older copy.
+    internal void CheckIndependentFloor(MemoryContext floor, HashSet<string> kept)
+    {
+        if (_members is not LivePersonAnswer live) return;
+        foreach (var prior in live.Independent)
+            if (kept.Contains(prior.FactId) &&
+                (floor.RelevantFacts.Items.Where(f => f.FactId == prior.FactId).ToArray() is not [var current] ||
+                    !RelatedPersonRoute.SameAnswerEvidence(prior, current)))
+                kept.Remove(prior.FactId);
+    }
+
+    // A vote can arrive after a withdrawal. Check separately selected
+    // activities even when the judge declined the pair itself.
+    internal async Task RecheckAsync(HashSet<string> kept, bool votedOnAnswer, CancellationToken deadline,
         CancellationToken cancellationToken = default)
     {
-        if (_members is not LivePersonAnswer live || !_members.All(f => kept.Contains(f.FactId))) return;
-        bool current = false;
+        if (_members is not LivePersonAnswer live) return;
+        bool answer = votedOnAnswer && _members.All(f => kept.Contains(f.FactId));
+        if (!answer && !live.Independent.Any(f => kept.Contains(f.FactId))) return;
+        Fact[]? refused = null;
         try
         {
             if (!deadline.IsCancellationRequested)
-                current = await live.IsCurrentAsync(deadline).WaitAsync(deadline).ConfigureAwait(false);
+                refused = await live.RefusedAsync(answer, deadline).WaitAsync(deadline).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -79,8 +94,12 @@ internal sealed class VerifiedAnswerGroup
             cancellationToken.ThrowIfCancellationRequested();
         }
         cancellationToken.ThrowIfCancellationRequested();
-        if (!current || deadline.IsCancellationRequested)
-            foreach (var member in _members) kept.Remove(member.FactId);
+        // A fresh floor may already have verified the answer. A failed
+        // check of independent activities cannot overrule that decision.
+        var checkedFacts = answer ? _members.Concat(live.Independent) : live.Independent;
+        foreach (var fact in checkedFacts)
+            if (refused is null || deadline.IsCancellationRequested || refused.Any(f => f.FactId == fact.FactId))
+                kept.Remove(fact.FactId);
     }
 
     // Apply the semantic refusal only to literal copies of cited activities.

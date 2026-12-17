@@ -20,6 +20,8 @@ internal sealed partial class MemoryContextAssembler
         internal IReadOnlyList<Fact> HolderHits { get; set; } = [];
         internal IReadOnlyList<PersonMentions.Person>? Names { get; set; }
         internal string? RoleId { get; set; }
+        internal (Fact Role, Fact Hit, RelatedRequest Route, string Question)? MissingRole { get; set; }
+        internal IReadOnlyList<Fact> IndependentHits { get; set; } = [];
         internal (RelatedRequest Route, string Question, IReadOnlyList<Fact> Activities)? VerifiedRoute { get; set; }
         internal string? DirectActivityId { get; set; }
         internal IReadOnlyList<Fact> Activities { get; set; } = [];

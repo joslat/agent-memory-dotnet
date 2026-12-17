@@ -1098,7 +1098,12 @@ If search fills two slots with a person's activities, the question
 cousin. With the live source checks above, set
 `CompleteRankedPersonPair = true` to let a verified relationship
 replace one other verified activity by the same person. This requires
-room for both facts. It defaults off and can add a graph lookup.
+room for both facts. It defaults off and can add graph reads.
+With `IncludeRelatedActivities` and `IncludeAdditivePersonActions` also
+enabled, a page of that person's activities can regain the relationship
+when live checks reject one other activity. The requested fact must
+already be present. The reader checks the sources and names again.
+Leave projection features off to use this recovery.
 
 For applications that review person matches, set
 `VerifyReviewedPersonActions = true` with the same live source checks.

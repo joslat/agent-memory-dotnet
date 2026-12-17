@@ -309,8 +309,13 @@ public sealed record MemoryContext
 
 // Keep the one-shot gate's source check attached to the exact selected
 // members. No service or delegate is part of the serialized context.
-internal sealed class LivePersonAnswer(Fact[] members, Func<CancellationToken, Task<bool>> verify)
+internal sealed class LivePersonAnswer(Fact[] members, IReadOnlyList<Fact> independent,
+    Func<bool, CancellationToken, Task<Fact[]>> verify)
     : System.Collections.ObjectModel.ReadOnlyCollection<Fact>(members)
 {
-    internal Task<bool> IsCurrentAsync(CancellationToken cancellationToken = default) => verify(cancellationToken);
+    // Other activities keep their own relevance votes. They may still
+    // share a citation with the answer and need the same live read.
+    internal IReadOnlyList<Fact> Independent { get; } = independent;
+    internal Task<Fact[]> RefusedAsync(bool checkAnswer, CancellationToken cancellationToken = default) =>
+        verify(checkAnswer, cancellationToken);
 }

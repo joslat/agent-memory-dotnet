@@ -475,6 +475,13 @@ directory key, join an unresolved actor or screen the conversation.
 person for the relationship needed to explain a selected action. It
 requires the complete activity evidence and current source checks. It
 cannot supply missing identity evidence or fit two facts into one slot.
+With additive activity recall enabled, it can also use a slot that live
+source checks have just freed on a page of the holder's activities.
+The requested activity must already have a unique proof. The relationship
+and the surviving citations are checked again. An independent activity
+has its own vote even if it shares the source of the relationship.
+Controlled Neo4j tests cover two and three slots, including withdrawal
+during a vote. This case assumes a correct identity decision.
 With family declarations enabled, both this option and
 `PrioritizeVerifiedPersonAction` can verify a pair of separately
 filed activities against an earlier relationship statement. A controlled

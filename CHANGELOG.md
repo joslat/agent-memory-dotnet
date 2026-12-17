@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recover a missing relationship after filtering.** With strict
+  source checks, additive activity recall and `CompleteRankedPersonPair`
+  enabled, the reader can fill a slot freed by a rejected activity.
+  Other activities retain separate votes and are checked for changed
+  citations before delivery.
 - **Keep the evidence behind repeated activities.** With repeated role
   preservation enabled, a plain duplicate activity can no longer erase
   the citation that showed two activities were independent. A skipped

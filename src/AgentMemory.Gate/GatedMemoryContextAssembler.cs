@@ -109,6 +109,9 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
         if (o.Mode == MemoryGateMode.Everything)
             return Mark(wide, o, span, "everything", null, [.. candidates.Select(c => Item(c, null, kept: true))], "", 0);
         var group = capture ? VerifiedAnswerGroup.Create(wide, candidates) : null;
+        // A narrow request can drop the pair before judging. Keep the
+        // source check for any independent activities still on the page.
+        var sourceCheck = group;
         if (wide.VerifiedPersonAnswer is not null) wide = wide with { VerifiedPersonAnswer = null };
         // A two-fact answer needs two slots. Apply the limit only to a
         // proven group. Direct and unrelated searches must still run wide.
@@ -117,6 +120,7 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
             wide = group.WithoutAnswer(wide);
             candidates = GateCandidates.Of(wide);
             group = null;
+            if (sourceCheck?.HasIndependentActivities != true) sourceCheck = null;
         }
         // What core found, for companion searches that look with it (Extensibility 0.13 §K4, S2), before they are awaited.
         request.Companions?.OfferCoreCandidates([.. candidates.Select(c => c.Candidate.Text)]);
@@ -158,7 +162,7 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
                 .Order(StringComparer.Ordinal)
                 .ToList();
             var floorKept = new HashSet<string>(StringComparer.Ordinal);
-            var floorFacts = group is null ? floorKept : new HashSet<string>(StringComparer.Ordinal);
+            var floorFacts = sourceCheck is null ? floorKept : new HashSet<string>(StringComparer.Ordinal);
             bool floorGroup = false;
             if (floorTypes.Count > 0)
             {
@@ -168,8 +172,9 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
                 foreach (var e in GateCandidates.Of(floorContext))
                     if (floorTypes.Contains(e.Candidate.MemoryType, StringComparer.Ordinal))
                         (e.Candidate.MemoryType == "semantic" ? floorFacts : floorKept).Add(e.ItemId);
+                sourceCheck?.CheckIndependentFloor(floorContext, floorFacts);
                 _logger.LogInformation("Memory gate: no judge answered {Types} in time; {Count} of their memories are the similarity floor's.",
-                    string.Join(", ", floorTypes), floorKept.Count + (group is null ? 0 : floorFacts.Count));
+                    string.Join(", ", floorTypes), floorKept.Count + (sourceCheck is null ? 0 : floorFacts.Count));
             }
             var unanswered = candidates.Count(c => !decision.Probabilities.ContainsKey(c.Candidate.Key)
                 && !floorTypes.Contains(c.Candidate.MemoryType, StringComparer.Ordinal));
@@ -181,7 +186,7 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
             // Group decisions apply only inside RelevantFacts. Another
             // section can use the same persistent ID for a different item.
             var kept = new HashSet<string>(StringComparer.Ordinal);
-            var keptFacts = group is null ? kept : new HashSet<string>(StringComparer.Ordinal);
+            var keptFacts = sourceCheck is null ? kept : new HashSet<string>(StringComparer.Ordinal);
             HashSet<string> Selection(GateCandidates.Entry c) => c.Candidate.MemoryType == "semantic" ? keptFacts : kept;
             foreach (var c in candidates)
             {
@@ -192,9 +197,11 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
                             (c.Candidate.MemoryType == "semantic" ? floorFacts : floorKept).Contains(c.ItemId));
                 if (include) Selection(c).Add(c.ItemId);
             }
+            // A partial vote may keep only an independent activity.
             // A type-wide fallback already checked the group on a fresh page.
-            if (group is not null && decision.Probabilities.ContainsKey(group.QuestionKey))
-                await group.RecheckAsync(keptFacts, timeout.Token, cancellationToken).ConfigureAwait(false);
+            if (sourceCheck is not null)
+                await sourceCheck.RecheckAsync(keptFacts, group is not null && decision.Probabilities.ContainsKey(group.QuestionKey),
+                    timeout.Token, cancellationToken).ConfigureAwait(false);
             List<MemoryGateTraceItem> items = [.. candidates.Select(c => Item(c,
                 decision.Probabilities.TryGetValue(c.Candidate.Key, out var p) ? p : null, Selection(c).Contains(c.ItemId)))];
             _logger.LogInformation("Memory gate: kept {Kept} of {Offered} memories at P >= {Threshold} (judged by {Judges} in {Ms} ms).",

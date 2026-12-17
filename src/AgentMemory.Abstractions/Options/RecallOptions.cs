@@ -460,8 +460,13 @@ public sealed record RecallOptions
     /// page is full and already includes the requested action. The whole activity
     /// set and relationship must be verified and the pair must fit the caller's
     /// budget. With family declarations enabled, each activity can independently
-    /// prove its link to an earlier introduction. Off by default. Off adds no
-    /// read, ranking change or prompt bytes.
+    /// prove its link to an earlier introduction. With
+    /// <see cref="IncludeAdditivePersonActions"/>, a focused question can also
+    /// regain a missing relationship after live checks have removed one
+    /// different, unsupported activity by that holder. This requires a fresh
+    /// check of the selected sources, relationship and names. Other activities
+    /// keep their own relevance decisions. Off by default. Off adds no read,
+    /// ranking change or prompt bytes.
     /// </summary>
     public bool CompleteRankedPersonPair { get; init; }
 

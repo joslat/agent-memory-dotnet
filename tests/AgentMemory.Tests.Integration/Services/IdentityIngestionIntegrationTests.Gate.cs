@@ -36,6 +36,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                     "all" => true,
                     "chat" => item.MemoryType == "episodic",
                     "other" => item.Text.Contains("plays | chess", StringComparison.Ordinal),
+                    "portraits" => item.Text.Contains("draws | portraits", StringComparison.Ordinal),
                     "activity" or "partial" => activity,
                     "relation" => relation && !activity,
                     "together" => relation && activity,

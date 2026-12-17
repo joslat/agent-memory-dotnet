@@ -2924,6 +2924,29 @@ One slot and enough characters must be available after the exchange.
 This option is independent of `PrioritizeVerifiedPersonAction`. It defaults
 off and then adds no queries or changes to ranking or the prompt.
 
+With `IncludeRelatedActivities` and `IncludeAdditivePersonActions` also
+enabled, a full page can lose one activity during live source verification.
+For a focused question through a role, the reader remembers a successful
+single-action proof while it checks the original ranking. The page must
+contain only distinct activities by the same holder, one of which answers
+the question. The ordinary source check must independently veto exactly
+one other activity. The unfiled-role check still runs. A missing link can
+use that empty slot only if it fits the remaining character budget.
+No surviving activity changes rank or loses its slot. This recovery
+requires projection features to be off so the gate can see the pair.
+
+Before appending the link, the reader repeats the selected-source batch,
+the directed action lookup and the bounded name check. The gate can then
+judge the pair together. Other retained activities keep individual votes.
+The source check after voting also covers those activities, even when only
+an independent activity wins a vote. A change to a shared citation can
+veto both. If semantic votes are absent, the fresh similarity result must
+match the prior evidence for each such activity, including owner, validity,
+source IDs and quote range. Independent activities still need a live
+source check when the pair exceeds the caller's limit or a vote is
+missing. These checks cover facts. Chat excerpts still
+follow the separate message rules.
+
 With `VerifyPersonActionSources` and `ConfirmPeopleByFamilyDeclaration`
 active, both ranking options can use a separate family introduction.
 Each later activity must independently identify the person through that
