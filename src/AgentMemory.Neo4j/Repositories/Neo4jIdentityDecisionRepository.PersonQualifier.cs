@@ -35,17 +35,25 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             this with { Reassertion = null, Revision = null } == (Legacy ? verified with { Legacy = true, Introduction = null } : verified);
     }
 
+    private enum BindingCheck { First, Replay, Replacement }
+
     private static async Task<bool> MatchesQualifiedBindingAsync(IAsyncQueryRunner runner, IdentityDecision decision,
-        string factId, CancellationToken cancellationToken)
+        string factId, BindingCheck check, CancellationToken cancellationToken)
     {
         if (decision.Observation.OwnerId is not string ownerId ||
             decision.Context.Sources is not [var source, _] ||
             ReadContextualSnapshots(decision, out var proof) is null || proof is null) return false;
         cancellationToken.ThrowIfCancellationRequested();
-        var cursor = proof.Reassertion is not null
+        // A verified addition also repeats the named role. Keep its root on
+        // the first revision even if the activity and binding are deleted.
+        // An exact live retry can repair an earlier missing lookup. A check
+        // of a replacement proposal must never register an addition.
+        bool addition = proof.Revision?.IdentityOnlyAddition == true;
+        var cursor = proof.Reassertion is not null || (check != BindingCheck.Replacement && addition)
             ? await runner.RunAsync(IdentityDecisionQueries.ClaimRepeatedActivity, new
             {
                 factId, ownerId, ownerScope = Scope(ownerId), decisionId = decision.DecisionId,
+                additionRetry = addition && check == BindingCheck.Replay,
                 name = decision.Observation.Name, messageId = source.SourceId
             }).ConfigureAwait(false)
             : await runner.RunAsync(IdentityDecisionQueries.QualifiedBindingFact, new

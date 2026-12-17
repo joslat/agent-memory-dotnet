@@ -32,8 +32,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
             proof?.Revision is { IdentityOnlyAddition: false } revision && revision.MatchesOperation(prior.FactId, correction) &&
             prior.Subject == current.Subject && prior.Predicate == current.Predicate && prior.Object != current.Object &&
             !prior.SourceMessageIds.Intersect(current.SourceMessageIds, StringComparer.Ordinal).Any() &&
-            await MatchesQualifiedBindingAsync(runner, previous, prior.FactId, cancellationToken).ConfigureAwait(false) &&
-            await MatchesQualifiedBindingAsync(runner, decision, current.FactId, cancellationToken).ConfigureAwait(false);
+            await MatchesQualifiedBindingAsync(runner, previous, prior.FactId, BindingCheck.Replacement, cancellationToken).ConfigureAwait(false) &&
+            await MatchesQualifiedBindingAsync(runner, decision, current.FactId, BindingCheck.Replacement, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<RevisionReplay?> ReadRevisionAsync(string owner, IReadOnlyList<string> roots,
@@ -86,7 +86,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
                     : !declaration || candidate.ReplacesId is not null || candidate.ReplacementIsCorrection) ||
                 !await StillResolvesAsync(runner, d, id, row["snapshot"] as string, clock ?? TimeProvider.System,
                     cancellationToken).ConfigureAwait(false) ||
-                !await MatchesQualifiedBindingAsync(runner, d, factId, cancellationToken).ConfigureAwait(false))
+                !await MatchesQualifiedBindingAsync(runner, d, factId, BindingCheck.Replay, cancellationToken).ConfigureAwait(false))
                 throw new InvalidOperationException("The original writer revision cannot be verified.");
             return new(id, introduction.SourceEntityId, proof.ByRole?.Source, factId);
         }, cancellationToken).ConfigureAwait(false);

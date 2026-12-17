@@ -942,7 +942,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
                 // imported index value as authority over a destination message.
                 values.Remove("identity_reassertion_root_id");
                 if (values.GetValueOrDefault("identity_record_json") is string revision &&
-                    Neo4jIdentityDecisionRepository.ReassertionRoot(IdentityDecisionPayload.Decode(revision), ownerId) is { } root)
+                    Neo4jIdentityDecisionRepository.RoleReceiptRoot(IdentityDecisionPayload.Decode(revision), ownerId) is { } root)
                     values["identity_reassertion_root_id"] = root;
             }
             if (standalone.ContainsKey(node.Key)) values.Remove("identity_target_snapshot");

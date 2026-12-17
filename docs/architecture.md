@@ -3255,10 +3255,16 @@ as the preceding activity. A collision with an existing fact aborts the write.
 The revision stores an optional identity-only marker, omitted on older
 forms. Preserve the operation and predecessor for exact retry. The marker
 vetoes same-subject withdrawal even if the current policy is less strict.
-The existing identity transaction checks for bound receipts during source
-validation so that a retry with a different configuration or omitted actor
-cannot bypass verification. An existing actor decision also blocks ordinary
-recreation after deletion. This protection applies to identity-aware
+The first activity binding records the source on the initial revision
+using the existing repeated-role index. The identity transaction checks
+both bound and indexed receipts during source validation. The indexed
+path requires the original decision, owner, scope and typed source evidence.
+It survives deletion of the activity and binding. A different configuration
+or an omitted actor cannot bypass that check. A verified retry can fill a
+missing lookup for a still-live addition. It cannot change an existing root.
+Owner imports rebuild the lookup from the remapped receipt. The source
+check performs more work in the existing query without a separate round
+trip. This protection applies to identity-aware
 ingestion. The low-level fact APIs are separate. Strict reads recheck the
 activity, its order, the two references and owner before using the receipt.
 This adds database work. The correction parser for chat excerpts is unchanged.

@@ -10,6 +10,20 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleStore
 {
+    // Both receipt types repeat an identified role. They share the owner and
+    // message lookup, but only a repeated role operation has a role replay.
+    internal static string? RoleReceiptRoot(IdentityDecision decision, string ownerId) =>
+        AdditionRoot(decision, ownerId) ?? ReassertionRoot(decision, ownerId);
+
+    private static string? AdditionRoot(IdentityDecision decision, string ownerId)
+    {
+        if (decision.Version != 1 || !IsAddition(decision)) return null;
+        if (decision.Observation.OwnerId != ownerId || decision.Observation.SourceMessageIds is not [var root] ||
+            decision.Context.SourceMessageIds is not [var current] || root != current)
+            throw new InvalidOperationException("The original addition source is inconsistent.");
+        return root;
+    }
+
     // A candidate can mention the marker inside caller-supplied evidence.
     // Only the backend's versioned assertion can identify its own source.
     internal static string? ReassertionRoot(IdentityDecision decision, string ownerId)

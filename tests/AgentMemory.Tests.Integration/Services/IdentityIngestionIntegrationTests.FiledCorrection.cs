@@ -272,6 +272,12 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "additional-no-actor")]
     [InlineData(false, "additional-retire")]
     [InlineData(false, "additional-deleted")]
+    [InlineData(false, "additional-deleted-no-actor")]
+    [InlineData(false, "additional-deleted-no-actor-disabled")]
+    [InlineData(false, "additional-import")]
+    [InlineData(false, "additional-unindexed")]
+    [InlineData(false, "additional-conflicting-root")]
+    [InlineData(false, "additional-overlap")]
     [InlineData(false, "additional-collision")]
     [InlineData(false, "additional-altered")]
     [InlineData(false, "additional-foreign")]
@@ -618,6 +624,18 @@ public sealed partial class IdentityIngestionIntegrationTests
             var other = proposal with { ReplacesId = original.FactId };
             third = third with { RawFacts = [other], FilteredFacts = [other] };
         }
+        if (mode == "additional-overlap")
+        {
+            // Neither another owner nor a detached revision is a receipt for this turn.
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                CREATE (d:IdentityDecision {id:'outside', owner_id:'other', owner_scope:'owned:other'})
+                  -[:HAS_IDENTITY_REVISION]->(:IdentityDecisionRevision {id:'outside-v1', owner_id:'other',
+                      owner_scope:'owned:other', identity_revision:1, identity_reassertion_root_id:'turn-3',
+                      identity_record_json:'IdentityOnlyAddition'})
+                CREATE (:IdentityDecisionRevision {id:'orphan', owner_id:$owner, owner_scope:$scope,
+                      identity_revision:1, identity_reassertion_root_id:'turn-3', identity_record_json:'IdentityOnlyAddition'})
+                """, new { owner = Scope.OwnerId, scope = "owned:" + Scope.OwnerId }));
+        }
         if (mode == "addition-foreign")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (m:Message {id:'turn-2'})
@@ -814,6 +832,22 @@ public sealed partial class IdentityIngestionIntegrationTests
                 return await cursor.ToListAsync(r => (string)r["id"]);
             });
             links.Should().BeEmpty();
+            if (mode is "additional-unindexed" or "additional-conflicting-root")
+            {
+                string? changed = mode == "additional-unindexed" ? null : "turn-1";
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (:IdentityDecision {id:$id})-[:HAS_IDENTITY_REVISION]->
+                          (v:IdentityDecisionRevision {identity_revision:1})
+                    SET v.identity_reassertion_root_id=$changed
+                    """, new { id = written.DecisionId, changed }));
+                if (changed is not null)
+                {
+                    Func<Task> corrupt = () => save.PersistAsync(third, Scope.OwnerId);
+                    await corrupt.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                    (await store.GetByIdAsync(prior.FactId))!.InvalidatedAtUtc.Should().BeNull();
+                    return;
+                }
+            }
             var retry = await save.PersistAsync(third, Scope.OwnerId);
             retry.Outcomes.SelectMany(o => o.Closed).Should().BeEmpty();
             if (additional)
@@ -833,16 +867,69 @@ public sealed partial class IdentityIngestionIntegrationTests
                     }, Scope.OwnerId);
                     await redirect.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
                 }
-                if (mode is "additional-settings" or "additional-no-actor")
+                if (mode is "additional-settings" or "additional-no-actor" or "additional-unindexed" or
+                    "additional-deleted-no-actor" or "additional-deleted-no-actor-disabled")
                 {
-                    await using var changedHost = Start(disableReplacements: true);
+                    bool deleted = mode.StartsWith("additional-deleted-", StringComparison.Ordinal) || mode == "additional-unindexed";
+                    if (deleted) (await store.DeleteAsync(current.FactId, Scope)).Should().BeTrue();
+                    var decisionIds = (await StoredDecisions()).Select(d => d.DecisionId).ToArray();
+                    await using var changedHost = Start(disableReplacements: mode != "additional-deleted-no-actor");
                     await using var context = changedHost.CreateAsyncScope();
                     var changedStage = context.ServiceProvider.GetRequiredService<IPersistenceStage>();
                     var input = mode == "additional-settings" ? third : third with { RawEntities = [], IdentityPlans = [] };
                     Func<Task> unguarded = () => changedStage.PersistAsync(input, Scope.OwnerId);
-                    await unguarded.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                    var rejected = await Record.ExceptionAsync(unguarded);
+                    if (deleted)
+                    {
+                        (await store.GetByIdAsync(current.FactId)).Should().BeNull();
+                        var present = await fixture.TransactionRunner.ReadAsync(async runner =>
+                        {
+                            var cursor = await runner.RunAsync("""
+                                MATCH (f:Fact {owner_id:$owner})
+                                WHERE $root IN f.source_message_ids OR
+                                    (f.id=$prior AND EXISTS { (f)-[:SUPERSEDED_BY]->() })
+                                RETURN count(f) AS found
+                                """, new { owner = Scope.OwnerId, root = "turn-3", prior = prior.FactId });
+                            return (long)(await cursor.SingleAsync())["found"];
+                        });
+                        present.Should().Be(0);
+                    }
+                    rejected.Should().BeAssignableTo<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                    (await StoredDecisions()).Select(d => d.DecisionId).Should().BeEquivalentTo(decisionIds);
                 }
-                else if (mode.StartsWith("additional-", StringComparison.Ordinal))
+                else if (mode == "additional-import")
+                {
+                    var owners = services.GetRequiredService<IMemoryOwnerDataService>();
+                    var file = JsonSerializer.Deserialize<OwnerMemoryExport>(
+                        JsonSerializer.Serialize(await owners.ExportAsync(Scope.OwnerId!)))!;
+                    var imported = await owners.ImportAsync(file, "copy-owner");
+                    var copy = await services.GetRequiredService<IIdentityDecisionRepository>()
+                        .GetAsync(imported.Ids[written.DecisionId], "copy-owner");
+                    var marker = copy!.Context.SourceMessageIds.Single();
+                    marker.Should().NotBe("turn-3");
+                    var copiedRoot = await fixture.TransactionRunner.ReadAsync(async runner =>
+                    {
+                        var cursor = await runner.RunAsync("""
+                            MATCH (:IdentityDecision {id:$id, owner_id:'copy-owner'})-[:HAS_IDENTITY_REVISION]->
+                                  (v:IdentityDecisionRevision {identity_revision:1, owner_id:'copy-owner'})
+                            RETURN v.identity_reassertion_root_id AS root
+                            """, new { id = copy.DecisionId });
+                        return (await cursor.SingleAsync())["root"] as string;
+                    });
+                    copiedRoot.Should().Be(marker);
+                    var destination = MemoryScope.For("copy-owner", false);
+                    (await store.DeleteAsync(imported.Ids[current.FactId], destination)).Should().BeTrue();
+                    var remapped = proposal with { ReplacesId = imported.Ids[prior.FactId] };
+                    Func<Task> omitted = () => save.PersistAsync(third with
+                    {
+                        SourceMessageIds = [marker], RawEntities = [], IdentityPlans = [],
+                        RawFacts = [remapped], FilteredFacts = [remapped]
+                    }, "copy-owner");
+                    await omitted.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                    (await store.FindByTripleAsync(actor, "repairs", "lamps", destination)).Should().BeNull();
+                    (await store.GetByIdAsync(imported.Ids[prior.FactId]))!.InvalidatedAtUtc.Should().BeNull();
+                }
+                else if (mode.StartsWith("additional-", StringComparison.Ordinal) && mode != "additional-overlap")
                 {
                     if (mode == "additional-deleted")
                         (await store.DeleteAsync(current.FactId, Scope)).Should().BeTrue();

@@ -10,7 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   subject corrections and role qualification enabled, Neo4j can file a
   second, explicitly added activity under the verified person. Both facts
   stay active. This requires two independently verified sources and a
-  common family introduction.
+  common family introduction. Identity-aware retries cannot recreate
+  the deleted activity by omitting the actor. Owner imports rebuild the
+  lookup using the new source ID.
 
 - **Explicit additions after family introductions.** Strict additive
   recall can now verify two activities against a standalone family

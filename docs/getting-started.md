@@ -1273,7 +1273,8 @@ and the proposed target. The two activity statements must be consecutive
 in the same session. An explicit correction lead combined with “also”
 does not qualify for this rule. Keep the identity configuration stable
 when replaying messages. A retry that cannot verify a stored addition
-can fail instead of updating an existing fact.
+can fail even if the added fact was deleted and the retry omitted the
+actor. Do not retry the message to recreate a deleted activity.
 
 To skip judging a single writer correction while its subject is still
 pending, enable the second option alongside the same-subject check.

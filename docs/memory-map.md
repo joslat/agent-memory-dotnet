@@ -273,8 +273,11 @@ change. Live frequency and independent answer quality are unmeasured.
 
 With role qualification enabled, a writer correction for a fully quoted
 family assertion with an explicit “also” can identify the actor while
-keeping both activities active. The new receipt protects the original
-target on retry. Strict recall verifies the previous activity and both
+keeping both activities active. The receipt protects the original
+target on retry. Identity-aware ingestion checks the original decision
+even after the added fact and its binding have been deleted. This needs
+the recorded source or a surviving binding to find an older receipt.
+Strict recall verifies the previous activity and both
 name references again. This adds database work and covers one narrow
 form of explicit addition. It does not interpret implicit updates.
 

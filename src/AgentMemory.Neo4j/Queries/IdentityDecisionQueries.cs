@@ -58,10 +58,17 @@ internal static class IdentityDecisionQueries
         , collect(COLLECT {
             MATCH (m)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId})
                   -[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {owner_id:$ownerId, identity_fact_role:'Subject'})
-                  -[:DECIDED_BY]->(:IdentityDecision {owner_id:$ownerId})
+                  -[:DECIDED_BY]->(d:IdentityDecision {owner_id:$ownerId, owner_scope:$ownerScope})
                   -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {owner_id:$ownerId, identity_revision:1})
-            WHERE sourceId IN b.identity_source_ids AND v.identity_record_json CONTAINS $addition
-            RETURN DISTINCT v.identity_record_json LIMIT 3
+            WHERE sourceId IN b.identity_source_ids AND v.owner_scope=$ownerScope
+                AND v.identity_record_json CONTAINS $addition
+            RETURN DISTINCT {decision:d.id, root:sourceId, record:v.identity_record_json} AS payload LIMIT 3
+            UNION
+            MATCH (d:IdentityDecision {owner_id:$ownerId, owner_scope:$ownerScope})-[:HAS_IDENTITY_REVISION]->
+                  (v:IdentityDecisionRevision {owner_id:$ownerId, identity_reassertion_root_id:sourceId})
+            USING INDEX v:IdentityDecisionRevision(owner_id, identity_reassertion_root_id)
+            WHERE v.owner_scope=$ownerScope AND v.identity_revision=1 AND v.identity_record_json CONTAINS $addition
+            RETURN DISTINCT {decision:d.id, root:sourceId, record:v.identity_record_json} AS payload LIMIT 3
         }) AS receipts
         """;
 
@@ -663,9 +670,11 @@ internal static class IdentityDecisionQueries
         MATCH (d:IdentityDecision {id:$decisionId, owner_id:$ownerId})-[:HAS_IDENTITY_REVISION]->
               (v:IdentityDecisionRevision {identity_revision:1, owner_id:$ownerId}),
               (f:Fact {id:$factId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(:Message {id:$messageId})
-        WHERE d.owner_scope=$ownerScope AND v.owner_scope=$ownerScope AND v.identity_reassertion_root_id IS NULL
+        WHERE d.owner_scope=$ownerScope AND v.owner_scope=$ownerScope
+          AND (v.identity_reassertion_root_id IS NULL OR ($additionRetry AND v.identity_reassertion_root_id=$messageId))
           AND f.invalidated_at IS NULL AND f.subject=$name AND f.source_message_ids=[$messageId]
-        SET v.identity_reassertion_root_id=$messageId
+        FOREACH (_ IN CASE WHEN v.identity_reassertion_root_id IS NULL THEN [1] ELSE [] END |
+            SET v.identity_reassertion_root_id=$messageId)
         RETURN f
         """;
 

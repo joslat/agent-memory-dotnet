@@ -418,7 +418,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             if (current is { Status: IdentityDecisionKind.Confirmed, LatestReview: null, ContextualEvidence: not null } &&
                 current.Diagnostics.Contains(QualifiedByFact) && ids.Any(id => !previousIds.Contains(id)) &&
                 (previousIds.Count != 0 || bindings is not [{ Role: IdentityFactRole.Subject } action] ||
-                 !await MatchesQualifiedBindingAsync(runner, current, action.FactId, cancellationToken).ConfigureAwait(false)))
+                 !await MatchesQualifiedBindingAsync(runner, current, action.FactId, BindingCheck.First,
+                     cancellationToken).ConfigureAwait(false)))
                 throw new InvalidOperationException("A qualified binding must identify the original action and subject.");
             for (var index = 0; index < bindings.Length; index++)
             {
@@ -860,7 +861,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     {
         var cursor = ingestion && ownerId is not null
             ? await runner.RunAsync(IdentityDecisionQueries.ValidateIngestionRoots,
-                new { sourceIds, ownerId, includeShared, addition = nameof(WriterRevision.IdentityOnlyAddition) }).ConfigureAwait(false)
+                new { sourceIds, ownerId, ownerScope = Scope(ownerId), includeShared, addition = nameof(WriterRevision.IdentityOnlyAddition) }).ConfigureAwait(false)
             : await runner.RunAsync(IdentityDecisionQueries.ValidateRoots, new { sourceIds, ownerId, includeShared }).ConfigureAwait(false);
         var rows = await cursor.ToListAsync().ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -868,8 +869,19 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             throw new InvalidOperationException("An identity source root belongs to an unauthorized conversation.");
         if (!ingestion || ownerId is null) return false;
         // Quoted text containing a field name is never an identity receipt.
-        return rows[0]["receipts"].As<List<List<string>>>().Any(group =>
-            group.Count > 2 || group.Any(payload => IsAddition(IdentityDecisionPayload.Decode(payload))));
+        foreach (var group in rows[0]["receipts"].As<List<List<Dictionary<string, object>>>>())
+        {
+            if (group.Count > 2) throw new InvalidOperationException("Too many candidate addition receipts.");
+            foreach (var candidate in group)
+            {
+                var decision = IdentityDecisionPayload.Decode(candidate["record"].As<string>());
+                if (AdditionRoot(decision, ownerId) is not { } root) continue;
+                if (decision.DecisionId != candidate["decision"].As<string>() || root != candidate["root"].As<string>())
+                    throw new InvalidOperationException("The addition source disagrees with its receipt.");
+                return true;
+            }
+        }
+        return false;
     }
 
     private void Check(CancellationToken cancellationToken)

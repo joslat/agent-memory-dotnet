@@ -566,6 +566,16 @@ the `identity_repeated_role_root` index on `(owner_id, identity_reassertion_root
 locates candidate receipts after a source message or activity is removed. Readers verify the typed
 receipt marker and its original root before using it.
 
+The same lookup covers an explicit additional activity qualified by the
+repeated role. The first binding records the source. A verified live retry
+can populate a missing lookup for that addition. A conflicting value
+fails verification. After the activity is deleted, identity-aware ingestion
+can still find the receipt through the original decision and its first
+revision. This blocks an unverified retry and confers no withdrawal authority.
+Owner imports rebuild the property using the remapped source of the
+typed receipt. An older addition that lost both its binding and lookup
+before this check was available cannot be located by this route.
+
 The backfill considers first revisions with the receipt marker, a matching owner and scope along
 the decision and binding links, and a single unambiguous source among surviving subject bindings.
 It fills missing values and preserves existing values. A source message need not exist for the

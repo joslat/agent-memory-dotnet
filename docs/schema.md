@@ -271,7 +271,8 @@ with `owner_id` as its first key. See the [competing role claim contract](extens
 
 Version 8 adds the optional `identity_reassertion_root_id` on `IdentityDecisionRevision` and a
 composite index on `(owner_id, identity_reassertion_root_id)` for finding original repeated-role
-receipts. See the [receipt lookup and backfill contract](extensions/identity-evidence.md#repeated-role-receipt-lookup-in-version-8).
+receipts, including identity-only additions under a repeated role. See the
+[receipt lookup and backfill contract](extensions/identity-evidence.md#repeated-role-receipt-lookup-in-version-8).
 
 ### Event-detail retrieval and portability compatibility
 
