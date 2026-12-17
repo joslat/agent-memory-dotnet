@@ -1753,8 +1753,10 @@ Use an explicit owner and session, current person action recall and the
 verification options above. If both competing activities were removed
 from the fact list, the reader can check all three facts again. When
 only the family relationship verifies, it shortens the two cited user
-turns in recent and relevant messages together. Both sections must
-contain matching copies. It leaves the original conversation untouched.
+turns wherever they appear in recent and relevant messages. You can set
+either message limit to zero. Both turns must still appear on the combined
+page and all copies must agree. A lone turn stays intact. The original
+conversation stays untouched.
 This option defaults off. Leave it off when your agent needs to reason
 over both unverified claims or the wording of a possible correction.
 

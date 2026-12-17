@@ -100,7 +100,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Current activity questions.** Enable `RecallOptions.OmitUnverifiedActivityPair`
   to shorten recalled chat when both ranked activities for the requested
   relative were withheld and a live check verifies only the relationship.
-  This hides both unsupported endings, including a possible correction.
+  The two citations may be split across recent and relevant chat or
+  appear together in just one section. All copies must agree. This
+  hides both unsupported endings, including a possible correction.
   It leaves stored history unchanged and defaults off.
 
 - **Correcting the last statement about a named relative.** With

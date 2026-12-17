@@ -5693,6 +5693,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("cousin", "activity-reference")]
     [InlineData("coach", "activity-reference")]
     [InlineData("cousin", "chat-pending")]
+    [InlineData("cousin", "chat-recent")]
+    [InlineData("cousin", "chat-relevant")]
+    [InlineData("cousin", "chat-short")]
     [InlineData("cousin", "chat-verified")]
     [InlineData("cousin", "chat-edited")]
     public async Task Several_returning_activities_need_their_own_current_receipts(string relation, string damage)
@@ -5811,13 +5814,29 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, VerifyPersonActionSources = true, OmitUnverifiedActivityPair = omit,
                     ValidTime = ValidTimeMode.Current, MaxFacts = 4, MaxRelatedPersonFacts = 2,
-                    MaxRelevantMessages = 4, MaxRecentMessages = 4, MinSimilarityScore = 0,
+                    MaxRelevantMessages = damage == "chat-recent" ? 0 : 4,
+                    MaxRecentMessages = damage switch { "chat-relevant" => 0, "chat-short" => 1, _ => 4 },
+                    MinSimilarityScore = 0,
                     MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false
                 }
             });
-            bool excerpt = omit && damage == "chat-pending";
+            bool excerpt = omit && damage is "chat-pending" or "chat-recent" or "chat-relevant" or "chat-short";
+            if (damage == "chat-recent") result.Context.RelevantMessages.Items.Should().BeEmpty();
+            if (damage == "chat-relevant") result.Context.RecentMessages.Items.Should().BeEmpty();
             foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })
             {
+                if (ReferenceEquals(section, result.Context.RecentMessages))
+                {
+                    if (damage == "chat-relevant") continue;
+                    if (damage == "chat-short")
+                    {
+                        var visible = section.Items.Should().ContainSingle().Which;
+                        visible.MessageId.Should().Be("turn-3");
+                        visible.Content.Should().Be(excerpt ? "Another Pat Dale […]" : second);
+                        continue;
+                    }
+                }
+                else if (damage == "chat-recent") continue;
                 section.Items.Single(m => m.MessageId == "turn-1").Content.Should().Be(intro);
                 var previous = section.Items.Single(m => m.MessageId == "turn-2");
                 var latest = section.Items.Single(m => m.MessageId == "turn-3");

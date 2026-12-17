@@ -47,6 +47,21 @@ public sealed class ActivityCopyTests
     [InlineData("wrong-description")]
     [InlineData("extra-speech")]
     [InlineData("other-source")]
+    [InlineData("recent-only")]
+    [InlineData("relevant-only")]
+    [InlineData("split")]
+    [InlineData("unequal")]
+    [InlineData("one-source")]
+    [InlineData("one-source-twice")]
+    [InlineData("split-edit")]
+    [InlineData("split-denial")]
+    [InlineData("split-duplicate")]
+    [InlineData("split-wrong-session")]
+    [InlineData("split-verified")]
+    [InlineData("split-conflict")]
+    [InlineData("split-owner-missing")]
+    [InlineData("split-owner-duplicate")]
+    [InlineData("split-unrelated")]
     public async Task Both_user_activities_require_the_same_complete_refusal(string mode)
     {
         const string question = "What does Lana Vale's sister repair?";
@@ -82,7 +97,7 @@ public sealed class ActivityCopyTests
             "other-actor" => last with { Content = "Nina West says Sam Wood repairs flutes." },
             "name-prefix" => last with { Content = "Nina Westford repairs flutes." },
             "incidental-verb" => last with { Content = "Nina West never repairs flutes." },
-            "denied" => last with { Content = "I deny that Nina West repairs flutes." },
+            "denied" or "split-denial" => last with { Content = "I deny that Nina West repairs flutes." },
             "reported" => last with { Content = "Sam Wood told me Nina West repairs flutes." },
             "complete-description" => last with { Content = "Correction: Nina West, the sister I mentioned, repairs flutes." },
             "fronted" => last with { Content = "Back to Lana Vale’s sister, Nina West repairs flutes." },
@@ -104,7 +119,7 @@ public sealed class ActivityCopyTests
         };
         last = mode switch
         {
-            "other-session" => last with { SessionId = "elsewhere" },
+            "other-session" or "split-wrong-session" => last with { SessionId = "elsewhere" },
             "other-conversation" => last with { ConversationId = "other" },
             "tool" => last with { ToolCallIds = ["tool"] },
             "partial" => last with { Content = last.Content + " More." },
@@ -116,7 +131,7 @@ public sealed class ActivityCopyTests
             .Returns(_ => mode switch
             {
                 "failure" => Task.FromException<IReadOnlyList<Fact>>(new InvalidOperationException()),
-                "supported" => Task.FromResult<IReadOnlyList<Fact>>([role, one]),
+                "supported" or "split-verified" => Task.FromResult<IReadOnlyList<Fact>>([role, one]),
                 "changed-role" => Task.FromResult<IReadOnlyList<Fact>>([role with { Predicate = "friend" }]),
                 "absent" => Task.FromResult<IReadOnlyList<Fact>>([]),
                 _ => Task.FromResult<IReadOnlyList<Fact>>([role])
@@ -127,13 +142,29 @@ public sealed class ActivityCopyTests
         Fact[] removed = mode == "one-removed" ? [one] : [one, two];
         Message[] recent = mode == "duplicate" ? [intro, first, last, last] : [intro, first, last];
         Message[] relevant = [mode == "conflicting-copy" ? last with { Content = "Another Nina West repairs pianos." } : last, first, intro];
+        Message[] originals = [intro, first, last];
+        if (mode == "recent-only") relevant = [];
+        if (mode == "relevant-only") recent = [];
+        if (mode == "unequal") recent = [last];
+        if (mode is "one-source" or "one-source-twice")
+        {
+            recent = [first];
+            relevant = mode == "one-source" ? [] : [first];
+        }
+        if (mode.StartsWith("split", StringComparison.Ordinal))
+        {
+            recent = mode == "split-duplicate" ? [first, first] : [first];
+            relevant = mode == "split-conflict" ? [last, first with { Content = "Changed." }] : [last];
+            if (mode == "split-unrelated") relevant = [last, last with { MessageId = "other" }];
+        }
         var reader = Substitute.For<IOwnedMessageReader>();
         reader.GetOwnedRecentAsync("owner", "session", 32, null, Arg.Any<CancellationToken>()).Returns(_ => mode switch
         {
-            "other-parent" => Task.FromResult<IReadOnlyList<Message>>([first]),
-            "late-edit" => Task.FromResult<IReadOnlyList<Message>>([first, last with { Content = "Another Nina West repairs pianos." }]),
+            "other-parent" or "split-owner-missing" => Task.FromResult<IReadOnlyList<Message>>([first]),
+            "split-owner-duplicate" => Task.FromResult<IReadOnlyList<Message>>([first, last, last]),
+            "late-edit" or "split-edit" => Task.FromResult<IReadOnlyList<Message>>([first, last with { Content = "Another Nina West repairs pianos." }]),
             "reader-error" => Task.FromException<IReadOnlyList<Message>>(new InvalidOperationException()),
-            _ => Task.FromResult<IReadOnlyList<Message>>(recent)
+            _ => Task.FromResult<IReadOnlyList<Message>>(originals)
         });
         Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant)> Act() =>
             MemoryContextAssembler.OmitActivityCopiesAsync(request, "owner", ranked, removed, recent, relevant,
@@ -145,17 +176,25 @@ public sealed class ActivityCopyTests
             return;
         }
         var result = await Act();
-        if (mode is not ("unverified" or "typed" or "complete-description" or "fronted" or "restrictive"))
+        if (mode is not ("unverified" or "typed" or "complete-description" or "fronted" or "restrictive" or
+                         "recent-only" or "relevant-only" or "split" or "unequal" or "split-unrelated"))
         {
             result.Recent.Should().BeSameAs(recent);
             result.Relevant.Should().BeSameAs(relevant);
             return;
         }
         string excerpt = last.Content[..^" repairs flutes.".Length] + " […]";
-        result.Recent.Select(m => m.Content).Should().Equal(intro.Content, "Nina West […]", excerpt);
-        result.Relevant.Select(m => m.Content).Should().Equal(result.Recent.Reverse().Select(m => m.Content));
-        result.Recent.Skip(1).Concat(result.Relevant.Take(2)).Should().OnlyContain(m => m.Embedding == null);
-        recent[1].Content.Should().Be("Nina West repairs horns.");
-        relevant[0].Content.Should().Be(last.Content);
+        string Expected(Message m) => m.MessageId switch
+        {
+            "intro" => intro.Content, "first" => "Nina West […]", "last" => excerpt,
+            "other" => last.Content, _ => throw new InvalidOperationException()
+        };
+        result.Recent.Select(m => m.Content).Should().Equal(recent.Select(Expected));
+        result.Relevant.Select(m => m.Content).Should().Equal(relevant.Select(Expected));
+        result.Recent.Concat(result.Relevant).Where(m => m.MessageId is "first" or "last").Should().OnlyContain(m => m.Embedding == null);
+        if (mode == "split-unrelated") result.Relevant[1].Should().BeSameAs(relevant[1]);
+        originals[1].Content.Should().Be("Nina West repairs horns.");
+        originals[2].Content.Should().Be(last.Content);
+        originals.Should().OnlyContain(m => m.Embedding != null);
     }
 }

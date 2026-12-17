@@ -17,7 +17,7 @@ internal sealed partial class MemoryContextAssembler
         cancellationToken.ThrowIfCancellationRequested();
         var original = (recent, relevant);
         if (remaining <= TimeSpan.Zero || request.UserId != owner || string.IsNullOrWhiteSpace(request.SessionId) ||
-            recent.Count is 0 or > 32 || relevant.Count is 0 or > 32 || ranked.Count is < 3 or > 64 ||
+            recent.Count > 32 || relevant.Count > 32 || recent.Count + relevant.Count < 2 || ranked.Count is < 3 or > 64 ||
             removed is not [var first, var second] || first.Subject != second.Subject ||
             first.Predicate != second.Predicate || first.Object == second.Object ||
             first.FactId == second.FactId || !PersonQualifier.FullName(first.Subject) ||
@@ -49,9 +49,9 @@ internal sealed partial class MemoryContextAssembler
             CurrentOwnedDetail(fact, owner, now) && ranked.Count(f => ReferenceEquals(f, fact)) == 1 &&
             !ranked.Any(f => !ReferenceEquals(f, fact) && (f.FactId == fact.FactId || f.SourceMessageIds.Contains(id)));
 
-        var a = ActivityCopy(role, first, left, recent, relevant, request, now);
-        var b = ActivityCopy(role, second, right, recent, relevant, request, now);
-        if (a is null || b is null || a.ConversationId != b.ConversationId || a.TimestampUtc == b.TimestampUtc)
+        if (ActivityCopy(role, first, left, recent, relevant, request, now) is not { } a ||
+            ActivityCopy(role, second, right, recent, relevant, request, now) is not { } b ||
+            a.Source.ConversationId != b.Source.ConversationId || a.Source.TimestampUtc == b.Source.TimestampUtc)
             return original;
         // A tie on the ranked page is not evidence that either assertion is
         // unsupported. Verify all three independently, including the two
@@ -73,16 +73,11 @@ internal sealed partial class MemoryContextAssembler
             var read = Observed(reader.GetOwnedRecentAsync(owner, request.SessionId, 32, null, token));
             var owned = await read.WaitAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (owned.Count > 32 || !Matches(left) || !Matches(right)) return original;
+            if (owned.Count > 32 || !Matches(a.Source) || !Matches(b.Source)) return original;
 
-            bool Matches(string id)
-            {
-                var source = recent.Single(m => m.MessageId == id);
-                return owned.Where(m => m.MessageId == id).ToArray() is [var current] &&
-                    current.ConversationId == source.ConversationId && current.SessionId == source.SessionId &&
-                    current.TimestampUtc == source.TimestampUtc && current.Content == source.Content &&
-                    current.Role == "user" && current.ToolCallIds.Count == 0 && current.InvalidatedAtUtc is null;
-            }
+            bool Matches(Message source) =>
+                owned.Where(m => m.MessageId == source.MessageId).ToArray() is [var current] &&
+                SameActivityTurn(current, source);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -99,17 +94,24 @@ internal sealed partial class MemoryContextAssembler
         return (recent.Select(Copy).ToArray(), relevant.Select(Copy).ToArray());
     }
 
-    private static Message? ActivityCopy(Fact role, Fact fact, string id, IReadOnlyList<Message> recent,
+    private static bool SameActivityTurn(Message copy, Message source) =>
+        copy.MessageId == source.MessageId && copy.SessionId == source.SessionId &&
+        copy.ConversationId == source.ConversationId && copy.TimestampUtc == source.TimestampUtc &&
+        copy.Content == source.Content && copy.Role == "user" && copy.ToolCallIds.Count == 0 && copy.InvalidatedAtUtc is null;
+
+    private static (Message Source, string Content)? ActivityCopy(Fact role, Fact fact, string id, IReadOnlyList<Message> recent,
         IReadOnlyList<Message> relevant, RecallRequest request, DateTimeOffset now)
     {
-        if (recent.Where(m => m.MessageId == id).ToArray() is not [var message] ||
-            relevant.Where(m => m.MessageId == id).ToArray() is not [var other] ||
-            message.SessionId != request.SessionId || other.SessionId != message.SessionId ||
-            string.IsNullOrWhiteSpace(message.ConversationId) || message.ConversationId != other.ConversationId ||
-            message.TimestampUtc != other.TimestampUtc || message.TimestampUtc > now ||
-            message.Role != "user" || other.Role != "user" || message.Content != other.Content ||
-            message.ToolCallIds.Count != 0 || other.ToolCallIds.Count != 0 ||
-            message.InvalidatedAtUtc is not null || other.InvalidatedAtUtc is not null ||
+        // The two sections have independent limits. Require this citation on
+        // the combined page and reject duplicates within either section.
+        var history = recent.Where(m => m.MessageId == id).ToArray();
+        var hits = relevant.Where(m => m.MessageId == id).ToArray();
+        if (history.Length > 1 || hits.Length > 1 || history.Length + hits.Length == 0) return null;
+        var message = history.Length == 1 ? history[0] : hits[0];
+        if (history.Length == 1 && hits.Length == 1 && !SameActivityTurn(hits[0], message)) return null;
+        if (message.SessionId != request.SessionId || string.IsNullOrWhiteSpace(message.ConversationId) ||
+            message.TimestampUtc > now || message.Role != "user" || message.ToolCallIds.Count != 0 ||
+            message.InvalidatedAtUtc is not null ||
             message.Content.Length is 0 or > 2048 || !RelatedPersonRoute.QuotesWholeMessage(fact, message.Content.Length) ||
             request.Query.Contains(message.Content, StringComparison.Ordinal) ||
             request.Question?.Contains(message.Content, StringComparison.Ordinal) == true ||
@@ -126,7 +128,7 @@ internal sealed partial class MemoryContextAssembler
         string clause = boundary < 0 ? body : body[(boundary + 2)..];
         if (prefix.Contains(ending, StringComparison.Ordinal) ||
             !ActivitySubject(clause, role, fact.Subject.Replace('’', '\''))) return null;
-        return message with { Content = prefix + " […]", Embedding = null };
+        return (message, prefix + " […]");
     }
 
     private static bool ActivitySubject(string clause, Fact role, string actor)

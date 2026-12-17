@@ -2734,8 +2734,11 @@ context policy. It never authorizes a link, update or withdrawal.
 
 The check runs on the final message page after withdrawal processing,
 before projection and any downstream gate. Each activity must cite a
-different whole user turn present once in each message section, with the
-same text, timestamp, session and conversation in both copies. Keep the
+different whole user turn on the combined recent and relevant page.
+Each turn must occur at most once per section. The two sections can
+have different budgets, including zero. A split pair qualifies. A lone
+citation does not. Every visible copy must agree with the original user
+turn on ID, text, timestamp, session and conversation. Keep the
 originals on a tool turn, a quoted current request, a disagreement,
 an incomplete range or a nonliteral ending. Source quote projection,
 namesake filtering and historical reads exclude this policy. The live

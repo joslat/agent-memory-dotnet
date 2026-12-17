@@ -111,8 +111,9 @@ literal references. It does not resolve pronouns or infer occupations.
 **Withholding an unverified activity pair from chat — WIRED, opt-in.**
 For a current question about a named person's relative,
 `OmitUnverifiedActivityPair` can omit the two competing activity endings
-from both recalled chat sections. It requires strict source verification,
-matching user citations and a live check that supports only the relationship.
+from all visible copies in recent and relevant chat. It requires strict
+source verification, both user citations somewhere on the combined page,
+agreement across copies and a live check that supports only the relationship.
 This can hide useful evidence too. It leaves both stored statements intact
 and does not decide which is correct. The effect on answer quality in an
 independent workload remains unmeasured.
