@@ -419,8 +419,10 @@ public sealed record RecallOptions
     /// competing people, types and roles across the selected batch. Direct
     /// corrections need writer role qualification enabled on the reader.
     /// Uses two bounded store reads and, for reciprocal references, up to two
-    /// additional batch reads of names and decisions. Off by default with no extra matching,
-    /// queries, calls or prompt changes. Does not filter conversation text.
+    /// additional batch reads of names and decisions. A standalone family
+    /// declaration with a named source on the later action adds a batch
+    /// check of those full-name confirmations. Off by default with no extra
+    /// matching, queries, calls or prompt changes. Does not filter conversation text.
     /// </summary>
     public bool VerifyPersonActionSources { get; init; }
 

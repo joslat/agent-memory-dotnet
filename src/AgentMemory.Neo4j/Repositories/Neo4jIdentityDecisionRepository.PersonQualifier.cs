@@ -215,6 +215,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (named is { Reciprocal: true } && !(await CurrentReferencesAsync(runner, owner, nowUtc,
                 [new(named, role.FactId, source.Observation.EntityId, role.Object, target, current, initial)],
                 cancellationToken).ConfigureAwait(false)).Contains(0)) return false;
+        if (declaration && named is { Previous: false } && !(await CurrentDeclarationReferencesAsync(runner, owner,
+            [new(named.Source, source.Observation.EntityId, current)], cancellationToken).ConfigureAwait(false)).Contains(0))
+            return false;
         if (named is { Previous: true } &&
             (!await MatchesPreviousAsync(runner, owner, role.Object, current.SourceId, named,
                 role.FactId, initial, nowUtc, cancellationToken).ConfigureAwait(false) ||

@@ -583,6 +583,20 @@ internal static class IdentityDecisionQueries
         RETURN f
         """;
 
+    // A named return needs its own full-name decision even after a
+    // revoked observation stops competing in the live names page.
+    internal const string DeclarationReferences = """
+        UNWIND $items AS item
+        MATCH (d:IdentityDecision {id:item.id, owner_scope:$ownerScope, owner_id:$ownerId})
+              -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {identity_revision:1})
+        WHERE d.identity_revision=1 AND COUNT { (d)-[:HAS_IDENTITY_REVISION]->() }=1
+          AND v.owner_scope=$ownerScope AND v.owner_id=$ownerId
+          AND size(d.identity_record_json)<=65536 AND d.identity_record_json=v.identity_record_json
+          AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+        RETURN item.index AS position, d.identity_record_json AS payload
+        LIMIT 65
+        """;
+
     // An ordinary retry of the original role must not revive a withdrawal.
     internal const string StaleDeclaration = """
         MATCH (f:Fact {owner_id:$owner,subject_key:$subject,predicate_key:$role,object_key:$holder})

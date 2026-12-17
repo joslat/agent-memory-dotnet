@@ -41,6 +41,18 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("retry-role")]
     [InlineData("retry-altered")]
     [InlineData("retry-deleted")]
+    [InlineData("reference-direct")]
+    [InlineData("reference-ranked")]
+    [InlineData("reference-graph")]
+    [InlineData("reference-pair")]
+    [InlineData("reference-broad")]
+    [InlineData("reference-replay")]
+    [InlineData("reference-retired-direct")]
+    [InlineData("reference-retired-ranked")]
+    [InlineData("reference-retired-graph")]
+    [InlineData("reference-retired-pair")]
+    [InlineData("reference-retired-broad")]
+    [InlineData("reference-retired-replay")]
     public async Task A_family_declaration_without_an_activity_needs_two_original_endpoints(string mode)
     {
         string source = mode == "hedge-source" ? "Presumably Alba Hart" : "Alba Hart";
@@ -154,6 +166,33 @@ public sealed partial class IdentityIngestionIntegrationTests
             (await Ask(false, ranked)).Select(f => f.FactId).Should().BeEquivalentTo([relation.FactId, current.FactId]);
         }
         if (mode is "ordinary" or "inverse" or "role-first") return;
+        if (mode.StartsWith("reference-", StringComparison.Ordinal))
+        {
+            var other = next.IdentityPlans.Single(p => p.Decision.Observation.Name == source).Decision;
+            other.ConfirmedEntityId.Should().Be(origin);
+            await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
+            {
+                DecisionId = other.DecisionId, OperationId = "withdraw-reference", ExpectedVersion = other.Version,
+                Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "The later source was a namesake."
+            }, Scope.OwnerId);
+            if (mode.StartsWith("reference-retired-", StringComparison.Ordinal))
+            {
+                await RetireReferenceObservation(other);
+                mode = mode.Replace("retired-", "", StringComparison.Ordinal);
+            }
+            (await store.GetByIdAsync(current.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            (await store.GetByIdAsync(relation.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-2"))!.Content.Should().Be(later);
+            if (mode == "reference-replay")
+            {
+                Func<Task> replay = () => save.PersistAsync(next, Scope.OwnerId);
+                await replay.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+            }
+            else
+                (await Ask(mode is "reference-direct" or "reference-ranked", mode is "reference-ranked" or "reference-pair",
+                    mode == "reference-broad")).Should().NotContain(f => f.FactId == current.FactId);
+            return;
+        }
         if (mode == "broad")
         {
             (await Ask(false, false, true)).Select(f => f.FactId).Should().BeEquivalentTo([relation.FactId, current.FactId]);
@@ -185,5 +224,22 @@ public sealed partial class IdentityIngestionIntegrationTests
         foreach (bool direct in new[] { true, false })
         foreach (bool ranked in new[] { true, false })
             (await Ask(direct, ranked)).Should().NotContain(f => f.FactId == current.FactId);
+    }
+
+    // Revocation materializes a namesake. Its existence alone can mask a
+    // missing dependency on the decision. Retire only that observation.
+    private async Task RetireReferenceObservation(IdentityDecision reference)
+    {
+        var retired = await fixture.TransactionRunner.WriteAsync(async runner =>
+        {
+            var result = await runner.RunAsync("""
+                MATCH (e:Entity {owner_id:$owner, id:$id})
+                WHERE e.invalidated_at IS NULL
+                SET e.invalidated_at=datetime()
+                RETURN count(e) AS retired
+                """, new { owner = Scope.OwnerId, id = reference.Observation.EntityId });
+            return (long)(await result.SingleAsync())["retired"];
+        });
+        retired.Should().Be(1);
     }
 }

@@ -106,6 +106,11 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "declaration-edit")]
     [InlineData(false, "declaration-declined")]
     [InlineData(false, "declaration-previous")]
+    [InlineData(false, "declaration-source")]
+    [InlineData(false, "declaration-unrelated")]
+    [InlineData(false, "declaration-before")]
+    [InlineData(false, "declaration-retired-before")]
+    [InlineData(false, "declaration-retired-source")]
     public async Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
@@ -325,12 +330,29 @@ public sealed partial class IdentityIngestionIntegrationTests
                 MATCH (m:Message {id:'turn-1'})
                 CREATE (:Conversation {id:'other',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
                 """));
+        async Task RevokeSource(ExtractionStageResult result)
+        {
+            var reference = result.IdentityPlans.Single(p => p.Decision.Observation.Name == source).Decision;
+            await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
+            {
+                DecisionId = reference.DecisionId, OperationId = "withdraw-later-source", ExpectedVersion = reference.Version,
+                Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "A later reference changed."
+            }, Scope.OwnerId);
+            if (mode != "declaration-before") await RetireReferenceObservation(reference);
+        }
+        if (mode is "declaration-before" or "declaration-retired-before") await RevokeSource(second);
         var saved = await save.PersistAsync(third, Scope.OwnerId);
         judgements.Should().Be(1);
         var current = (await store.FindByTripleAsync(actor, "repairs", "lamps", Scope))!;
         var written = (await StoredDecisions()).Single(d => d.DecisionId == person.DecisionId);
         var old = (await store.GetByIdAsync(prior.FactId))!;
         var closed = saved.Outcomes.SelectMany(o => o.Closed).ToArray();
+        if (mode is "declaration-before" or "declaration-retired-before")
+        {
+            old.InvalidatedAtUtc.Should().BeNull();
+            closed.Should().BeEmpty();
+            return;
+        }
         if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote" or "reverse-foreign" or "reverse-edit" or
             "activity-edit" or "activity-offset" or "activity-foreign" or "declaration-edit")
         {
@@ -457,7 +479,21 @@ public sealed partial class IdentityIngestionIntegrationTests
             await changeToAdd.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
             judgements.Should().Be(1);
             (await store.GetByIdAsync(original.FactId))!.InvalidatedAtUtc.Should().BeNull();
-            if (mode == "reverse-revoked")
+            if (mode == "declaration-unrelated")
+            {
+                await RevokeSource(second);
+                foreach (var through in new[] { false, true })
+                    Present(await Ask(through, true)).Should().BeTrue();
+                return;
+            }
+            if (mode == "declaration-retired-source")
+            {
+                await RevokeSource(third);
+                foreach (var through in new[] { false, true })
+                    Present(await Ask(through, true)).Should().BeFalse();
+                return;
+            }
+            if (mode is "reverse-revoked" or "declaration-source")
             {
                 var other = third.IdentityPlans.Single(p => p.Decision.Observation.Name == source).Decision;
                 await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()

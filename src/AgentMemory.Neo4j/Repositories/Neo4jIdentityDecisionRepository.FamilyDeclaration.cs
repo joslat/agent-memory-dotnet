@@ -37,6 +37,38 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         }
     }
 
+    internal sealed record NamedReference(string Name, string SourceId, IdentitySourceFragment Statement);
+
+    // The later statement named the source. Its confirmation is an
+    // independent prerequisite, even when both names are still unique.
+    internal static async Task<HashSet<int>> CurrentDeclarationReferencesAsync(IAsyncQueryRunner runner,
+        string ownerId, IReadOnlyList<NamedReference> checks, CancellationToken cancellationToken)
+    {
+        if (checks.Count is 0 or > 64) return [];
+        cancellationToken.ThrowIfCancellationRequested();
+        var items = checks.Select((item, index) => new
+        {
+            index, id = IdentityIngestion.FullNameDecisionId(ownerId, item.Statement.SourceId, item.Name)
+        }).ToArray();
+        var cursor = await runner.RunAsync(IdentityDecisionQueries.DeclarationReferences,
+            new { ownerId, ownerScope = Scope(ownerId), items }).ConfigureAwait(false);
+        var rows = await cursor.ToListAsync().ConfigureAwait(false);
+        if (rows.Count > checks.Count) return [];
+        var valid = new HashSet<int>();
+        foreach (var group in rows.GroupBy(r => r["position"].As<int>()))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (group.Key < 0 || group.Key >= checks.Count || group.ToArray() is not [var row]) continue;
+            var item = checks[group.Key];
+            IdentityDecision d;
+            try { d = IdentityDecisionPayload.Decode(row["payload"].As<string>()); }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException) { continue; }
+            if (MatchesFullName(d, ownerId, items[group.Key].id, item.SourceId, item.Name, item.Statement))
+                valid.Add(group.Key);
+        }
+        return valid;
+    }
+
     private static async Task<(Support Proof, IdentitySourceFragment Source)?> ReadDeclarationAsync(
         IAsyncQueryRunner runner, string ownerId, string target, string name, IdentitySourceFragment current,
         PersonQualifier.RoleReference cue, DateTimeOffset nowUtc, CancellationToken cancellationToken)
@@ -76,6 +108,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                 [new(cue.Source, role.SourceEntityId, name, target, cue.PriorSpellings(), id, cue.Previous)],
                 nowUtc, checkOtherTypes: true, cancellationToken).ConfigureAwait(false);
             if (!valid.Contains(0)) return null;
+            if (!cue.Previous && !(await CurrentDeclarationReferencesAsync(runner, ownerId,
+                [new(cue.Source, role.SourceEntityId, current)], cancellationToken).ConfigureAwait(false)).Contains(0))
+                return null;
             if (cue.Previous && !await MatchesPreviousAsync(runner, ownerId, name, current.SourceId,
                 cue, id, root, nowUtc, cancellationToken).ConfigureAwait(false)) return null;
             return (new Support(id, holder.DecisionId, cue.Role, name, role) { ByRole = cue, Declaration = true },

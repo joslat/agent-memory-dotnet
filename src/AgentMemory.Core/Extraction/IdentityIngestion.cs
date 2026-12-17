@@ -115,13 +115,8 @@ internal sealed partial class IdentityIngestion
             initial = IdentityHostContext.Apply(initial, evidence, owner);
         }
         original = initial.Decision.Observation;
-        var key = Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
-        {
-            owner, roots = roots.Order(StringComparer.Ordinal).ToArray(), original.Name, original.Type,
-            original.Subtype, original.Description,
-            attributes = original.Attributes.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => new { pair.Key, Value = CanonicalHashValue(pair.Value) }).ToArray()
-        }))).ToLowerInvariant();
+        var key = ObservationKey(owner, roots, original.Name, original.Type, original.Subtype, original.Description,
+            original.Attributes);
         original = original with { EntityId = "identity-observation-" + key };
         mention = mention with { Name = original.Name, Type = original.Type, Subtype = original.Subtype,
             Description = original.Description, Attributes = original.Attributes, Aliases = original.Aliases };
@@ -256,6 +251,22 @@ internal sealed partial class IdentityIngestion
         return (mention with { Reference = reference with { EntityId = target } },
             plan with { Diagnostics = [.. plan.Diagnostics, "writer_reference_resolved"] });
     }
+
+    // The full-name scan supplies a plain PERSON observation rooted in
+    // this user message. Recover its original decision even for receipts
+    // written before a later reference could be checked independently.
+    internal static string FullNameDecisionId(string owner, string root, string name) =>
+        "identity-decision-" + ObservationKey(owner, [root], name, "PERSON", null, null, []);
+
+    private static string ObservationKey(string? owner, IEnumerable<string> roots, string name, string type,
+        string? subtype, string? description, IEnumerable<KeyValuePair<string, object>> attributes) =>
+        Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
+        {
+            owner, roots = roots.Order(StringComparer.Ordinal).ToArray(), Name = name, Type = type,
+            Subtype = subtype, Description = description,
+            attributes = attributes.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => new { pair.Key, Value = CanonicalHashValue(pair.Value) }).ToArray()
+        }))).ToLowerInvariant();
 
     // Input is already frozen/validated bounded JSON. Only object ordering is normalized for the key;
     // arrays, strings, numbers and the stored original observation retain their exact data.

@@ -64,14 +64,19 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             IdentityDecision d;
             try { d = IdentityDecisionPayload.Decode(row["payload"].As<string>()); }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException) { continue; }
-            if (d is { Status: IdentityDecisionKind.Confirmed, Version: 1, LatestReview: null,
-                    PendingEntityIds.Count: 0, Observation: { Type: "PERSON", SourceMessageIds: [var root] } } &&
-                d.DecisionId == item.Cue.CounterpartDecisionId && d.ConfirmedEntityId == item.SourceId &&
-                d.Observation.OwnerId == ownerId && d.Observation.Name == item.Cue.Source &&
-                d.Diagnostics.Contains("writer_reference_confirmed") && d.Diagnostics.Contains("writer_reference_full_name") &&
-                root == item.Statement.SourceId && PersonQualifier.CurrentStatement(d.Context) is { } current &&
-                current.SourceId == root && current.Text == item.Statement.Text) verified.Add(group.Key);
+            if (MatchesFullName(d, ownerId, item.Cue.CounterpartDecisionId, item.SourceId, item.Cue.Source, item.Statement))
+                verified.Add(group.Key);
         }
         return verified;
     }
+
+    private static bool MatchesFullName(IdentityDecision d, string ownerId, string? decisionId, string sourceId,
+        string name, IdentitySourceFragment statement) =>
+        d is { Status: IdentityDecisionKind.Confirmed, Version: 1, LatestReview: null,
+            PendingEntityIds.Count: 0, Observation: { Type: "PERSON", SourceMessageIds: [var root] } } &&
+        d.DecisionId == decisionId && d.ConfirmedEntityId == sourceId &&
+        d.Observation.OwnerId == ownerId && d.Observation.Name == name &&
+        d.Diagnostics.Contains("writer_reference_confirmed") && d.Diagnostics.Contains("writer_reference_full_name") &&
+        root == statement.SourceId && PersonQualifier.CurrentStatement(d.Context) is { } current &&
+        current.SourceId == root && current.Text == statement.Text;
 }

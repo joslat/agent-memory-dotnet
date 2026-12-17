@@ -3376,7 +3376,16 @@ match or retry. A verified activity retry returns its original result.
 An altered operation or a withdrawn target cannot be written back as a
 fresh activity by replaying the old extraction. Strict current action
 recall checks the live role and both original bindings, with three
-additional batch reads for names, types and competing roles. A broad
+additional batch reads for names, types and competing roles. If the
+later writer also names the source, recheck that full-name decision
+in one more batch. Recover the decision ID using the same owner,
+single message and plain PERSON observation as the full-name scan.
+Require an unchanged first revision confirming the original source
+with the same user statement. Revoking the confirmation can introduce
+a second live person. Retiring that observation cannot restore the
+withdrawn evidence. The same check applies to writes, correction,
+replay and a broad read. A reference that omitted the source has
+no such confirmation and uses the separate adjacency proof. A broad
 question can return one verified activity when that is the whole set.
 Use `VerifyRankedPersonActions` and `VerifyPersonActionSources` together.
 Ordinary similarity retrieval does not give this source guarantee.

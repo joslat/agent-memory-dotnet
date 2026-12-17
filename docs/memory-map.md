@@ -241,7 +241,9 @@ relationship filed at both original people can support a later named
 action and its correction even if no activity accompanied the introduction.
 The writer must supply both original names, the exact relationship, the
 later activity and whole-message citations. Strict current action recall
-rechecks the evidence. Ordinary ranking, unbound pronouns, live writer
+rechecks the evidence, including a later full-name confirmation when
+one was required. Revoking that confirmation withholds the dependent
+activity without withdrawing independent statements. Ordinary ranking, unbound pronouns, live writer
 accuracy and independent generalization are outside these checks.
 
 **Filing a replacement — BUILT and WIRED, opt-in.** With

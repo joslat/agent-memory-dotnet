@@ -93,6 +93,18 @@ internal sealed partial class Neo4jFactRepository
                     row["checked"].As<List<Dictionary<string, object>>>()))
                 .Where(h => h.Evidence.All(e => OriginalStatementMatches(e, ownerId, h.Fact)))
                 .ToDictionary(h => h.Fact.FactId, StringComparer.Ordinal);
+            var namedDeclarations = expected.Values.Where(item =>
+                item.Support is { Declaration: true, ByRole.Previous: false }).ToArray();
+            if (namedDeclarations.Length > 0)
+            {
+                var checks = namedDeclarations.Select(item => new Neo4jIdentityDecisionRepository.NamedReference(
+                    item.Support!.ByRole!.Source, item.Support.Introduction!.SourceEntityId,
+                    item.Decision.Context.Sources[0])).ToArray();
+                var valid = await Neo4jIdentityDecisionRepository.CurrentDeclarationReferencesAsync(runner, ownerId,
+                    checks, cancellationToken).ConfigureAwait(false);
+                for (int i = 0; i < namedDeclarations.Length; i++)
+                    if (!valid.Contains(i)) expected.Remove(namedDeclarations[i].Decision.DecisionId);
+            }
             var previous = expected.Values.Where(item => item.Support?.ByRole?.Previous == true).ToArray();
             if (previous.Length > 0)
             {

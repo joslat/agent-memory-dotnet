@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   statement can contain the relationship alone. With `ConfirmPeopleByPreviousRole`
   the very next user message can refer back to the same relative by full
   name and role. Use strict current person recall to recheck the evidence.
+  A revoked full-name confirmation stays withdrawn even if the second
+  person with that name later leaves the live graph.
 
 - **Family introductions.** A first, fully quoted description such as
   “a sister of” or “an uncle of” can establish a named family relationship
