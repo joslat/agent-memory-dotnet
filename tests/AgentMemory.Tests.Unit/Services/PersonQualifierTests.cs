@@ -9,6 +9,38 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("Lila North, a sister of Maya Hall, tends orchids.", "sister")]
+    [InlineData("Lila North (an aunt of Maya Hall) tends orchids.", "aunt")]
+    [InlineData("Lila North, who is a cousin of Maya Hall, tends orchids.", "cousin")]
+    [InlineData("An aunt of Maya Hall, Lila North, tends orchids.", "aunt")]
+    public void An_indefinite_relative_can_be_introduced_but_cannot_identify_a_return(string text, string relation)
+    {
+        PersonQualifier.DescribedIntroduction(text, Detail.Subject, Detail.Predicate, Detail.Object)
+            .Should().Be(("Maya Hall", relation));
+        PersonQualifier.DescribedIntroduction(text, "Maya Hall", Detail.Predicate, Detail.Object).Should().BeNull();
+        PersonQualifier.NamedRole(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeNull();
+        PersonQualifier.Parse(text, Detail, 4096).Should().BeNull();
+        WriterRevision.ReadRole("Correction: " + text, Detail.Subject, Detail.Predicate, Detail.Object, true)
+            .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Lila North, another sister of Maya Hall, tends orchids.")]
+    [InlineData("Lila North, a former sister of Maya Hall, tends orchids.")]
+    [InlineData("Lila North, a coach of Maya Hall, tends orchids.")]
+    [InlineData("Lila North, a aunt of Maya Hall, tends orchids.")]
+    [InlineData("Lila North, an sister of Maya Hall, tends orchids.")]
+    [InlineData("Lila North, not an aunt of Maya Hall, tends orchids.")]
+    [InlineData("Lila North, an aunt of Maya Hall or Ella Thorpe, tends orchids.")]
+    [InlineData("Lila North, an aunt of Maya Hall, perhaps tends orchids.")]
+    [InlineData("Lila North, an aunt of Maya Hall, tends orchids?")]
+    [InlineData("Lila North, an aunt of Maya Hall, says Tom Lake tends orchids.")]
+    [InlineData("Lila North, an aunt of Maya Hall, tends orchids. She does not.")]
+    [InlineData("Lila North, a cousin of Lila North, tends orchids.")]
+    public void An_indefinite_introduction_still_requires_two_people_and_a_whole_family_assertion(string text) =>
+        PersonQualifier.DescribedIntroduction(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeNull();
+
+    [Theory]
     [InlineData("mother", "daughter", true)]
     [InlineData("mum", "son", true)]
     [InlineData("mother", "parent", false)]

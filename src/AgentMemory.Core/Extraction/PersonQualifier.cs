@@ -170,7 +170,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     internal static (string Source, string Role)? DescribedIntroduction(string text, string name,
         string predicate, string value)
     {
-        if (NamedRole(text, name, predicate, value) is not { } role ||
+        if (ReadNamedRole(text, name, predicate, value, allowDescription: true, introduction: true) is not { } role ||
             text[role.SubjectEnd..] != $" {predicate} {value}." || OverlappingNames(role.Source, name) ||
             text.IndexOf(name, StringComparison.Ordinal) != text.LastIndexOf(name, StringComparison.OrdinalIgnoreCase) ||
             text.IndexOf(role.Source, StringComparison.Ordinal) != text.LastIndexOf(role.Source, StringComparison.OrdinalIgnoreCase))
@@ -381,7 +381,10 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // The relationship must describe this particular subject. Introducing
     // another relative, even by full name, is not a reference to a prior one.
     internal static RoleReference? NamedRole(string text, string name, string predicate, string value,
-        bool allowDescription = true)
+        bool allowDescription = true) => ReadNamedRole(text, name, predicate, value, allowDescription, introduction: false);
+
+    private static RoleReference? ReadNamedRole(string text, string name, string predicate, string value,
+        bool allowDescription, bool introduction)
     {
         if (text.Length is 0 or > 2048 || !FullName(name) || !Action(predicate, value) || UncertainAction(predicate, value) ||
             InstructionLikeContentDetector.IsMatch(text)) return null;
@@ -394,7 +397,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         if (SharedActor(phrase + action, name, predicate, value) is not { } actor ||
             !IdentityRelationCue.CanDescribeKnownPerson(actor.Role) ||
             phrase.EndsWith(" who", StringComparison.Ordinal))
-            return allowDescription ? DescribedActor(body[..^action.Length], name, predicate, value) : null;
+            return allowDescription ? DescribedActor(body[..^action.Length], name, predicate, value, introduction) : null;
         int end = phrase.EndsWith(" and", StringComparison.Ordinal) ? phrase.Length - 4 : phrase.Length;
         return new(actor.Source, actor.Role, predicate, value, end);
     }
@@ -415,7 +418,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // only when the rest of the statement can be consumed as one person
     // and one directed description of that person. The store verifies
     // both people, the role and the original activity independently.
-    private static RoleReference? DescribedActor(string subject, string name, string predicate, string value)
+    private static RoleReference? DescribedActor(string subject, string name, string predicate, string value,
+        bool introduction)
     {
         if (subject.Length == 0 || subject[0] == ' ' || subject[^1] == ' ' ||
             subject.Any(c => !char.IsLetter(c) && c is not (' ' or ',' or '(' or ')' or '–' or '—' or '’' or '\'')))
@@ -458,6 +462,12 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
                     phrase.StartsWith("The ", StringComparison.Ordinal)) &&
                 phrase[4..].Split(" of ", StringSplitOptions.None) is [var label, var person])
                 (source, role) = (person, label);
+            // “A cousin of” can establish a named family link in its
+            // original statement. It cannot identify a returning cousin.
+            else if (introduction && phrase.Split(" of ", StringSplitOptions.None) is [var description, var relative] &&
+                description.Split(' ') is [var article, var family] && IdentityRelationCue.IsFamilyRole(family) &&
+                (family[0] is 'a' or 'e' or 'i' or 'o' or 'u' ? article is "an" or "An" : article is "a" or "A"))
+                (source, role) = (relative, family);
             else return null;
             if (!FullName(source) || source.StartsWith("As ", StringComparison.Ordinal) ||
                 source.StartsWith("The ", StringComparison.Ordinal) ||

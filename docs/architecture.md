@@ -3704,6 +3704,14 @@ The reader checks the direction, the two distinct full names, their single
 occurrences and the literal terminal action. The grammar covers a limited set
 of English possessives, coordinated clauses and descriptions. Job titles,
 two separate mentions, negation, replacements and dated claims do not qualify.
+An original statement may describe a named member of a family using
+an indefinite article. A whole quote of “Ivy Green, a sister of Mira Stone,
+paints murals.” establishes the directed relationship and a separate
+literal action. Both facts and their original bindings must agree before
+this can support a subsequent role reference. The same description cannot
+identify a returning person or the subject of a correction. Uniqueness
+checks still apply when following the relationship.
+
 For each omitted person an exact candidate check runs without fuzzy lookup,
 query embeddings or adjudication. A policy can also nominate people from
 earlier messages in the extraction window. A result with a candidate or an incomplete

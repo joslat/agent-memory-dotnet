@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Family introductions.** A first, fully quoted description such as
+  “a sister of” or “an uncle of” can establish a named family relationship
+  for opt-in observation and later verification. Repeating an indefinite
+  description cannot identify an existing person.
+
 - **Person corrections.** With role-based writer replacements enabled,
   a separate correction announcement can precede a fully named action.
   For this wording, only the immediately preceding message in the same

@@ -1545,6 +1545,11 @@ existing names. An altered retry or a conflicting prior source for the
 same unversioned fact can fail the write. It supplies
 no automatic match to an existing person. See [eligibility](architecture.md).
 
+The first quote can also say “Ivy Green, a sister of Mira Stone, paints
+murals.” A later reference such as “Ivy Green, Mira Stone’s sister,
+repairs radios.” can use that evidence with `ConfirmPeopleByPriorFact`.
+Repeating “a sister of Mira Stone” cannot establish that it is the same person.
+
 For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
 single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when

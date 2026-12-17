@@ -225,7 +225,9 @@ See [eligibility and costs](architecture.md).
 `ObserveQuotedFamilyIntroductions`, the store-aware writer can omit one
 or both names from the entity list if a single quoted statement supplies a
 family relationship and the named relative's literal action. Both people
-must be new to the owner. Controlled Neo4j checks cover initial bindings,
+must be new to the owner. The first description can introduce one of
+several relatives by name. Only a separate, definite reference can use
+that description to support a return. Controlled Neo4j checks cover initial bindings,
 a later independently qualified return, direct and related answers and
 withdrawal of the former activity. The tests supply writer responses and
 an explicit replacement. Live writer omission frequency, automatic correction

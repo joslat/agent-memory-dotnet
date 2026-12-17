@@ -47,16 +47,33 @@ public sealed partial class IdentityIngestionIntegrationTests
     public Task A_relative_clause_names_the_holder_in_either_word_order(bool description, string supplied)
         => CheckFirstObservation(description, supplied, enabled: true, relative: true);
 
-    private async Task CheckFirstObservation(bool description, string supplied, bool enabled, bool relative)
+    [Theory]
+    [InlineData("sister", "both")]
+    [InlineData("sister", "actor")]
+    [InlineData("sister", "anchor")]
+    [InlineData("sister", "neither")]
+    [InlineData("aunt", "both")]
+    [InlineData("aunt", "actor")]
+    [InlineData("aunt", "anchor")]
+    [InlineData("aunt", "neither")]
+    [InlineData("aunt", "neither", false)]
+    [InlineData("sister", "actor", false)]
+    public Task An_indefinite_introduction_can_ground_a_later_definite_reference(string role, string supplied, bool enabled = true)
+        => CheckFirstObservation(true, supplied, enabled, relative: false, introduced: role);
+
+    private async Task CheckFirstObservation(bool description, string supplied, bool enabled, bool relative,
+        string? introduced = null)
     {
         string anchor = description ? "Mira Stone" : "Finn Lake";
         string actor = description ? "Ivy Green" : "Tess Reed";
-        string role = description ? "sister" : "cousin";
+        string role = introduced ?? (description ? "sister" : "cousin");
         string first = description ? $"{actor}, the {role} of {anchor}, paints murals." :
             $"{anchor}'s {role} {actor} paints murals.";
         if (relative)
             first = description ? $"The {role} of {anchor} is {actor}, who paints murals." :
                 $"{anchor}'s {role} is {actor}, who paints murals.";
+        if (introduced is not null)
+            first = $"{actor}, {(role == "aunt" ? "an" : "a")} {role} of {anchor}, paints murals.";
         string later = $"{actor}, {anchor}'s {role}, repairs radios.";
         await SaveInitialMessages(first, later);
         var ops = new List<object>();
