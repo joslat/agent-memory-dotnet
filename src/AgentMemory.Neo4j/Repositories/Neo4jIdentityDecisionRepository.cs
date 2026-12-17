@@ -627,6 +627,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             proof = support with { Legacy = !evidence.TryGetProperty(nameof(Support.Introduction), out _) };
         }
         bool role = receipt.RootElement.TryGetProperty("qualifiedByRole", out var marker);
+        if (decision.Diagnostics.Contains(WriterRevision.Receipt) != (proof?.Revision is not null) ||
+            proof?.Revision is { } revision && (!role || proof.Reassertion is not null ||
+                proof.ByRole is not { } actor || string.IsNullOrWhiteSpace(revision.PriorId) ||
+                revision.PriorId == proof.FactId || revision.PriorId == proof.Introduction?.FactId ||
+                PersonQualifier.CurrentStatement(decision.Context) is not { } turn ||
+                revision.Read(turn.Text, decision.Observation.Name, actor.Predicate, actor.Value) != actor))
+            return null;
         bool repeated = receipt.RootElement.TryGetProperty("repeatedRole", out var assertion);
         if (repeated != (proof?.Reassertion is not null) || repeated &&
             (!role || assertion.ValueKind != JsonValueKind.True ||

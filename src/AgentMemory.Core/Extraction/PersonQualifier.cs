@@ -20,6 +20,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     internal RoleReference? ByRole { get; init; }
     internal string? RequiredSourceId { get; init; }
     internal RoleAssertion? Reassertion { get; init; }
+    internal WriterRevision? Revision { get; init; }
 
     // An extraction window has targets and read-only history. Require one
     // unambiguous original statement. No other fragment can supply its text
@@ -43,7 +44,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // writer proposed. Require a separate, accepted reference for that source.
     // The store still has to revalidate it and prove both original bindings.
     internal static (IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue)?
-        WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, RoleAssertion? assertion = null)
+        WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, RoleAssertion? assertion = null,
+            bool allowRevision = false)
     {
         bool repeated = assertion is not null;
         if (extraction is not { IdentityPlans: [var actor, var source],
@@ -64,7 +66,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             actor.Decision.ObservationKey == confirmed.ObservationKey ||
             CurrentStatement(actor.Decision.Context) is not { } subject || subject.Text != current.Text) return null;
         var onlyActor = extraction with { RawEntities = [person], IdentityPlans = [actor] };
-        if (FindCore(onlyActor, actor, ownerId, maxBytes, assertion?.ActionQuoteStart ?? 0) is not { ByRole: { } named } cue ||
+        if (FindCore(onlyActor, actor, ownerId, maxBytes, assertion?.ActionQuoteStart ?? 0,
+            allowRevision && !repeated) is not { ByRole: { } named } cue ||
             named.Source != other.Name || cue.RequiredSourceId is { } required && required != id) return null;
         return (source, actor, cue with { RequiredSourceId = id });
     }
@@ -172,17 +175,19 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     }
 
     internal static PersonQualifier? Find(ExtractionStageResult extraction, IdentityDecisionWrite request,
-        string ownerId, int maxBytes) => FindCore(extraction, request, ownerId, maxBytes, 0);
+        string ownerId, int maxBytes, bool allowRevision = false) =>
+        FindCore(extraction, request, ownerId, maxBytes, 0, allowRevision);
 
     private static PersonQualifier? FindCore(ExtractionStageResult extraction, IdentityDecisionWrite request,
-        string ownerId, int maxBytes, int quoteStart)
+        string ownerId, int maxBytes, int quoteStart, bool allowRevision)
     {
         var d = request.Decision;
         if (extraction is not { Path: ExtractionPath.Writer, WrittenByWriter: true, IdentityPlans.Count: 1,
                 RawEntities: [{ Type: "PERSON", Reference: null, Aliases.Count: 0, Attributes.Count: 0 } person],
                 RawFacts: [var detail], FilteredFacts: [var selected], SourceMessageIds: [var root],
                 RawRelationships.Count: 0, RawPreferences.Count: 0, IdentityIncludeSharedSources: false } ||
-            detail != selected || detail.Subject != person.Name || detail.Replaces is not null || detail.ReplacesId is not null ||
+            detail != selected || detail.Subject != person.Name || detail.Replaces is not null ||
+            detail.ReplacesId is not null && !allowRevision ||
             detail.ValidFrom is not null || detail.ValidUntil is not null || detail.OccurredOn is not null ||
             request.IncludeShared || request.ExpectedCandidates.Any(c => !c.EvidenceComplete) ||
             d is not { Status: IdentityDecisionKind.Pending, ContextualEvidence: null, PendingEntityIds.Count: 1 or 2,
@@ -195,7 +200,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         if (candidates.Length != d.PendingEntityIds.Count ||
             candidates.Any(c => c.Entity.OwnerId != ownerId || c.Entity.Type != "PERSON") ||
             candidates.Where(c => c.Entity.Name == person.Name).ToArray() is not [var exact]) return null;
-        var cue = Parse(current.Text, detail, maxBytes);
+        var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
+            WriterRevision.Qualify(extraction, detail, current.Text, maxBytes);
         if (cue is null || candidates.Length == 1) return cue;
 
         // A prior introduction can nominate both people for review. The

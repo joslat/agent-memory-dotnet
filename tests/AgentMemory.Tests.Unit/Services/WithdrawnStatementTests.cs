@@ -41,6 +41,26 @@ public sealed class WithdrawnStatementTests
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 
     [Theory]
+    [InlineData("Correction: Arlo Dean (Bea Wells's coach) collects maps.", "Correction: Arlo Dean (Bea Wells's coach) […]")]
+    [InlineData("Correction: Arlo Dean (Bea Wells's coach) now collects maps.", null)]
+    [InlineData("Correction: Arlo Dean (Bea Wells's coach) also collects maps.", null)]
+    [InlineData("Correction: Arlo Dean (Bea Wells's coach) never collects maps.", null)]
+    [InlineData("Correction: Arlo Dean (Bea Wells's coach) collects maps. They are rare.", null)]
+    [InlineData("Correction: Arlo Dean (Bea Wells's coach) collects maps?", null)]
+    [InlineData("Correction: Arlo Dean collects maps.", null)]
+    public void A_withdrawn_writer_correction_needs_an_intact_directed_quote(string text, string? expected)
+    {
+        new ExtractionOptions().QualifyWriterReplacementsByRole.Should().BeFalse();
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var action = Claim with { Metadata = offsets, IsSoleClaim = true };
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, action, true).Should().Be(expected);
+        MemoryContextAssembler.StatementExcerpt(text, action with { IsSoleClaim = false }, true).Should().BeNull();
+        offsets["source_quote_start"] = 12;
+        MemoryContextAssembler.StatementExcerpt(text, action, true).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("Bea Wells's bandmate Arlo Dean collects maps.", "bandmate", true)]
     [InlineData("Bea Wells's coach Arlo Dean never collects maps.", "coach", false)]
     [InlineData("Bea Wells's bandmate Dan West collects maps.", "bandmate", false)]

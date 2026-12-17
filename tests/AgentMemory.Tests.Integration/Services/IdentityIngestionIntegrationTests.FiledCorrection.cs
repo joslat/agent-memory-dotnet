@@ -1,0 +1,341 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Abstractions.Services;
+using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Services;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Neo4j.Driver;
+using NSubstitute;
+using AI = Microsoft.Extensions.AI;
+
+namespace AgentMemory.Tests.Integration.Services;
+
+public sealed partial class IdentityIngestionIntegrationTests
+{
+    [Theory]
+    [InlineData(false, "explicit")]
+    [InlineData(true, "explicit")]
+    [InlineData(false, "prefix")]
+    [InlineData(true, "prefix")]
+    [InlineData(false, "declined")]
+    [InlineData(true, "declined")]
+    [InlineData(false, "bare")]
+    [InlineData(true, "bare")]
+    [InlineData(false, "different")]
+    [InlineData(true, "different")]
+    [InlineData(false, "change")]
+    [InlineData(true, "change")]
+    [InlineData(false, "collision")]
+    [InlineData(true, "collision")]
+    [InlineData(false, "missing-proof")]
+    [InlineData(true, "foreign-proof")]
+    [InlineData(false, "disabled")]
+    [InlineData(true, "legacy-closure")]
+    [InlineData(true, "undated-policy")]
+    [InlineData(true, "change-as-correction")]
+    [InlineData(false, "correction-as-change")]
+    [InlineData(true, "stale-citation")]
+    [InlineData(false, "stale-prior-quote")]
+    [InlineData(true, "rival")]
+    [InlineData(false, "stale-role")]
+    [InlineData(true, "foreign-source")]
+    [InlineData(true, "judge-failed")]
+    public async Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
+    {
+        string source = missing ? "Lena Gray" : "Evan Lee";
+        string actor = missing ? "Leon Dale" : "Sam Cole";
+        string role = missing ? "nephew" : "brother";
+        string first = missing ? $"{actor}, the {role} of {source}, draws portraits." :
+            $"{source}'s {role} {actor} draws portraits.";
+        string later = $"{actor}, {source}'s {role}, repairs radios.";
+        string identification = missing ? $"{source}'s {role} {actor}" : $"{actor}, the {role} of {source},";
+        string correction = mode switch
+        {
+            "bare" => $"{actor} repairs lamps.",
+            "different" => $"{actor}, Ivy Hart's {role}, repairs lamps.",
+            "prefix" or "correction-as-change" => $"Correction: {identification} repairs lamps.",
+            "change" or "change-as-correction" => $"{identification} now repairs lamps.",
+            _ => $"{identification} repairs lamps."
+        };
+        bool isCorrection = mode is not ("change" or "correction-as-change");
+        bool shouldJoin = mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed";
+        bool shouldClose = shouldJoin && mode is not ("declined" or "judge-failed");
+        await SaveInitialMessages(first, later);
+        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+            MATCH (c:Conversation {id:'conversation'}), (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
+            SET c.session_id='scenario', a.embedding=[1.0,0.0,0.0,0.0], b.embedding=[1.0,0.0,0.0,0.0]
+            CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', role:'user', content:$text,
+                conversation_id:c.id, session_id:c.session_id, timestamp:datetime(), embedding:[1.0,0.0,0.0,0.0]})
+            """, new { text = correction }));
+        List<object> intro = [];
+        if (!missing) intro.AddRange([ObserveName(source), ObserveName(actor)]);
+        intro.Add(ObserveFact($"{source} | {role} | {actor}", first));
+        intro.Add(ObserveFact($"{actor} | draws | portraits", first));
+        static AI.ChatResponse Reply(object[] ops) =>
+            new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
+        bool offered = false;
+        int calls = 0;
+        var client = Substitute.For<AI.IChatClient>();
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                string context = call.Arg<IEnumerable<AI.ChatMessage>>().Last(m => m.Role == AI.ChatRole.User).Text;
+                if (!context.Contains("STORED (live, most relevant):")) return Reply([]);
+                if (++calls == 1) return Reply([.. intro]);
+                if (calls == 2) return Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | radios", later)]);
+                var match = Regex.Match(context, @"(?m)^(F[0-9]+): " + Regex.Escape($"{actor} | repairs | radios"));
+                offered = match.Success;
+                return Reply([ObserveName(actor), new
+                {
+                    op = offered ? (isCorrection ? "correct" : "replace") : "add",
+                    id = offered ? match.Groups[1].Value : null,
+                    kind = "fact", text = $"{actor} | repairs | lamps", quote = correction
+                }]);
+            });
+        var vectors = Substitute.For<IEmbeddingOrchestrator>();
+        vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            call.Arg<string>().StartsWith(actor, StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
+#pragma warning disable AMGATE001
+        var judge = Substitute.For<IMemoryUpdateJudge>();
+        int judgements = 0;
+        bool interposed = false;
+        judge.IsEnabled.Returns(true);
+        judge.JudgeAsync(Arg.Any<MemoryUpdateRequest>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                judgements++;
+                if (mode == "judge-failed") throw new InvalidOperationException("Judge unavailable.");
+                string? edit = mode switch
+                {
+                    "stale-citation" => "MATCH (f:Fact {object:'lamps'}) SET f.metadata='{}'",
+                    "stale-prior-quote" => "MATCH (f:Fact {object:'radios'}) SET f.metadata='{}'",
+                    "stale-role" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
+                    "foreign-source" => """
+                        MATCH (m:Message {id:'turn-3'})
+                        CREATE (:Conversation {id:'foreign',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
+                        """,
+                    _ => null
+                };
+                if (edit is not null)
+                {
+                    await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(edit));
+                    interposed = true;
+                }
+                return (IReadOnlyDictionary<string, double>)call.Arg<MemoryUpdateRequest>().Pairs
+                    .ToDictionary(p => p.Key, _ => mode == "declined" ? 0d : 1d);
+            });
+        await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true,
+            vectors: vectors, configure: services =>
+            {
+                services.AddSingleton(judge);
+                services.Configure<MemoryOptions>(o =>
+                {
+                    o.Extraction.RequireSameSubjectForWriterReplacements = mode != "legacy-closure";
+                    o.Extraction.QualifyWriterReplacementsByRole = mode != "disabled";
+                    o.Extraction.BitemporalChanges = mode != "undated-policy";
+                });
+                services.Configure<IdentityResolutionOptions>(o =>
+                {
+                    o.ConfirmPeopleByPriorFact = true;
+                    o.ObserveQuotedFamilyIntroductions = true;
+                });
+            });
+#pragma warning restore AMGATE001
+        await using var write = host.CreateAsyncScope();
+        var services = write.ServiceProvider;
+        var store = services.GetRequiredService<IFactRepository>();
+        var stage = services.GetRequiredService<IExtractionStage>();
+        var save = services.GetRequiredService<IPersistenceStage>();
+        Task<ExtractionStageResult> Read(int n, string text) => stage.ExtractAsync([InitialTurn(text) with
+        {
+            MessageId = $"turn-{n}", TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(n - 3)
+        }], ExtractionTypes.All, Scope);
+        await save.PersistAsync(await Read(1, first), Scope.OwnerId);
+        var id = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains(actor)).EntityId;
+        var relationship = (await store.FindByTripleAsync(source, role, actor, Scope))!;
+        var original = (await store.FindByTripleAsync(actor, "draws", "portraits", Scope))!;
+        var second = await Read(2, later);
+        await save.PersistAsync(second, Scope.OwnerId);
+        var prior = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
+        (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Should().Contain(f => f.FactId == prior.FactId);
+        var third = await Read(3, correction);
+        third.WriterFallbackReason.Should().BeNull();
+        var proposal = third.FilteredFacts.Should().ContainSingle().Which;
+        calls.Should().Be(3);
+        offered.Should().BeTrue();
+        proposal.ReplacesId.Should().Be(prior.FactId);
+        proposal.ReplacementIsCorrection.Should().Be(isCorrection);
+        var person = third.IdentityPlans.Single(p => p.Decision.Observation.Name == actor).Decision;
+        if (mode == "collision")
+        {
+            var other = await store.UpsertAsync(new Fact
+            {
+                FactId = "other", OwnerId = Scope.OwnerId, Subject = actor, Predicate = "repairs",
+                Object = "lamps", Confidence = 1, SourceMessageIds = ["source"], CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            Func<Task> collision = () => save.PersistAsync(third, Scope.OwnerId);
+            await collision.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+            (await store.GetByIdAsync(other.FactId))!.SourceMessageIds.Should().Equal("source");
+            (await store.GetByIdAsync(prior.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            (await StoredDecisions()).Should().NotContain(d => d.DecisionId == person.DecisionId);
+            return;
+        }
+        if (mode == "missing-proof") (await store.InvalidateAsync(original.FactId, Scope)).Should().BeTrue();
+        if (mode == "rival")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                CREATE (:Entity {id:'rival',owner_id:$owner,type:'PERSON',name:$actor,
+                    canonical_name:$actor,created_at:datetime(),confidence:1.0})
+                """, new { owner = Scope.OwnerId, actor }));
+        if (mode == "foreign-proof")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (m:Message {id:'turn-1'})
+                CREATE (:Conversation {id:'other',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
+                """));
+        var saved = await save.PersistAsync(third, Scope.OwnerId);
+        judgements.Should().Be(1);
+        var current = (await store.FindByTripleAsync(actor, "repairs", "lamps", Scope))!;
+        var written = (await StoredDecisions()).Single(d => d.DecisionId == person.DecisionId);
+        var old = (await store.GetByIdAsync(prior.FactId))!;
+        var closed = saved.Outcomes.SelectMany(o => o.Closed).ToArray();
+        if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote")
+        {
+            interposed.Should().BeTrue();
+            written.ConfirmedEntityId.Should().Be(id);
+            old.InvalidatedAtUtc.Should().BeNull();
+            closed.Should().BeEmpty();
+            return;
+        }
+        if (shouldClose || mode == "legacy-closure") closed.Should().Equal(prior.FactId);
+        else closed.Should().BeEmpty();
+        if (mode == "legacy-closure")
+        {
+            written.ConfirmedEntityId.Should().NotBe(id);
+            old.InvalidatedAtUtc.Should().NotBeNull();
+            return;
+        }
+        var filed = (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Any(f => f.FactId == current.FactId);
+        await using var read = host.CreateAsyncScope();
+        var memory = read.ServiceProvider.GetRequiredService<IMemoryService>();
+        async Task<RecallResult> Ask(bool throughRole, bool ranked = false, bool chat = false)
+        {
+            string target = throughRole ? $"{source}'s {role}" : actor;
+            string q = $"What does {target} repair?";
+            return await memory.RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = chat ? "scenario" : "other", Query = q, Question = q,
+                QueryEmbedding = chat ? [1, 0, 0, 0] : ranked ? [0, 1, 0, 0] : [],
+                Options = new RecallOptions
+                {
+                    Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
+                    VerifyRankedPersonActions = true, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
+                    MaxFacts = 3, MaxRelatedPersonFacts = 2, MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
+                    MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
+                    MinSimilarityScore = 0
+                }
+            });
+        }
+        bool Present(RecallResult result) => result.Context.RelevantFacts.Items.Any(f => f.FactId == current.FactId);
+        var direct = await Ask(false);
+        var related = await Ask(true);
+        var chatResult = await Ask(true, true, true);
+        var prompt = MemoryContextFormatter.FormatRecallResult(chatResult);
+        var result = (offered, proposal.ReplacesId == prior.FactId, written.ConfirmedEntityId == id,
+            filed, old.InvalidatedAtUtc is not null, Present(direct), Present(related),
+            prompt.Contains("lamps") && prompt.Contains("radios") == (mode == "change"));
+        (await store.GetByIdAsync(relationship.FactId))!.SourceMessageIds.Should().Equal("turn-1");
+        (await store.GetByIdAsync(original.FactId))!.SourceMessageIds.Should().Equal("turn-1");
+        old.SourceMessageIds.Should().Equal("turn-2");
+        current.SourceMessageIds.Should().Equal("turn-3");
+        if (shouldClose)
+        {
+            result.Should().Be((true, true, true, true, true, true, true, true));
+            old.InvalidatedReason.Should().Be(mode == "change" ? "change" : "correction");
+            (old.ValidUntil is not null).Should().Be(mode == "change");
+            var links = await fixture.TransactionRunner.ReadAsync(async runner =>
+            {
+                var cursor = await runner.RunAsync("MATCH (:Fact {id:$id})-[:SUPERSEDED_BY]->(f) RETURN f.id AS id",
+                    new { id = prior.FactId });
+                return await cursor.ToListAsync(r => (string)r["id"]);
+            });
+            links.Should().Equal(current.FactId);
+            foreach (bool through in new[] { false, true })
+            {
+                var withChat = through ? chatResult : await Ask(false, true, true);
+                foreach (var section in new[] { withChat.Context.RecentMessages, withChat.Context.RelevantMessages })
+                {
+                    section.Items.Single(m => m.MessageId == "turn-1").Content.Should().Be(first);
+                    section.Items.Single(m => m.MessageId == "turn-2").Content.Should().Be(mode == "change" ? later :
+                        $"{actor}, {source}'s {role}, […]");
+                    section.Items.Single(m => m.MessageId == "turn-3").Content.Should().Be(correction);
+                }
+                foreach (var answer in new[] { through ? related : direct, await Ask(through, true), withChat })
+                {
+                    Present(answer).Should().BeTrue();
+                    if (through) answer.Context.RelevantFacts.Items.Should().Contain(f => f.FactId == relationship.FactId);
+                    answer.Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == prior.FactId);
+                    var formatted = MemoryContextFormatter.FormatRecallResult(answer);
+                    formatted.Should().Contain("lamps");
+                    formatted.Contains("radios").Should().Be(mode == "change" && ReferenceEquals(answer, withChat));
+                }
+            }
+            (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-2"))!.Content.Should().Be(later);
+        }
+        else
+        {
+            old.InvalidatedAtUtc.Should().BeNull();
+            (written.ConfirmedEntityId == id, filed).Should().Be((shouldJoin, shouldJoin));
+            if (!shouldJoin) Present(related).Should().BeFalse();
+        }
+        if (shouldJoin)
+        {
+            var retry = await save.PersistAsync(third, Scope.OwnerId);
+            judgements.Should().Be(1);
+            var writes = retry.Outcomes.Where(o => o.Stage == IngestionStage.Persistence).ToArray();
+            writes.Should().ContainSingle(o => o.PersistedId == current.FactId);
+            writes.Should().OnlyContain(o => o.Effect == MemoryWriteEffect.AlreadyStored && o.Closed.Count == 0);
+            var redirected = proposal with { ReplacesId = original.FactId };
+            Func<Task> redirect = () => save.PersistAsync(third with
+            {
+                RawFacts = [redirected], FilteredFacts = [redirected]
+            }, Scope.OwnerId);
+            await redirect.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+            var changedKind = proposal with { ReplacementIsCorrection = !proposal.ReplacementIsCorrection };
+            Func<Task> changeKind = () => save.PersistAsync(third with
+            {
+                RawFacts = [changedKind], FilteredFacts = [changedKind]
+            }, Scope.OwnerId);
+            await changeKind.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+            var readded = proposal with { ReplacesId = null, ReplacementIsCorrection = false };
+            Func<Task> changeToAdd = () => save.PersistAsync(third with
+            {
+                RawFacts = [readded], FilteredFacts = [readded], RawEntities = [], IdentityPlans = []
+            }, Scope.OwnerId);
+            await changeToAdd.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+            judgements.Should().Be(1);
+            (await store.GetByIdAsync(original.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            if (shouldClose)
+            {
+                Func<Task> stale = () => save.PersistAsync(second, Scope.OwnerId);
+                await stale.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                var previous = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
+                previous.FactId.Should().Be(old.FactId);
+                previous.InvalidatedAtUtc.Should().Be(old.InvalidatedAtUtc);
+                previous.InvalidatedReason.Should().Be(old.InvalidatedReason);
+                previous.SourceMessageIds.Should().Equal("turn-2");
+                (await store.InvalidateAsync(current.FactId, Scope)).Should().BeTrue();
+                Func<Task> withdrawn = () => save.PersistAsync(third, Scope.OwnerId);
+                await withdrawn.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                (await store.GetByIdAsync(current.FactId))!.InvalidatedAtUtc.Should().NotBeNull();
+                var after = await Ask(true, true, true);
+                foreach (var section in new[] { after.Context.RecentMessages, after.Context.RelevantMessages })
+                    section.Items.Single(m => m.MessageId == "turn-3").Content.Should().NotContain("lamps");
+                MemoryContextFormatter.FormatRecallResult(after).Should().NotContain("lamps");
+                (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-3"))!.Content.Should().Be(correction);
+            }
+        }
+    }
+}

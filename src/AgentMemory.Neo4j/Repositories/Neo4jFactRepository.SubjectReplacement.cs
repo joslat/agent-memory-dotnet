@@ -36,6 +36,7 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             if (rows.Count != 2 || rows[0]["target"].As<string>() != rows[1]["target"].As<string>() ||
                 rows[0]["factId"].As<string>() == rows[1]["factId"].As<string>()) return false;
             var sources = new List<object>();
+            IdentityDecision? priorSubject = null, currentSubject = null;
             foreach (var row in rows)
             {
                 IdentityDecision decision;
@@ -58,6 +59,8 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     decision.Version != row["version"].As<long>() || decision.Observation.OwnerId != ownerId) return false;
                 if (!await Neo4jIdentityDecisionRepository.StillResolvesAsync(runner, decision, target,
                     row["snapshot"] as string, _clock, cancellationToken).ConfigureAwait(false)) return false;
+                if (row["factId"].As<string>() == pair.Current.FactId) currentSubject = decision;
+                else priorSubject = decision;
                 foreach (var id in row["sources"].As<List<string>>())
                 {
                     if (!decision.Context.SourceMessageIds.Contains(id) || !decision.Observation.SourceMessageIds.Contains(id) ||
@@ -65,6 +68,9 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     sources.Add(new { factId = row["factId"].As<string>(), id, text = fragment.Text });
                 }
             }
+            if (currentSubject is null || priorSubject is null ||
+                !await Neo4jIdentityDecisionRepository.MatchesRevisionAsync(runner, priorSubject, currentSubject,
+                    pair.Prior, pair.Current, pair.IsCorrection, cancellationToken).ConfigureAwait(false)) return false;
             var verified = await runner.RunAsync(SubjectReplacementQueries.Sources, new { ownerId, sources }).ConfigureAwait(false);
             if ((await verified.SingleAsync().ConfigureAwait(false))["verified"].As<long>() != sources.Count) return false;
             cancellationToken.ThrowIfCancellationRequested();

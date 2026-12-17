@@ -1136,6 +1136,29 @@ unsupported store or a fact that also names a relationship to end leaves the
 old memory in place. Check unresolved updates before relying on a single
 current value. After review, reconcile retained facts explicitly.
 
+To let the writer file a replacement using a separately verified person,
+enable `IdentityResolutionOptions.ConfirmPeopleByPriorFact` and set all
+three options on the same host with the store-aware writer, conversational
+identity policies, the identity extension and your update judge.
+
+```csharp
+services.Configure<MemoryOptions>(options =>
+{
+    options.Extraction.RequireSameSubjectForWriterReplacements = true;
+    options.Extraction.BitemporalChanges = true;
+    options.Extraction.QualifyWriterReplacementsByRole = true;
+});
+```
+
+For example, the original message identifies a relative and says what
+they draw. Another message names the same person and role and says what
+they repair. A correction can name the person and role again and replace
+the repair activity. The writer must supply the complete quote and the
+stored fact ID. A bare name is insufficient. Use `now` for a real change.
+Check the write outcome's `Closed` list separately from the new fact ID.
+If the write fails because the same fact already exists, review its
+provenance before trying to consolidate the two sources.
+
 To keep a withdrawn sentence out of an otherwise useful conversation turn,
 set the following options on the live recall request.
 

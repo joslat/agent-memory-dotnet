@@ -443,6 +443,28 @@ internal static class IdentityDecisionQueries
         LIMIT 2
         """;
 
+    // The writer can omit a target or change the operation on retry.
+    // Look up the original source before any natural-key fact write.
+    internal const string RevisionSources = """
+        UNWIND $roots AS root
+        MATCH (:Message {id:root})<-[:EXTRACTED_FROM]-(f:Fact {owner_id:$owner})
+              -[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Subject', owner_scope:$scope})
+              -[:DECIDED_BY]->(d:IdentityDecision {owner_scope:$scope})
+              -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {owner_scope:$scope, identity_revision:1})
+        WHERE root IN b.identity_source_ids AND (v.identity_record_json CONTAINS $receipt OR
+            (f.invalidated_at IS NOT NULL AND v.identity_record_json CONTAINS $qualified))
+        WITH root, f, b, d, v LIMIT 2
+        SET f.mention_count=f.mention_count
+        RETURN v.identity_record_json AS original, d.identity_record_json AS currentRecord, f.id AS factId,
+               d.identity_target_snapshot AS snapshot, b.id AS binding,
+               [(b)-[:RESOLVES_TO]->(p:Entity {owner_id:$owner}) | p.id] AS targets,
+               f.owner_id=$owner AND b.owner_id=$owner AND d.owner_id=$owner AND v.owner_id=$owner
+                   AND f.invalidated_at IS NULL AND f.source_message_ids=[root] AND f.valid_until IS NULL
+                   AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() }=1
+                   AND COUNT { (b)-[:DECIDED_BY]->() }=1 AND COUNT { (b)-[:RESOLVES_TO]->() }=1
+                   AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() } AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1 AS active
+        """;
+
     internal const string QualifiedBindingFact = """
         MATCH (f:Fact {id: $factId, owner_id: $ownerId})
         WHERE f.invalidated_at IS NULL AND f.subject = $name AND f.source_message_ids = [$messageId]

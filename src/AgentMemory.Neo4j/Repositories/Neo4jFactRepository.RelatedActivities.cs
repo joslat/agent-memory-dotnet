@@ -46,7 +46,7 @@ internal sealed partial class Neo4jFactRepository
                 // Every return must point back to the original introduction.
                 // Never use a sibling to establish the actor or the occupation.
                 if (!messages.Add(fact.SourceMessageIds[0])) return false;
-                var named = PersonQualifier.NamedRole(message, fact.Subject, fact.Predicate, fact.Object);
+                var named = Neo4jIdentityDecisionRepository.ReturnedRole(actor, message, fact);
                 if (named is null && (!personal || PersonQualifier.Statement(message, fact.Subject, fact.Predicate, fact.Object)
                         is not { } cue || !facts.Any(f => f.SourceMessageIds is [var root] && root == initial &&
                             f.Predicate == cue.Verb && f.Object == cue.Value))) return false;

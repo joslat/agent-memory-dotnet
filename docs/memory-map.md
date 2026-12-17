@@ -187,7 +187,17 @@ must be new to the owner. Controlled Neo4j checks cover initial bindings,
 a later independently qualified return, direct and related answers and
 withdrawal of the former activity. The tests supply writer responses and
 an explicit replacement. Live writer omission frequency, automatic correction
-filing and independent end-to-end gains remain unmeasured.
+filing frequency and independent end-to-end gains remain unmeasured.
+
+**Filing a replacement — BUILT and WIRED, opt-in.** With
+`QualifyWriterReplacementsByRole`, independent role evidence can support a
+person even when the writer names a fact to correct or change. Controlled
+Neo4j checks exercise both direct and related answers with chat and search
+disabled, the current prompt, refused updates, conflicting writes and retries.
+Corrections can leave the chat excerpt while the complete message stays in
+storage. Real changes preserve the earlier conversation as history. These
+checks supply the writer operations and judge decisions. The rate at which
+a live writer supplies a correct operation and quote is unknown.
 
 **One supported person action — BUILT and WIRED, opt-in.** For narrow
 present-action questions, `PersonActionOnly` can add a single current detail

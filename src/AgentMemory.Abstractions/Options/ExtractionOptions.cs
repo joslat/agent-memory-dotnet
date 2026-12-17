@@ -346,6 +346,15 @@ public sealed class ExtractionOptions
     public bool RequireSameSubjectForWriterReplacements { get; set; }
 
     /// <summary>
+    /// Allow a single, fully quoted writer replacement to identify its subject by a separately
+    /// verified role and earlier activity. Requires evidence-based identity, prior-fact confirmation,
+    /// <see cref="RequireSameSubjectForWriterReplacements"/> and <see cref="BitemporalChanges"/>.
+    /// The update judge still has to approve closing the prior fact. Reject conflicting writes
+    /// and stale retries. Off by default. Off adds no reads, writes or prompt changes.
+    /// </summary>
+    public bool QualifyWriterReplacementsByRole { get; set; }
+
+    /// <summary>
     /// What a turn gets when the store-aware writer's call fails (<see cref="Services.IMemoryWriter"/>): true by
     /// default, the extractors write that turn as they would without a writer, so a model that is down, slow or answers
     /// without JSON costs the turn its writer, never its memory. The step down is logged as a warning, tagged on the

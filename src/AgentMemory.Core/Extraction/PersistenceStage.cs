@@ -395,6 +395,9 @@ internal sealed class PersistenceStage : IPersistenceStage
         outcomes.AddRange(prepared.Outcomes);
         if (_identity is { Enabled: true, CheckFamilyReplay: true } && await _identity.ReplayIntroductionAsync(
             extraction, prepared, ownerId, outcomes, cancellationToken).ConfigureAwait(false) is { } replay) return replay;
+        bool revisions = ownerId is not null && _identity is { Enabled: true } && _identity.CheckRevisions(_options);
+        if (revisions && await _identity!.ReplayRevisionAsync(extraction, prepared, ownerId!, outcomes,
+            cancellationToken).ConfigureAwait(false) is { } retry) return retry;
         var closings = new List<(string Winner, string Loser)>();
         PersistenceClosingJournal.Begin(closings);
 
@@ -412,9 +415,10 @@ internal sealed class PersistenceStage : IPersistenceStage
         EntityPersistenceResult persistedEntities;
         RepeatedRole? repeat = null;
         RecordedRole? recorded = null;
+        bool qualifiedRevision = false;
         if (_identity?.Enabled == true)
-            (extraction, persistedEntities, repeat, recorded) = await _identity.PersistObservationsAsync(extraction, prepared, ownerId, trustLevel,
-                outcomes, cancellationToken).ConfigureAwait(false);
+            (extraction, persistedEntities, repeat, recorded, qualifiedRevision) = await _identity.PersistObservationsAsync(
+                extraction, prepared, ownerId, trustLevel, outcomes, revisions, cancellationToken).ConfigureAwait(false);
         else
             persistedEntities = await _entityPersistence.PersistAsync(
                 prepared.Entities, userName, ownerId, trustLevel, sourceMessageIds, outcomes, failFast, cancellationToken).ConfigureAwait(false);
@@ -444,6 +448,11 @@ internal sealed class PersistenceStage : IPersistenceStage
         var persistedFacts = await _factPersistence.PersistAsync(
             prepared.Facts, persistedEntityMap, userName, ownerId, trustLevel, sourceMessageIds,
             outcomes, failFast, extraction.WrittenByWriter, cancellationToken).ConfigureAwait(false);
+        // A natural-key merge could overwrite a namesake's source before
+        // the subject guard runs. Roll it back inside the write transaction.
+        if (qualifiedRevision &&
+            (persistedFacts.WrittenFacts is not [var revised] || !persistedFacts.CreatedIds.Contains(revised.FactId)))
+            throw new InvalidOperationException("The replacement conflicts with an existing fact.");
         if (recorded is { ReplayedActivityId: null } && (persistedFacts.WrittenFacts is not [var activity] ||
             !persistedFacts.CreatedIds.Contains(activity.FactId)))
             throw new InvalidOperationException("The corroborating statement must add one new activity.");

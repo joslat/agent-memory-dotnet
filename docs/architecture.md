@@ -2910,6 +2910,39 @@ Independently proposed relationships, preferences, manual supersession and
 other update paths retain their existing rules. A decision reviewed later
 does not automatically apply a previously declined replacement.
 
+**A returning person in a writer correction.** With
+`ExtractionOptions.QualifyWriterReplacementsByRole`, one wholly quoted
+user statement can qualify a pending subject even if its activity names a
+stored fact for replacement. It requires the same-subject guard, bitemporal
+changes, prior-fact confirmation and the atomic identity store. No new
+model participates. Off adds no query, changes no prompt and leaves ordinary
+qualification untouched.
+
+The subject must give a full name and an unambiguous directed description.
+The store must independently verify a live relationship, the original
+activity with a different verb, the initial bindings, both people and their
+sources. Neither of the supporting facts can be the proposed target. A
+single correction can carry the literal prefix `Correction: `. A change
+must mark its action with `now`. All offsets refer to the unmodified
+message. Reject a partial quote, multiple closing targets or explicit dates.
+
+The persisted decision records the proposed target and operation in its
+existing evidence. The normal judge runs after the transaction. An approving
+verdict still needs a matching target, operation, subject and predicate,
+different values and separate sources. For this path both activities need
+an original prior-fact confirmation. The store verifies both quoted actions
+again under the fact locks. A refusal or failure leaves both
+facts live and keeps the new assertion attached to the verified person.
+Review those facts before relying on one current value.
+
+While active, each owned fact write checks the source for an earlier
+qualified revision or withdrawn qualified action. An intact retry reports
+the saved items without another upsert or judgement. A changed operation,
+redirected target or stale source fails the write. A conflicting natural-key
+merge rolls back before the judge runs. This protection depends on the
+stored fact, source link and identity binding. It does not cover hard deletion,
+erasure, direct repository writes or unrelated ingestion configurations.
+
 **Current conversation excerpts.** A fact can leave the live graph while
 its source sentence still appears in recent and relevant messages.
 `RecallOptions.OmitWithdrawnStatements` is off by default. Off incurs no new

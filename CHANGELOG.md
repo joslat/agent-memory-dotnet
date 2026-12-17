@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Writer corrections.** `ExtractionOptions.QualifyWriterReplacementsByRole`
+  can file a quoted replacement on a person identified by earlier, independent
+  evidence. The existing update judge and same-subject checks still govern
+  closure. The option defaults to off.
+
 - **Person identity.** `IdentityResolutionOptions.ObserveQuotedFamilyIntroductions`
   can recover either or both missing names when the writer supplies a fully
   quoted family relationship and an action by the named relative. It defaults

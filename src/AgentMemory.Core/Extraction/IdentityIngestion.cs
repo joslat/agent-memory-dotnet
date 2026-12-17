@@ -287,10 +287,11 @@ internal sealed partial class IdentityIngestion
     }
 
     public async Task<(ExtractionStageResult Extraction, EntityPersistenceResult Entities, RepeatedRole? Repeat,
-        RecordedRole? Recorded)> PersistObservationsAsync(
+        RecordedRole? Recorded, bool QualifiedRevision)> PersistObservationsAsync(
         ExtractionStageResult extraction, PreparedEmbeddings prepared, string? ownerId, MemoryTrustLevel trust,
-        List<IngestionItemOutcome> outcomes, CancellationToken cancellationToken)
+        List<IngestionItemOutcome> outcomes, bool revisions, CancellationToken cancellationToken)
     {
+        bool allowRevision = revisions && prepared.Facts is [{ AdditionalClosings.Count: 0 }];
         var beforeIntroduction = extraction;
         if (extraction.FamilyIntroduction is not null)
             extraction = await AdmitIntroductionAsync(extraction, prepared, ownerId, cancellationToken).ConfigureAwait(false);
@@ -320,7 +321,7 @@ internal sealed partial class IdentityIngestion
             else decision = _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
                 _repository is IQualifiedPersonStore store && ownerId is not null &&
                 prepared.Facts is [var detail] && extraction.FilteredFacts is [var fact] && fact == detail.Item &&
-                (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes)) is { } cue
+                (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes, allowRevision)) is { } cue
                     ? await store.SaveQualifiedPersonAsync(request, cue, ownerId, cancellationToken).ConfigureAwait(false)
                     : await _repository!.SaveAsync(request, ownerId, cancellationToken).ConfigureAwait(false);
             var entity = decision.Observation with { EntityId = decision.ConfirmedEntityId ?? decision.Observation.EntityId };
@@ -338,7 +339,8 @@ internal sealed partial class IdentityIngestion
         else if (_configuration.ConfirmPeopleByPriorFact && _hostContext is null && ownerId is not null &&
             _repository is IQualifiedPersonStore && prepared.Facts is [var preparedAction] &&
             extraction.FilteredFacts is [var selected] && selected == preparedAction.Item &&
-            PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes) is { } pair)
+            PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes,
+                allowRevision: allowRevision) is { } pair)
         {
             // A proposed source may be downgraded during the write. Only its
             // committed identity can be checked against the prior relationship.
@@ -383,7 +385,7 @@ internal sealed partial class IdentityIngestion
         foreach (var group in saved.GroupBy(item => MemoryTripleCanonicalizer.CanonicalValue(item.Decision.Observation.Name), StringComparer.Ordinal))
             if (group.Count() == 1) map.Add(group.Single().Decision.Observation.Name, group.Single().Entity);
         return (extraction, new() { ByName = map, Count = saved.Select(item => item.Entity.EntityId).Distinct(StringComparer.Ordinal).Count() },
-            repeat, recorded);
+            repeat, recorded, allowRevision && saved.Any(s => s.Decision.Diagnostics.Contains(WriterRevision.Receipt)));
     }
 
     public async Task BindFactsAsync(IReadOnlyList<IdentityDecisionWrite> plans, FactPersistenceResult persisted,
