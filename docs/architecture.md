@@ -3021,6 +3021,16 @@ whole-statement offsets. Keep the full text if a modifier such as “now”
 could attach to either action. The reader does not create an assertion from the qualifying
 clause or depend on an identity confirmation. No additional read is needed.
 
+For an explicit correction of a sole fact, the same query can also
+return the first observation of the subject. Require a single binding
+and original owner-scoped revision, unchanged full user text and exact
+whole-message quote offsets. A bounded description or an introductory
+reference can then precede the literal action. Keep that entire prefix
+verbatim and replace only the terminal activity with `[…]`. The original
+observation checks the wording even if the actor match was revoked.
+The operation changes only the returned copies. Stored chat and identity
+decisions stay unchanged.
+
 An explicit introduction of a namesake can also retain its full subject
 and role description. The message must contain just one filed fact, with
 exact offsets for the full text. Require the complete action at the end,

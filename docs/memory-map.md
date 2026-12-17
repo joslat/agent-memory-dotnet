@@ -361,7 +361,10 @@ chooses a person for a later question. Broad recall impact is unmeasured.
 
 **Withdrawn user statements — BUILT.** In owner-only current Neo4j recall,
 `OmitWithdrawnStatements` can replace a single literal withdrawn assertion
-with `[…]` while preserving the other sentences. This includes a message
+with `[…]` while preserving the other sentences. For a corrected activity
+filed alone, the original person observation can protect a short
+description or an introductory reference from removal. The reader
+also handles a message
 with two linked facts when the reader can match each to a separate
 sentence and verify that the other fact is current. A single withdrawn
 action can leave a verbatim prefix describing its subject, including

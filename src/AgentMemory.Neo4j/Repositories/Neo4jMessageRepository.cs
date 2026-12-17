@@ -1,6 +1,7 @@
 using AgentMemory.Core.Stubs;
 using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
+using AgentMemory.Core.Resolution;
 using AgentMemory.Abstractions.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -40,7 +41,12 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                     r["predicate"].As<string>(), r["object"].As<string>(), DeserializeMetadata(r["metadata"].As<string?>()),
                     kept is null ? null : new RetainedStatement(kept["subject"].As<string>(), kept["predicate"].As<string>(),
                         kept["object"].As<string>(), DeserializeMetadata(kept["metadata"]?.As<string>())))
-                    { IsSoleClaim = r["sole"].As<bool>() };
+                    {
+                        IsSoleClaim = r["sole"].As<bool>(),
+                        OriginalSubjectText = r["originals"].As<List<Dictionary<string, object>>>() is [var origin] &&
+                            messages.Where(m => m.MessageId == r["id"].As<string>()).ToArray() is [var message] &&
+                            OriginalSubject(origin, message, ownerId, r["subject"].As<string>())
+                    };
             }).ToArray();
             if (!_checkRepeatedRoles || statements.Length is 0 or > 32) return statements;
             var items = new List<object>();
@@ -94,6 +100,27 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
             ? await _tx.ReadAsync(ReadAsync, time, cancellationToken).ConfigureAwait(false)
             : _checkRepeatedRoles ? await _tx.ReadAsync(ReadAsync, cancellationToken).ConfigureAwait(false)
                 : await _tx.ReadSingleAsync(ReadAsync, cancellationToken).ConfigureAwait(false);
+    }
+
+    // A replacement may have the same quote offsets and different text.
+    // Compare the observation made at write time, even after a revocation.
+    private static bool OriginalSubject(Dictionary<string, object> origin, Message message, string owner, string subject)
+    {
+        try
+        {
+            var decision = IdentityDecisionPayload.Decode(origin["observation"].As<string>());
+            return decision.Version == 1 && decision.DecisionId == origin["decision"].As<string>() &&
+                origin["binding"].As<string>() == Neo4jIdentityDecisionRepository.BindingId(
+                    decision.DecisionId, origin["fact"].As<string>(), "Subject") &&
+                decision.Observation is { Type: "PERSON", SourceMessageIds: [var observed] } person &&
+                person.OwnerId == owner && person.Name == subject && observed == message.MessageId &&
+                PersonQualifier.CurrentStatement(decision.Context) is { } source &&
+                source.SourceId == message.MessageId && source.Text == message.Content;
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     // Unscoped searches filter after the global vector candidate pool (metadata filters, forgotten messages), so

@@ -41,6 +41,32 @@ public sealed class WithdrawnStatementTests
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 
     [Theory]
+    [InlineData("Arlo Dean, a tour guide, collects maps.", "Arlo Dean, a tour guide, […]")]
+    [InlineData("Arlo Dean (the former editor) collects maps.", "Arlo Dean (the former editor) […]")]
+    [InlineData("Arlo Dean, who met a pilot, collects maps.", "Arlo Dean, who met a pilot, […]")]
+    [InlineData("I mean the same Arlo Dean. Arlo Dean collects maps.", "I mean the same Arlo Dean. Arlo Dean […]")]
+    [InlineData("Arlo Dean, a tour guide, never collects maps.", null)]
+    [InlineData("Arlo Dean, a tour guide, collects shells.", null)]
+    [InlineData("Arlo Dean, a tour guide, collects maps. He also frames them.", null)]
+    [InlineData("Arlo Dean, a tour guide, believes Joan Ellis collects maps.", null)]
+    [InlineData("Arlo Dean, a tour guide, collects maps?", null)]
+    [InlineData("Arlo Dean, a tour guide and Neil Stone, collects maps.", null)]
+    public void Description_needs_original_text_and_an_exact_sole_withdrawal(string text, string? expected)
+    {
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var action = Claim with { Metadata = offsets, IsSoleClaim = true, OriginalSubjectText = true };
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().Be(expected);
+        MemoryContextAssembler.StatementExcerpt(text, action with { OriginalSubjectText = false }).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, action with { IsSoleClaim = false }).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, action with { VerifiedRepeat = true }).Should().BeNull();
+        offsets["source_quote_start"] = 1;
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+        offsets["source_quote_start"] = 0;
+        offsets["source_quote_end"] = text.Length - 1;
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("Correction: Arlo Dean (Bea Wells's coach) collects maps.", "Correction: Arlo Dean (Bea Wells's coach) […]")]
     [InlineData("Correction: Arlo Dean (Bea Wells's coach) now collects maps.", null)]
     [InlineData("Correction: Arlo Dean (Bea Wells's coach) also collects maps.", null)]

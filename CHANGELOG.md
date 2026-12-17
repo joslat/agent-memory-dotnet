@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Corrected chat.** With `OmitWithdrawnStatements` enabled, a verified
+  description can stay in recent and relevant messages when the action
+  following it was corrected. Stored history remains unchanged.
+
 - **Reviewed identities.** `RecallOptions.VerifyReviewedPersonActions`
   can check the action separately from a confirmed person match and
   retain supported descriptions in related answers. It defaults off.

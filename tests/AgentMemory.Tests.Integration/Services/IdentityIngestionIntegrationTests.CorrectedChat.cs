@@ -113,6 +113,19 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(true, "Bea Wells's cousin Pat Dale repairs clocks.", "Bea Wells's cousin Pat Dale […]", "pending-overlap-reviewed")]
     [InlineData(true, "Bea Wells's cousin Pat Dale repairs clocks.", "Bea Wells's cousin Pat Dale […]", "pending-overlap-future")]
     [InlineData(true, "Bea Wells's cousin Pat Dale repairs clocks.", null, "pending-overlap-confirmed")]
+    [InlineData(false, "Pat Dale, an experienced diver, repairs clocks.", "Pat Dale, an experienced diver, […]", "description")]
+    [InlineData(false, "Pat Dale (the former pilot) repairs clocks.", "Pat Dale (the former pilot) […]")]
+    [InlineData(false, "Pat Dale — who has a studio — repairs clocks.", "Pat Dale — who has a studio — […]")]
+    [InlineData(false, "Remember the brother of Anne Brook? Pat Dale repairs clocks.",
+        "Remember the brother of Anne Brook? Pat Dale […]")]
+    [InlineData(false, "I mean the same Pat Dale. Pat Dale repairs clocks.", "I mean the same Pat Dale. Pat Dale […]")]
+    [InlineData(false, "Pat Dale, a local diver, never repairs clocks.", null)]
+    [InlineData(false, "Pat Dale, an artist, says Sam Reed repairs clocks.", null)]
+    [InlineData(false, "Pat Dale, a baker and Sam Reed, repairs clocks.", null)]
+    [InlineData(false, "Pat Dale, a musician, repairs clocks.", null, "foreign")]
+    [InlineData(false, "Pat Dale, a musician, repairs clocks.", null, "change")]
+    [InlineData(false, "Pat Dale, a musician, repairs clocks.", null, "second-withdrawal")]
+    [InlineData(false, "Pat Dale, a local diver, repairs clocks.", null, "edited-description")]
     public async Task A_corrected_activity_leaves_the_other_words_in_both_chat_sections(
         bool repeat, string later, string? excerpt, string control = "")
     {
@@ -195,6 +208,13 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
         var original = (await facts.FindByTripleAsync("Bea Wells", relation, "Pat Dale", Scope))!;
         original.SourceMessageIds.Should().Equal("turn-1");
+        if (control == "edited-description")
+        {
+            later = later.Replace("diver", "pilot", StringComparison.Ordinal);
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (m:Message {id:'turn-2'}) SET m.content=$later
+                """, new { later }));
+        }
         if (control is "pending-overlap-ended" or "pending-overlap-future")
         {
             string claimId = stored.Outcomes.Single(o => o.Kind == MemoryItemKind.Relationship).PersistedId!;
@@ -237,6 +257,12 @@ public sealed partial class IdentityIngestionIntegrationTests
         await using var read = host.CreateAsyncScope();
         var reader = read.ServiceProvider.GetRequiredService<IMemoryService>();
         var messages = read.ServiceProvider.GetRequiredService<IMessageRepository>();
+        if (control is "description" or "edited-description")
+        {
+            var history = await ((IWithdrawnStatementRepository)messages).ReadWithdrawnStatementsAsync(
+                [(await messages.GetByIdAsync("turn-2"))!], Scope.OwnerId!, DateTimeOffset.UtcNow, null);
+            history.Should().ContainSingle().Which.OriginalSubjectText.Should().Be(control != "edited-description");
+        }
         foreach (var question in new[] { $"What does Bea Wells's {relation} repair?", "What does Pat Dale repair?" })
         {
             var request = new RecallRequest

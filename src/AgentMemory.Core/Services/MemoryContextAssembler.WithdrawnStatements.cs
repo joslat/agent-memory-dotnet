@@ -138,6 +138,17 @@ internal sealed partial class MemoryContextAssembler
             // qualifier into a new sentence or replace a stored message.
             return text[..qualified.SubjectEnd] + " […]";
         }
+        // The entire description or separate reference stays verbatim.
+        // Use the original subject observation only to detect edits. Its
+        // assignment may still be open or may already have been revoked.
+        if (claim is { IsSoleClaim: true, Retained: null, VerifiedRepeat: false, OriginalSubjectText: true } &&
+            text.Length > sentence.Length + 1 && MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true) &&
+            !PersonQualifier.UncertainAction(claim.Predicate, claim.Object) &&
+            ReviewedPersonAction.Asserts(text, claim.Subject, claim.Predicate, claim.Object, grouped: false))
+        {
+            string action = $" {claim.Predicate} {claim.Object}.";
+            return text[..^action.Length] + " […]";
+        }
         if (start < 0 || start != text.LastIndexOf(sentence, StringComparison.OrdinalIgnoreCase) ||
             start != text.IndexOf(sentence, StringComparison.OrdinalIgnoreCase)) return null;
         var end = start + sentence.Length;

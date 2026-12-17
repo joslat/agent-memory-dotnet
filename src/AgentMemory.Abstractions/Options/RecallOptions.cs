@@ -40,6 +40,8 @@ public sealed record RecallOptions
     /// when the activity sharing that subject was withdrawn.
     /// If only the activity was filed here, its full quote can also preserve a separate role
     /// sentence as written or the qualifier distinguishing a namesake.
+    /// For an explicit correction, the original person observation can verify
+    /// a short description or reference before the withdrawn main action.
     /// The excerpt makes no identity decision.
     /// With repeated-role preservation, checking overlapping or disputed role quotes
     /// can add one bounded Neo4j read per page. A disputed name stays unresolved.

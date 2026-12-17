@@ -1437,6 +1437,9 @@ possessive with an unfamiliar relationship word can preserve an existing
 claim without making that word available for automatic linking.
 For current owner-only recall, enable `OmitWithdrawnStatements` to omit
 a corrected terminal activity from supported disputed statements in chat.
+If the original observation still matches the full user message and the
+activity is the only filed fact, the reader can also keep a short
+description before the corrected action in both message sections.
 The original history remains available. Use `VerifyRankedPersonActions`
 with person action recall to check search hits for a live dispute, even
 when the relationship word is unfamiliar. These checks are independent.

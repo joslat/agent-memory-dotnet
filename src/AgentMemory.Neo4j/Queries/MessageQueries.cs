@@ -72,7 +72,22 @@ internal static class MessageQueries
         """;
     private const string WithdrawalColumns = """
         f.subject AS subject, f.predicate AS predicate, f.object AS object, f.metadata AS metadata,
-               kept {.subject, .predicate, .object, .metadata} AS retained, total = 1 AS sole
+               kept {.subject, .predicate, .object, .metadata} AS retained, total = 1 AS sole,
+               CASE WHEN total=1 AND f.invalidated_reason='correction' AND size(m.content)<=2048
+                 AND m.content ENDS WITH (' ' + f.predicate + ' ' + f.object + '.')
+                 AND size(m.content)>size(f.subject)+size(f.predicate)+size(f.object)+3
+                 AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1
+                 AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() }=1
+               THEN COLLECT {
+                 MATCH (f)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Subject'})
+                          -[:DECIDED_BY]->(d:IdentityDecision)
+                          -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {identity_revision:1})
+                 WHERE all(node IN [b,d,v] WHERE node.owner_id=$ownerId AND node.owner_scope='owned:'+$ownerId)
+                   AND b.identity_source_ids=[m.id] AND b.identity_observed_surface=f.subject
+                   AND b.identity_decision_id=d.id AND size(v.identity_record_json)<=65536
+                   AND COUNT { (b)-[:DECIDED_BY]->() }=1 AND COUNT { ()-[:HAS_IDENTITY_BINDING]->(b) }=1
+                 RETURN {fact:f.id, binding:b.id, decision:d.id, observation:v.identity_record_json} AS source LIMIT 2
+               } ELSE [] END AS originals
         LIMIT 33
         """;
 
