@@ -1405,6 +1405,18 @@ This option defaults off. Use the store-aware writer with owner-only Neo4j
 identity evidence, no host identity provider and the default person policy
 for sole names. See [eligibility and costs](architecture.md).
 
+For a first family introduction with two new people, enable
+`IdentityResolutionOptions.ObserveQuotedFamilyIntroductions` to recover either
+or both missing observations. For example, “Ivy Green, the sister of Mira Stone,
+paints murals.” must be the full quote for both the relationship and the
+painting activity. Enable entity and fact extraction with the store-aware
+writer and owner-only Neo4j identity evidence. Leave room for two mentions.
+This option defaults off. It adds a retry check for owned fact writes, up
+to two candidate checks and transactional checks of the statement and
+existing names. An altered retry or a conflicting prior source for the
+same unversioned fact can fail the write. It supplies
+no automatic match to an existing person. See [eligibility](architecture.md).
+
 For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
 single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when

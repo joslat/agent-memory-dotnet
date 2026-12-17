@@ -50,6 +50,10 @@ internal sealed partial class IdentityIngestion
         if (adjudicator is not null && configuration.MaxAdjudicationsPerIngestion > 0)
             _contextual = new(adjudicator, configuration, clock, sources);
         _planner = new(candidates, embeddings, ids, clock, configuration);
+        if (configuration.ObserveQuotedFamilyIntroductions && repository is IFamilyIntroductionStore &&
+            hostContext is null && !configuration.PolicyFor("PERSON").JoinSoleExactNameCandidate)
+            _firstMentionPlanner = new(candidates, embeddings, ids, clock, configuration,
+                useSemanticCandidates: false, useFuzzyCandidates: false);
     }
 
     public void AssertOwnsTransactionBoundary()
@@ -62,7 +66,7 @@ internal sealed partial class IdentityIngestion
 
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
         MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
-        IReadOnlyList<ExtractedFact>? facts = null)
+        IReadOnlyList<ExtractedFact>? facts = null, bool firstMention = false)
     {
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -121,7 +125,8 @@ internal sealed partial class IdentityIngestion
         original = original with { EntityId = "identity-observation-" + key };
         mention = mention with { Name = original.Name, Type = original.Type, Subtype = original.Subtype,
             Description = original.Description, Attributes = original.Attributes, Aliases = original.Aliases };
-        var plan = await _planner!.PlanAsync(mention, initial.Decision.Context, scope, cancellationToken).ConfigureAwait(false);
+        var planner = firstMention ? _firstMentionPlanner : _planner;
+        var plan = await planner!.PlanAsync(mention, initial.Decision.Context, scope, cancellationToken).ConfigureAwait(false);
         // A writer's checked stored-entity reference first: it needs no call; whatever it refuses reaches the adjudicator.
         (mention, plan) = await ResolveReferenceAsync(mention, plan, owner, cancellationToken).ConfigureAwait(false);
         // Check the whole current source, not just the writer's quote. An
@@ -171,7 +176,7 @@ internal sealed partial class IdentityIngestion
         // LINK-FACT-ENDS: a fact end the store looked up (not the writer's reference), counted under its own code.
         if (implied && mention.Reference is { FactEnd: true })
             plan = plan with { Diagnostics = [.. plan.Diagnostics, "identity_fact_end"] };
-        if (_contextual is not null && !implied)
+        if (_contextual is not null && !implied && !firstMention)
             plan = await _contextual.ApplyAsync(mention, plan, budget ?? CreateAdjudicationBudget(), cancellationToken,
                 owner, scope?.IncludeShared ?? false).ConfigureAwait(false);
         // ER-REFUSE-TO-ASK, the harm check of 30 Nov: a join into the entity the writer offered can carry another review reason
@@ -286,6 +291,10 @@ internal sealed partial class IdentityIngestion
         ExtractionStageResult extraction, PreparedEmbeddings prepared, string? ownerId, MemoryTrustLevel trust,
         List<IngestionItemOutcome> outcomes, CancellationToken cancellationToken)
     {
+        var beforeIntroduction = extraction;
+        if (extraction.FamilyIntroduction is not null)
+            extraction = await AdmitIntroductionAsync(extraction, prepared, ownerId, cancellationToken).ConfigureAwait(false);
+        bool introduced = !ReferenceEquals(beforeIntroduction, extraction);
         var checkHolder = extraction.QuotedHolder is not null && prepared.Facts.Count == extraction.FilteredFacts.Count &&
             prepared.Facts.Select(f => f.Item).SequenceEqual(extraction.FilteredFacts);
         if (checkHolder && extraction.IdentityPlans is [{ Decision.Status: IdentityDecisionKind.New }])
@@ -342,6 +351,8 @@ internal sealed partial class IdentityIngestion
         {
             foreach (var plan in extraction.IdentityPlans.DistinctBy(plan => plan.Decision.ObservationKey))
                 await SaveAsync(plan).ConfigureAwait(false);
+            if (introduced && (saved.Count != 2 || saved.Any(item => item.Decision.Status != IdentityDecisionKind.New)))
+                throw new InvalidOperationException("The identities changed during the quoted introduction.");
         }
 
         // Changing the writer output can change an observation's key or

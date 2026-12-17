@@ -483,6 +483,35 @@ internal sealed class ExtractionStage : IExtractionStage
             }
         }
 
+        FamilyIntroduction? introduction = null;
+        if (quotedHolder is null && _identity is { Enabled: true, ObserveFamilyIntroductions: true } &&
+            typesToExtract.HasFlag(ExtractionTypes.Entities | ExtractionTypes.Facts) &&
+            scope is { OwnerId.Length: > 0, IncludeShared: false } && written is { } familyOutput &&
+            familyOutput.Outcomes.Count == 0 && familyOutput.Result.Outcomes.Count == 0 &&
+            familyOutput.Result.Relationships.Count == 0 &&
+            familyOutput.Result.Preferences.Count == 0 && familyOutput.Result.ConfirmedFactIds.Count == 0 &&
+            familyOutput.Result.ConfirmedPreferenceIds.Count == 0 && rawFacts.Count == validFacts.Count &&
+            rawEntities.Count == toResolve.Count && identityPlans.Count == rawEntities.Count &&
+            identityPlans.All(plan => plan.Decision.Status == IdentityDecisionKind.New) &&
+            messages is [{ Role: "user", Content: { } description }] &&
+            FamilyIntroduction.Find(description, validFacts, rawEntities, _options.MinConfidenceThreshold) is { } candidate)
+        {
+            if (new[] { candidate.Role.Subject, candidate.Role.Object }.All(name =>
+                EntityValidator.IsValid(new() { Name = name, Type = "PERSON" }, _options.Validation)))
+            {
+                try
+                {
+                    introduction = await _identity.PlanIntroductionAsync(candidate, identityPlans, window, scope, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Skipped optional family introduction after candidate lookup failed.");
+                }
+            }
+        }
+
         if (_identity?.Enabled == true)
             foreach (var group in identityPlans.DistinctBy(plan => plan.Decision.ObservationKey)
                 .GroupBy(plan => MemoryTripleCanonicalizer.CanonicalValue(plan.Decision.Observation.Name), StringComparer.Ordinal))
@@ -523,7 +552,7 @@ internal sealed class ExtractionStage : IExtractionStage
         // separately until the user turn and the original person are rechecked.
         IdentityDecisionWrite? distinctPerson = null;
         if (_identity is { Enabled: true, RetainDistinctPersonMentions: true } &&
-            identityPlans.Count < _identity.MaxMentions && quotedHolder is null &&
+            identityPlans.Count < _identity.MaxMentions && quotedHolder is null && introduction is null &&
             scope is { OwnerId: { Length: > 0 } owner, IncludeShared: false } &&
             written is { } turnOutput && turnOutput.Outcomes.Count == 0 &&
             turnOutput.Result.Outcomes.Count == 0 && turnOutput.Result.Relationships.Count == 0 &&
@@ -633,6 +662,7 @@ internal sealed class ExtractionStage : IExtractionStage
             ResolvedEntityMap = resolvedEntityMap,
             IdentityPlans = identityPlans,
             QuotedHolder = quotedHolder,
+            FamilyIntroduction = introduction,
             DistinctPerson = distinctPerson,
             IdentityRelationships = _identity?.Enabled == true
                 ? IdentityIngestion.WithRelationshipEndpoints(identityRelationships, identityPlans) : [],

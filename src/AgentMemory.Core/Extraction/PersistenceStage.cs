@@ -393,6 +393,8 @@ internal sealed class PersistenceStage : IPersistenceStage
         var failFast = forceFailFast || _identity?.Enabled == true || _options.FailureMode == IngestionFailureMode.FailFast;
         var outcomes = new List<IngestionItemOutcome>(extraction.Outcomes);
         outcomes.AddRange(prepared.Outcomes);
+        if (_identity is { Enabled: true, CheckFamilyReplay: true } && await _identity.ReplayIntroductionAsync(
+            extraction, prepared, ownerId, outcomes, cancellationToken).ConfigureAwait(false) is { } replay) return replay;
         var closings = new List<(string Winner, string Loser)>();
         PersistenceClosingJournal.Begin(closings);
 

@@ -3424,6 +3424,46 @@ The option needs owner-only scope, no host identity provider and no automatic
 sole-name policy for people. It defaults to false with no extra reads, writes
 or prompt changes. When enabled the extra observation can affect later prompts.
 
+**Missing people in a family introduction.** The independent
+`IdentityResolutionOptions.ObserveQuotedFamilyIntroductions` switch covers one
+user statement with a fully quoted family relationship and one fully quoted
+present action by its named relative. It requires the store-aware writer,
+entity and fact extraction, an owner-only scope, identity evidence, two mention
+slots, no host identity context and no sole-name joining. The writer may supply
+either endpoint as a new person or omit both. Its raw output remains intact.
+Both supplied observations take the ordinary path when present.
+
+The reader checks the direction, the two distinct full names, their single
+occurrences and the literal terminal action. The grammar covers a limited set
+of English possessives, coordinated clauses and descriptions. Job titles,
+two separate mentions, negation, replacements and dated claims do not qualify.
+For each omitted person an exact candidate check runs without fuzzy lookup,
+query embeddings or adjudication. A policy can also nominate people from
+earlier messages in the extraction window. A result with a candidate or an incomplete
+exact lookup cannot supply a missing person. The proposed observations remain
+outside ordinary entity preparation. A proposal from the existing
+`ObserveQuotedRoleHolders` option takes precedence when both are enabled.
+
+Inside the owner transaction the writer compares the prepared facts, source
+ranges, observation contexts and statement again. Neo4j checks the single
+current user message and reads a bounded page of the owner's live entities
+of all types, including canonical names, aliases and bound spellings.
+An ambiguous surface or a full page of 1,000 entities prevents recovery.
+An existing unversioned triple under a different source aborts an otherwise
+eligible proposed write to preserve prior evidence. A failed check for a new
+person leaves the original writer operations subject to ordinary validation.
+Only two committed new decisions can support the optional bindings. A later
+confirmation requires separate evidence.
+
+The original decision revision records the recovery. With this option enabled,
+owned fact writes check the source messages for a previous recovery before
+the ordinary upsert. An intact retry returns the existing facts without giving
+them another mention. A missing, changed, withdrawn or deleted part of the
+original proof refuses the retry. This check covers introductions recovered
+by this option while their original observation and source still exist.
+Disabled by default, this switch adds no writer prompt, proposal, embedding,
+adjudication, database read or write.
+
 **First mentions inside a quoted role statement.** With
 `IdentityResolutionOptions.ObserveQuotedRoleHolders` on, the store-aware writer
 can supply a role and one to four actions while omitting the new person's entity.

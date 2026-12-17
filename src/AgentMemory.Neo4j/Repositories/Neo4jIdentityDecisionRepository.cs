@@ -18,11 +18,85 @@ namespace AgentMemory.Neo4j.Repositories;
 
 /// <summary>Atomic, source-preserving decision storage. No model runs inside these transactions.</summary>
 internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionRunner tx, IOptions<Neo4jOptions> options, TimeProvider? clock = null)
-    : IIdentityDecisionRepository, IQuotedPersonStore
+    : IIdentityDecisionRepository, IQuotedPersonStore, IFamilyIntroductionStore
 {
     public bool IsEnabled => options.Value.Extensions.Contains("identity-evidence");
     public bool SupportsAtomicIngestion => IsEnabled && tx is INeo4jAtomicTransactionRunner;
     public bool HasActiveWriteTransaction => tx is INeo4jAtomicTransactionRunner atomic && atomic.HasActiveWriteTransaction;
+
+    public async Task<FamilyReplay?> ReadFamilyReplayAsync(string ownerId, IReadOnlyList<string> roots,
+        FamilyIntroduction? current, CancellationToken cancellationToken = default)
+    {
+        if (!HasActiveWriteTransaction) throw new InvalidOperationException("Family replay requires a transaction.");
+        return await tx.WriteAsync<FamilyReplay?>(async runner =>
+        {
+            var receipts = await runner.RunAsync(IdentityDecisionQueries.FamilyReceipts, new
+            {
+                roots, ownerId, ownerScope = Scope(ownerId), receipt = FamilyIntroduction.Receipt
+            }).ConfigureAwait(false);
+            var prior = (await receipts.ToListAsync().ConfigureAwait(false))
+                .Select(r => IdentityDecisionPayload.Decode(r["payload"].As<string>()))
+                .Where(d => d.Diagnostics.Contains(FamilyIntroduction.Receipt)).ToArray();
+            if (prior.Length == 0) return null;
+            if (roots is not [var root] || current is null || prior.Length > 2 ||
+                prior.Any(d => d.Observation.OwnerId != ownerId || d.Status != IdentityDecisionKind.New ||
+                    PersonQualifier.CurrentStatement(d.Context) is not { } original || original.SourceId != root ||
+                    original.Text != current.Text))
+                throw new InvalidOperationException("The original family introduction changed.");
+            cancellationToken.ThrowIfCancellationRequested();
+            var replay = await runner.RunAsync(IdentityDecisionQueries.ReplayFamilyIntroduction, new
+            {
+                root, ownerId, text = current.Text, source = current.Role.Subject, role = current.Role.Predicate,
+                actor = current.Role.Object, verb = current.Action.Predicate, value = current.Action.Object
+            }).ConfigureAwait(false);
+            if (await replay.ToListAsync().ConfigureAwait(false) is not [var proof] ||
+                !Whole(proof["roleCitation"]) || !Whole(proof["actionCitation"]) ||
+                prior.Any(d => d.Observation.EntityId != proof["anchor"].As<string>() &&
+                    d.Observation.EntityId != proof["actor"].As<string>()))
+                throw new InvalidOperationException("The evidence for the original family introduction changed.");
+            return new FamilyReplay(proof["anchor"].As<string>(), proof["actor"].As<string>(),
+                proof["relation"].As<string>(), proof["activity"].As<string>());
+
+            bool Whole(object raw) => raw is string { Length: <= 4096 } json &&
+                SourceQuoteMetadata.MatchesRange(Neo4jRecordMapper.DeserializeMetadata(json), 0, current.Text.Length);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> IsFirstIntroductionAsync(string ownerId, string root, FamilyIntroduction proposal,
+        CancellationToken cancellationToken = default)
+    {
+        if (!HasActiveWriteTransaction || PersonMentions.Key(proposal.Role.Subject) is not { } source ||
+            PersonMentions.Key(proposal.Role.Object) is not { } actor || source == actor) return false;
+        var keys = new[] { proposal.Role, proposal.Action }.Select(f => new
+        {
+            subject = MemoryTripleCanonicalizer.CanonicalValue(f.Subject),
+            predicate = MemoryTripleCanonicalizer.Canonical(f.Predicate),
+            value = MemoryTripleCanonicalizer.CanonicalValue(f.Object)
+        }).ToArray();
+        return await tx.WriteAsync(async runner =>
+        {
+            var statement = await runner.RunAsync(IdentityDecisionQueries.LockFamilyIntroduction, new
+            {
+                messageId = root, ownerId, text = proposal.Text, keys,
+                now = (clock ?? TimeProvider.System).GetUtcNow().ToString("O")
+            }).ConfigureAwait(false);
+            if (await statement.ToListAsync().ConfigureAwait(false) is not [var proof] || proof["valid"] is not true)
+                return false;
+            if (proof["collision"] is true)
+                throw new InvalidOperationException("An earlier fact already has a different source for this introduction.");
+            var people = await runner.RunAsync(IdentityDecisionQueries.FamilyIntroductionNames,
+                new { ownerId, limit = PersonMentions.MaxPeopleRead }).ConfigureAwait(false);
+            int count = 0;
+            while (await people.FetchAsync().ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (++count >= PersonMentions.MaxPeopleRead || people.Current["names"] is null ||
+                    people.Current["names"].As<List<string>>().Any(name =>
+                        PersonMentions.Key(name) is { } key && (key == source || key == actor))) return false;
+            }
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+    }
 
     public Task<bool> CanObserveAsync(string ownerId, string messageId, string text, string source, string holder, string? sourceId,
         CancellationToken cancellationToken = default)

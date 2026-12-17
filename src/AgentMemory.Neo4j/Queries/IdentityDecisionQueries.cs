@@ -64,6 +64,71 @@ internal static class IdentityDecisionQueries
 
     internal const string LockRoleStatement = RoleStatement + " AS valid";
 
+    // The original decision revision survives closing or deleting either
+    // fact. A retry can have different writer output and no new observation.
+    internal const string FamilyReceipts = """
+        UNWIND $roots AS root
+        MATCH (:Message {id:root})<-[:EXTRACTED_FROM]-(e:Entity {owner_id:$ownerId})
+        MATCH (d:IdentityDecision {owner_scope:$ownerScope, identity_observation_key:e.identity_observation_key})
+              -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {identity_revision:1, owner_scope:$ownerScope})
+        WHERE e.identity_observation_key IS NOT NULL AND v.identity_record_json CONTAINS $receipt
+        RETURN root, v.identity_record_json AS payload
+        LIMIT 3
+        """;
+
+    internal const string ReplayFamilyIntroduction = """
+        MATCH (c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message {id:$root})
+        SET c.user_id=c.user_id, m.content=m.content
+        WITH c,m WHERE m.conversation_id=c.id AND m.role='user' AND m.content=$text
+          AND m.invalidated_at IS NULL AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
+        MATCH (r:Fact {owner_id:$ownerId, subject:$source, predicate:$role, object:$actor})-[:EXTRACTED_FROM]->(m),
+              (a:Fact {owner_id:$ownerId, subject:$actor, predicate:$verb, object:$value})-[:EXTRACTED_FROM]->(m)
+        SET r.mention_count=r.mention_count, a.mention_count=a.mention_count
+        WITH m,r,a WHERE all(f IN [r,a] WHERE f.source_message_ids=[$root] AND f.invalidated_at IS NULL
+            AND f.valid_until IS NULL AND f.derivation_key IS NULL AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() }
+            AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1)
+          AND COUNT { (r)-[:HAS_IDENTITY_BINDING]->() }=2 AND COUNT { (a)-[:HAS_IDENTITY_BINDING]->() }=1
+        MATCH (r)-[:HAS_IDENTITY_BINDING]->(s:IdentityFactBinding {identity_fact_role:'Subject'})-[:RESOLVES_TO]->(p:Entity {name:$source}),
+              (r)-[:HAS_IDENTITY_BINDING]->(h:IdentityFactBinding {identity_fact_role:'Object'})-[:RESOLVES_TO]->(q:Entity {name:$actor}),
+              (a)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Subject'})-[:RESOLVES_TO]->(q)
+        WHERE p<>q AND all(e IN [p,q] WHERE e.owner_id=$ownerId AND e.invalidated_at IS NULL AND e.merged_into IS NULL
+            AND EXISTS { (e)-[:EXTRACTED_FROM]->(m) })
+          AND all(x IN [s,h,b] WHERE x.owner_id=$ownerId AND x.identity_source_ids=[$root]
+            AND COUNT { (x)-[:RESOLVES_TO]->() }=1 AND COUNT { (x)-[:DECIDED_BY]->() }=1)
+          AND h.identity_decision_id=b.identity_decision_id
+        RETURN p.id AS anchor, q.id AS actor, r.id AS relation, a.id AS activity,
+               r.metadata AS roleCitation, a.metadata AS actionCitation
+        LIMIT 2
+        """;
+
+    internal const string LockFamilyIntroduction = RoleStatement + "\n" + """
+          AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1 AND m.timestamp <= datetime($now) AS valid,
+          EXISTS {
+            UNWIND $keys AS k
+            MATCH (f:Fact {owner_id:$ownerId, subject_key:k.subject, predicate_key:k.predicate, object_key:k.value})
+            WHERE f.period_key='' AND coalesce(f.source_message_ids,[]) <> [$messageId]
+          } AS collision
+        """;
+
+    // Both names are new. Include non-person types, canonical names, aliases
+    // and the historical spellings on pre-surface-cache bindings. If any
+    // part of this owner page exceeds the limit, decline the observation.
+    internal const string FamilyIntroductionNames = """
+        MATCH (p:Entity {owner_id:$ownerId})
+        WHERE p.invalidated_at IS NULL AND p.merged_into IS NULL
+        WITH p LIMIT $limit
+        CALL (p) {
+          WITH p WHERE p.identity_surfaces IS NULL
+          MATCH (p)<-[:RESOLVES_TO]-(b:IdentityFactBinding {owner_id:$ownerId})
+          WITH DISTINCT b.identity_observed_surface AS surface LIMIT 65
+          RETURN collect(surface) AS older
+        }
+        WITH p, coalesce(p.identity_surfaces,older) AS bound
+        WITH CASE WHEN p.name IS NOT NULL AND size(coalesce(p.aliases,[])) <= 64 AND size(bound) <= 64
+          THEN [s IN [p.name,p.canonical_name] + coalesce(p.aliases,[]) + bound WHERE s IS NOT NULL] END AS names
+        RETURN CASE WHEN all(s IN names WHERE size(s) <= 256) THEN names END AS names
+        """;
+
     // Lock the actor's earlier action and both user turns before reading its
     // subject decision. A second live value for this predicate is ambiguous.
     internal const string LockPriorAction = """

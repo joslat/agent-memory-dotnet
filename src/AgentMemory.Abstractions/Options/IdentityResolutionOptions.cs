@@ -99,6 +99,14 @@ public sealed class IdentityResolutionOptions
     public bool ObserveQuotedRoleHolders { get; set; }
 
     /// <summary>
+    /// Observe omitted people in one new, fully quoted family introduction
+    /// with a literal action. Uses bounded name checks and the owner transaction.
+    /// No identity can be joined by this option. Off by default, with no added
+    /// reads, proposal, embedding, adjudication, writer prompt or storage change.
+    /// </summary>
+    public bool ObserveQuotedFamilyIntroductions { get; set; }
+
+    /// <summary>
     /// Allow a new role holder when the source has already been confirmed.
     /// Requires <see cref="ObserveQuotedRoleHolders"/>. A bounded lookup checks
     /// prior live evidence. Both facts must quote the same occurrence of the

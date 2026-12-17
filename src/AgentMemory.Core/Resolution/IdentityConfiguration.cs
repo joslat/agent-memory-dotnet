@@ -19,6 +19,7 @@ internal sealed record IdentityConfiguration
     /// <summary>LINK-FACT-ENDS: <see cref="IdentityResolutionOptions.DecideStoredFactEnds"/>.</summary>
     public bool DecideStoredFactEnds { get; private init; }
     public bool ObserveQuotedRoleHolders { get; private init; }
+    public bool ObserveQuotedFamilyIntroductions { get; private init; }
     public bool ObserveRoleHoldersForConfirmedSources { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
     public bool ConfirmPeopleByPriorFact { get; private init; }
@@ -111,6 +112,7 @@ internal sealed record IdentityConfiguration
             OfferRefusedWriterReferences = options.OfferRefusedWriterReferences,
             DecideStoredFactEnds = options.DecideStoredFactEnds,
             ObserveQuotedRoleHolders = options.ObserveQuotedRoleHolders,
+            ObserveQuotedFamilyIntroductions = options.ObserveQuotedFamilyIntroductions,
             ObserveRoleHoldersForConfirmedSources = options.ObserveRoleHoldersForConfirmedSources,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
             ConfirmPeopleByPriorFact = options.ConfirmPeopleByPriorFact,

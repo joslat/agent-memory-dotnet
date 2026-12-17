@@ -51,10 +51,13 @@ internal static class IdentityRelationCue
 
     // Omit ambiguous organization roles, pets and collective descriptions
     // when the role itself would supply the missing person's type.
-    internal static bool IsPersonalRole(string word) => word != "parents" && Words.GetValueOrDefault(word) is
+    internal static bool IsFamilyRole(string word) => word != "parents" && Words.GetValueOrDefault(word) is
         "mother" or "father" or "sister" or "brother" or "parent" or "son" or "daughter" or "niece" or "nephew" or
         "aunt" or "uncle" or "cousin" or "grandmother" or "grandfather" or "granddaughter" or "grandson" or
-        "wife" or "husband" or "friend" or "neighbor" or "roommate" or "colleague" or "teammate" or "boss" or
+        "wife" or "husband";
+
+    internal static bool IsPersonalRole(string word) => IsFamilyRole(word) || Words.GetValueOrDefault(word) is
+        "friend" or "neighbor" or "roommate" or "colleague" or "teammate" or "boss" or
         "teacher" or "tutor" or "student" or "mentor" or "doctor" or "dentist" or "nurse";
 
     // An occupation can describe the holder of a proven relationship between

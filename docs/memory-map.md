@@ -179,6 +179,16 @@ can block the inferred person. These checks do not remove the writer's
 facts or guarantee that ordinary search will omit them.
 See [eligibility and costs](architecture.md).
 
+**First family introduction — BUILT and WIRED, opt-in.** With
+`ObserveQuotedFamilyIntroductions`, the store-aware writer can omit one
+or both names from the entity list if a single quoted statement supplies a
+family relationship and the named relative's literal action. Both people
+must be new to the owner. Controlled Neo4j checks cover initial bindings,
+a later independently qualified return, direct and related answers and
+withdrawal of the former activity. The tests supply writer responses and
+an explicit replacement. Live writer omission frequency, automatic correction
+filing and independent end-to-end gains remain unmeasured.
+
 **One supported person action — BUILT and WIRED, opt-in.** For narrow
 present-action questions, `PersonActionOnly` can add a single current detail
 or a verified role and detail together. A question can end in a present

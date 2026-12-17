@@ -107,7 +107,7 @@ internal sealed record RepeatedRole(IdentityDecisionWrite Source, IdentityDecisi
 {
     private static (ExtractedFact Role, PreparedFact Activity)? Pair(ExtractionStageResult extraction, PreparedEmbeddings prepared)
     {
-        if (extraction is not { AppliedOnce: null, QuotedHolder: null, DistinctPerson: null,
+        if (extraction is not { AppliedOnce: null, QuotedHolder: null, FamilyIntroduction: null, DistinctPerson: null,
                 IdentityRelationships.Count: 0, UnresolvedMentions.Count: 0, ConfirmedFactIds.Count: 0,
                 ConfirmedPreferenceIds.Count: 0, FilteredPreferences.Count: 0, FilteredRelationships.Count: 0,
                 RawFacts.Count: 2, FilteredFacts.Count: 2, RawEntities: [var actor, var source] } ||

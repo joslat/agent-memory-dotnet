@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person identity.** `IdentityResolutionOptions.ObserveQuotedFamilyIntroductions`
+  can recover either or both missing names when the writer supplies a fully
+  quoted family relationship and an action by the named relative. It defaults
+  off and requires two new people. A later identity match still needs its own
+  supporting evidence.
+
 - **Connected recall.** Enable `MemoryGateOptions.JudgeVerifiedPersonAnswers`
   to ask one relevance question for a verified person relationship and
   its activities in current, owner-only recall. The group must fit the

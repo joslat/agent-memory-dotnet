@@ -82,7 +82,7 @@ internal static class QuotedRoleHolder
 
     // Title case alone also accepts clinics, schools and other providers.
     // A role is insufficient evidence to turn an institution into a person.
-    private static bool InstitutionName(string name) =>
+    internal static bool InstitutionName(string name) =>
         name.Split(' ')[^1].ToLowerInvariant() is
             "academy" or "school" or "university" or "college" or "institute" or "foundation" or
             "clinic" or "hospital" or "practice" or "centre" or "center" or "association" or
