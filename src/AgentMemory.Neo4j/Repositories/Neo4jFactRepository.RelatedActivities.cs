@@ -121,13 +121,9 @@ internal sealed partial class Neo4jFactRepository
 
         async Task<bool> AllSupportedAsync(Fact evidence, bool declaration)
         {
-            foreach (var (decision, named, activity) in qualified)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!await Neo4jIdentityDecisionRepository.SupportsQualifiedActivityAsync(runner, decision,
-                        snapshots[decision.DecisionId], role, sourceDecision, first, evidence, text, named, activity, nowUtc,
-                        declaration, cancellationToken).ConfigureAwait(false)) return false;
-            }
+            if (!await Neo4jIdentityDecisionRepository.SupportsQualifiedActivitiesAsync(runner, owner, qualified,
+                    snapshots, role, sourceDecision, first, evidence, text, nowUtc, declaration, additive,
+                    cancellationToken).ConfigureAwait(false)) return false;
             if (!additive) return true;
             cancellationToken.ThrowIfCancellationRequested();
             var cursor = await runner.RunAsync(SubjectReplacementQueries.ConsecutiveActivities,

@@ -3111,7 +3111,10 @@ sentence can establish that earlier activity. The next user message must say
 
 The store checks the live sources in one owned conversation and session,
 strict timestamp order and no intervening turn between the two returns.
-Both checks of the complete set verify the receipts and order. The reader
+Both checks of the complete set verify the receipts and order. Each pass
+checks the two actions against one fresh directory of names, competing
+entity types and directed roles. Each action still has its own citation
+and identity check. No directory is reused across passes or votes. The reader
 excludes tool calls, reassertions and single-valued predicates. The only
 permitted revision receipt is the identity-only addition described under
 explicit corrections. It must name the other activity as its predecessor.

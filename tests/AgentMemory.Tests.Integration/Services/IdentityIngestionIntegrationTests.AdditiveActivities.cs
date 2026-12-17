@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using AgentMemory.Abstractions.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
@@ -60,6 +62,8 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("gate-accept-broad")]
     [InlineData("gate-late-claim")]
     [InlineData("gate-late-broad")]
+    [InlineData("gate-late-actor")]
+    [InlineData("gate-late-anchor")]
     [InlineData("gate-refuse")]
     [InlineData("gate-unavailable")]
     [InlineData("gate-chat-reject")]
@@ -106,6 +110,8 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("embedded-gate-accept")]
     [InlineData("embedded-gate-chat-reject")]
     [InlineData("embedded-gate-late-claim")]
+    [InlineData("embedded-gate-late-actor")]
+    [InlineData("embedded-gate-late-anchor")]
     [InlineData("embedded-gate-refuse")]
     [InlineData("embedded-small")]
     [InlineData("embedded-off")]
@@ -318,7 +324,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
 
         bool gated = mode.StartsWith("gate-", StringComparison.Ordinal);
-        bool lateClaim = mode is "gate-late-claim" or "gate-late-broad";
+        bool lateClaim = mode.StartsWith("gate-late-", StringComparison.Ordinal);
         bool judgeChat = mode.StartsWith("gate-chat-", StringComparison.Ordinal);
         var gate = new AnswerGate(mode switch
         {
@@ -332,6 +338,14 @@ public sealed partial class IdentityIngestionIntegrationTests
         if (lateClaim)
             gate.BeforeVote = async () =>
             {
+                if (mode is "gate-late-actor" or "gate-late-anchor")
+                {
+                    await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                        CREATE (:Entity {id:'company',owner_id:$owner,type:'ORGANIZATION',name:'Warehouse',
+                            aliases:[$alias],created_at:datetime(),confidence:1.0})
+                        """, new { owner = Scope.OwnerId, alias = mode == "gate-late-actor" ? actor : source }));
+                    return;
+                }
                 await store.UpsertAsync(new Fact
                 {
                     FactId = "late", OwnerId = Scope.OwnerId, Subject = actor, Predicate = "collects",
@@ -407,7 +421,26 @@ public sealed partial class IdentityIngestionIntegrationTests
                 small || limitedPage || mode is "ranked" or "off-ranked" or "declaration-ranked" ? [0, 1, 0, 0] : [],
             Options = options
         };
+        var namePages = new System.Collections.Concurrent.ConcurrentQueue<ActivitySpanId>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = s => s == AgentMemoryDiagnostics.Source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = a =>
+            {
+                if (a.OperationName == "memory.db.query" &&
+                    a.GetTagItem("db.query.fingerprint") as string == "PersonDetailQueries.NamesPage")
+                    namePages.Enqueue(a.ParentSpanId);
+            }
+        };
+        if (mode is "connected" or "declaration") ActivitySource.AddActivityListener(listener);
         var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(request);
+        if (mode is "connected" or "declaration")
+        {
+            // Read the directory once for both actions, then once more after
+            // refreshing the group. Separate transactions do their own reads.
+            namePages.GroupBy(id => id).Max(g => g.Count()).Should().Be(2);
+        }
         var ids = result.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
         ids.Should().OnlyHaveUniqueItems().And.HaveCountLessThanOrEqualTo(options.MaxFacts);
         if (gated)

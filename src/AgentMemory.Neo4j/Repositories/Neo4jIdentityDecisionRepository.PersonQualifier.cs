@@ -186,13 +186,36 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             ? (joined, proof) : null;
     }
 
+    internal static async Task<bool> SupportsQualifiedActivitiesAsync(IAsyncQueryRunner runner, string ownerId,
+        IReadOnlyList<(IdentityDecision Decision, PersonQualifier.RoleReference? Role, Fact Activity)> qualified,
+        IReadOnlyDictionary<string, string> snapshots, Fact role, IdentityDecision source, IdentityDecision holder,
+        Fact prior, string text, DateTimeOffset nowUtc, bool declaration, bool additive, CancellationToken cancellationToken)
+    {
+        // An addition has two independent citations for one directed role.
+        // Read its name conflicts together, once per pass. The second pass
+        // after the fact refresh and any post-vote check start from scratch.
+        if (additive && qualified.Count != 2) return false;
+        List<RoleNameCheck>? pair = additive ? new(2) : null;
+        foreach (var (decision, named, activity) in qualified)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (additive && decision.Observation.OwnerId != ownerId ||
+                !await SupportsQualifiedActivityAsync(runner, decision, snapshots[decision.DecisionId], role,
+                    source, holder, prior, text, named, activity, nowUtc, declaration, pair, cancellationToken)
+                    .ConfigureAwait(false)) return false;
+        }
+        if (pair is null) return true;
+        return pair.Count == 2 && (await CheckRoleNamesAsync(runner, ownerId, pair, nowUtc,
+            checkOtherTypes: true, cancellationToken).ConfigureAwait(false)).Count == 2;
+    }
+
     // The writer's proof is a pointer to live evidence, not a second manual
     // confirmation. The caller has already checked the complete assertions,
     // revision/binding identities and the two ordered messages in one read.
-    internal static async Task<bool> SupportsQualifiedActivityAsync(IAsyncQueryRunner runner, IdentityDecision later,
+    private static async Task<bool> SupportsQualifiedActivityAsync(IAsyncQueryRunner runner, IdentityDecision later,
         string snapshot, Fact role, IdentityDecision source, IdentityDecision holder, Fact prior, string text,
         PersonQualifier.RoleReference? named, Fact activity, DateTimeOffset nowUtc,
-        bool declaration, CancellationToken cancellationToken)
+        bool declaration, List<RoleNameCheck>? pair, CancellationToken cancellationToken)
     {
         if (later is not { Version: 1, LatestReview: null, PendingEntityIds.Count: 0,
                 ConfirmedEntityId: { } target, Context.Sources: [var current, var earlier],
@@ -231,15 +254,24 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
 
         if (later.Observation.OwnerId is not string owner ||
-            !await NoCompetingTypeAsync(runner, owner, role.Object, role.Subject, cancellationToken).ConfigureAwait(false))
-            return false;
-        if (named is not null && (named.Source != role.Subject || !named.Supports(role.Predicate) ||
-            !named.Reciprocal && !await UniqueRoleNamesAsync(runner, owner, role.Subject, source.Observation.EntityId, role.Object, target,
-                named.PriorSpellings(), role.FactId, nowUtc, named.Previous, cancellationToken).ConfigureAwait(false))) return false;
-        if (named is null && later.Diagnostics.Contains(WriterRevision.Receipt) &&
-            !await UniqueRoleNamesAsync(runner, owner, role.Subject, source.Observation.EntityId, role.Object, target,
-                IdentityRelationCue.RoleSpellings(role.Predicate), role.FactId, nowUtc, false, cancellationToken).ConfigureAwait(false))
-            return false;
+            named is not null && (named.Source != role.Subject || !named.Supports(role.Predicate))) return false;
+        if (pair is not null)
+        {
+            if (named is not { Previous: false, Reciprocal: false, Resumed: false, Prior: null }) return false;
+            pair.Add(new(role.Subject, source.Observation.EntityId, role.Object, target,
+                named.PriorSpellings(), role.FactId, false));
+        }
+        else
+        {
+            if (!await NoCompetingTypeAsync(runner, owner, role.Object, role.Subject, cancellationToken).ConfigureAwait(false))
+                return false;
+            if (named is { Reciprocal: false } || named is null && later.Diagnostics.Contains(WriterRevision.Receipt))
+            {
+                var spellings = named?.PriorSpellings() ?? IdentityRelationCue.RoleSpellings(role.Predicate);
+                if (!await UniqueRoleNamesAsync(runner, owner, role.Subject, source.Observation.EntityId, role.Object, target,
+                    spellings, role.FactId, nowUtc, named?.Previous == true, cancellationToken).ConfigureAwait(false)) return false;
+            }
+        }
         if (named is { Reciprocal: true } && !(await CurrentReferencesAsync(runner, owner, nowUtc,
                 [new(named, role.FactId, source.Observation.EntityId, role.Object, target, current, initial)],
                 cancellationToken).ConfigureAwait(false)).Contains(0)) return false;
