@@ -81,6 +81,105 @@ public sealed class VerifiedPersonAnswerTests
 
     [Theory]
     [InlineData("both", true)]
+    [InlineData("off", false)]
+    [InlineData("wrong-owner", false)]
+    [InlineData("wrong-role", false)]
+    [InlineData("wrong-session", false)]
+    [InlineData("wrong-chat", false)]
+    [InlineData("duplicate", false)]
+    [InlineData("shared", false)]
+    [InlineData("missing", false)]
+    [InlineData("changed", false)]
+    [InlineData("tie", false)]
+    [InlineData("reverse", false)]
+    [InlineData("tool", false)]
+    [InlineData("mixed", false)]
+    [InlineData("current-turn", false)]
+    [InlineData("different-verb", false)]
+    [InlineData("offset", false)]
+    [InlineData("absent", false)]
+    [InlineData("invalid", false)]
+    public async Task Rejected_addition_needs_both_original_citations(string mode, bool elide)
+    {
+        const string prefix = "Rob Vale, Tara Hill's mentor,";
+        var a = new Message
+        {
+            MessageId = "first", Role = "user", ConversationId = "chat", SessionId = "s",
+            Content = prefix + " draws landscapes.", Embedding = [1, 0],
+            TimestampUtc = DateTimeOffset.UnixEpoch
+        };
+        var b = a with
+        {
+            MessageId = "second", ConversationId = mode == "wrong-chat" ? "another" : "chat",
+            SessionId = mode == "wrong-session" ? "other" : "s",
+            TimestampUtc = a.TimestampUtc.AddSeconds(mode == "tie" ? 0 : mode == "reverse" ? -1 : 1),
+            Content = prefix + " also draws portraits." + (mode == "mixed" ? " He sells them." : ""),
+            ToolCallIds = mode == "tool" ? ["call"] : []
+        };
+        var other = b with { MessageId = "unrelated" };
+        var first = Cited(Activity, a);
+        var second = Cited(Activity with
+        {
+            FactId = "second", OwnerId = mode == "wrong-owner" ? "other" : "owner",
+            Predicate = mode == "different-verb" ? "sells" : "draws", Object = "portraits"
+        }, b);
+        var role = mode == "wrong-role" ? Role with { Subject = "Dana King" } : Role;
+        var copy = mode == "changed" ? b with { Content = b.Content.Replace("draws", "sells") } : b;
+        var wide = Context() with
+        {
+            VerifiedPersonAnswer = [role, second, first],
+            RelevantFacts = Section(role, second, first, Other),
+            RecentMessages = new() { Items = mode == "missing" ? [a, other] : [a, b, other] },
+            RelevantMessages = new() { Items = mode switch
+            {
+                "duplicate" => [a, copy, copy], "missing" => [a], _ => [a, copy]
+            }}
+        };
+        var inner = new Inner(wide, wide);
+        var judge = new Judge(mode switch { "absent" => null, "invalid" => double.NaN, _ => 0.01 }, 0.95, 0.95);
+        var gate = new GatedMemoryContextAssembler(inner, judge, Options.Create(new MemoryGateOptions
+        {
+            JudgeVerifiedPersonAnswers = true, OmitRejectedPersonActivity = true
+        }), NullLogger<GatedMemoryContextAssembler>.Instance);
+        var request = Request();
+        var result = await gate.AssembleContextAsync(request with
+        {
+            Query = mode == "current-turn" ? b.Content : request.Query,
+            Options = request.Options with
+            {
+                IncludeRelatedActivities = true, VerifyPersonActionSources = true,
+                IncludeAdditivePersonActions = mode != "off"
+            }
+        });
+        inner.Reads.Should().ContainSingle();
+        result.RecentMessages.Items.Last().Should().BeSameAs(other);
+        var copies = result.RecentMessages.Items.SkipLast(1).Concat(result.RelevantMessages.Items).ToArray();
+        if (elide)
+        {
+            result.Metadata["gate.activityExcerpts"].Should().Be(4);
+            copies.Should().HaveCount(4).And.OnlyContain(m => m.Content == prefix + " […]" && m.Embedding == null);
+            a.Content.Should().EndWith("landscapes.");
+            b.Content.Should().EndWith("portraits.");
+        }
+        else
+        {
+            result.Metadata.Should().NotContainKey("gate.activityExcerpts");
+            copies.Should().OnlyContain(m => ReferenceEquals(m, a) || ReferenceEquals(m, b) || ReferenceEquals(m, copy));
+        }
+
+        Fact Cited(Fact fact, Message m) => fact with
+        {
+            SourceMessageIds = [mode == "shared" ? a.MessageId : m.MessageId],
+            Metadata = new Dictionary<string, object>
+            {
+                ["source_quote_start"] = mode == "offset" && m == b ? 1 : 0,
+                ["source_quote_end"] = m.Content.Length
+            }
+        };
+    }
+
+    [Theory]
+    [InlineData("both", true)]
     [InlineData("recent", true)]
     [InlineData("relevant", true)]
     [InlineData("correction", true)]

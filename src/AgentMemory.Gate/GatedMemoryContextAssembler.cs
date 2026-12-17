@@ -201,7 +201,9 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
             if (decision.Late.Count > 0) more.Add(("gate.late", string.Join("+", decision.Late)));
             if (floorTypes.Count > 0) more.Add(("gate.floorTypes", string.Join(",", floorTypes)));
             var selected = GateCandidates.Keep(wide, kept, keptFacts);
-            if (o.OmitRejectedPersonActivity && group is { Count: 2 } &&
+            if (o.OmitRejectedPersonActivity && group is not null &&
+                (group.Count == 2 || group.Count == 3 && options is
+                    { IncludeRelatedActivities: true, IncludeAdditivePersonActions: true }) &&
                 options is { VerifyPersonActionSources: true, Scope: { HasOwnerFilter: true, IncludeShared: false } scope } &&
                 decision.Probabilities.TryGetValue(group.QuestionKey, out var vote) && vote is >= 0 and <= 1 &&
                 Bar(group.QuestionKey) is >= 0 and <= 1 && vote < Bar(group.QuestionKey))

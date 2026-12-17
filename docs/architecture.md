@@ -1738,8 +1738,10 @@ cannot inherit the group decision.
 If a semantic type receives no scores, the normal recall must independently
 return the same complete verified group before it can pass the type fallback.
 If another semantic candidate has a score, an unanswered group stays out.
-A failed gate still uses the original full fallback. The grouped decision
-does not govern direct answers, projected contexts, unverified search hits,
+A failed gate still uses the original full fallback. Direct single
+answers remain individual. A focused additive answer always includes
+its role, even for a named actor. The grouped decision does not govern
+projected contexts, unverified search hits,
 as-of recall or subsequent per-item rendering policies. The ordinary
 threshold has no measured calibration for a joint question.
 
@@ -1754,6 +1756,16 @@ or prefixed with “Correction: ”. The returned copies keep the original
 subject and a visible […] in place of the activity. They lose their
 embeddings. Ordering, scores and the stored conversation stay intact.
 The count in `gate.activityExcerpts` covers the copies actually shortened.
+
+With `IncludeAdditivePersonActions` enabled, a rejected focused group can
+also have two same-verb activities. Both cited statements must be present
+in the original recall, with distinct source IDs, agreeing copies, the
+same owner and conversation and strict timestamp order. Check the full
+user statements against the relationship and the two different objects.
+The later one must say “also”. If either check fails, keep both texts.
+Otherwise excerpt only the two cited activity endings in the retained
+messages. The introduction and any additional activities remain intact.
+This step adds no reads or judge requests.
 
 The judge sees the original recall before this step. This changes neither
 the episodic decision nor what a host supplies separately as history.

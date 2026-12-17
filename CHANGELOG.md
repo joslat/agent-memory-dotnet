@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Rejected activities in chat.** With additive recall, joint judgments
+  and `OmitRejectedPersonActivity` enabled, an explicit refusal can
+  shorten both cited activities in recalled chat. Both statements must
+  match. The original conversation and judge inputs stay intact.
+
 - **Explicit additions in person recall.** With
   `RecallOptions.IncludeAdditivePersonActions` and strict current activity
   recall enabled, Neo4j can return two activities with the same verb when

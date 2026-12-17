@@ -598,7 +598,7 @@ Use current owner-only recall with `PersonDetails`, `PersonActionOnly`,
 enough room for every fact. Leave projection disabled. For example, a
 question about a cousin's activity can present the relationship and the
 activity to the judge together. The judge may keep or reject the whole
-answer. Direct questions and unrelated memories keep individual decisions.
+answer. Direct single answers and unrelated memories keep individual decisions.
 The change is opt-in. Test your judge's calibration on the combined input.
 
 If an explicitly rejected activity keeps reappearing in recalled chat,
@@ -607,6 +607,9 @@ you can also set `gate.OmitRejectedPersonActivity = true`. Set
 owner-only scope matching the user. For a single verified relationship
 and activity, this can replace the activity with […] in copies of the
 exact cited statement from this session. It preserves stored history.
+With `IncludeAdditivePersonActions` enabled, the same refusal can shorten
+both statements in a focused additive answer. Both citations must be
+present and consistent. Broader groups keep their original messages.
 The default keeps all of the original text. Leave it off when recent
 chat must be verbatim or your judge often rejects useful answers.
 

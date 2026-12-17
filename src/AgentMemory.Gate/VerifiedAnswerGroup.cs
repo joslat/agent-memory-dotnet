@@ -60,31 +60,59 @@ internal sealed class VerifiedAnswerGroup
 
     internal string QuestionKey => _question.Key;
 
-    // Apply the semantic refusal only to literal copies of its single cited
-    // activity. Inspect both original sections, even if an episodic score
+    // Apply the semantic refusal only to literal copies of cited activities.
+    // Inspect both original sections, even if an episodic score
     // discarded a conflicting copy. The judge and store see the full turns.
     internal MemoryContext ExcerptActivity(MemoryContext wide, MemoryContext selected, RecallRequest request,
         string owner, out int copies)
     {
         copies = 0;
-        if (_members is not [var role, var action] || role.Object != action.Subject ||
-            role.OwnerId != owner || action.OwnerId != owner || request.UserId != owner ||
-            string.IsNullOrEmpty(request.SessionId) || request.SessionId != wide.SessionId ||
-            action.SourceMessageIds is not [var id] || string.IsNullOrWhiteSpace(id)) return selected;
+        var role = _members[0];
+        if (role.OwnerId != owner || request.UserId != owner || string.IsNullOrEmpty(request.SessionId) ||
+            request.SessionId != wide.SessionId || Cited(_members[1]) is not { } source) return selected;
 
-        var recent = wide.RecentMessages.Items.Where(m => m.MessageId == id).Take(2).ToArray();
-        var relevant = wide.RelevantMessages.Items.Where(m => m.MessageId == id).Take(2).ToArray();
-        if (recent.Length > 1 || relevant.Length > 1 ||
-            (recent.FirstOrDefault() ?? relevant.FirstOrDefault()) is not { } source ||
-            source.Content.Length is 0 or > 4096 || string.IsNullOrWhiteSpace(source.ConversationId) ||
-            !RelatedPersonRoute.QuotesWholeMessage(action, source.Content.Length) ||
-            request.Query.Contains(source.Content, StringComparison.Ordinal) ||
-            request.Question?.Contains(source.Content, StringComparison.Ordinal) == true ||
-            !recent.Concat(relevant).All(m => m.Role == "user" && m.InvalidatedAtUtc is null &&
-                m.ToolCallIds.Count == 0 && m.Content == source.Content && m.SessionId == request.SessionId &&
-                m.ConversationId == source.ConversationId && m.TimestampUtc == source.TimestampUtc)) return selected;
+        if (_members is [_, var first, var second])
+        {
+            // Only a focused, proven additive answer can repeat a verb.
+            // Ranking can present the two returns in either order. Establish
+            // the complete pair before changing any copy of either message.
+            if (first.Predicate != second.Predicate || first.Object == second.Object ||
+                Cited(second) is not { } other || source.MessageId == other.MessageId ||
+                source.ConversationId != other.ConversationId || source.TimestampUtc == other.TimestampUtc ||
+                role.SourceMessageIds is not [var root] || root == source.MessageId || root == other.MessageId)
+                return selected;
+            bool earlier = source.TimestampUtc < other.TimestampUtc;
+            if (AddedExcerpt(source.Content, role, first, !earlier) is not { } left ||
+                AddedExcerpt(other.Content, role, second, earlier) is not { } right) return selected;
+            var result = Shorten(selected, source.MessageId, left, out int a);
+            result = Shorten(result, other.MessageId, right, out int b);
+            copies = a + b;
+            return result;
+        }
+        return _members is [_, var action] && Excerpt(source.Content, role, action) is { } text
+            ? Shorten(selected, source.MessageId, text, out copies) : selected;
 
-        if (Excerpt(source.Content, role, action) is not { } text) return selected;
+        Message? Cited(Fact claim)
+        {
+            if (role.Object != claim.Subject || claim.OwnerId != owner ||
+                claim.SourceMessageIds is not [var id] || string.IsNullOrWhiteSpace(id)) return null;
+            var recent = wide.RecentMessages.Items.Where(m => m.MessageId == id).Take(2).ToArray();
+            var relevant = wide.RelevantMessages.Items.Where(m => m.MessageId == id).Take(2).ToArray();
+            if (recent.Length > 1 || relevant.Length > 1 ||
+                (recent.FirstOrDefault() ?? relevant.FirstOrDefault()) is not { } message ||
+                message.Content.Length is 0 or > 4096 || string.IsNullOrWhiteSpace(message.ConversationId) ||
+                !RelatedPersonRoute.QuotesWholeMessage(claim, message.Content.Length) ||
+                request.Query.Contains(message.Content, StringComparison.Ordinal) ||
+                request.Question?.Contains(message.Content, StringComparison.Ordinal) == true ||
+                !recent.Concat(relevant).All(m => m.Role == "user" && m.InvalidatedAtUtc is null &&
+                    m.ToolCallIds.Count == 0 && m.Content == message.Content && m.SessionId == request.SessionId &&
+                    m.ConversationId == message.ConversationId && m.TimestampUtc == message.TimestampUtc)) return null;
+            return message;
+        }
+    }
+
+    private static MemoryContext Shorten(MemoryContext selected, string id, string text, out int copies)
+    {
         int changed = 0;
         MemoryContextSection<Message> Apply(MemoryContextSection<Message> section)
         {
@@ -100,12 +128,25 @@ internal sealed class VerifiedAnswerGroup
         return result;
     }
 
+    private static bool Plain(string s) => s.Length is > 0 and <= 256 && s.Trim() == s &&
+        s.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-');
+
+    private static string? AddedExcerpt(string text, Fact role, Fact action, bool addition)
+    {
+        if (!Plain(role.Subject) || !Plain(role.Predicate) || !Plain(action.Subject) ||
+            !Plain(action.Predicate) || !Plain(action.Object)) return null;
+        var ending = (addition ? " also" : "") + $" {action.Predicate} {action.Object}.";
+        if (!text.EndsWith(ending, StringComparison.Ordinal)) return null;
+        var subject = text[..^ending.Length];
+        var relation = $"{role.Subject}'s {role.Predicate}";
+        return subject == $"{action.Subject}, {relation}," || subject == $"{relation} {action.Subject}" ||
+            subject == $"{action.Subject}, the {role.Predicate} of {role.Subject}," ? subject + " […]" : null;
+    }
+
     private static string? Excerpt(string text, Fact role, Fact action)
     {
         // A whole-message range can still cover unrelated statements. Accept
         // only an exact single sentence. Copy the original prefix verbatim.
-        static bool Plain(string s) => s.Length is > 0 and <= 256 && s.Trim() == s &&
-            s.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-');
         if (!Plain(role.Subject) || !Plain(role.Predicate) || !Plain(action.Subject) ||
             !Plain(action.Predicate) || !Plain(action.Object)) return null;
         const string correction = "Correction: ";

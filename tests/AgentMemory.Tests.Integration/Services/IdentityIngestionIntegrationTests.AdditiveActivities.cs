@@ -35,6 +35,12 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("gate-accept")]
     [InlineData("gate-refuse")]
     [InlineData("gate-unavailable")]
+    [InlineData("gate-chat-reject")]
+    [InlineData("gate-chat-second")]
+    [InlineData("gate-chat-off")]
+    [InlineData("gate-chat-accept")]
+    [InlineData("gate-chat-silent")]
+    [InlineData("gate-chat-broad")]
     [InlineData("broad-ranked-intervening")]
     [InlineData("broad-ranked-off")]
     [InlineData("off")]
@@ -49,13 +55,16 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("rival")]
     public async Task Additive_person_activities_need_both_citations_and_their_role(string mode)
     {
-        const string source = "Alma Reed", actor = "Dana Moore";
-        const string first = "Alma Reed's sister Dana Moore paints flowers.";
-        const string later = "Dana Moore, Alma Reed's sister, repairs clocks.";
+        bool second = mode == "gate-chat-second";
+        string source = second ? "Ravi Hill" : "Alma Reed";
+        string actor = second ? "Anita King" : "Dana Moore";
+        string first = $"{source}'s sister {actor} paints flowers.";
+        string later = $"{actor}, {source}'s sister, repairs clocks.";
         string final = mode switch
         {
             "plain" or "small-plain" => "Dana Moore, the sister of Alma Reed, repairs bicycles.",
             "change" or "small-change" => "Dana Moore, the sister of Alma Reed, now repairs bicycles.",
+            "gate-chat-second" => $"{source}'s sister {actor} also repairs bicycles.",
             _ => "Dana Moore, the sister of Alma Reed, also repairs bicycles."
         };
         await SaveInitialMessages(first, later);
@@ -131,10 +140,13 @@ public sealed partial class IdentityIngestionIntegrationTests
         if (mode == "revoked") (await store.InvalidateAsync(a.FactId, Scope)).Should().BeTrue();
 
         bool gated = mode.StartsWith("gate-", StringComparison.Ordinal);
+        bool judgeChat = mode.StartsWith("gate-chat-", StringComparison.Ordinal);
         var gate = new AnswerGate(mode switch
         {
-            "gate-accept" => "all",
+            "gate-accept" or "gate-chat-accept" => "all",
             "gate-unavailable" => "unavailable",
+            "gate-chat-silent" => "silent",
+            _ when judgeChat => "chat",
             _ => "neither"
         });
         await using var judgeHost = !gated ? null : Host(conversationalPolicies: true,
@@ -142,16 +154,21 @@ public sealed partial class IdentityIngestionIntegrationTests
             {
                 s.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true);
                 s.AddSingleton<IMemoryGate>(gate);
-                s.AddAgentMemoryGate(o => { o.WideLimit = 4; o.JudgeVerifiedPersonAnswers = true; });
+                s.AddAgentMemoryGate(o =>
+                {
+                    o.WideLimit = 4;
+                    o.JudgeVerifiedPersonAnswers = true;
+                    o.OmitRejectedPersonActivity = judgeChat && mode != "gate-chat-off";
+                });
             });
         await using var read = (judgeHost ?? host).CreateAsyncScope();
         string question = mode switch
         {
             "direct" => "What does Dana Moore repair?",
-            "broad" or "broad-ranked-intervening" or "broad-ranked-off" => "What does Alma Reed's sister do?",
-            _ => "What does Alma Reed's sister repair?"
+            "broad" or "broad-ranked-intervening" or "broad-ranked-off" or "gate-chat-broad" => "What does Alma Reed's sister do?",
+            _ => $"What does {source}'s sister repair?"
         };
-        bool chat = mode == "chat";
+        bool chat = mode == "chat" || judgeChat;
         bool small = mode.StartsWith("small", StringComparison.Ordinal) || broadRanked;
         var options = new RecallOptions
         {
@@ -175,10 +192,34 @@ public sealed partial class IdentityIngestionIntegrationTests
         ids.Should().OnlyHaveUniqueItems().And.HaveCountLessThanOrEqualTo(options.MaxFacts);
         if (gated)
         {
-            var candidate = gate.Calls.Single().Candidates.Single(c => c.MemoryType == "semantic");
-            candidate.Text.Should().Contain("sister | Dana Moore").And.Contain("repairs | clocks")
+            var candidate = gate.Calls.Single().Candidates.Single(c => c.MemoryType == "semantic" && c.Text.Contains("repairs | clocks"));
+            candidate.Text.Should().Contain($"sister | {actor}").And.Contain("repairs | clocks")
                 .And.Contain("repairs | bicycles");
             if (mode == "gate-refuse") ids.Should().BeEmpty();
+        }
+        if (judgeChat)
+        {
+            bool excerpt = mode is "gate-chat-reject" or "gate-chat-second";
+            var sent = gate.Calls.Single().Conversation;
+            sent.Should().Contain(m => m.Text == later).And.Contain(m => m.Text == final);
+            var messages = services.GetRequiredService<IMessageRepository>();
+            (await messages.GetByIdAsync("turn-2"))!.Content.Should().Be(later);
+            (await messages.GetByIdAsync("turn-3"))!.Content.Should().Be(final);
+            string expectedA = excerpt ? $"{actor}, {source}'s sister, […]" : later;
+            string expectedB = !excerpt ? final : second ? $"{source}'s sister {actor} […]" : $"{actor}, the sister of {source}, […]";
+            foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })
+            {
+                section.Items.Should().Contain(m => m.Content == first);
+                section.Items.Should().Contain(m => m.MessageId == "turn-2" && m.Content == expectedA);
+                section.Items.Should().Contain(m => m.MessageId == "turn-3" && m.Content == expectedB);
+            }
+            var prompt = MemoryContextFormatter.FormatRecallResult(result);
+            prompt.Should().Contain("flowers");
+            if (excerpt) prompt.Should().NotContain("clocks").And.NotContain("bicycles");
+            else prompt.Should().Contain("clocks").And.Contain("bicycles");
+            if (mode == "gate-chat-accept") ids.Should().Contain([a.FactId, b.FactId, role.FactId]);
+            else if (mode != "gate-chat-silent") ids.Should().BeEmpty();
+            return;
         }
         if (mode is "connected" or "broad" or "direct" or "ranked" or "chat" or "three" or "gate-accept" or "gate-unavailable")
         {
