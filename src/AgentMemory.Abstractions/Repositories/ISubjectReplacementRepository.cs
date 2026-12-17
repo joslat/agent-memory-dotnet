@@ -8,6 +8,10 @@ internal sealed record SubjectReplacement(Fact Prior, Fact Current, bool IsCorre
 /// <summary>Verify both subjects and supersede under the same store locks.</summary>
 internal interface ISubjectReplacementRepository
 {
+    // Only a store enforcing the explicit statement rule at commit
+    // can decline an unmarked correction before asking the judge.
+    bool RequiresExplicitSubjectCorrections => false;
+
     // Check eligibility before judging, releasing the locks before any
     // external call. The actual closure must repeat the check under lock.
     Task<bool> CanCorrectNamedRoleAsync(SubjectReplacement pair, string ownerId,

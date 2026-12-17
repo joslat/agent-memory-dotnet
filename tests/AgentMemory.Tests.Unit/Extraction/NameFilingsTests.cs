@@ -164,7 +164,8 @@ public sealed class NameFilingsTests
 
         var result = await ingestion.BindFactsAsync([plan], Persisted(fact), "owner", correctionId);
 
-        result.Should().Be(defer);
+        (result is { Status: IdentityDecisionKind.Pending, ConfirmedEntityId: null }).Should().Be(defer);
+        result.Should().BeSameAs(correctionId == "f1" && !asObject ? bound : null);
         await store.Received(1).SaveAsync(Arg.Any<IdentityDecisionWrite>(), "owner", Arg.Any<CancellationToken>());
     }
 
@@ -200,6 +201,38 @@ public sealed class NameFilingsTests
         Other(item with { AlsoReplacesIds = ["second"] }).Should().BeNull();
         Other(item with { ReplacesId = " " }).Should().BeNull();
         Other(item with { ReplacementIsCorrection = false }).Should().BeNull();
+    }
+
+    [Fact]
+    public void An_early_refusal_needs_the_exact_independently_identified_statement()
+    {
+        const string text = "Ana Ruiz repairs lamps.";
+        var fact = Fact("new", "Ana Ruiz", "repairs", "lamps") with { OwnerId = "owner" };
+        var decision = Plan("d", "Ana Ruiz", "ana", confirmed: "target").Decision;
+        var fragment = new IdentitySourceFragment { SourceId = "m1", OriginIds = ["m1"], Text = text };
+        var context = decision.Context with
+        {
+            Sources = [fragment],
+            VerifiedKeys = [new() { Namespace = "staff", Authority = "directory", SourceId = "employee:1",
+                Values = new Dictionary<string, string> { ["employee"] = "1" } }]
+        };
+        decision = decision with
+        {
+            Observation = decision.Observation with { OwnerId = "owner", SourceMessageIds = ["m1"] },
+            Context = context
+        };
+        bool Skip(EntityIdentityResolutionContext source) =>
+            WriterRevision.UnmarkedCorrection(decision with { Context = source }, fact, text);
+        Skip(context).Should().BeTrue();
+        Skip(context with { VerifiedKeys = [] }).Should().BeFalse();
+        Skip(context with { Sources = [] }).Should().BeFalse();
+        Skip(context with { Sources = [fragment, fragment] }).Should().BeFalse();
+        Skip(context with { Sources = [fragment with { Text = "Correction: " + text }] }).Should().BeFalse();
+        Skip(context with { Sources = [fragment with { OriginIds = ["other"] }] }).Should().BeFalse();
+        Skip(context with { SourceMessageIds = ["other"] }).Should().BeFalse();
+        WriterRevision.UnmarkedCorrection(decision, fact with { OwnerId = "elsewhere" }, text).Should().BeFalse();
+        WriterRevision.UnmarkedCorrection(decision, fact with { Subject = "Ana Lee" }, text).Should().BeFalse();
+        WriterRevision.UnmarkedCorrection(decision, fact, "Correction: " + text).Should().BeFalse();
     }
 
     [Fact]

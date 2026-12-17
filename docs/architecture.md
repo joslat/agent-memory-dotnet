@@ -3257,6 +3257,15 @@ The writer, judge and subject binding retain their existing roles.
 The revision receipt identifies the proposal and pins its target on
 replay. A receipt by itself cannot authorize retirement under this option.
 
+On a new owned fact from a single writer correction, a directory-confirmed
+subject can establish that the exact source contains no recognized
+correction lead. Use the decision returned when binding the fact, with
+one matching root and the complete unmodified user text. When the fact
+store enforces this same rule, skip the update vote for that impossible
+correction. This adds no reads. Mixed operations, existing facts, changes
+and uncertain provenance retain the usual judgment path. Every proposed
+retirement still requires the transaction's live checks.
+
 When role qualification is enabled, a single, fully quoted user statement
 can explicitly add a second activity despite a writer correction proposal.
 Admit only an unmodified family role followed by “also”, the same

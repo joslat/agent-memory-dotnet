@@ -480,12 +480,21 @@ internal sealed class PersistenceStage : IPersistenceStage
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal)
             : persistedFacts.BySourceKey;
         bool pendingCorrection = false;
+        IdentityDecision? freshSubject = null;
         if (_identity?.Enabled == true)
         {
-            string? correctionId = _options.DeferCorrectionsForPendingSubjects && _options.RequireSameSubjectForWriterReplacements
+            bool explicitOnly = _options.RequireExplicitSubjectCorrections && _options.BitemporalChanges;
+            string? correctionId = (_options.DeferCorrectionsForPendingSubjects || explicitOnly) &&
+                _options.RequireSameSubjectForWriterReplacements
                 ? IdentityIngestion.CorrectionForReview(extraction, prepared, persistedFacts, ownerId) : null;
-            pendingCorrection = await _identity.BindFactsAsync(extraction.IdentityPlans, persistedFacts, ownerId,
+            var subject = await _identity.BindFactsAsync(extraction.IdentityPlans, persistedFacts, ownerId,
                 correctionId, cancellationToken).ConfigureAwait(false);
+            pendingCorrection = _options.DeferCorrectionsForPendingSubjects &&
+                subject is { Status: IdentityDecisionKind.Pending, ConfirmedEntityId: null };
+            // A retry can carry different extraction text or share an older
+            // binding. Keep its existing decision path.
+            if (explicitOnly && correctionId is not null && persistedFacts.CreatedIds.Contains(correctionId))
+                freshSubject = subject;
             // Verify both live endpoints in the same transaction before any success can escape.
             if (extraction.LocalDeclaration is not null && await _identity.ReplayIntroductionAsync(
                 extraction, prepared, ownerId, [], cancellationToken).ConfigureAwait(false) is null)
@@ -551,13 +560,13 @@ internal sealed class PersistenceStage : IPersistenceStage
                     PersistenceClosingJournal.Begin(followupClosings);
                     await _judgedClosings.CloseNamedAsync(extraction, ownerId,
                         [.. prepared.Facts.SelectMany(fact => fact.WithClosingProposals())], [.. prepared.Preferences.Select(preference => preference.Item)],
-                        factsByKey, preferencesByKey, relationshipIds, scoped, ct).ConfigureAwait(false);
+                        factsByKey, preferencesByKey, relationshipIds, scoped, freshSubject, ct).ConfigureAwait(false);
                     return followupClosings;
                 };
             }
             else await _judgedClosings.CloseNamedAsync(extraction, ownerId,
                 [.. prepared.Facts.SelectMany(fact => fact.WithClosingProposals())], [.. prepared.Preferences.Select(preference => preference.Item)],
-                factsByKey, preferencesByKey, relationshipIds, false, cancellationToken).ConfigureAwait(false);
+                factsByKey, preferencesByKey, relationshipIds, false, null, cancellationToken).ConfigureAwait(false);
         }
         // 41.06. A change said in other words closes what it replaces, when a judge is registered.
         else if (_identity?.Enabled != true && _judgedClosings.IsEnabled)

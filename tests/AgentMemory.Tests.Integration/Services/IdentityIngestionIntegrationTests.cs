@@ -96,6 +96,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("change", true)]
     [InlineData("typed-correction", true)]
     [InlineData("verb-strict-plain", false)]
+    [InlineData("verb-strict-addition", false)]
+    [InlineData("verb-strict-unsure", false)]
+    [InlineData("verb-strict-retry", true)]
     [InlineData("verb-strict-edited", false)]
     [InlineData("verb-strict-intervening", false)]
     [InlineData("verb-strict-foreign", false)]
@@ -145,6 +148,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         string later = mode switch
         {
             "verb-strict-plain" => "Emil Strand maintains beacons.",
+            "verb-strict-addition" => "Emil Strand also maintains beacons.",
+            "verb-strict-unsure" => "I might be mistaken. Emil Strand maintains beacons.",
+            "verb-strict-retry" => "Correction: Emil Strand maintains beacons.",
             "verb-strict-quoted" => "She said: Correction: Emil Strand maintains beacons.",
             "verb-strict-disclaimer" => "Correction: Emil Strand never maintains beacons.",
             "verb-strict-prefix" or "verb-strict-edited" or "verb-strict-intervening" or "verb-strict-foreign" =>
@@ -241,6 +247,15 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             fact.ReplacementIsCorrection.Should().Be(target is not null && !changeOfValue);
             var plan = input.IdentityPlans.Single().Decision;
             pendingDecision = plan.DecisionId;
+            if (mode == "verb-strict-retry" && target is not null)
+            {
+                // The original stored statement and decision retain the
+                // explicit instruction. A retry can carry shorter input.
+                var added = fact with { ReplacesId = null, ReplacementIsCorrection = false };
+                await services.GetRequiredService<IPersistenceStage>().PersistAsync(
+                    input with { RawFacts = [added], FilteredFacts = [added] }, Scope.OwnerId);
+                input = input with { SourceText = "Emil Strand maintains beacons." };
+            }
             await services.GetRequiredService<IPersistenceStage>().PersistAsync(input, Scope.OwnerId);
             return (await services.GetRequiredService<IIdentityDecisionRepository>().GetAsync(plan.DecisionId, Scope.OwnerId))!;
         }
@@ -319,8 +334,11 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             interfered = true;
         };
         var update = await Say("latest", later, prior!.FactId);
-        interfered.Should().BeTrue();
-        await judge.Received(1).JudgeAsync(Arg.Is<MemoryUpdateRequest>(q => q.Named && q.Pairs.Count == 1), Arg.Any<CancellationToken>());
+        bool skip = mode is "verb-strict-plain" or "verb-strict-quoted" or "verb-strict-denial" or
+            "verb-strict-addition" or "verb-strict-unsure";
+        interfered.Should().Be(!skip);
+        await judge.Received(skip ? 0 : 1).JudgeAsync(Arg.Is<MemoryUpdateRequest>(q => q.Named && q.Pairs.Count == 1),
+            Arg.Any<CancellationToken>());
 #pragma warning restore AMGATE001
         var originalId = original.ConfirmedEntityId ?? original.Observation.EntityId;
         if (mode == "revoked") update.ConfirmedEntityId.Should().BeNull();

@@ -162,7 +162,8 @@ internal sealed class JudgedMemoryClosings
     public async Task CloseNamedAsync(
         ExtractionStageResult extraction, string? ownerId, IReadOnlyList<ExtractedFact> facts, IReadOnlyList<ExtractedPreference> preferences,
         IReadOnlyDictionary<string, Fact> factsByKey, IReadOnlyDictionary<string, Preference> preferencesByKey,
-        IReadOnlyDictionary<string, string> relationshipsByKey, bool scoped, CancellationToken cancellationToken = default)
+        IReadOnlyDictionary<string, string> relationshipsByKey, bool scoped, IdentityDecision? freshSubject,
+        CancellationToken cancellationToken = default)
     {
         // The items as written: after the within-extraction merge, which carries a merged item's named memory to the one kept.
         // One question per stored memory: the first item that names it asks.
@@ -225,6 +226,11 @@ internal sealed class JudgedMemoryClosings
                         item.ReplacesId, NamedFactText(written));
                     continue;
                 }
+                // The singleton check in persistence excludes mixed operations.
+                // Wait until the target is known to be a fact, never an edge.
+                if (freshSubject is not null && item.ReplacementIsCorrection &&
+                    _factRepository is ISubjectReplacementRepository { RequiresExplicitSubjectCorrections: true } &&
+                    WriterRevision.UnmarkedCorrection(freshSubject, written, extraction.SourceText)) return;
                 // SUPERSEDE-NARROWER: "a war room at Acme" only narrows "Acme's office in Córdoba" (keeps Acme, drops Córdoba, adds
                 // nothing): kept beside it, not judged. A correction the writer flags still goes to the judge.
                 if (!item.ReplacementIsCorrection && NarrowingValue.KeepsBoth(written, stored))

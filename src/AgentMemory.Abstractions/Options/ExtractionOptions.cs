@@ -354,7 +354,9 @@ public sealed class ExtractionOptions
     /// operation for replay and never permits a withdrawal. This requires extra
     /// evidence reads on write, retry and strict recall.
     /// Requires bitemporal changes. An independently identified person needs a complete
-    /// direct correction. A role-based correction still requires its own verified
+    /// direct correction. A new fact with a directory-confirmed subject and
+    /// one exact source can skip the update vote when that source lacks
+    /// a correction lead. A role-based correction still requires its own verified
     /// revision. Both require consecutive user statements in one conversation,
     /// which can cost one additional read. Temporal changes are unaffected. Off by default.
     /// Off admits no new additions through this rule. Existing identity receipts

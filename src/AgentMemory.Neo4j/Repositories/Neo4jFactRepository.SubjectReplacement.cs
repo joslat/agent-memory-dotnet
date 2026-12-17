@@ -10,6 +10,8 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepository
 {
+    bool ISubjectReplacementRepository.RequiresExplicitSubjectCorrections => _requireExplicitSubjectCorrections;
+
     public Task<bool> CanCorrectNamedRoleAsync(SubjectReplacement pair, string ownerId,
         CancellationToken cancellationToken = default) =>
         CheckReplacementAsync(pair, ownerId, FactClosureReason.Correction, null, true, cancellationToken);
@@ -89,9 +91,7 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             {
                 if (reason != FactClosureReason.Correction || pair.Current.SourceMessageIds is not [var root] ||
                     currentSubject.Context.Sources.Where(s => s.SourceId == root).ToArray() is not [var claim] ||
-                    WriterRevision.CorrectionStart(claim.Text) == 0 &&
-                    PreviousPersonRole.WithdrawalStart(claim.Text) == 0 &&
-                    PreviousPersonRole.NamedLead(claim.Text) == 0) return false;
+                    !WriterRevision.HasCorrectionLead(claim.Text)) return false;
             }
             bool scoped = _checkNamedCorrections && currentSubject.Context.Sources.Any(s =>
                 pair.Current.SourceMessageIds.Contains(s.SourceId) && PreviousPersonRole.NamedLead(s.Text) > 0);

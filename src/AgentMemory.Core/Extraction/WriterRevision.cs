@@ -23,6 +23,22 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
     internal const string Receipt = "person_qualified_writer_revision";
     internal const string Prefix = "Correction: ";
 
+    internal static bool HasCorrectionLead(string text) => CorrectionStart(text) > 0 ||
+        PreviousPersonRole.WithdrawalStart(text) > 0 || PreviousPersonRole.NamedLead(text) > 0;
+
+    // A verified directory key can establish who acted, but never that
+    // the speaker withdrew an earlier statement. Use only the subject
+    // actually saved at binding time and that fact's complete source.
+    internal static bool UnmarkedCorrection(IdentityDecision subject, Fact fact, string text) =>
+        subject is { Status: IdentityDecisionKind.Confirmed, ConfirmedEntityId: not null,
+            Observation: { Type: "PERSON", OwnerId: not null, SourceMessageIds: [var observed] },
+            Context: { VerifiedKeys.Count: > 0, SourceMessageIds: [var root],
+                Sources: [{ OriginIds: [var origin] } source] } } &&
+        subject.Observation.OwnerId == fact.OwnerId && subject.Observation.Name == fact.Subject &&
+        fact.SourceMessageIds is [var written] && written == observed && written == root &&
+        source.SourceId == root && origin == root && source.Text == text && !string.IsNullOrWhiteSpace(text) &&
+        !HasCorrectionLead(source.Text);
+
     // When the speaker repeats an earlier activity instead of the role,
     // the initial relationship must still be verified independently.
     internal sealed record CorrectedAction(string Predicate, string Value, int SubjectEnd);

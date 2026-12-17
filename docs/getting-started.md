@@ -1260,8 +1260,10 @@ services.Configure<MemoryOptions>(options =>
 
 For example, someone who repairs radios can also repair lamps. A second
 statement about lamps alone cannot retire the statement about radios
-as a mistake. The ordinary update judge can still run. Inspect the
-fact's `Closed` list to see whether a correction actually took effect.
+as a mistake. For a new fact with a directory-confirmed person, a single
+fully sourced proposal without a correction lead can skip the update
+judge. Other proposals can still reach it. Inspect the fact's `Closed`
+list to see whether a correction actually took effect.
 The strict check covers writer-named fact corrections only. It can keep
 a genuine implicit or delayed correction open. The user must correct
 the immediately preceding statement in the same conversation and session.

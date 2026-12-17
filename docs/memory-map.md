@@ -270,6 +270,9 @@ checks and bitemporal changes, `RequireExplicitSubjectCorrections`
 lets Neo4j keep a previous activity when the source of a writer-named
 correction contains no supported withdrawal. Two facts can remain
 current on the same person even if the judge approved a correction.
+For a single newly stored fact with a directory-confirmed subject, the
+writer can skip the vote when the saved source has no correction lead.
+Retries and mixed batches retain their existing handling.
 This can preserve an obsolete fact when a speaker corrects it implicitly.
 The option cannot prevent a mistaken proposal classified as a temporal
 change. Live frequency and independent answer quality are unmeasured.

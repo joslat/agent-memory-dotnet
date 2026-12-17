@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Strict writer corrections.** Skip the update vote when a single new
+  fact has a directory-confirmed subject and its verified source lacks
+  a correction lead. The store still checks any proposed retirement.
+
 - **Current evidence after joint relevance decisions.** With joint judging
   and strict source verification enabled, the gate rechecks approved facts
   before returning them. A relationship or activity withdrawn during the
