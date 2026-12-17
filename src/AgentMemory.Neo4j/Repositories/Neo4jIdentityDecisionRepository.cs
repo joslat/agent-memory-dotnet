@@ -23,7 +23,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     public bool IsEnabled => options.Value.Extensions.Contains("identity-evidence");
     public bool SupportsAtomicIngestion => IsEnabled && tx is INeo4jAtomicTransactionRunner;
     public bool HasActiveWriteTransaction => tx is INeo4jAtomicTransactionRunner atomic && atomic.HasActiveWriteTransaction;
-    public bool HasAdditionReceipt => IdentityWriteScope.HasAddition(tx);
+    public bool HasActivityReceipt => IdentityWriteScope.HasActivityReceipt(tx);
 
     public async Task ValidateOwnedTurnAsync(OwnedTurnEvidence evidence, CancellationToken cancellationToken = default)
     {
@@ -240,7 +240,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             {
                 return await atomic.ExecuteAtomicWriteAsync(async ct =>
                 {
-                    bool hasAddition = false;
+                    bool hasActivityReceipt = false;
                     await tx.WriteAsync(async runner =>
                     {
                         foreach (var scope in upFront)
@@ -250,11 +250,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                             if (rows.Count != 1 || rows[0]["acquired"].As<long>() != 1)
                                 throw new InvalidOperationException("Identity scope-lock infrastructure is missing or duplicated; migrate the owned schema.");
                         }
-                        hasAddition = await ValidateRoots(runner, sourceIds, ownerId, includeShared, ct, ingestion: true).ConfigureAwait(false);
+                        hasActivityReceipt = await ValidateRoots(runner, sourceIds, ownerId, includeShared, ct, ingestion: true).ConfigureAwait(false);
                     }, ct).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
                     callbackStarted = true;
-                    using var heldScopes = IdentityWriteScope.Enter(tx, upFront, deferred, hasAddition);
+                    using var heldScopes = IdentityWriteScope.Enter(tx, upFront, deferred, hasActivityReceipt);
                     return await work(ct).ConfigureAwait(false);
                 }, cancellationToken).ConfigureAwait(false);
             }
@@ -371,7 +371,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 // persistence. A missing activity or binding cannot re-create it.
                 if (HasActiveWriteTransaction && frozen.Bindings.Count == 0 &&
                     (current.Diagnostics.Contains(QualifiedByDeclaration) &&
-                     !current.Diagnostics.Contains(IdentityIngestion.PreservedActivity) || IsAddition(current)))
+                     !current.Diagnostics.Contains(IdentityIngestion.PreservedActivity) || IsAddition(current) ||
+                     current.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause)))
                     throw new InvalidOperationException("The original declaration-based activity is unavailable.");
                 if (current.ObservationKey != proposed.ObservationKey || current.Observation.Name != proposed.Observation.Name ||
                     current.Observation.Type != proposed.Observation.Type || current.Observation.OwnerId != ownerId ||
@@ -701,6 +702,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 proof.Revision is not null && (!proof.Declaration || previous.Prior is null) ||
                 decision.Context.Sources is not [var held, _] || !PersonQualifier.CitesBothStatements(decision) ||
                 !previous.Matches(held.Text, decision.Observation.Name, previous.Predicate, previous.Value, proof.Revision))) return null;
+        if (decision.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause) != (proof?.ByRole is { ClauseEnd: not 0 }) ||
+            proof?.ByRole is { ClauseEnd: not 0 } embedded && (proof is not
+                { Legacy: false, Revision: null, Reassertion: null, Introduction: not null } ||
+                decision.Context.Sources is not [var sentence, _] || !PersonQualifier.CitesBothStatements(decision) ||
+                !embedded.Matches(sentence.Text, decision.Observation.Name, embedded.Predicate, embedded.Value))) return null;
         if (decision.Diagnostics.Contains(QualifiedByReciprocal) != (proof?.ByRole?.Reciprocal == true) ||
             proof?.ByRole is { Reciprocal: true } inverse && (proof.Reassertion is not null ||
                 decision.Context.Sources is not [var statement, _] || !PersonQualifier.CitesBothStatements(decision) ||
@@ -872,7 +878,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     {
         var cursor = ingestion && ownerId is not null
             ? await runner.RunAsync(IdentityDecisionQueries.ValidateIngestionRoots,
-                new { sourceIds, ownerId, ownerScope = Scope(ownerId), includeShared, addition = nameof(WriterRevision.IdentityOnlyAddition) }).ConfigureAwait(false)
+                new { sourceIds, ownerId, ownerScope = Scope(ownerId), includeShared,
+                    addition = nameof(WriterRevision.IdentityOnlyAddition),
+                    embedded = IdentityIngestion.QualifiedByRelativeClause }).ConfigureAwait(false)
             : await runner.RunAsync(IdentityDecisionQueries.ValidateRoots, new { sourceIds, ownerId, includeShared }).ConfigureAwait(false);
         var rows = await cursor.ToListAsync().ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -882,13 +890,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         // Quoted text containing a field name is never an identity receipt.
         foreach (var group in rows[0]["receipts"].As<List<List<Dictionary<string, object>>>>())
         {
-            if (group.Count > 2) throw new InvalidOperationException("Too many candidate addition receipts.");
+            if (group.Count > 2) throw new InvalidOperationException("Too many candidate activity receipts.");
             foreach (var candidate in group)
             {
                 var decision = IdentityDecisionPayload.Decode(candidate["record"].As<string>());
-                if (AdditionRoot(decision, ownerId) is not { } root) continue;
+                if (ProtectedActivityRoot(decision, ownerId) is not { } root) continue;
                 if (decision.DecisionId != candidate["decision"].As<string>() || root != candidate["root"].As<string>())
-                    throw new InvalidOperationException("The addition source disagrees with its receipt.");
+                    throw new InvalidOperationException("The activity source disagrees with its receipt.");
                 return true;
             }
         }

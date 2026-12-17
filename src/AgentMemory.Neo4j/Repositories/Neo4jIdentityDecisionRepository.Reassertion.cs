@@ -12,7 +12,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
 {
     // Restore the source lookup for each kind of role receipt on import.
     internal static string? RoleReceiptRoot(IdentityDecision decision, string ownerId) =>
-        PreservedActivityRoot(decision, ownerId) ?? AdditionRoot(decision, ownerId) ?? ReassertionRoot(decision, ownerId);
+        PreservedActivityRoot(decision, ownerId) ?? ProtectedActivityRoot(decision, ownerId) ?? ReassertionRoot(decision, ownerId);
 
     private static string? PreservedActivityRoot(IdentityDecision decision, string? ownerId)
     {
@@ -24,12 +24,18 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
         return root;
     }
 
-    private static string? AdditionRoot(IdentityDecision decision, string ownerId)
+    private static string? ProtectedActivityRoot(IdentityDecision decision, string ownerId)
     {
-        if (decision.Version != 1 || !IsAddition(decision)) return null;
+        if (decision.Version != 1) return null;
+        if (decision.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause))
+        {
+            if (ReadContextualSnapshots(decision, out var proof) is null || proof?.ByRole is not { ClauseEnd: > 0 })
+                throw new InvalidOperationException("The relative clause evidence is inconsistent.");
+        }
+        else if (!IsAddition(decision)) return null;
         if (decision.Observation.OwnerId != ownerId || decision.Observation.SourceMessageIds is not [var root] ||
             decision.Context.SourceMessageIds is not [var current] || root != current)
-            throw new InvalidOperationException("The original addition source is inconsistent.");
+            throw new InvalidOperationException("The original activity source is inconsistent.");
         return root;
     }
 

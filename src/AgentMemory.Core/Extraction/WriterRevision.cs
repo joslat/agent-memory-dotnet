@@ -6,11 +6,13 @@ using AgentMemory.Core.Resolution;
 
 namespace AgentMemory.Core.Extraction;
 
+internal enum WriterReceipt { Revision, Declaration, RelativeClause }
+
 internal interface IWriterRevisionStore
 {
-    bool HasAdditionReceipt => false;
+    bool HasActivityReceipt => false;
     Task<RevisionReplay?> ReadRevisionAsync(string owner, IReadOnlyList<string> roots,
-        string text, ExtractedFact? candidate, bool declaration, CancellationToken cancellationToken = default);
+        string text, ExtractedFact? candidate, WriterReceipt receipt, CancellationToken cancellationToken = default);
 }
 
 internal sealed record RevisionReplay(string ActorId, string SourceId, string? SourceName, string FactId);
@@ -244,7 +246,7 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
 
 internal sealed partial class IdentityIngestion
 {
-    internal bool HasAdditionReceipt => _repository is IWriterRevisionStore { HasAdditionReceipt: true };
+    internal bool HasActivityReceipt => _repository is IWriterRevisionStore { HasActivityReceipt: true };
 
     internal bool CheckDeclarations => _configuration.ConfirmPeopleByFamilyDeclaration &&
         _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
@@ -285,12 +287,15 @@ internal sealed partial class IdentityIngestion
             prepared.Facts.Count == 0) return null;
         var candidate = SingleWriterOperation(input, prepared);
         RevisionReplay? replay = null;
-        if (CheckDeclarations)
+        if (CheckRelativeClauses && HasActivityReceipt)
             replay = await store.ReadRevisionAsync(owner, input.SourceMessageIds, input.SourceText, candidate,
-                true, cancellationToken).ConfigureAwait(false);
+                WriterReceipt.RelativeClause, cancellationToken).ConfigureAwait(false);
+        if (CheckDeclarations && replay is null)
+            replay = await store.ReadRevisionAsync(owner, input.SourceMessageIds, input.SourceText, candidate,
+                WriterReceipt.Declaration, cancellationToken).ConfigureAwait(false);
         if (revisions && replay is null)
             replay = await store.ReadRevisionAsync(owner, input.SourceMessageIds, input.SourceText, candidate,
-                false, cancellationToken).ConfigureAwait(false);
+                WriterReceipt.Revision, cancellationToken).ConfigureAwait(false);
         if (replay is null) return null;
         if (candidate is null || PreviousPersonRole.NamedLead(input.SourceText) > 0 && CheckNamedCorrections && revisions &&
             (!input.NamedRoleCorrection || !WriterRevision.IsNamedCorrection(input.SourceText, input.RawEntities, candidate)) ||

@@ -162,6 +162,15 @@ public sealed class IdentityResolutionOptions
     public bool ConfirmPeopleByPriorFact { get; set; }
 
     /// <summary>
+    /// With <see cref="ConfirmPeopleByPriorFact"/>, allow an explicit family
+    /// role to identify a returning actor whose activity appears in a
+    /// directly attached "who" clause. Requires both named people, the
+    /// complete current message and a previously filed relationship.
+    /// Off by default. Off adds no matching, reads, writes or prompt bytes.
+    /// </summary>
+    public bool ConfirmPeopleByRelativeClause { get; set; }
+
+    /// <summary>
     /// With <see cref="ConfirmPeopleByPriorFact"/>, allow a reference to
     /// both people from the other side of a family relationship. Require
     /// an independently verified earlier relationship and activity and a

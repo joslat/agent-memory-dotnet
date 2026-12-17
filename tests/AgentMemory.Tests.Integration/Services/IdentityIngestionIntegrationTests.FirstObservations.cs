@@ -566,12 +566,12 @@ public sealed partial class IdentityIngestionIntegrationTests
         new { op = "add", kind = "fact", text = fact, quote };
 
     private ServiceProvider FirstObservationHost(string actor, List<object> first, string later, string mode = "chain",
-        string repaired = "radios", object[]? third = null)
+        string repaired = "radios", object[]? third = null, string predicate = "repairs", bool relative = false)
     {
         static AI.ChatResponse Reply(object[] ops) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
         var client = Substitute.For<AI.IChatClient>();
-        var second = Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | {repaired}", later)]);
+        var second = Reply([ObserveName(actor), ObserveFact($"{actor} | {predicate} | {repaired}", later)]);
         client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
             .Returns(Reply([.. first]), second, third is null ? second : Reply(third));
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
@@ -584,6 +584,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 o.ObserveQuotedFamilyIntroductions = mode is not ("disabled" or "baseline" or "capture-only");
                 o.ObserveQuotedFamilyDeclarations = mode is "capture" or "capture-only";
                 o.ConfirmPeopleByFamilyDeclaration = mode is "declaration" or "capture";
+                o.ConfirmPeopleByRelativeClause = relative;
                 if (mode == "entity-budget") o.MaxMentionsPerIngestion = 1;
             }));
     }

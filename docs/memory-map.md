@@ -213,6 +213,14 @@ the only previously known person of that name. It cannot infer which person
 the update belongs to. Unrecognized wording can still leave no proposal.
 General impact on linking and recall is unmeasured.
 
+**Activity in a named relative clause — BUILT and WIRED, opt-in.**
+`ConfirmPeopleByRelativeClause` can file an activity from “Mina Ward,
+who paints murals, is the cousin of Joel Frost.” Both names and the
+relationship must already have independent support. The writer must
+supply the literal activity. Pronoun resolution, corrections and
+removal of just the activity from a chat message remain outside this
+path. General coverage and accuracy are unmeasured.
+
 **An explicit reference to the same relative — BUILT and WIRED, opt-in.**
 `ConfirmPeopleByPreviousRole` can verify an explicit return such as
 “that same daughter” with a full name and a literal activity. The

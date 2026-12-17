@@ -1777,6 +1777,17 @@ people to be new or an intact retry of the original write. Treat a
 conflict as an ingestion failure. Do not retry under a fresh message ID.
 The fact still goes to your configured embedding provider.
 
+For an activity inside a relative clause, enable
+`IdentityResolutionOptions.ConfirmPeopleByRelativeClause` with
+`ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.
+For example, after filing the relationship and an activity together,
+the user might write “Mina Ward, who paints murals, is Joel Frost’s
+cousin.” Have the writer add just the activity with Mina as its subject
+and cite the entire message. If the first message only declared the
+relationship, also enable `ConfirmPeopleByFamilyDeclaration`.
+The new switch defaults off. Keep it on for exact retries. A deleted
+activity cannot be recreated by retrying its original message.
+
 For a later reference to this person, use the stored relationship.
 Enable `IdentityResolutionOptions.ConfirmPeopleByFamilyDeclaration`
 with `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.

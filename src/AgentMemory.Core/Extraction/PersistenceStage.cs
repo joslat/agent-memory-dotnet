@@ -404,11 +404,12 @@ internal sealed class PersistenceStage : IPersistenceStage
         if (_identity is { Enabled: true, CheckFamilyReplay: true } && await _identity.ReplayIntroductionAsync(
             extraction, prepared, ownerId, outcomes, cancellationToken).ConfigureAwait(false) is { } replay) return replay;
         bool revisions = ownerId is not null && _identity is { Enabled: true } && _identity.CheckRevisions(_options);
-        if (extraction.LocalDeclaration is null && ownerId is not null && _identity is { Enabled: true } && (revisions || _identity.CheckDeclarations) &&
+        if (extraction.LocalDeclaration is null && ownerId is not null && _identity is { Enabled: true } &&
+            (revisions || _identity.CheckDeclarations || _identity.CheckRelativeClauses && _identity.HasActivityReceipt) &&
             await _identity.ReplayRevisionAsync(extraction, prepared, ownerId, outcomes,
                 revisions, cancellationToken).ConfigureAwait(false) is { } retry) return retry;
-        if (_identity is { Enabled: true, HasAdditionReceipt: true } && prepared.Facts.Count != 0)
-            throw new InvalidOperationException("The original added activity requires a verified replay.");
+        if (_identity is { Enabled: true, HasActivityReceipt: true } && prepared.Facts.Count != 0)
+            throw new InvalidOperationException("The original activity requires a verified replay.");
         var closings = new List<(string Winner, string Loser)>();
         PersistenceClosingJournal.Begin(closings);
 
@@ -482,9 +483,11 @@ internal sealed class PersistenceStage : IPersistenceStage
             throw new InvalidOperationException("The original declaration must create a new relationship.");
         // A natural-key merge could overwrite a namesake's source before
         // the subject guard runs. Roll it back inside the write transaction.
-        if (qualifiedRevision &&
+        // A pending relative clause still writes a fact. It cannot replace
+        // a source or clear an invalidation when the actor check fails.
+        if ((qualifiedRevision || extraction.RelativeClause && prepared.Facts.Count != 0) &&
             (persistedFacts.WrittenFacts is not [var revised] || !persistedFacts.CreatedIds.Contains(revised.FactId)))
-            throw new InvalidOperationException("The replacement conflicts with an existing fact.");
+            throw new InvalidOperationException("The qualified activity conflicts with an existing fact.");
         if (recorded is { ReplayedActivityId: null } && (persistedFacts.WrittenFacts is not [var activity] ||
             !persistedFacts.CreatedIds.Contains(activity.FactId)))
             throw new InvalidOperationException("The corroborating statement must add one new activity.");

@@ -68,7 +68,7 @@ internal sealed partial class IdentityIngestion
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
         MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
         IReadOnlyList<ExtractedFact>? facts = null, bool firstMention = false, bool revisions = false,
-        bool namedCorrection = false)
+        bool namedCorrection = false, bool relativeClause = false)
     {
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -136,6 +136,13 @@ internal sealed partial class IdentityIngestion
                 Result = plan.Result with { CanAdjudicate = false },
                 Diagnostics = [.. plan.Diagnostics, "writer_reference_ambiguous"]
             };
+        }
+        else if (relativeClause && CheckRelativeClauses && plan.Result.Decision == IdentityDecisionKind.Pending &&
+            mention is { Type: "PERSON", Reference: null, Attributes.Count: 0, Aliases.Count: 0 } &&
+            facts is [var embedded] && embedded.Subject == mention.Name)
+        {
+            // Only the current stored relationship can establish this claim.
+            plan = plan with { Result = plan.Result with { CanAdjudicate = false } };
         }
         else if (_configuration.ConfirmPeopleByPreviousRole && _configuration.ConfirmPeopleByPriorFact &&
             plan.Result.Decision == IdentityDecisionKind.Pending && mention.Type == "PERSON" &&
@@ -433,6 +440,9 @@ internal sealed partial class IdentityIngestion
             extraction.FilteredFacts is [var selected] && selected == preparedAction.Item &&
             PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes,
                 allowRevision: allowRevision, allowAgreement: allowAgreement,
+                allowRelativeClause: extraction.RelativeClause && CheckRelativeClauses &&
+                    SingleWriterOperation(extraction, prepared) is not null &&
+                    extraction.IdentityRelationships.Count == 0 && prepared.Preferences.Count == 0,
                 allowAddition: explicitCorrections && allowRevision && SingleWriterOperation(extraction, prepared) is
                     { ReplacementIsCorrection: true, ReplacesId: not null },
                 allowReciprocal: _configuration.ConfirmPeopleByReciprocalRole &&
@@ -452,7 +462,8 @@ internal sealed partial class IdentityIngestion
                     ? pair.Cue with { AllowFamilyDeclaration = true } : pair.Cue;
             await SaveAsync(pair.Actor, source.Status == IdentityDecisionKind.Confirmed &&
                 source.ConfirmedEntityId == pair.Cue.RequiredSourceId &&
-                (pair.Cue.AgreementTarget is null && pair.Cue.ByRole?.Reciprocal != true && pair.Cue.Previous is null ||
+                (pair.Cue.AgreementTarget is null && pair.Cue.ByRole?.Reciprocal != true &&
+                    pair.Cue.ByRole?.ClauseEnd is not > 0 && pair.Cue.Previous is null ||
                     source is { Version: 1, LatestReview: null }) ? cue : null).ConfigureAwait(false);
         }
         else
@@ -498,6 +509,10 @@ internal sealed partial class IdentityIngestion
     }
 
     internal const string PreservedActivity = "person_activity_citation_preserved";
+    internal const string QualifiedByRelativeClause = "person_qualified_by_relative_clause";
+    internal bool CheckRelativeClauses => _configuration.ConfirmPeopleByPriorFact &&
+        _configuration.ConfirmPeopleByRelativeClause && _hostContext is null &&
+        _repository is IWriterRevisionStore and IQualifiedPersonStore;
 
     // A natural-key merge changes the source even when the new observation
     // stays pending. A plain repetition cannot replace the earlier evidence

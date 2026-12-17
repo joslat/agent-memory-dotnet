@@ -386,6 +386,17 @@ internal sealed class ExtractionStage : IExtractionStage
             window.Targets is [{ Role: "user", Content: { } namedText, ToolCallIds.Count: 0 }] &&
             toResolve.Count == 2 && rawFacts is [var op] && validFacts is [var keptAction] && keptAction == op &&
             WriterRevision.IsNamedCorrection(namedText, rawEntities, op);
+        bool relativeClause = _identity is { Enabled: true, CheckRelativeClauses: true } &&
+            scope is { OwnerId.Length: > 0, IncludeShared: false } &&
+            written is { Outcomes.Count: 0, Result: { ConfirmedFactIds.Count: 0, ConfirmedPreferenceIds.Count: 0,
+                Relationships.Count: 0, Preferences.Count: 0,
+                Outcomes: [] or [{ Kind: MemoryItemKind.Entity, RetainedRepeatedName: true }] } } &&
+            window.Targets is [{ Role: "user", Content: { } sentence, ToolCallIds.Count: 0 }] &&
+            rawFacts is [var action] && validFacts is [var singleActivity] && action == singleActivity &&
+            PersonQualifier.PlainActivity(action, sentence) &&
+            PersonQualifier.RelativeClause(sentence, action.Subject, action.Predicate, action.Object) is not null;
+        bool namedPair = relativeClause && toResolve.Count == 2 &&
+            rawEntities is [{ Reference: null }, { Reference: { Implied: true, FullName: true } }];
         var resolvedEntityMap = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
         foreach (var extracted in toResolve)
         {
@@ -431,7 +442,7 @@ internal sealed class ExtractionStage : IExtractionStage
                             written is { Outcomes.Count: 0, Result: { ConfirmedFactIds.Count: 0,
                                 ConfirmedPreferenceIds.Count: 0, Relationships.Count: 0, Preferences.Count: 0 } } &&
                             rawFacts.Count == 1 && rawEntities.Count == 1 && toResolve.Count == 1,
-                        namedCorrection: namedCorrection)
+                        namedCorrection: namedCorrection, relativeClause: namedPair)
                         .ConfigureAwait(false);
                     // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
                     // mention of its own: no decision and no proposal, and the turn's facts stay as they were.
@@ -691,6 +702,7 @@ internal sealed class ExtractionStage : IExtractionStage
         return new ExtractionStageResult
         {
             RawEntities = rawEntities,
+            RelativeClause = relativeClause,
             RawFacts = rawFacts,
             RawPreferences = rawPreferences,
             RawRelationships = rawRelationships,

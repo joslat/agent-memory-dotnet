@@ -140,7 +140,8 @@ internal sealed partial class Neo4jFactRepository
                 .Where(h => h.Evidence.All(e => OriginalStatementMatches(e, ownerId, h.Fact)))
                 .ToDictionary(h => h.Fact.FactId, StringComparer.Ordinal);
             var namedDeclarations = expected.Values.Where(item =>
-                item.Support is { Declaration: true, ByRole: { Previous: false } or { Resumed: true } }).ToArray();
+                item.Support is { Declaration: true, ByRole: { Previous: false } or { Resumed: true } }
+                    or { ByRole.ClauseEnd: > 0 }).ToArray();
             if (namedDeclarations.Length > 0)
             {
                 var checks = namedDeclarations.Select(item => new Neo4jIdentityDecisionRepository.NamedReference(
@@ -171,7 +172,7 @@ internal sealed partial class Neo4jFactRepository
             // A correction naming the relationship explicitly can lose
             // its authority to a later competitor just like an indirect one.
             var needsRoleCheck = expected.Values.Where(item => item.Support?.Revision?.Activity is not null ||
-                item.Support?.Declaration == true ||
+                item.Support?.Declaration == true || item.Support?.ByRole?.ClauseEnd > 0 ||
                 item.Support?.Revision?.IdentityOnlyAddition == true ||
                 _checkDirectCorrections && item.Support is { Revision.Correction: true, ByRole.Reciprocal: false } ||
                 item.Support?.ByRole?.Previous == true).ToArray();
@@ -300,7 +301,7 @@ internal sealed partial class Neo4jFactRepository
              !SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) ||
              !SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length))) return false;
         if (support.Introduction is not { } link) return support.ByRole is null && support.Revision is null;
-        if (reminder || support.ByRole is { Reciprocal: true } || support.Revision?.Activity is not null)
+        if (reminder || support.ByRole is { Reciprocal: true } or { ClauseEnd: > 0 } || support.Revision?.Activity is not null)
         {
             if (!PersonQualifier.TryPriorAssertion(prior.Text, current.Subject, action.Fact.Predicate,
                     action.Fact.Object, out var introduction) && support.Revision?.Activity is null)
@@ -317,7 +318,7 @@ internal sealed partial class Neo4jFactRepository
                 SourceQuoteMetadata.MatchesRange(role.Fact.Metadata, 0, prior.Text.Length) &&
                 SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length) &&
                 role.Fact.Subject == named.Source && named.Supports(role.Fact.Predicate) &&
-                (!named.Reciprocal && !named.Previous && support.Revision?.IdentityOnlyAddition != true &&
+                (!named.Reciprocal && !named.Previous && named.ClauseEnd == 0 && support.Revision?.IdentityOnlyAddition != true &&
                     (!_checkDirectCorrections || support.Revision?.Correction != true) ||
                     SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) &&
                     named.Matches(later.Text, current.Subject, current.Predicate, current.Object, support.Revision)) &&

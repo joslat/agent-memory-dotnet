@@ -12,7 +12,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
     internal static PersonQualifier.RoleReference? ReturnedRole(IdentityDecision actor, string text, Fact fact)
     {
         if (!actor.Diagnostics.Contains(WriterRevision.Receipt) && !actor.Diagnostics.Contains(QualifiedByReciprocal) &&
-            !actor.Diagnostics.Contains(QualifiedByPrevious))
+            !actor.Diagnostics.Contains(QualifiedByPrevious) &&
+            !actor.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause))
             return PersonQualifier.NamedRole(text, fact.Subject, fact.Predicate, fact.Object);
         return ReadContextualSnapshots(actor, out var proof) is not null && proof?.ByRole is { } role &&
             role.Matches(text, fact.Subject, fact.Predicate, fact.Object, proof.Revision) ? role : null;
@@ -24,6 +25,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
     internal static async Task<bool> MatchesRevisionAsync(IAsyncQueryRunner runner, IdentityDecision previous,
         IdentityDecision decision, Fact prior, Fact current, bool correction, CancellationToken cancellationToken)
     {
+        if (previous.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause) ||
+            decision.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause)) return false;
         if (!decision.Diagnostics.Contains(WriterRevision.Receipt)) return true;
         return decision is { Version: 1, LatestReview: null, Status: IdentityDecisionKind.Confirmed } &&
             previous is { Version: 1, LatestReview: null, Status: IdentityDecisionKind.Confirmed } &&
@@ -37,8 +40,16 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
     }
 
     public async Task<RevisionReplay?> ReadRevisionAsync(string owner, IReadOnlyList<string> roots,
-        string text, ExtractedFact? candidate, bool declaration, CancellationToken cancellationToken = default)
+        string text, ExtractedFact? candidate, WriterReceipt receipt, CancellationToken cancellationToken = default)
     {
+        bool declaration = receipt == WriterReceipt.Declaration;
+        string marker = receipt switch
+        {
+            WriterReceipt.RelativeClause => IdentityIngestion.QualifiedByRelativeClause,
+            WriterReceipt.Declaration => QualifiedByDeclaration,
+            _ => WriterRevision.Receipt
+        };
+        string qualified = receipt == WriterReceipt.Revision ? QualifiedByFact : marker;
         if (!HasActiveWriteTransaction) throw new InvalidOperationException("Writer revision checks require a transaction.");
         return await tx.WriteAsync<RevisionReplay?>(async runner =>
         {
@@ -57,14 +68,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
             }
             var cursor = await runner.RunAsync(IdentityDecisionQueries.RevisionSources, new
             {
-                roots, owner, scope = Scope(owner), receipt = declaration ? QualifiedByDeclaration : WriterRevision.Receipt,
-                qualified = declaration ? QualifiedByDeclaration : QualifiedByFact
+                roots, owner, scope = Scope(owner), receipt = marker, qualified
             }).ConfigureAwait(false);
             var records = await cursor.ToListAsync().ConfigureAwait(false);
             if (records.Count == 0) return null;
             // Text mentioning a diagnostic is not itself an identity receipt.
             if (records.Count == 1 && !IdentityDecisionPayload.Decode(records[0]["original"].As<string>())
-                    .Diagnostics.Contains(declaration ? QualifiedByDeclaration : QualifiedByFact)) return null;
+                    .Diagnostics.Contains(qualified)) return null;
             if (records is not [var row] || !row["active"].As<bool>() ||
                 row["original"].As<string>() != row["currentRecord"].As<string>() || roots is not [var root] ||
                 candidate is not { Replaces: null, SourceRole: "user", SourceTurn: null or 1,
@@ -79,11 +89,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
                 row["targets"].As<List<string>>() is not [var target] || target != id ||
                 ReadContextualSnapshots(d, out var proof) is null ||
                 proof is not { Introduction: { } introduction } || declaration && !proof.Declaration ||
+                receipt == WriterReceipt.RelativeClause && proof.ByRole is not { ClauseEnd: > 0 } ||
                 (proof.ByRole?.Predicate ?? proof.Revision?.Activity?.Predicate) != candidate.Predicate ||
                 (proof.ByRole?.Value ?? proof.Revision?.Activity?.Value) != candidate.Object ||
                 (proof.Revision is { } revision
                     ? candidate.ReplacesId is not { } prior || !revision.MatchesOperation(prior, candidate.ReplacementIsCorrection)
-                    : !declaration || candidate.ReplacesId is not null || candidate.ReplacementIsCorrection) ||
+                    : receipt == WriterReceipt.Revision || candidate.ReplacesId is not null || candidate.ReplacementIsCorrection) ||
                 !await StillResolvesAsync(runner, d, id, row["snapshot"] as string, clock ?? TimeProvider.System,
                     cancellationToken).ConfigureAwait(false) ||
                 !await MatchesQualifiedBindingAsync(runner, d, factId, BindingCheck.Replay, cancellationToken).ConfigureAwait(false))

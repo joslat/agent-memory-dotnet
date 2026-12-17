@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Link an activity in a relative clause.** Enable
+  `ConfirmPeopleByRelativeClause` with prior-fact confirmation and
+  full-name references to use a previously filed family relationship
+  when the user names both people and describes the actor with “who”.
+  The option defaults off. It grants no correction authority.
+
 - **Recover a missing relationship after filtering.** With strict
   source checks, additive activity recall and `CompleteRankedPersonPair`
   enabled, the reader can fill a slot freed by a rejected activity.

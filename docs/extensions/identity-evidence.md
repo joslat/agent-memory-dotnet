@@ -166,6 +166,16 @@ invalidates the original comparison. Backend-generated candidate hashes in the s
 support later freshness checks; supplied JSON is nested separately and cannot provide those hashes.
 Confirmed replay rechecks the stored comparison and refuses to append support after relevant changes.
 
+With `ConfirmPeopleByRelativeClause` enabled, a verified return can carry
+`person_qualified_by_relative_clause` and a nonzero `ByRole.ClauseEnd`
+in its backend receipt. `SubjectEnd` and `ClauseEnd` are exclusive UTF-16
+offsets after the named actor and the embedded action. The following
+relationship is required. Both complete citations and the exact
+reparsed offsets must agree. Zero is omitted on older receipt shapes.
+The same owner-scoped `identity_reassertion_root_id` on revision one
+protects the source from recreation after deletion. Import reconstructs
+it from validated evidence. No new property or index is required.
+
 With `PreserveRepeatedRoles` enabled, a fully supported second statement of
 an existing role can be recorded inside the actor decision's backend-owned
 `priorAction` receipt. The optional `Reassertion` record identifies its version,

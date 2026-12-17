@@ -8,6 +8,43 @@ public sealed class PersonQualifierTests
 {
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
+    [Fact]
+    public void Embedded_action_requires_both_citation_boundaries_and_cannot_be_an_introduction()
+    {
+        const string text = "Lila North, who tends orchids, is the niece of Max Young.";
+        var cue = PersonQualifier.RelativeClause(text, Detail.Subject, Detail.Predicate, Detail.Object)!;
+        cue.Source.Should().Be("Max Young");
+        cue.Role.Should().Be("niece");
+        text[..cue.SubjectEnd].Should().Be(Detail.Subject);
+        text[cue.SubjectEnd..cue.ClauseEnd].Should().Be(", who tends orchids");
+        cue.Matches(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeTrue();
+        (cue with { ClauseEnd = cue.ClauseEnd - 1 }).Matches(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeFalse();
+        (cue with { Source = "Sam Wade" }).Matches(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeFalse();
+        cue.Matches(text, Detail.Subject, "paints", Detail.Object).Should().BeFalse();
+        PersonQualifier.NamedRole(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeNull();
+        PersonQualifier.TryPriorAssertion(text, Detail.Subject, Detail.Predicate, Detail.Object, out _).Should().BeFalse();
+        PersonQualifier.DescribedIntroduction(text, Detail.Subject, Detail.Predicate, Detail.Object).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Lila North, who tends orchids, is a niece of Max Young.")]
+    [InlineData("Lila North, who tends orchids, is the niece of Lila North Rose.")]
+    [InlineData("Lila North, who drinks salt water, is the niece of Salt Water.", "drinks", "salt water")]
+    [InlineData("Lila North, who tends lila north, is the niece of Max Young.", "tends", "lila north")]
+    [InlineData("Lila North, who tends orchids, is the niece of Max Young?")]
+    [InlineData("Lila North, who tends orchids, is the niece of Max Young. Or is she?")]
+    [InlineData("Lila North, who tends orchids, is the niece of Max Young and Joe Hart.")]
+    [InlineData("Lila North, who tends orchids, is the manager of Max Young.")]
+    [InlineData("Lila North, who never tends orchids, is the niece of Max Young.")]
+    [InlineData("Lila North, who tends no orchids, is the niece of Max Young.", "tends", "no orchids")]
+    [InlineData("Lila North, who tends orchids too, is the niece of Max Young.", "tends", "orchids too")]
+    [InlineData("Lila North, who claims responsibility, is the niece of Max Young.", "claims", "responsibility")]
+    [InlineData("Max Young, who tends orchids, is the uncle of Lila North.")]
+    public void Embedded_action_must_be_an_exact_unqualified_return(string text, string predicate = "tends", string value = "orchids")
+    {
+        PersonQualifier.RelativeClause(text, Detail.Subject, predicate, value).Should().BeNull();
+    }
+
     [Theory]
     [InlineData("orchids too")]
     [InlineData("orchids also")]

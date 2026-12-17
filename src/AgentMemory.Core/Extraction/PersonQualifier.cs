@@ -26,6 +26,10 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         public string? PreviousContext { get; init; }
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool Resumed { get; init; }
+        // An embedded action ends before the main relationship assertion.
+        // Both offsets are in the original text. Neither licenses an excerpt.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int ClauseEnd { get; init; }
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public PreviousPersonRole.Withdrawal? Prior { get; init; }
         internal bool Previous => PreviousContext is not null;
@@ -38,6 +42,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             ? ReciprocalPersonRole.PriorSpellings(Role) : IdentityRelationCue.RoleSpellings(Role);
 
         internal bool Matches(string text, string name, string predicate, string value, WriterRevision? revision = null) =>
+            ClauseEnd != 0 ? revision is null && this == RelativeClause(text, name, predicate, value) :
             PreviousContext is { } context ? context.Length == 64 && context.All(Uri.IsHexDigit) &&
                 !Reciprocal && FullName(Source) && (revision switch
                 {
@@ -83,7 +88,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     internal static (IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue)?
         WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, RoleAssertion? assertion = null,
             bool allowRevision = false, bool allowAgreement = false, bool allowReciprocal = false,
-            bool allowResumption = false, bool allowAddition = false)
+            bool allowResumption = false, bool allowAddition = false, bool allowRelativeClause = false)
     {
         bool repeated = assertion is not null;
         if (extraction is not { IdentityPlans: [var actor, var source],
@@ -108,7 +113,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             allowRevision && !repeated, allowAgreement && !repeated,
             allowReciprocal && !repeated ? confirmed.DecisionId : null, allowPrevious: allowResumption,
             allowDeclaration: allowResumption, allowNamedCorrection: allowResumption && allowRevision,
-            allowAddition: allowAddition && !repeated) is not { } cue ||
+            allowAddition: allowAddition && !repeated,
+            allowRelativeClause: allowRelativeClause && !repeated && confirmed is { Version: 1, LatestReview: null }) is not { } cue ||
             (cue.ByRole?.Source ?? cue.Previous?.RepeatedSource) != other.Name ||
             cue.RequiredSourceId is { } required && required != id) return null;
         return (source, actor, cue with { RequiredSourceId = id });
@@ -270,7 +276,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     private static PersonQualifier? FindCore(ExtractionStageResult extraction, IdentityDecisionWrite request,
         string ownerId, int maxBytes, int quoteStart, bool allowRevision, bool allowAgreement, string? counterpart = null,
         bool allowPrevious = false, bool allowDeclaration = false, bool allowNamedCorrection = false,
-        bool allowAddition = false)
+        bool allowAddition = false, bool allowRelativeClause = false)
     {
         var d = request.Decision;
         var agreed = allowAgreement ? AgreedPerson(d) : null;
@@ -297,6 +303,14 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
             WriterRevision.Qualify(extraction, detail, current.Text, maxBytes, counterpart, allowPrevious && allowDeclaration,
                 allowNamedCorrection, allowAddition);
+        if (cue is null && allowRelativeClause && agreed is null && quoteStart == 0 &&
+            current.Text == extraction.SourceText && PlainActivity(detail, current.Text) &&
+            RelativeClause(current.Text, person.Name, detail.Predicate, detail.Object) is { } clause)
+        {
+            int remaining = maxBytes - Encoding.UTF8.GetByteCount(current.Text);
+            if (remaining <= 0) return null;
+            cue = new(clause.Role, clause.Source, remaining) { ByRole = clause };
+        }
         if (allowPrevious && cue is null && detail.ReplacesId is null && agreed is null &&
             PreviousPersonRole.Read(current.Text, detail.Subject, detail.Predicate, detail.Object,
                 allowResumption: allowDeclaration) is { } previous)
@@ -419,6 +433,39 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             return new(parsed.Verb, parsed.Value, remaining);
         return NamedRole(text, detail.Subject, detail.Predicate, detail.Object) is { } named
             ? new(named.Role, named.Source, remaining) { ByRole = named } : null;
+    }
+
+    internal static bool PlainActivity(ExtractedFact detail, string text) =>
+        detail is { SourceRole: "user", SourceTurn: null or 1, SourceQuoteStart: 0, ReplacementIsCorrection: false,
+            Replaces: null, ReplacesId: null, AlsoReplacesIds.Count: 0, ValidFrom: null, ValidUntil: null, OccurredOn: null } &&
+        detail.SourceQuoteEnd == text.Length;
+
+    // Only an affirmative relative clause attached to the literal actor.
+    // Keep this separate from terminal actions, introductions and corrections.
+    internal static RoleReference? RelativeClause(string text, string name, string predicate, string value)
+    {
+        if (text.Length is 0 or > 2048 || !text.EndsWith('.') || !FullName(name) ||
+            !Action(predicate, value) || UncertainAction(predicate, value) || IncludesModifier(value) ||
+            predicate is "says" or "reports" or "claims" or "denies" or "doubts" or "thinks" or "believes" ||
+            InstructionLikeContentDetector.IsMatch(text)) return null;
+        string clause = $"{name}, who {predicate} {value}";
+        const string join = ", is ";
+        if (!text.StartsWith(clause + join, StringComparison.Ordinal)) return null;
+        string description = text[(clause.Length + join.Length)..^1].Replace('’', '\'');
+        string source, role;
+        if (description.StartsWith("the ", StringComparison.Ordinal) &&
+            description[4..].Split(" of ", StringSplitOptions.None) is [var label, var person])
+            (source, role) = (person, label);
+        else if (description.Split("'s ", StringSplitOptions.None) is [var owner, var possessive])
+            (source, role) = (owner, possessive);
+        else return null;
+        // A literal noun phrase which folds to either person would
+        // acquire an unproved second binding during ordinary filing.
+        var key = MemoryTripleCanonicalizer.CanonicalValue(value);
+        if (key == MemoryTripleCanonicalizer.CanonicalValue(source) ||
+            key == MemoryTripleCanonicalizer.CanonicalValue(name)) return null;
+        return DeclaresFamily(name + text[(clause.Length + 1)..], source, role, name)
+            ? new(source, role, predicate, value, name.Length) { ClauseEnd = clause.Length } : null;
     }
 
     // The relationship must describe this particular subject. Introducing

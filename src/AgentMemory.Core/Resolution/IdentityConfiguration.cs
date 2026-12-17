@@ -26,6 +26,7 @@ internal sealed record IdentityConfiguration
     public bool ConfirmPeopleByPriorFact { get; private init; }
     public bool ConfirmPeopleByReciprocalRole { get; private init; }
     public bool ConfirmPeopleByPreviousRole { get; private init; }
+    public bool ConfirmPeopleByRelativeClause { get; private init; }
     public bool ConfirmPeopleByFamilyDeclaration { get; private init; }
     public bool PreservePriorFactOnAgreement { get; private init; }
     public bool PreserveRepeatedRoles { get; private init; }
@@ -125,6 +126,7 @@ internal sealed record IdentityConfiguration
             ConfirmPeopleByPriorFact = options.ConfirmPeopleByPriorFact,
             ConfirmPeopleByReciprocalRole = options.ConfirmPeopleByReciprocalRole,
             ConfirmPeopleByPreviousRole = options.ConfirmPeopleByPreviousRole,
+            ConfirmPeopleByRelativeClause = options.ConfirmPeopleByRelativeClause,
             ConfirmPeopleByFamilyDeclaration = options.ConfirmPeopleByFamilyDeclaration,
             PreservePriorFactOnAgreement = options.PreservePriorFactOnAgreement,
             PreserveRepeatedRoles = options.PreserveRepeatedRoles,

@@ -104,7 +104,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                     !SourceQuoteMetadata.MatchesRange(Neo4jRecordMapper.DeserializeMetadata(json), 0, statement.Text.Length) ||
                     ReadContextualSnapshots(d, out var proof) is not { } snapshots ||
                     proof is not { Declaration: true, Revision: null, Introduction: { } link,
-                        ByRole: { Reciprocal: false, Prior: null } named } ||
+                        ByRole: { Reciprocal: false, Prior: null, ClauseEnd: 0 } named } ||
                     named.Source != row["source"] as string || named.Role != request.Role ||
                     named.Predicate != prior.Predicate || named.Value != row["oldValue"] as string ||
                     prior.Value is not null && named.Value != prior.Value ||

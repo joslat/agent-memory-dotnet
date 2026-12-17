@@ -3820,6 +3820,25 @@ question can return one verified activity when that is the whole set.
 Use `VerifyRankedPersonActions` and `VerifyPersonActionSources` together.
 Ordinary similarity retrieval does not give this source guarantee.
 
+**A named actor with an embedded activity.** The opt-in
+`ConfirmPeopleByRelativeClause` path accepts one undated writer addition
+from an owned user turn. The subject must be a full name followed by
+“, who …, is …” and a definite family relationship to a second full
+name. Prior-fact confirmation and the writer's full-name reference
+must independently identify the actor and the person anchoring the role.
+The earlier role must be unique, current and filed to both people.
+A prior standalone declaration needs `ConfirmPeopleByFamilyDeclaration`.
+The exact statement reserves this decision for stored evidence. A
+model vote cannot supply the missing relationship.
+
+The receipt keeps the complete sentence. A live check validates
+both ends of the relationship, the embedded activity, the original
+evidence and current ownership. A merge collision rolls back. The
+source index protects verified retries even after a fact is deleted.
+Disabling admission adds no matcher, query or prompt bytes. Previously
+stored receipts still require verification. The evidence grants no
+replacement, additive grouping or partial-message clipping authority.
+
 **Referring to the same relative.** With `ConfirmPeopleByPreviousRole`
 and `ConfirmPeopleByPriorFact`, a writer can supply a single activity
 whose subject gives a full name and explicitly refers back to a family

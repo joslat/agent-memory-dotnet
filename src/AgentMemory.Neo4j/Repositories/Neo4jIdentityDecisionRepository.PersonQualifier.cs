@@ -44,16 +44,16 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             decision.Context.Sources is not [var source, _] ||
             ReadContextualSnapshots(decision, out var proof) is null || proof is null) return false;
         cancellationToken.ThrowIfCancellationRequested();
-        // A verified addition also repeats the named role. Keep its root on
+        // A verified addition or embedded action repeats the named role. Keep its root on
         // the first revision even if the activity and binding are deleted.
         // An exact live retry can repair an earlier missing lookup. A check
         // of a replacement proposal must never register an addition.
-        bool addition = proof.Revision?.IdentityOnlyAddition == true;
-        var cursor = proof.Reassertion is not null || (check != BindingCheck.Replacement && addition)
+        bool protect = proof.Revision?.IdentityOnlyAddition == true || proof.ByRole?.ClauseEnd > 0;
+        var cursor = proof.Reassertion is not null || (check != BindingCheck.Replacement && protect)
             ? await runner.RunAsync(IdentityDecisionQueries.ClaimRepeatedActivity, new
             {
                 factId, ownerId, ownerScope = Scope(ownerId), decisionId = decision.DecisionId,
-                additionRetry = addition && check == BindingCheck.Replay,
+                additionRetry = protect && check == BindingCheck.Replay,
                 name = decision.Observation.Name, messageId = source.SourceId
             }).ConfigureAwait(false)
             : await runner.RunAsync(IdentityDecisionQueries.QualifiedBindingFact, new
@@ -131,7 +131,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             decision.PendingEntityIds.Count == 2 && !decision.Context.Sources.Any(s =>
                 s.SourceId == found.Source.SourceId && s.Text == found.Source.Text)) return null;
         if (cue.ByRole is { } action && (agreement || action.Reciprocal || action.Previous || found.Proof.Declaration ||
-            cue.Revision?.IdentityOnlyAddition == true))
+            action.ClauseEnd > 0 || cue.Revision?.IdentityOnlyAddition == true))
         {
             // A present-tense merge can reuse an earlier fact. Its prior sources
             // cannot be treated as the single quoted action in this message.
@@ -143,7 +143,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             }).ConfigureAwait(false);
             if ((await existing.ToListAsync().ConfigureAwait(false)).Count != 0)
             {
-                if (cue.Revision?.IdentityOnlyAddition == true)
+                if (action.ClauseEnd > 0 || cue.Revision?.IdentityOnlyAddition == true)
                     throw new InvalidOperationException("An added activity cannot overwrite an existing fact.");
                 // Both people were independently verified against the
                 // declaration. The observation can stand on its own when
@@ -172,6 +172,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         var proof = found.Proof with { Reassertion = cue.Reassertion, Revision = cue.Revision };
         if (proof.Declaration)
             joined = joined with { Diagnostics = [.. joined.Diagnostics, QualifiedByDeclaration] };
+        if (cue.ByRole?.ClauseEnd > 0)
+            joined = joined with { Diagnostics = [.. joined.Diagnostics, IdentityIngestion.QualifiedByRelativeClause] };
         if (cue.ByRole?.Reciprocal == true)
             joined = joined with { Diagnostics = [.. joined.Diagnostics, QualifiedByReciprocal] };
         if (cue.ByRole?.Previous == true)
@@ -241,7 +243,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (named is { Reciprocal: true } && !(await CurrentReferencesAsync(runner, owner, nowUtc,
                 [new(named, role.FactId, source.Observation.EntityId, role.Object, target, current, initial)],
                 cancellationToken).ConfigureAwait(false)).Contains(0)) return false;
-        if (declaration && named is { Previous: false } or { Resumed: true } && !(await CurrentDeclarationReferencesAsync(runner, owner,
+        if ((declaration || named?.ClauseEnd > 0) && named is { Previous: false } or { Resumed: true } &&
+            !(await CurrentDeclarationReferencesAsync(runner, owner,
             [new(named.Source, source.Observation.EntityId, current)], cancellationToken).ConfigureAwait(false)).Contains(0))
             return false;
         if (named is { Previous: true } &&
@@ -375,6 +378,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (!cue.Reciprocal && !await UniqueRoleNamesAsync(runner, ownerId, cue.Source, role.SourceEntityId, name, target,
                 cue.PriorSpellings(), role.FactId, (time ?? TimeProvider.System).GetUtcNow(), cue.Previous, cancellationToken)
                 .ConfigureAwait(false))
+            return null;
+        if (cue.ClauseEnd > 0 && !(await CurrentDeclarationReferencesAsync(runner, ownerId,
+                [new(cue.Source, role.SourceEntityId, current)], cancellationToken).ConfigureAwait(false)).Contains(0))
             return null;
         if (cue.Reciprocal && !(await CurrentReferencesAsync(runner, ownerId, (time ?? TimeProvider.System).GetUtcNow(),
                 [new(cue, role.FactId, role.SourceEntityId, name, target, current, found.Source.SourceId)], cancellationToken)
@@ -514,7 +520,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             introduction = PersonQualifier.DescribedIntroduction(text, name, predicate, value);
         }
         if (byRole is not null && (introduction is not { } link || link.Source != byRole.Source ||
-            !byRole.Supports(link.Role) || byRole.Reciprocal && !WholeCitation(fact, text.Length))) return null;
+            !byRole.Supports(link.Role) || (byRole.Reciprocal || byRole.ClauseEnd > 0) && !WholeCitation(fact, text.Length))) return null;
         cancellationToken.ThrowIfCancellationRequested();
 
         var cursor = await runner.RunAsync(SubjectReplacementQueries.Subjects, new
@@ -547,7 +553,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 decision = d.DecisionId, now = (time ?? TimeProvider.System).GetUtcNow().ToString("O")
             }).ConfigureAwait(false);
             if (await roles.ToListAsync().ConfigureAwait(false) is not [var role] ||
-                (described || reminder || revision is not null || byRole?.Reciprocal == true || byRole?.Previous == true) &&
+                (described || reminder || revision is not null || byRole?.Reciprocal == true || byRole?.Previous == true ||
+                    byRole?.ClauseEnd > 0) &&
                     !WholeCitation(role, text.Length)) return null;
             cancellationToken.ThrowIfCancellationRequested();
             string roleId = role["id"].As<string>(), sourceDecision = role["decision"].As<string>();

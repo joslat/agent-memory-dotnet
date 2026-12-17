@@ -56,6 +56,7 @@ internal sealed partial class Neo4jFactRepository
                 // Never use a sibling to establish the actor or the occupation.
                 if (!messages.Add(fact.SourceMessageIds[0])) return false;
                 var named = Neo4jIdentityDecisionRepository.ReturnedRole(actor, message, fact);
+                if (additive && named is { ClauseEnd: > 0 }) return false;
                 if (named is null)
                 {
                     var description = actor.Diagnostics.Contains(WriterRevision.Receipt)

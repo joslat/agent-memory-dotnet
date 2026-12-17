@@ -67,7 +67,8 @@ internal static class IdentityDecisionQueries
             MATCH (d:IdentityDecision {owner_id:$ownerId, owner_scope:$ownerScope})-[:HAS_IDENTITY_REVISION]->
                   (v:IdentityDecisionRevision {owner_id:$ownerId, identity_reassertion_root_id:sourceId})
             USING INDEX v:IdentityDecisionRevision(owner_id, identity_reassertion_root_id)
-            WHERE v.owner_scope=$ownerScope AND v.identity_revision=1 AND v.identity_record_json CONTAINS $addition
+            WHERE v.owner_scope=$ownerScope AND v.identity_revision=1
+                AND (v.identity_record_json CONTAINS $addition OR v.identity_record_json CONTAINS $embedded)
             RETURN DISTINCT {decision:d.id, root:sourceId, record:v.identity_record_json} AS payload LIMIT 3
         }) AS receipts
         """;
