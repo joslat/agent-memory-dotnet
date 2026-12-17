@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Check uncertain family claims before filing.** When both local
+  family declaration reading and uncertain-reference deferral are on,
+  ingestion can reject a writer's positive family fact even if its
+  quote omits the denial. The original message remains available.
+
 - **Correct a previously verified embedded activity.** A separate strict
   writer correction can replace a single adjacent claim after both
   messages, the role and the target pass verification. With withdrawal

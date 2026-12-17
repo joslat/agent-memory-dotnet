@@ -83,6 +83,7 @@ internal sealed partial class IdentityIngestion
     private readonly IdentityPlanner? _firstMentionPlanner;
     internal bool ObserveFamilyIntroductions => _firstMentionPlanner is not null && MaxMentions >= 2;
     internal bool CanReadFamilyDeclarations => ObserveFamilyIntroductions && _configuration.ObserveQuotedFamilyDeclarations;
+    internal bool CheckFamilyAssertions => CanReadFamilyDeclarations && _configuration.DeferUncertainPersonReferences;
     internal bool CheckFamilyReplay =>
         _configuration.ObserveQuotedFamilyIntroductions || _configuration.ObserveQuotedFamilyDeclarations;
 

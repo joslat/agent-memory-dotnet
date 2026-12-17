@@ -67,6 +67,122 @@ public sealed partial class IdentityIngestionIntegrationTests
     private const string LocalStatement = "Amelia Ortiz is Rosa Baker's aunt.";
 
     [Theory]
+    [InlineData("correct")]
+    [InlineData("replace")]
+    public async Task Local_declaration_does_not_retire_a_fact_on_a_denied_replacement(string operation)
+    {
+        const string turn = "Correction: Leon Banks is not Lena Rose's uncle.";
+        await SaveInitialMessages(turn, "Rain tomorrow.");
+        var client = Substitute.For<AI.IChatClient>();
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var context = call.Arg<IEnumerable<AI.ChatMessage>>().Last(m => m.Role == AI.ChatRole.User).Text;
+                var match = System.Text.RegularExpressions.Regex.Match(context, @"(?m)^(F[0-9]+): Lena Rose \| uncle \| Max Drake");
+                var ops = new[] { new { op = operation, id = match.Groups[1].Value, kind = "fact",
+                    text = "Lena Rose | uncle | Leon Banks", quote = "Leon Banks" } };
+                return new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant,
+                    System.Text.Json.JsonSerializer.Serialize(new { ops })));
+            });
+        await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true, configure: s =>
+        {
+            s.Configure<IdentityResolutionOptions>(o =>
+            {
+                o.ObserveQuotedFamilyDeclarations = true;
+                o.DeferUncertainPersonReferences = true;
+            });
+            s.Configure<LlmExtractionOptions>(o => o.MemoryWriterReadFamilyDeclarations = true);
+        });
+        await using var work = host.CreateAsyncScope();
+        var services = work.ServiceProvider;
+        var store = services.GetRequiredService<IFactRepository>();
+        await store.UpsertAsync(new Fact
+        {
+            FactId = "former", OwnerId = Scope.OwnerId, Subject = "Lena Rose", Predicate = "uncle", Object = "Max Drake",
+            SourceMessageIds = ["source"], Confidence = 1, CreatedAtUtc = DateTimeOffset.UtcNow, Embedding = [1, 0, 0, 0]
+        });
+        var input = await services.GetRequiredService<IExtractionStage>()
+            .ExtractAsync([InitialTurn(turn)], ExtractionTypes.All, Scope);
+        var proposal = input.RawFacts.Should().ContainSingle().Which;
+        proposal.ReplacesId.Should().Be("former");
+        proposal.ReplacementIsCorrection.Should().Be(operation == "correct");
+        input.FilteredFacts.Should().BeEmpty();
+        await services.GetRequiredService<IPersistenceStage>().PersistAsync(input, Scope.OwnerId);
+        var old = (await store.GetByIdAsync("former"))!;
+        old.InvalidatedAtUtc.Should().BeNull();
+        old.ValidUntil.Should().BeNull();
+        (await store.FindByTripleAsync("Lena Rose", "uncle", "Leon Banks", Scope)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("denial")]
+    [InlineData("question")]
+    [InlineData("partial")]
+    [InlineData("tentative")]
+    [InlineData("condition")]
+    [InlineData("reported")]
+    [InlineData("different")]
+    [InlineData("retract")]
+    [InlineData("quoted")]
+    [InlineData("unrelated")]
+    [InlineData("name")]
+    [InlineData("writer-off")]
+    [InlineData("guard-off")]
+    [InlineData("observation-off")]
+    public async Task Local_declaration_checks_the_fallback_writer_before_filing(string mode)
+    {
+        string source = mode == "name" ? "May Stone" : "Lena Rose";
+        string holder = mode == "name" ? "Ravi Said" : "Leon Banks";
+        string assertion = $"{holder} is {source}'s uncle";
+        string text = mode switch
+        {
+            "question" => $"Is {holder} {source}'s uncle?",
+            "tentative" => $"{holder} may be {source}'s uncle.",
+            "condition" => $"If {assertion}, let us know.",
+            "reported" => $"I heard that {assertion}.",
+            "different" => $"Ivan Yang is {source}'s uncle, not {holder}.",
+            "retract" => $"{assertion}. I retract that.",
+            "quoted" => $"The example says “{assertion}.”",
+            "name" or "unrelated" => assertion + ". I have no pets.",
+            _ => $"{holder} is not {source}'s uncle."
+        };
+        const string other = "The studio overlooks gardens.";
+        string turn = $"{text} {other}";
+        await SaveInitialMessages(turn, "Rain tomorrow.");
+        object[] ops = [ObserveName(source), ObserveName(holder),
+            ObserveFact($"{source} | uncle | {holder}", mode == "partial" ? holder : text),
+            ObserveFact("studio | overlooks | gardens", other)];
+        var client = Substitute.For<AI.IChatClient>();
+        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant,
+                System.Text.Json.JsonSerializer.Serialize(new { ops }))));
+        await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true, configure: s =>
+        {
+            s.Configure<IdentityResolutionOptions>(o =>
+            {
+                o.ObserveQuotedFamilyDeclarations = mode != "observation-off";
+                o.DeferUncertainPersonReferences = mode != "guard-off";
+            });
+            s.Configure<LlmExtractionOptions>(o => o.MemoryWriterReadFamilyDeclarations = mode != "writer-off");
+        });
+        await using var work = host.CreateAsyncScope();
+        var services = work.ServiceProvider;
+        var input = await services.GetRequiredService<IExtractionStage>()
+            .ExtractAsync([InitialTurn(turn)], ExtractionTypes.All, Scope);
+        input.RawFacts.Should().HaveCount(2);
+        bool veto = mode is not ("name" or "unrelated" or "writer-off" or "guard-off" or "observation-off");
+        input.FilteredFacts.Should().HaveCount(veto ? 1 : 2);
+        input.Outcomes.Count(o => o.Kind == MemoryItemKind.Fact && o.Stage == IngestionStage.Validation &&
+            o.Status == IngestionItemStatus.Skipped && o.ErrorCode == MemoryErrorCodes.FactValidationFailed)
+            .Should().Be(veto ? 1 : 0);
+        await services.GetRequiredService<IPersistenceStage>().PersistAsync(input, Scope.OwnerId);
+        var store = services.GetRequiredService<IFactRepository>();
+        ((await store.FindByTripleAsync(source, "uncle", holder, Scope)) is null).Should().Be(veto);
+        (await store.FindByTripleAsync("studio", "overlooks", "gardens", Scope)).Should().NotBeNull();
+        (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-1"))!.Content.Should().Be(turn);
+    }
+
+    [Theory]
     [InlineData(ExtractionInputMode.Unspecified)]
     [InlineData(ExtractionInputMode.ConversationTurn)]
     public async Task Local_declaration_reaches_public_ingestion_for_the_owner(ExtractionInputMode mode)

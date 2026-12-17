@@ -4420,6 +4420,22 @@ name collisions across types, aliases and competing directed roles.
 A conflict fails the operation. There is no unbound fallback write.
 Application operation IDs keep their own applied-once receipt semantics.
 
+**When the writer handles the turn.** A quote can contain both names
+and still describe a denial. With the local declaration options above
+and `DeferUncertainPersonReferences`, extraction checks proposed family
+facts on a single owned user turn against the original message. It
+masks each full name separately before looking for a question, denial,
+quotation, reported speech or other uncertainty in the same sentence.
+An immediate retraction can also qualify the statement. The writer
+cannot remove these cues by shortening its quote.
+
+The original message and raw proposal remain available. A veto records
+a skipped `FactValidationFailed` outcome before the fact can supply a
+person, support an identity decision, persist or replace an earlier fact.
+Explicit entity operations are still evaluated separately. This check
+does not validate direction or prove truth. It does not cover short
+names, separate relationship operations, confirmations or prior records.
+
 With the switch off there is no parsing, query or change to a request.
 The same applies to custom writers, imports and pre-extracted results.
 Direct writer calls remain unchanged. A skipped chat completion saves

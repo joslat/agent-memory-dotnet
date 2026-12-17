@@ -376,9 +376,28 @@ internal static class PersonMentions
     {
         var full = Fold(name);
         if (!full.Contains(' ')) return false;
+        var marked = MarkName(Fold(text).Replace('\0', ' '), full);
+        return marked is not null && UncertainMention(marked, family: false);
+    }
+
+    // Only veto the proposed relationship. Neither the absence of a cue
+    // nor the writer's quotation establishes the identity of either person.
+    internal static bool UncertainFamilyAssertion(string text, string source, string holder)
+    {
+        var left = Fold(source);
+        var right = Fold(holder);
+        if (!left.Contains(' ') || !right.Contains(' ') || left == right) return false;
+        // Mask the longer surface first. Names such as May or Said must
+        // not turn the other participant's assertion into speculation.
+        if (left.Length < right.Length) (left, right) = (right, left);
+        return MarkName(Fold(text).Replace('\0', ' ').Replace('\u0001', ' '), left) is { } one &&
+            MarkName(one, right, '\u0001') is { } both && UncertainMention(both, family: true);
+    }
+
+    private static string? MarkName(string source, string full, char marker = '\0')
+    {
         // Mask only complete occurrences before analyzing words and stops.
         // May and Said can be names. Initials can contain periods.
-        var source = Fold(text).Replace('\0', ' ');
         var marked = new StringBuilder(source.Length);
         int start = 0;
         for (int i = source.IndexOf(full, StringComparison.Ordinal); i >= 0;
@@ -386,28 +405,35 @@ internal static class PersonMentions
         {
             int end = i + full.Length;
             if (i < start || i > 0 && Part(source[i - 1]) || end < source.Length && Part(source[end])) continue;
-            marked.Append(source, start, i - start).Append('\0');
+            marked.Append(source, start, i - start).Append(marker);
             start = end;
         }
-        if (start == 0) return false;
+        if (start == 0) return null;
         marked.Append(source, start, source.Length - start);
-        source = marked.ToString();
+        return marked.ToString();
 
+        static bool Part(char c) => char.IsLetterOrDigit(c) || c is '-' or '_';
+    }
+
+    private static bool UncertainMention(string source, bool family)
+    {
         // An occurrence inside a quotation remains quoted across stops.
         // A trailing possessive apostrophe cannot open a new quotation.
         char closing = default;
         bool seen = false;
-        start = 0;
+        bool quoted = false;
+        bool precedingPair = false;
+        int start = 0;
         for (int i = 0; i < source.Length; i++)
         {
             char c = source[i];
-            if (c == '\0')
+            if (IsMarker(c))
             {
-                if (closing != default) return true;
+                if (closing != default) quoted = true;
                 seen = true;
                 continue;
             }
-            bool followsWord = i > 0 && (char.IsLetterOrDigit(source[i - 1]) || source[i - 1] == '\0');
+            bool followsWord = i > 0 && (char.IsLetterOrDigit(source[i - 1]) || IsMarker(source[i - 1]));
             if (c == closing && !(c is '\'' or '’' && followsWord &&
                 i + 1 < source.Length && char.IsLetterOrDigit(source[i + 1]))) closing = default;
             else if (closing == default)
@@ -419,12 +445,34 @@ internal static class PersonMentions
             if (c is not ('.' or '!' or '?' or '？')) continue;
             var sentence = source.AsSpan(start, i - start);
             if (c == '.' && Titles.Contains(sentence[(sentence.LastIndexOf(' ') + 1)..].ToString())) continue;
-            if (Uncertain(sentence, c is '?' or '？', seen)) return true;
+            if (CheckSentence(sentence, c is '?' or '？')) return true;
+            precedingPair = family && Pair(sentence);
+            quoted = false;
             start = i + 1;
         }
-        return Uncertain(source.AsSpan(start), false, seen);
+        return CheckSentence(source.AsSpan(start), false);
 
-        static bool Part(char c) => char.IsLetterOrDigit(c) || c is '-' or '_';
+        bool IsMarker(char c) => c == '\0' || family && c == '\u0001';
+
+        static bool Pair(ReadOnlySpan<char> part) =>
+            part.Contains('\0') && part.Contains('\u0001');
+
+        bool CheckSentence(ReadOnlySpan<char> sentence, bool question)
+        {
+            if (!family) return quoted || Uncertain(sentence, question, seen);
+            // Another statement can mention just one participant, even
+            // repeatedly. Only a direct retraction carries across a stop.
+            if (!Pair(sentence))
+                return precedingPair && !sentence.Contains('\0') && !sentence.Contains('\u0001') &&
+                    (ReferenceCues.Reconsider.IsMatch(sentence) ||
+                     sentence.Trim() is "i take that back" or "i retract that" or "scratch that" or
+                         "i withdraw that" or "disregard that");
+            if (quoted || question) return true;
+            var clause = sentence.Trim().ToString().Replace('\u0001', '\0');
+            return clause.StartsWith("is \0 ", StringComparison.Ordinal) ||
+                clause.StartsWith("does \0 ", StringComparison.Ordinal) || Uncertain(clause, false, true);
+        }
+
         static bool Uncertain(ReadOnlySpan<char> sentence, bool question, bool seen)
         {
             int last = sentence.LastIndexOf('\0');

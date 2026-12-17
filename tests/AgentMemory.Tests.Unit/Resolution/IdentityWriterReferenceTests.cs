@@ -113,6 +113,22 @@ public sealed class IdentityWriterReferenceTests
     public void Uncertain_person_check_respects_names_and_sentence_boundaries(string name, string text, bool expected) =>
         AgentMemory.Core.Memory.PersonMentions.UncertainReference(text, name).Should().Be(expected);
 
+    [Theory]
+    [InlineData("May Reed is Ollie Said’s sister.", false)]
+    [InlineData("May Reed is not Ollie Said’s sister.", true)]
+    [InlineData("Is May Reed Ollie Said’s sister", true)]
+    [InlineData("May Reed is Ollie Said’s sister. Scratch that.", true)]
+    [InlineData("May Reed is Ollie Said’s sister. That was false.", true)]
+    [InlineData("May Reed is Ollie Said’s sister. I booked a ticket. Scratch that.", false)]
+    [InlineData("May Reed is Ollie Said’s sister. Did May Reed meet another May Reed?", false)]
+    [InlineData("May Reed is Ollie Said’s sister. I wrote “May Reed” in a card.", false)]
+    [InlineData("I read “May Reed is Ollie Said’s sister.”", true)]
+    [InlineData("If May Reed is Ollie Said's sister, call me.", true)]
+    [InlineData("May Reed is Ollie Said's sister, but I cannot visit.", false)]
+    [InlineData("Maybe May Reed is Ollie Said's sister.", true)]
+    public void Family_uncertainty_checks_the_named_pair_in_its_own_statement(string text, bool expected) =>
+        AgentMemory.Core.Memory.PersonMentions.UncertainFamilyAssertion(text, "Ollie Said", "May Reed").Should().Be(expected);
+
     [Fact]
     public async Task Unreferenced_person_with_spent_budget_preserves_the_budget_diagnostic()
     {

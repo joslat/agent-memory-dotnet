@@ -1777,6 +1777,15 @@ people to be new or an intact retry of the original write. Treat a
 conflict as an ingestion failure. Do not retry under a fresh message ID.
 The fact still goes to your configured embedding provider.
 
+If you also set `IdentityResolutionOptions.DeferUncertainPersonReferences`
+to `true`, the service checks the writer's proposed family facts when
+the local reader leaves a single owned user message to the writer.
+For example, “Is Mina Ward Joel Frost’s cousin?” can no longer supply
+that positive fact through a writer add or replacement. Look for a
+skipped fact with `FactValidationFailed` in the ingestion outcomes.
+The message is still available as conversation history. This safeguard
+requires both full names and recognizes a limited set of English cues.
+
 For an activity inside a relative clause, enable
 `IdentityResolutionOptions.ConfirmPeopleByRelativeClause` with
 `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.

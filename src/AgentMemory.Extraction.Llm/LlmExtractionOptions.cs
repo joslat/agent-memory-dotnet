@@ -203,7 +203,9 @@ public sealed class LlmExtractionOptions
     /// In event-identity mode, allow the ingestion pipeline to read an exact single user declaration of
     /// a family relationship locally, skipping the writer completion. Requires identity resolution and
     /// ObserveQuotedFamilyDeclarations. The host's fact embedding service still runs. Persistence requires
-    /// two fresh identities or an intact, identical retry. Off by default, with no parsing, extra reads
+    /// two fresh identities or an intact, identical retry. With DeferUncertainPersonReferences, ingestion
+    /// also checks proposed family facts about two full names against the original user turn when the
+    /// writer handles it. Off by default, with no parsing, extra reads
     /// or changes to the writer request. Does not affect direct calls to the writer.
     /// </summary>
     public bool MemoryWriterReadFamilyDeclarations { get; set; }
