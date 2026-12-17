@@ -107,29 +107,25 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                         ByRole: { Reciprocal: false, Prior: null } named } ||
                     named.Source != row["source"] as string || named.Role != request.Role ||
                     named.Predicate != prior.Predicate || named.Value != row["oldValue"] as string ||
-                    prior.Value is not null && (named.Previous || named.Value != prior.Value) ||
+                    prior.Value is not null && named.Value != prior.Value ||
                     link.FactId != row["roleId"] as string || link.SourceEntityId != row["origin"] as string ||
                     link.SourceDecisionId != row["sourceDecision"] as string || proof.DecisionId != row["holderDecision"] as string)
                     continue;
-                if (prior.Value is null)
+                // Naming the old object cannot compensate for missing
+                // identity evidence or a changed assertion.
+                if (d.ConfirmedEntityId is not { } holder || !snapshots.TryGetValue(holder, out var snapshot) ||
+                    snapshot != row["snapshot"] as string || named.Value == prior.Replacement ||
+                    PersonQualifier.IncludesModifier(named.Value) || !PersonQualifier.Action(named.Predicate, named.Value) ||
+                    PersonQualifier.UncertainAction(named.Predicate, named.Value)) continue;
+                if (named.Previous)
                 {
-                    // The middle decision must still attest to the same target
-                    // as its immutable, first-revision candidate evidence.
-                    if (d.ConfirmedEntityId is not { } holder || snapshots[holder] != row["snapshot"] as string ||
-                        named.Value == prior.Replacement || PersonQualifier.IncludesModifier(named.Value) ||
-                        !PersonQualifier.Action(named.Predicate, named.Value) ||
-                        PersonQualifier.UncertainAction(named.Predicate, named.Value)) continue;
-                    if (named.Previous)
+                    // A resumption must explicitly repeat both people in
+                    // the original conversation and session.
+                    string previous = Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
                     {
-                        // Only an explicit resumption names both endpoints.
-                        // A coincidentally adjacent role without its owner
-                        // cannot supply a missing old object as well.
-                        string previous = Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
-                        {
-                            conversation = row["conversation"].As<string>(), session = row["session"].As<string>()
-                        })));
-                        if (!named.Resumed || named.PreviousContext != previous) continue;
-                    }
+                        conversation = row["conversation"].As<string>(), session = row["session"].As<string>()
+                    })));
+                    if (!named.Resumed || named.PreviousContext != previous) continue;
                 }
                 string context = Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
                 {

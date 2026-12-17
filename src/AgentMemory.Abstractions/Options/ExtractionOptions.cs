@@ -369,6 +369,8 @@ public sealed class ExtractionOptions
     /// With standalone declarations and previous-role confirmation, an explicit withdrawal
     /// can use the two preceding user statements. This adds checks of the intervening
     /// activity, its source and their original decisions at write, retry and strict recall.
+    /// The activity can explicitly resume both named relatives. Reject tool calls on
+    /// any of these turns and activities not yet effective at the time of correction.
     /// For an explicit correction about a named relative, verify the unique preceding
     /// claim in a separate transaction before judging and recheck it before closing.
     /// The update judge still has to approve closing the prior fact. Reject conflicting writes

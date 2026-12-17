@@ -162,7 +162,8 @@ public sealed class IdentityResolutionOptions
     /// including the speaker identifying the relative they just mentioned,
     /// also needs independent confirmation of the repeated source person.
     /// With both options and role-based writer corrections, an exact withdrawal after a
-    /// fully named action can refer to the same person across three consecutive statements.
+    /// fully named action can refer to the same person across three consecutive statements,
+    /// including an explicit return that independently confirms both names.
     /// A correction naming the relationship and the actor can omit the old value if
     /// the preceding action names both people and has just one eligible claim.
     /// Off by default. Off adds no matching, reads, calls or prompt changes.

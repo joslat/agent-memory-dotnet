@@ -299,13 +299,14 @@ internal static class IdentityDecisionQueries
               (r)-[:HAS_IDENTITY_BINDING]->(s:IdentityFactBinding {identity_fact_role:'Subject'})
                 -[:RESOLVES_TO]->(u:Entity {owner_id:$ownerId})
         WHERE f.predicate=item.verb AND f.source_message_ids=[a.id]
-          AND (f.object=item.old OR (item.old IS NULL AND f.object<>item.replacement
-            AND coalesce(f.valid_from_inferred,f.created_at)<=datetime($now)
-            AND all(turn IN [p,a,m] WHERE size(coalesce(turn.tool_call_ids,[]))=0)))
+          AND (item.old IS NULL OR f.object=item.old) AND f.object<>item.replacement
+          AND coalesce(f.valid_from_inferred,f.created_at)<=datetime($now)
+          AND all(turn IN [p,a,m] WHERE size(coalesce(turn.tool_call_ids,[]))=0)
           AND f.derivation_key IS NULL AND f.created_at<=datetime($now) AND size(f.metadata)<=4096
           AND f.valid_from IS NULL AND f.valid_until IS NULL AND f.occurred_on IS NULL
           AND ((f.invalidated_at IS NULL AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() })
             OR (NOT item.requireLive AND f.invalidated_reason='correction' AND f.invalidated_at<=datetime($now)
+              AND coalesce(f.valid_from_inferred,f.created_at)<=f.invalidated_at AND f.created_at<=f.invalidated_at
               AND COUNT { (f)-[:SUPERSEDED_BY]->() }=1
               AND COUNT { (m)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId}) }=1
               AND EXISTS {

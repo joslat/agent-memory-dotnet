@@ -269,7 +269,14 @@ The writer must supply both original names, the exact relationship, the
 later activity and whole-message citations. Strict current action recall
 rechecks the evidence, including a later full-name confirmation when
 one was required. Revoking that confirmation withholds the dependent
-activity without withdrawing independent statements. Ordinary ranking, unbound pronouns, live writer
+activity without withdrawing independent statements.
+
+With previous-role confirmation and role-qualified corrections, a user
+can explicitly return to both named people, state an activity, then
+withdraw its exact object in the next message. Controlled tests cover
+both direct and connected answers with two fact slots, including chat.
+An implicit role in the intervening statement cannot support this update.
+Ordinary ranking, unbound pronouns, live writer
 accuracy and independent generalization are outside these checks.
 
 **Filing a replacement — BUILT and WIRED, opt-in.** With

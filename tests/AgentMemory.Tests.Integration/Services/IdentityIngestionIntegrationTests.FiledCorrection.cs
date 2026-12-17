@@ -216,11 +216,40 @@ public sealed partial class IdentityIngestionIntegrationTests
     public Task Only_a_pending_correction_subject_can_defer_the_update_judge(string mode) =>
         CheckWriterCorrection(false, mode, deferPending: true);
 
-    private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false)
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("front")]
+    [InlineData("wrong-value")]
+    [InlineData("wrong-role")]
+    [InlineData("altered")]
+    [InlineData("foreign")]
+    [InlineData("declined")]
+    [InlineData("revoked")]
+    [InlineData("after-edit")]
+    [InlineData("after-rival")]
+    [InlineData("after-session")]
+    [InlineData("after-move")]
+    [InlineData("implicit")]
+    [InlineData("future")]
+    [InlineData("tool")]
+    public Task Withdrawal_after_a_named_return_needs_both_people_and_the_exact_old_value(string scenario) =>
+        CheckWriterCorrection(false, "declaration-amend-" + scenario, resume: true);
+
+    [Theory]
+    [InlineData("future")]
+    [InlineData("tool")]
+    [InlineData("after-late-start")]
+    [InlineData("after-snapshot")]
+    public Task Withdrawal_naming_the_old_object_still_needs_a_current_user_assertion(string scenario) =>
+        CheckWriterCorrection(false, "declaration-amend-" + scenario);
+
+    private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false,
+        bool resume = false)
     {
-        string source = missing ? "Lena Gray" : "Evan Lee";
-        string actor = missing ? "Leon Dale" : "Sam Cole";
-        string role = missing ? "nephew" : "brother";
+        bool alternate = missing || resume && mode == "declaration-amend-front";
+        string source = alternate ? "Lena Gray" : "Evan Lee";
+        string actor = alternate ? "Leon Dale" : "Sam Cole";
+        string role = alternate ? "nephew" : "brother";
         bool activity = mode.StartsWith("activity", StringComparison.Ordinal);
         bool declaration = mode.StartsWith("declaration", StringComparison.Ordinal);
         bool amend = mode.StartsWith("declaration-amend-", StringComparison.Ordinal);
@@ -233,6 +262,9 @@ public sealed partial class IdentityIngestionIntegrationTests
         string inverse = $"{actor}, whose {(missing ? "aunt" : "brother")} is {source},";
         string priorName = mode switch
         {
+            "declaration-amend-implicit" => $"That same {role}, {actor},",
+            _ when resume && alternate => $"That was {source}'s {role} I just mentioned. {actor}",
+            _ when resume => $"Returning to {source}'s {role}. {actor}",
             "declaration-previous" => $"That same {role}, {actor},",
             "declaration-resumed" => $"Returning to {source}'s {role}. {actor}",
             "declaration-directed-resumed" => $"That was {source}'s {role} I just mentioned. {actor}",
@@ -656,7 +688,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                     VerifyRankedPersonActions = true, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
                     VerifyPersonActionSources = declaration || activity || mode.Contains("reverse", StringComparison.Ordinal) ||
                         mode.StartsWith("scope-", StringComparison.Ordinal),
-                    MaxFacts = 3, MaxRelatedPersonFacts = 2, MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
+                    MaxFacts = resume ? 2 : 3, MaxRelatedPersonFacts = 2,
+                    MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
                     MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
                     MinSimilarityScore = 0
                 }
@@ -806,6 +839,10 @@ public sealed partial class IdentityIngestionIntegrationTests
                         SET c.session_id='another', m.session_id='another'
                         """,
                     "after-move" => "MATCH (m:Message {id:'turn-2'}) SET m.timestamp=datetime()",
+                    "after-late-start" => """
+                        MATCH (f:Fact)-[:EXTRACTED_FROM]->(:Message {id:'turn-2'})
+                        SET f.valid_from_inferred=f.invalidated_at+duration('PT0.000001S')
+                        """,
                     "after-rival" => """
                         CREATE (:Entity {id:'rival',owner_id:$owner,type:'PERSON',name:'Another Person',aliases:[$source],
                             canonical_name:'another person',created_at:datetime(),confidence:1.0})

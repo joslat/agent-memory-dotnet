@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Corrections after a named return.** With previous-role confirmation,
+  standalone declarations and role-qualified replacements enabled,
+  an exact withdrawal can follow an activity that explicitly names both
+  relatives again. The store rejects tool calls, changed identity evidence
+  and activities that were not yet current at the correction.
+
 - **Directory-confirmed activities.** With `VerifyReviewedPersonActions`
   and live source checks enabled, a verified person key can support
   connected activity answers. The reader rechecks the key and what the

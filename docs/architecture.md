@@ -3623,6 +3623,15 @@ to a reference back to the same role. The writer must supply a single
 correction with the whole quote. A topic, a pronoun or an addition
 cannot identify the subject this way.
 
+The intervening action can also return explicitly to the named
+relationship. It must repeat both names, with separate confirmation
+of the source person, in the original conversation and session.
+Remembering a role without naming its owner cannot supply this proof.
+For either form of correction, reject tool calls on all three turns.
+Require the original target snapshot and an activity that was in
+effect when corrected. Recheck that timing against the recorded
+closure during strict recall and retry.
+
 Find one original relationship before inspecting the activity. Require
 one intervening user message in the same conversation and session.
 Check the activity’s sole binding, whole quote, both unreviewed name
