@@ -375,6 +375,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         var factId = fact["factId"].As<string>();
         var sourceId = fact["priorId"].As<string>();
         var text = fact["priorText"].As<string>();
+        bool reminder = byRole is null && current.Text.Contains('?');
+        if (reminder && !WholeCitation(fact, text.Length)) return null;
         bool described = !PersonQualifier.TryPriorAssertion(text, name, predicate, value, out var introduction);
         if (described)
         {
@@ -415,7 +417,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 decision = d.DecisionId, now = (time ?? TimeProvider.System).GetUtcNow().ToString("O")
             }).ConfigureAwait(false);
             if (await roles.ToListAsync().ConfigureAwait(false) is not [var role] ||
-                (described || byRole?.Reciprocal == true) && !WholeCitation(role, text.Length)) return null;
+                (described || reminder || byRole?.Reciprocal == true) && !WholeCitation(role, text.Length)) return null;
             cancellationToken.ThrowIfCancellationRequested();
             string roleId = role["id"].As<string>(), sourceDecision = role["decision"].As<string>();
             if (role["subjectBinding"].As<string>() != BindingId(sourceDecision, roleId, "Subject") ||

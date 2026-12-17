@@ -101,6 +101,13 @@ qualification. Some ordinary nouns can also be declined. A prior-fact
 confirmation cannot authorize an additional fact on replay. The activity
 measurements below cover a different way of identifying the actor.
 
+**Using a reminder of an earlier activity — WIRED, opt-in.**
+With prior-fact confirmation, a reminder question can refer to an
+independently verified earlier action. The next sentence in the same
+message must repeat the exact full name and assert a new action. The
+reader still needs the supporting fact and introduction. This covers
+literal references. It does not resolve pronouns or infer occupations.
+
 **Recognizing the opposite side of a family role — WIRED, opt-in.**
 With prior-fact confirmation and the full-name scan,
 `ConfirmPeopleByReciprocalRole` can link a new activity when the actor

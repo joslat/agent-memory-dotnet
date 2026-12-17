@@ -1386,6 +1386,12 @@ under the same owner. The store also defers if it cannot check the full
 list within the [name lookup limits](architecture.md).
 This option is off by default and adds no model call.
 
+For example, after “Mike Webb draws portraits.” a later message could
+say “Remember Mike Webb, who draws portraits? Mike Webb repairs radios.”
+The writer must quote the whole later message for the new activity.
+The reminder must match the earlier verified fact and both sentences
+must use the same full name. A pronoun is insufficient.
+
 The same option can use a relationship stated in both turns. This includes
 some occupations such as coach when both names are already verified people.
 For example,

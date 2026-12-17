@@ -611,7 +611,7 @@ internal sealed partial class MemoryContextAssembler
         // still return the requested activity without the link, even when
         // the page is full. Require its own live proof before retaining it.
         if (checkHolder && proof is { VerifySources: true } && route?.ActionScope is null &&
-            _identity?.CheckReciprocalRoles == true)
+            _identity?.CheckPriorFacts == true)
             proof.HolderHits = ranked.Where(f => PersonQualifier.FullName(f.Subject) &&
                 PersonQualifier.Action(f.Predicate, f.Object) &&
                 (ask.Verb is "do" or "does" || PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb))).ToArray();

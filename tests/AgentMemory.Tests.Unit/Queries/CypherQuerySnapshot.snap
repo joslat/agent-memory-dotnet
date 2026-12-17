@@ -1359,7 +1359,7 @@ CALL () {
   WHERE m.content=s.text AND m.role='user' AND m.invalidated_at IS NULL
     AND m.timestamp <= datetime($now) AND m.conversation_id=c.id
     AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
-  RETURN collect(s.index) AS live
+  RETURN collect({i:s.index, seconds:m.timestamp.epochSeconds, nanos:m.timestamp.nanosecond}) AS live
 }
 CALL () {
   UNWIND ($roleIds + $activityIds) AS id

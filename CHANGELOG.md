@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Activity reminders.** Prior-fact confirmation can use an earlier
+  action repeated in a reminder question when the following statement
+  names the same person in full. This option remains off by default.
+
 - **Returning people.** With prior-fact confirmation enabled, the new
   `IdentityResolutionOptions.ConfirmPeopleByReciprocalRole` option can
   use a verified family relationship described from the other person's

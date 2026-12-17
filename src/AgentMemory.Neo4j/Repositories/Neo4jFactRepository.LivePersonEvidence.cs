@@ -87,7 +87,8 @@ internal sealed partial class Neo4jFactRepository
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (rows.Count == 0) return [];
-            var live = rows[0]["live"].As<List<int>>().ToHashSet();
+            var live = rows[0]["live"].As<List<Dictionary<string, object>>>().ToDictionary(
+                row => row["i"].As<int>(), row => (row["seconds"].As<long>(), row["nanos"].As<long>()));
             var hits = rows.Select(row => new LiveHit(MapToFact(row["f"].As<Dictionary<string, object>>(), null),
                     row["checked"].As<List<Dictionary<string, object>>>()))
                 .Where(h => h.Evidence.All(e => OriginalStatementMatches(e, ownerId, h.Fact)))
@@ -123,9 +124,16 @@ internal sealed partial class Neo4jFactRepository
                         d.Context.Sources.Where(s => s.SourceId == citation.SourceId).ToArray() is not [var source] ||
                         source.OriginIds is not [var root] || root != source.SourceId ||
                         !source.Text.Contains(citation.Quote, StringComparison.Ordinal) ||
-                        !sources.TryGetValue((root, source.Text), out int index) || !live.Contains(index)) return false;
+                        !sources.TryGetValue((root, source.Text), out int index) || !live.ContainsKey(index)) return false;
                 }
-                return item.Support is null || binding["slot"].As<string>() == "Subject" &&
+                if (item.Support is null) return true;
+                // Only an earlier observation can establish a return. A
+                // changed timestamp need not change a single quoted byte.
+                return d.Context.Sources is [var current, var prior] &&
+                    sources.TryGetValue((current.SourceId, current.Text), out int laterId) &&
+                    sources.TryGetValue((prior.SourceId, prior.Text), out int earlierId) &&
+                    live.TryGetValue(laterId, out var end) && live.TryGetValue(earlierId, out var start) &&
+                    start.CompareTo(end) < 0 && binding["slot"].As<string>() == "Subject" &&
                     LivePriorAction(item.Support, d, fact, person, hits);
             }
         }, cancellationToken).ConfigureAwait(false);
@@ -139,15 +147,21 @@ internal sealed partial class Neo4jFactRepository
             !hits.TryGetValue(support.FactId, out var action) || action.Fact.Subject != current.Subject ||
             action.Fact.Predicate != support.Predicate || action.Fact.Object != support.Value ||
             !OriginalBinding(action, "Subject", support.DecisionId, person, prior.SourceId)) return false;
+        bool reminder = support.ByRole is null && later.Text.Contains('?');
+        if (reminder && (PersonQualifier.Statement(later.Text, current.Subject, current.Predicate, current.Object)
+                is not { } cue || cue.Verb != support.Predicate || cue.Value != support.Value ||
+                !SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) ||
+                !SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length))) return false;
         if (support.Introduction is not { } link) return support.ByRole is null;
-        if (support.ByRole is { Reciprocal: true })
+        if (reminder || support.ByRole is { Reciprocal: true })
         {
             if (!PersonQualifier.TryPriorAssertion(prior.Text, current.Subject, action.Fact.Predicate,
                     action.Fact.Object, out var introduction))
                 introduction = PersonQualifier.DescribedIntroduction(prior.Text, current.Subject,
                     action.Fact.Predicate, action.Fact.Object);
             if (!hits.TryGetValue(link.FactId, out var initial) ||
-                introduction != (initial.Fact.Subject, initial.Fact.Predicate)) return false;
+                introduction != (initial.Fact.Subject, initial.Fact.Predicate) ||
+                !SourceQuoteMetadata.MatchesRange(initial.Fact.Metadata, 0, prior.Text.Length)) return false;
         }
         return hits.TryGetValue(link.FactId, out var role) && role.Fact.Object == current.Subject &&
             OriginalBinding(role, "Subject", link.SourceDecisionId, link.SourceEntityId, prior.SourceId) &&

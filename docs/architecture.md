@@ -2681,8 +2681,10 @@ including support. Explicit human confirmations retain their own authority.
 The two reads replace the final ranked binding lookup for this path.
 If a selected activity cites a reciprocal family reference, two additional
 bounded reads check both names and the second person's decision in batches.
-With reciprocal confirmation enabled, losing the role route still triggers
+With prior-fact confirmation enabled, losing the role route still triggers
 a source check for ranked full-name activities matching the requested verb.
+The live messages must retain their original ordering for a prior action
+to support a later one, even if neither quote has changed.
 Missing or changed support can remove an action, including a ranked copy.
 An incomplete graph answer loses its additions. The check does not repair
 the graph, verify a model's interpretation, remove chat text or certify
@@ -3254,6 +3256,14 @@ The withdrawal filter uses the same subject boundary when making excerpts.
 Bare repetitions, host identity contexts,
 namesake introductions, distinct aliases for the same spelling, multiple
 eligible candidates, reduced evidence and shared scopes cannot qualify.
+
+A reminder question can also identify the earlier action when a second
+sentence in the same user message repeats the exact full name as its
+subject. The question must describe the person by a different, verifiable
+activity. Only the declarative sentence supplies the new action. Require
+the entire message as the quote and whole citations for the previous
+action and any role introducing it. A pronoun, a different subject or a
+question about whether the activity happened cannot identify the actor.
 
 **Reciprocal family references.** With prior-fact confirmation and
 `ConfirmPeopleByReciprocalRole`, one new action can refer to an earlier

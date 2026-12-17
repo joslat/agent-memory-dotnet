@@ -460,6 +460,22 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         var suffix = $" {predicate} {obj}";
         if (!statement.EndsWith(suffix, StringComparison.Ordinal)) return null;
         var subject = statement[..^suffix.Length];
+        if (subject.Contains('?'))
+        {
+            // A reminder may identify an earlier activity. The question
+            // cannot assert the new one. Require a second, complete
+            // sentence with the very same full name and no other actor.
+            if (!text.EndsWith('.') || !subject.EndsWith("? " + name, StringComparison.Ordinal) ||
+                UncertainAction(predicate, obj)) return null;
+            string reminder = subject[..^(name.Length + 2)];
+            int start = reminder.StartsWith("Remember ", StringComparison.Ordinal) ? "Remember ".Length :
+                reminder.StartsWith("Do you remember ", StringComparison.Ordinal) ? "Do you remember ".Length : 0;
+            if (start == 0 || !reminder.AsSpan(start).StartsWith(name + ", ", StringComparison.Ordinal) ||
+                Description(reminder[start..] + ",", name)?.Split(' ', 2) is not [var priorVerb, var priorValue] ||
+                priorVerb == predicate || !Action(priorVerb, priorValue) || UncertainAction(priorVerb, priorValue))
+                return null;
+            return (priorVerb, priorValue, subject.Length);
+        }
         if (subject.EndsWith(" also", StringComparison.Ordinal)) subject = subject[..^5];
         else if (subject.EndsWith(" now", StringComparison.Ordinal)) subject = subject[..^4];
 
