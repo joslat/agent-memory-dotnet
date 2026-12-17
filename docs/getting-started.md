@@ -1681,7 +1681,11 @@ and `MemoryErrorCodes.FactCitationPreserved`. The user message stays
 available. Use the independent identity decision to see whether the
 new reference was resolved. There is no fact ID on this outcome.
 With `DeferUncertainPersonReferences`, this protection also covers
-tentative references to a person by full name. An identical retry of
+tentative or pending references to a person by full name. If another
+person with the same name does the same activity, the citation check
+can cost one additional lookup. The earlier fact keeps its source.
+Use the new message and decision to review the second person. No
+second fact is stored under the shared key. An identical retry of
 the same skipped observation stays skipped after the older activity
 is deleted or superseded.
 Keep the actor on retries. With repeat protection on, an attempt to

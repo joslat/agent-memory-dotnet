@@ -237,7 +237,9 @@ public sealed class IdentityResolutionOptions
     /// activity add naming the role and both people can also cost one
     /// locked lookup. Skip a duplicate that would overwrite a separate
     /// statement's bound citation. With <see cref="DeferUncertainPersonReferences"/>,
-    /// also protect a citation against an uncertain full-name repeat.
+    /// also check an uncertain or pending full-name observation, including
+    /// a different person with the same name and activity. On collision,
+    /// the new observation keeps its source but gets no new fact binding.
     /// The skip persists for a retry of the same observation. It confers no identity or
     /// correction authority. Off by default.
     /// Disabled adds no query, changes no write or prompt and calls no model.

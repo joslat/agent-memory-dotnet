@@ -520,7 +520,9 @@ internal sealed partial class IdentityIngestion
     private async Task<string?> ProtectedActivityActorAsync(ExtractionStageResult input, PreparedEmbeddings prepared,
         string? ownerId, CancellationToken cancellationToken = default)
     {
-        if (!_configuration.PreserveRepeatedRoles || !_configuration.ConfirmPeopleByPriorFact ||
+        // Embedded activities must create a new fact or roll back the
+        // complete write, even if the supporting role has just expired.
+        if (input.RelativeClause || !_configuration.PreserveRepeatedRoles || !_configuration.ConfirmPeopleByPriorFact ||
             _hostContext is not null || _repository is not IRepeatedRoleStore store ||
             string.IsNullOrWhiteSpace(ownerId) || input.SourceText is not { Length: > 0 and <= 2048 } text ||
             input.SourceMessageIds is not [var root] || string.IsNullOrWhiteSpace(root) ||
@@ -535,8 +537,11 @@ internal sealed partial class IdentityIngestion
             actor.IncludeShared || actor.Decision.Observation is not { Type: "PERSON", SourceMessageIds: [var source] } ||
             source != root || actor.Decision.Observation.OwnerId != ownerId ||
             PersonQualifier.CurrentStatement(actor.Decision.Context)?.Text != text) return null;
+        // The fact merge key contains the spelling, not the resolved person.
+        // Even an unambiguous assertion about a different person can collide
+        // with an older citation while this observation is still pending.
         bool uncertain = _configuration.DeferUncertainPersonReferences &&
-            PersonMentions.UncertainReference(text, item.Subject);
+            (actor.Decision.Status == IdentityDecisionKind.Pending || PersonMentions.UncertainReference(text, item.Subject));
         if (!uncertain && (PersonQualifier.NamedRole(text, item.Subject, item.Predicate, item.Object) is not { } role ||
             text[role.SubjectEnd..] != $" {item.Predicate} {item.Object}.")) return null;
         return await store.HasBoundActivityAsync(ownerId, root, item, cancellationToken).ConfigureAwait(false)

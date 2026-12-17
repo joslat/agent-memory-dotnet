@@ -356,6 +356,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after deleting a verified repeat's activity now fails. The upgrade needs
   a surviving subject binding to protect an earlier repeat.
 
+- **Namesake citations.** With `PreserveRepeatedRoles`,
+  `ConfirmPeopleByPriorFact` and `DeferUncertainPersonReferences`,
+  a single fully quoted activity add for a pending person can no
+  longer replace the bound source of an identical activity by a
+  namesake. The new observation stays available for review.
+
 - **Namesake protection.** With ranked person verification enabled,
   variations in accents and horizontal spacing in a question about a
   relationship can still flag a disputed activity.

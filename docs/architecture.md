@@ -4098,8 +4098,14 @@ folding. Keep the existing source if the triple has a current subject binding to
 the same owner with a different source and no pending alternative. A soft
 invalidation on that node also survives. Historical bindings alone cannot
 block the write. With `DeferUncertainPersonReferences`, a tentative
-reference to a full-name person also gets this protection. This costs
-one lookup for an eligible operation.
+reference or a pending full-name plan also gets this protection. The
+plan can concern an explicit namesake. The fact key lacks a person ID,
+so two different people can share it even when the identity resolver
+correctly defers the second person. Check under the existing lock before
+writing the fact. A different object uses its own key. This costs one
+lookup for an eligible operation. An embedded relative clause retains
+its separate create-or-rollback rule even if its role becomes invalid
+between extraction and persistence.
 
 The new identity observation follows its own decision path. The fact
 outcome is `Skipped` with `MEMORY_FACT_CITATION_PRESERVED` and no fact ID.

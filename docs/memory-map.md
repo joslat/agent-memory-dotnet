@@ -138,7 +138,10 @@ With `PreserveRepeatedRoles` and `ConfirmPeopleByPriorFact`, a plain
 statement naming both people and their role can repeat an action without
 replacing its earlier bound citation. The new observation can still be
 pending. A skipped fact gives no evidence that the speakers meant the
-same person. An unconfirmed proposal still needs separate evidence.
+same person. With `DeferUncertainPersonReferences`, the check also
+covers pending full-name observations. If a namesake does the same
+thing, the earlier citation survives. The new message and decision
+remain available, but the shared key holds only one fact.
 
 **Repeating a role while adding an activity — WIRED, opt-in.**
 With `PreserveRepeatedRoles` and `ConfirmPeopleByPriorFact`, a writer can
