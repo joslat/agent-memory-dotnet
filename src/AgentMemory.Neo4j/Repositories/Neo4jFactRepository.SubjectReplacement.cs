@@ -95,9 +95,10 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                 foreach (var fragment in currentSubject.Context.Sources)
                 {
                     if (!pair.Current.SourceMessageIds.Contains(fragment.SourceId)) continue;
-                    int start = WriterRevision.CorrectionStart(fragment.Text, out var verb);
+                    int start = WriterRevision.DirectCorrectionStart(fragment.Text, pair.Prior, out var verb);
                     if (verb is null) continue;
-                    if (!pair.IsCorrection || pair.Current.SourceMessageIds.Count != 1 ||
+                    if (start == 0 || !pair.IsCorrection || reason != FactClosureReason.Correction ||
+                        pair.Current.SourceMessageIds.Count != 1 ||
                         pair.Prior.SourceMessageIds is not [var priorRoot] ||
                         priorSubject.Context.Sources.Where(s => s.SourceId == priorRoot).ToArray() is not [var priorText] ||
                         !WriterRevision.MatchesDirectCorrection(priorText.Text, fragment.Text[start..], verb,
@@ -134,7 +135,7 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                         pair.Current.SourceMessageIds is not [var currentId] ||
                         !directCorrection && currentId != currentSubject.Context.Sources[0].SourceId) return false;
                     var adjacent = await runner.RunAsync(SubjectReplacementQueries.AdjacentSources,
-                        new { ownerId, priorId, currentId }).ConfigureAwait(false);
+                        new { ownerId, priorId, currentId, now }).ConfigureAwait(false);
                     if (!(await adjacent.SingleAsync().ConfigureAwait(false))["adjacent"].As<bool>()) return false;
                 }
             }

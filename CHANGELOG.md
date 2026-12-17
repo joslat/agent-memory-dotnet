@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Corrections that name the old value.** With role-qualified replacements
+  enabled, a verified person ID can no longer let a writer retire the wrong
+  activity after a recognized object withdrawal. The store checks the
+  earlier value and the new assertion in the same conversation. It also
+  refuses a correction of the preceding statement if the source message
+  has a future timestamp.
+
 - **Pending corrections.** With same-subject checks enabled, opt into
   `ExtractionOptions.DeferCorrectionsForPendingSubjects` to skip an
   update judgment while the new fact's subject is unresolved. The

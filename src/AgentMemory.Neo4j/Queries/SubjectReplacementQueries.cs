@@ -104,7 +104,7 @@ internal static class SubjectReplacementQueries
               -[:HAS_MESSAGE]->(m:Message {id:$currentId})
         WHERE p.conversation_id=c.id AND m.conversation_id=c.id AND size(c.id)>0
           AND p.session_id=c.session_id AND m.session_id=c.session_id AND size(c.session_id)>0
-          AND p.timestamp < m.timestamp
+          AND p.timestamp < m.timestamp AND m.timestamp <= datetime($now)
           AND COUNT { ()-[:HAS_MESSAGE]->(p) }=1 AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
           AND NOT EXISTS {
             MATCH (c)-[:HAS_MESSAGE]->(t:Message)

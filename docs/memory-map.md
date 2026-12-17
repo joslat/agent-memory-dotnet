@@ -487,6 +487,13 @@ approved fact replacement. An uncertain update can leave two competing facts
 available to recall. The check neither identifies an ambiguous speaker nor
 chooses a person for a later question. Broad recall impact is unmeasured.
 
+**Withdrawals naming an object · BUILT and WIRED, opt-in.** For a person
+identified independently, role-qualified replacement checks can preserve
+the old fact when the speaker withdrew a different value, changed topics
+or denied the proposed new activity. This protects the earlier record for
+two recognized English forms. It does not validate every new assertion
+or prevent the writer from storing a separate disputed fact.
+
 **Pending correction subjects · BUILT and WIRED, opt-in.** For a single
 owned correction the .NET host can avoid the update judgment when the
 new fact's subject binding remains pending. Both facts can remain visible.

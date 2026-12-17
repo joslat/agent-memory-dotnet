@@ -3079,6 +3079,22 @@ Independently proposed relationships, preferences, manual supersession and
 other update paths retain their existing rules. A decision reviewed later
 does not automatically apply a previously declined replacement.
 
+**Object withdrawals and independently confirmed people.** With
+`QualifyWriterReplacementsByRole` and its prerequisites, a verified key
+can establish who the writer means. If the current source starts with
+`Scratch the ` or `I was wrong about the `, the direct replacement path
+also requires the exact prior object followed by a period and a complete
+new assertion. Both sources must name the same person directly and state
+the same action with different values. Only a correction can close the
+earlier claim. The transaction verifies one live user source per fact
+and checks adjacency in one owned conversation and session with an
+additional read, as for a correction naming the verb. That check rejects
+a message timestamp later than the store clock, even after approval.
+This concerns when the user spoke. A correction can still refer to
+a claim with a future effective date. A reference to a
+relative needs the separate proof of that relationship. The judge may
+still approve an invalid proposal. The final store check can refuse it.
+
 **Pending correction subjects.** With the same-subject guard and
 evidence-based identity active, `DeferCorrectionsForPendingSubjects`
 can withhold a single writer correction before the update judge. The

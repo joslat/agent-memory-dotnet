@@ -152,6 +152,21 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
         }
     }
 
+    // A retraction naming an object can restrict a separately identified
+    // person without establishing a relationship. Keep a malformed or
+    // mismatched lead in scope so it cannot fall back to a generic update.
+    internal static int DirectCorrectionStart(string text, Fact prior, out string? statedVerb)
+    {
+        int withdrawal = PreviousPersonRole.WithdrawalStart(text);
+        if (withdrawal == 0) return CorrectionStart(text, out statedVerb);
+
+        statedVerb = prior.Predicate;
+        if (text.Length > 2048) return 0;
+        int stop = text.IndexOf(". ", StringComparison.Ordinal);
+        return stop > withdrawal && text.AsSpan(withdrawal, stop - withdrawal).SequenceEqual(prior.Object)
+            ? stop + 2 : 0;
+    }
+
     // An independently resolved name can appear without a relationship.
     // The identity check still leaves the scope of the correction to prove.
     internal static bool MatchesDirectCorrection(string priorText, string assertion, string statedVerb,

@@ -363,6 +363,9 @@ public sealed class ExtractionOptions
     /// the immediately preceding message and its conversation in one extra read at closure.
     /// An admission about what someone does can restrict the verb of a separate,
     /// fully named family assertion. The admission alone never identifies either person.
+    /// When a person is independently identified and the speaker explicitly withdraws
+    /// an object, require that exact earlier value, a direct replacement assertion and
+    /// consecutive user statements in the same conversation. Check adjacency at closure.
     /// With standalone declarations and previous-role confirmation, an explicit withdrawal
     /// can use the two preceding user statements. This adds checks of the intervening
     /// activity, its source and their original decisions at write, retry and strict recall.

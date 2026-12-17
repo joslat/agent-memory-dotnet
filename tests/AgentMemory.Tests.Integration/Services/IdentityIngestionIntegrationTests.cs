@@ -111,6 +111,18 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("verb-pronoun", false)]
     [InlineData("verb-question", false)]
     [InlineData("verb-no-period", false)]
+    [InlineData("verb-object", true)]
+    [InlineData("verb-object-mismatch", false)]
+    [InlineData("verb-object-relative", false)]
+    [InlineData("verb-object-denial", false)]
+    [InlineData("verb-object-elsewhere", false)]
+    [InlineData("verb-object-off", true)]
+    [InlineData("verb-object-change", false)]
+    [InlineData("verb-object-intervening", false)]
+    [InlineData("verb-object-role", false)]
+    [InlineData("verb-object-scratch", true)]
+    [InlineData("verb-object-future", false)]
+    [InlineData("verb-future", false)]
     [InlineData("changed-date", false)]
     [InlineData("revoked", false)]
     public async Task A_judged_writer_correction_respects_the_identity_of_the_prior_subject(string mode, bool closes)
@@ -123,13 +135,20 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             "verb-pronoun" => "I mixed up what he maintains. As for Emil Strand, he maintains beacons.",
             "verb-question" => "I mixed up what he maintains. Emil Strand maintains beacons?",
             "verb-no-period" => "I mixed up what he builds. Emil Strand maintains beacons",
+            "verb-object-mismatch" or "verb-object-off" => "Scratch the generators. Emil Strand maintains beacons.",
+            "verb-object-relative" => "Scratch the generators. Emil Strand, the brother I mentioned, maintains beacons.",
+            "verb-object-role" => "Scratch the windmills. Emil Strand, the brother I mentioned, maintains beacons.",
+            "verb-object-scratch" or "verb-object-change" or "verb-object-intervening" or "verb-object-future" =>
+                "Scratch the windmills. Emil Strand maintains beacons.",
+            "verb-object-denial" => "I was wrong about the windmills. Emil Strand never maintains beacons.",
+            "verb-object" or "verb-object-elsewhere" => "I was wrong about the windmills. Emil Strand maintains beacons.",
             _ when announces => "I mixed up what he maintains. Emil Strand maintains beacons.",
             _ => "Emil Strand maintains beacons."
         };
         var client = Substitute.For<AI.IChatClient>();
         var different = mode is "default" or "different";
         var typed = announces || mode is "change" or "typed-correction" or "changed-date" or "future-correction";
-        var changeOfValue = mode is "change" or "changed-date";
+        var changeOfValue = mode is "change" or "changed-date" or "verb-object-change";
         string? pendingDecision = null;
         AI.ChatResponse Answer(string text, string value, bool change) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new
@@ -173,7 +192,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             {
                 if (mode != "default") o.Extraction.RequireSameSubjectForWriterReplacements = true;
                 o.Extraction.BitemporalChanges = typed;
-                o.Extraction.QualifyWriterReplacementsByRole = announces && mode != "verb-off";
+                o.Extraction.QualifyWriterReplacementsByRole = announces && mode is not ("verb-off" or "verb-object-off");
             });
             if (announces) services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true);
             services.Configure<IdentityResolutionOptions>(o => o.Policies["PERSON"] =
@@ -185,7 +204,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             var services = unit.ServiceProvider;
             var history = services.GetRequiredService<IShortTermMemoryService>();
             if (key == "initial") await history.AddConversationAsync("team", "team", Scope.OwnerId!);
-            string conversation = mode == "verb-elsewhere" && key == "latest" ? "another" : "team";
+            string conversation = mode is "verb-elsewhere" or "verb-object-elsewhere" && key == "latest" ? "another" : "team";
             if (conversation == "another") await history.AddConversationAsync(conversation, conversation, Scope.OwnerId!);
             var turn = await history.AddMessageAsync(new Message
             {
@@ -208,6 +227,12 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var original = await Say("initial", first, null);
         var prior = await facts.FindByTripleAsync("Emil Strand", "maintains", "windmills", Scope);
         prior.Should().NotBeNull();
+        if (mode == "verb-object-intervening")
+            await view.ServiceProvider.GetRequiredService<IShortTermMemoryService>().AddMessageAsync(new Message
+            {
+                MessageId = "between", ConversationId = "team", SessionId = "team", Role = "user",
+                Content = "Here is another topic.", TimestampUtc = DateTimeOffset.UtcNow
+            });
         if (mode == "restated")
         {
             var repeat = await Say("again", first, null);
@@ -219,6 +244,10 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         bool interfered = false;
         duringVerdict = async () =>
         {
+            if (mode is "verb-object-future" or "verb-future")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (m:Message {id:'latest'}) SET m.timestamp=datetime()+duration('P1D')
+                    """));
             if (mode == "late-key-conflict")
                 await view.ServiceProvider.GetRequiredService<IIdentityEvidenceRepository>()
                     .AssertKeyAsync(original.Observation.EntityId, Proof("B").Keys[0], ["employee"], Scope.OwnerId);
