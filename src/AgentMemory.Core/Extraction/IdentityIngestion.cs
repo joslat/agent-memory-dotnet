@@ -159,6 +159,21 @@ internal sealed partial class IdentityIngestion
                 Diagnostics = [.. plan.Diagnostics, "writer_reference_uncertain_source"]
             };
         }
+        else if (_configuration.DeferBarePersonActions && _contextual is not null && !firstMention &&
+            _hostContext is null && owner is not null && scope?.IncludeShared != true &&
+            plan.Result is { Decision: IdentityDecisionKind.Pending, CanAdjudicate: true } &&
+            mention is { Type: "PERSON", Reference: null, Attributes.Count: 0, Aliases.Count: 0 } &&
+            window.Targets is [{ Role: "user", Content: { } statement }] && facts is [var detail] &&
+            PersonQualifier.BareAction(statement, mention.Name, detail))
+        {
+            // A candidate's history explains that person. The new statement
+            // supplies no distinguishing evidence about which person acted.
+            plan = plan with
+            {
+                Result = plan.Result with { CanAdjudicate = false },
+                Diagnostics = [.. plan.Diagnostics, "person_action_needs_context"]
+            };
+        }
         // LINK-SLICE: a gated candidate is never confirmed on the writer's word; the reader decides it (IdentityIngestion.Gated).
         else if (mention.Reference is { Gated: true })
         {

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person identity.** `IdentityResolutionOptions.DeferBarePersonActions`
+  can leave a name and a single action for review before calling a
+  contextual adjudicator. It defaults off.
+
 - **Connected recall.** `IdentityResolutionOptions.PreservePriorFactOnAgreement`
   can keep the earlier role and activity proof alongside a contextual
   confirmation so verified recall can use the new action. It defaults off.

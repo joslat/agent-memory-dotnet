@@ -77,6 +77,12 @@ be found by text. A lone pronoun can remain unresolved by this check.
 This English-language check does not validate the fact itself. It cannot
 override a host policy that already confirmed the person by name.
 
+**Bare person actions · WIRED, opt-in.** `DeferBarePersonActions` can
+prevent a contextual decision from attaching a simple action to a person
+on the strength of a name alone. It leaves the fact and the candidate
+available for review. A genuine repeat may also need review. The option
+does not govern explicit writer references or suppress search by text.
+
 **Repeating a relationship to identify a person — BUILT and WIRED, opt-in.**
 With `ConfirmPeopleByPriorFact`, a later action may name both people and
 the same personal role. An individual occupation such as coach can also

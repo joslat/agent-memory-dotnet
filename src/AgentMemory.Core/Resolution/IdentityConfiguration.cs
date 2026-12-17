@@ -26,6 +26,7 @@ internal sealed record IdentityConfiguration
     public bool PreservePriorFactOnAgreement { get; private init; }
     public bool PreserveRepeatedRoles { get; private init; }
     public bool DeferUncertainPersonReferences { get; private init; }
+    public bool DeferBarePersonActions { get; private init; }
     /// <summary>AREAS-P1-FILE: <see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
     public bool FileFactsByNameWord { get; private init; }
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
@@ -120,6 +121,7 @@ internal sealed record IdentityConfiguration
             PreservePriorFactOnAgreement = options.PreservePriorFactOnAgreement,
             PreserveRepeatedRoles = options.PreserveRepeatedRoles,
             DeferUncertainPersonReferences = options.DeferUncertainPersonReferences,
+            DeferBarePersonActions = options.DeferBarePersonActions,
             FileFactsByNameWord = options.FileFactsByNameWord,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };

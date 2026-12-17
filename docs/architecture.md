@@ -3159,6 +3159,20 @@ ending in s and short plain objects. Names use two to four capitalized
 words. A paraphrase, a lone pronoun or a more complex phrase may still
 be misassigned. The check does not establish who a pronoun refers to.
 
+**An action with only a name.** A clear statement can say who acted
+without establishing which person of that name the speaker meant.
+`IdentityResolutionOptions.DeferBarePersonActions` leaves an eligible
+pending match open before contextual adjudication. It checks a single
+owner-only user message of at most 2,048 characters and one simple
+English action. The entire statement must match the full name, verb
+and object after case and whitespace normalization and optional final
+period or exclamation mark. The fact stays available for review. A human
+can confirm the assignment and revoke it later. The check can also delay
+true matches. It does not cover multiple statements, explicit writer
+references, host identity evidence or deterministically confirmed keys.
+With the option off, the default, there is no added scan, query, model
+call or prompt change.
+
 **Identifying a person by a prior fact.** With
 `IdentityResolutionOptions.ConfirmPeopleByPriorFact` enabled, a writer can
 propose a full name without an entity reference and still have the new fact

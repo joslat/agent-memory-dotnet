@@ -1341,6 +1341,14 @@ A deferred explicit reference needs review. The
 original fact can still be stored, including when a check drops an
 implied reference. The option defaults off.
 
+To leave “Hannah Green sells prints.” for review when the writer supplies
+only a name and a new activity, enable
+`IdentityResolutionOptions.DeferBarePersonActions` with the conversational
+person policy and owner-only contextual adjudication. This skips the
+identity model for that match. The fact is still stored. A reviewer can
+confirm or revoke the assignment. The option defaults off and can also
+defer a genuine repeat when the message gives no distinguishing detail.
+
 If a user says “Lila North, who weaves scarves, also tends orchids”, the
 writer might propose Lila again even though the earlier action is on file.
 To allow that reference to identify her, use owner-only Neo4j identity

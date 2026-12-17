@@ -183,6 +183,15 @@ public sealed class IdentityResolutionOptions
     public bool DeferUncertainPersonReferences { get; set; }
 
     /// <summary>
+    /// Leave a pending person for review if the entire user message consists of
+    /// a full name and one simple action. Applies before contextual adjudication
+    /// to owner-only mentions without a writer reference or host identity evidence.
+    /// A reviewer can still identify the actor later. Off by default, with no
+    /// extra source scan, changed prompt, database query or model call when off.
+    /// </summary>
+    public bool DeferBarePersonActions { get; set; }
+
+    /// <summary>
     /// AREAS-P1-FILE; opt-in, for the store only. Today a fact is placed with an identity only where its subject or object
     /// is the decided name (a binding). When set, each fact of a turn is also filed under the turn's identity decision whose
     /// name it says: a word of three letters or more of the decision's name (without a possessive's owner or the place it is

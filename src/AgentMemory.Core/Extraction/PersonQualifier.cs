@@ -248,6 +248,16 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         return cue with { RequiredSourceId = other.Entity.EntityId };
     }
 
+    internal static bool BareAction(string text, string name, ExtractedFact detail)
+    {
+        if (text.Length is 0 or > 2048 || detail.Subject != name || !FullName(name) ||
+            !Action(detail.Predicate, detail.Object)) return false;
+        var body = text.Trim();
+        if (body.EndsWith('.') || body.EndsWith('!')) body = body[..^1];
+        return MemoryTripleCanonicalizer.CanonicalValue(body) ==
+            MemoryTripleCanonicalizer.CanonicalValue($"{name} {detail.Predicate} {detail.Object}");
+    }
+
     // A reference can bind every matching subject in this message. Check
     // for a competing actor even when the writer quoted only the action.
     internal static bool ConflictingAction(string text, string name, IReadOnlyList<ExtractedFact> facts)
