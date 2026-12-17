@@ -3999,6 +3999,34 @@ or a changed introduction keeps the decision pending. One full name
 contained in the other, ignoring case and accents, also blocks this
 shortcut. A shared surname alone does not.
 
+**Repeated activity with a named role.** With `PreserveRepeatedRoles` and
+`ConfirmPeopleByPriorFact`, a single, fully quoted, untimed user assertion
+can repeat an existing activity. Merging by owner and triple would replace
+the citation that established how this activity relates to another one.
+For a plain writer add naming both people and their relationship, check
+the open merge key under lock before fact persistence. Use the same
+canonical subject, predicate and object as the merge, including case
+folding. Keep the existing source if the triple has a current subject binding to a person under
+the same owner with a different source and no pending alternative. A soft
+invalidation on that node also survives. Historical bindings alone cannot
+block the write. With `DeferUncertainPersonReferences`, a tentative
+reference to a full-name person also gets this protection. This costs
+one lookup for an eligible operation.
+
+The new identity observation follows its own decision path. The fact
+outcome is `Skipped` with `MEMORY_FACT_CITATION_PRESERVED` and no fact ID.
+No earlier fact is closed. The observation records the skip in its
+diagnostics. An identical retry with that observation cannot recreate a
+subsequently deleted or superseded activity. A verified declaration can
+still identify the person independently. The repeated observation cannot
+bind a fact. Recall still checks both original sources.
+With repeat protection enabled, the existing owner and source lookup
+also rejects a replay that omits the original observation. If the actor
+decision was already committed without the skip receipt, the duplicate
+write fails atomically. This keeps the earlier citation intact.
+This guard leaves corrections, dated claims, mixed operations and the
+default writer path unchanged.
+
 **Repeated role plus new activity.** `PreserveRepeatedRoles` is an additional
 opt-in under `ConfirmPeopleByPriorFact`. The ordinary atomic writer path
 can accept two operations from one user message in either order. One

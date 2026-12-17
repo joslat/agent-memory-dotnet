@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Keep the evidence behind repeated activities.** With repeated role
+  preservation enabled, a plain duplicate activity can no longer erase
+  the citation that showed two activities were independent. A skipped
+  fact reports `MEMORY_FACT_CITATION_PRESERVED`.
 - **Activity omissions in recall diagnostics.** When requested, fact
   diagnostics now report when both unverified activity endings were
   omitted from chat. The signal carries no claim text or identifiers.

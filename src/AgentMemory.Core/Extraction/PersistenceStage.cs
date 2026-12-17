@@ -427,8 +427,9 @@ internal sealed class PersistenceStage : IPersistenceStage
         RepeatedRole? repeat = null;
         RecordedRole? recorded = null;
         bool qualifiedRevision = false;
+        bool skipActivity = false;
         if (_identity?.Enabled == true)
-            (extraction, persistedEntities, repeat, recorded, qualifiedRevision) = await _identity.PersistObservationsAsync(
+            (extraction, persistedEntities, repeat, recorded, qualifiedRevision, skipActivity) = await _identity.PersistObservationsAsync(
                 extraction, prepared, ownerId, trustLevel, outcomes, revisions,
                 _options.RequireExplicitSubjectCorrections, cancellationToken).ConfigureAwait(false);
         else
@@ -456,6 +457,18 @@ internal sealed class PersistenceStage : IPersistenceStage
                 PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Fact, FactNames.FactSourceKey(repeat.Activity.Item),
                     existing, MemoryWriteEffect.AlreadyStored);
             prepared = prepared with { Facts = recorded.ReplayedActivityId is null ? [repeat.Activity] : [] };
+        }
+        else if (skipActivity)
+        {
+            // Report the skipped fact separately from the new observation.
+            // Never hand the caller an ID for an unproven same-person match.
+            outcomes.Add(new IngestionItemOutcome
+            {
+                Kind = MemoryItemKind.Fact, Stage = IngestionStage.Persistence,
+                Status = IngestionItemStatus.Skipped, ErrorCode = MemoryErrorCodes.FactCitationPreserved,
+                SourceKey = FactNames.FactSourceKey(prepared.Facts[0].Item)
+            });
+            prepared = prepared with { Facts = [] };
         }
         var persistedFacts = await _factPersistence.PersistAsync(
             prepared.Facts, persistedEntityMap, userName, ownerId, trustLevel, sourceMessageIds,

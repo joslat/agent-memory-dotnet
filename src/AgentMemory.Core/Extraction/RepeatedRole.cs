@@ -7,8 +7,12 @@ namespace AgentMemory.Core.Extraction;
 
 internal interface IRepeatedRoleStore : IQualifiedPersonStore
 {
+    Task<bool> HasBoundActivityAsync(string ownerId, string root, ExtractedFact activity,
+        CancellationToken cancellationToken = default);
+
     Task<RecordedRole?> CheckRoleReplayAsync(string ownerId, IReadOnlyList<string> sourceIds,
-        ExtractedFact? unconfirmedRole, RoleCollision? collision, CancellationToken cancellationToken = default);
+        ExtractedFact? unconfirmedRole, RoleCollision? collision, string? preservedDecisionId,
+        CancellationToken cancellationToken = default);
 
     Task<(IdentityDecision Decision, RecordedRole? Recorded)> SaveRepeatedRoleAsync(
         IdentityDecisionWrite request, PersonQualifier cue, string ownerId, CancellationToken cancellationToken = default);

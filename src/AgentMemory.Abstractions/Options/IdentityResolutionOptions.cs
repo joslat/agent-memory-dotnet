@@ -224,7 +224,13 @@ public sealed class IdentityResolutionOptions
     /// wording cannot identify a person. For an eligible collision, an incomplete
     /// citation outside that verified overlap fails the entire
     /// write. Apply identity-evidence through v8 to protect retries of
-    /// verified repeats after activity deletion. Off by default.
+    /// verified repeats after activity deletion. A single plain, untimed
+    /// activity add naming the role and both people can also cost one
+    /// locked lookup. Skip a duplicate that would overwrite a separate
+    /// statement's bound citation. With <see cref="DeferUncertainPersonReferences"/>,
+    /// also protect a citation against an uncertain full-name repeat.
+    /// The skip persists for a retry of the same observation. It confers no identity or
+    /// correction authority. Off by default.
     /// Disabled adds no query, changes no write or prompt and calls no model.
     /// </summary>
     public bool PreserveRepeatedRoles { get; set; }

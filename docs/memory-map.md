@@ -131,6 +131,13 @@ The reader can recheck that evidence with `VerifyPersonActionSources`.
 Integration tests cover this path. Its effect on general identity recall
 and final answer quality remains unmeasured.
 
+**Preserving the source of a repeated activity — WIRED, opt-in.**
+With `PreserveRepeatedRoles` and `ConfirmPeopleByPriorFact`, a plain
+statement naming both people and their role can repeat an action without
+replacing its earlier bound citation. The new observation can still be
+pending. A skipped fact gives no evidence that the speakers meant the
+same person. An unconfirmed proposal still needs separate evidence.
+
 **Repeating a role while adding an activity — WIRED, opt-in.**
 With `PreserveRepeatedRoles` and `ConfirmPeopleByPriorFact`, a writer can
 repeat the exact relationship and report the holder's new activity from

@@ -1664,6 +1664,21 @@ same occurrence. Repeating the name in separate sentences is insufficient.
 The original relationship keeps its source. Its write outcome is
 `AlreadyStored` and the new identity decision records the repetition.
 This option leaves the role's mention count and confidence unchanged.
+
+If a later user message repeats only the activity with the same named
+relationship, the writer may propose it as a new fact. For a single
+fully quoted, undated assertion, these options also protect the original
+person binding and its source. Check the fact outcome for `Skipped`
+and `MemoryErrorCodes.FactCitationPreserved`. The user message stays
+available. Use the independent identity decision to see whether the
+new reference was resolved. There is no fact ID on this outcome.
+With `DeferUncertainPersonReferences`, this protection also covers
+tentative references to a person by full name. An identical retry of
+the same skipped observation stays skipped after the older activity
+is deleted or superseded.
+Keep the actor on retries. With repeat protection on, an attempt to
+drop that observation or retrofit a skipped activity onto an earlier
+entity-only decision fails the write.
 If the source is confirmed but the holder remains pending or separate,
 an eligible repeat produces a relationship observation and a fresh activity.
 This can use the same two overlapping quotes. The activity belongs to

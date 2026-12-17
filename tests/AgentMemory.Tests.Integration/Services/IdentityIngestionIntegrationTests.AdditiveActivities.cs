@@ -80,12 +80,33 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("revoked")]
     [InlineData("tie")]
     [InlineData("rival")]
+    [InlineData("repeat")]
+    [InlineData("repeat-off")]
+    [InlineData("declaration-repeat")]
+    [InlineData("repeat-first")]
+    [InlineData("repeat-retry")]
+    [InlineData("repeat-revoked")]
+    [InlineData("repeat-edited")]
+    [InlineData("repeat-foreign")]
+    [InlineData("repeat-case")]
+    [InlineData("repeat-deleted")]
+    [InlineData("repeat-superseded")]
+    [InlineData("declaration-repeat-retry")]
+    [InlineData("repeat-uncertain")]
+    [InlineData("repeat-missing-person")]
+    [InlineData("repeat-entities-first")]
+    [InlineData("declaration-repeat-disputed")]
     public async Task Additive_person_activities_need_both_citations_and_their_role(string mode)
     {
         bool second = mode == "gate-chat-second";
         string source = second ? "Ravi Hill" : "Alma Reed";
         string actor = second ? "Anita King" : "Dana Moore";
         bool declaration = mode.StartsWith("declaration", StringComparison.Ordinal);
+        bool repeating = mode.Contains("repeat", StringComparison.Ordinal);
+        string repeatedValue = mode == "repeat-first" ? "clocks" : "bicycles";
+        string spelling = mode == "repeat-case" ? actor.ToUpperInvariant() : actor;
+        string repetition = $"{spelling}, {source}'s sister, repairs {repeatedValue}.";
+        if (mode == "repeat-uncertain") repetition = "Maybe " + repetition;
         bool limitedPage = mode.StartsWith("three-ranked", StringComparison.Ordinal);
         string first = declaration ? $"{actor} is {source}'s sister." : $"{source}'s sister {actor} paints flowers.";
         string later = $"{actor}, {source}'s sister, repairs clocks.";
@@ -125,6 +146,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                 o.ObserveQuotedFamilyIntroductions = true;
                 o.ConfirmPeopleByFamilyDeclaration = declaration;
                 o.ObserveQuotedFamilyDeclarations = declaration;
+                o.PreserveRepeatedRoles = repeating && mode != "repeat-off";
+                o.DeferUncertainPersonReferences = mode == "repeat-uncertain";
             }));
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
@@ -145,14 +168,100 @@ public sealed partial class IdentityIngestionIntegrationTests
         var holder = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains(actor));
         (await store.GetPersonDetailsAsync([holder.EntityId], [], 8, Scope)).Select(f => f.FactId)
             .Should().Contain([a.FactId, b.FactId]);
+        if (repeating)
+        {
+            var previous = mode == "repeat-first" ? a : b;
+            client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
+                .Returns(Reply(ObserveName(spelling), ObserveFact($"{spelling} | repairs | {repeatedValue}", repetition)));
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (c:Conversation {id:'conversation'}), (b:Message {id:'turn-3'})
+                CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-4', role:'user', content:$text,
+                    conversation_id:c.id, session_id:c.session_id, timestamp:b.timestamp+duration('PT5S'),
+                    embedding:[1.0,0.0,0.0,0.0]})
+                """, new { text = repetition }));
+            var next = InitialTurn(repetition) with { MessageId = "turn-4", TimestampUtc = DateTimeOffset.UtcNow };
+            var input = await stage.ExtractAsync([next], ExtractionTypes.All, Scope);
+            if (mode == "repeat-entities-first")
+            {
+                await save.PersistAsync(input with { RawFacts = [], FilteredFacts = [] }, Scope.OwnerId);
+                Func<Task> reuse = () => save.PersistAsync(input, Scope.OwnerId);
+                await reuse.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                (await store.GetByIdAsync(previous.FactId))!.SourceMessageIds.Should().Equal("turn-3");
+                return;
+            }
+            if (mode == "declaration-repeat-disputed")
+                (await store.InvalidateAsync(role.FactId, Scope)).Should().BeTrue();
+            if (mode == "repeat-revoked") (await store.InvalidateAsync(previous.FactId, Scope)).Should().BeTrue();
+            for (int attempt = 0; attempt < (mode.EndsWith("-retry", StringComparison.Ordinal) ? 2 : 1); ++attempt)
+            {
+                var persisted = await save.PersistAsync(input, Scope.OwnerId);
+                var current = (await store.GetByIdAsync(previous.FactId))!;
+                if (mode == "repeat-off")
+                {
+                    current.SourceMessageIds.Should().Equal("turn-4");
+                    return;
+                }
+                current.SourceMessageIds.Should().Equal(previous.SourceMessageIds);
+                current.Confidence.Should().Be(previous.Confidence);
+                JsonSerializer.Serialize(current.Metadata).Should().Be(JsonSerializer.Serialize(previous.Metadata));
+                var outcome = persisted.Outcomes.Single(o => o.Stage == IngestionStage.Persistence && o.Kind == MemoryItemKind.Fact);
+                outcome.Status.Should().Be(IngestionItemStatus.Skipped);
+                outcome.ErrorCode.Should().Be(AgentMemory.Abstractions.Exceptions.MemoryErrorCodes.FactCitationPreserved);
+                outcome.PersistedId.Should().BeNull();
+                outcome.Closed.Should().BeEmpty();
+                if (mode == "repeat-revoked") current.InvalidatedAtUtc.Should().NotBeNull();
+            }
+            var actorPlan = input.IdentityPlans.Single(p => p.Decision.Observation.Name == spelling);
+            var saved = (await StoredDecisions()).Single(d => d.DecisionId == actorPlan.Decision.DecisionId);
+            if (mode is "repeat-uncertain" or "declaration-repeat-disputed")
+                saved.ConfirmedEntityId.Should().BeNull();
+            if (mode is "declaration-repeat" or "declaration-repeat-retry")
+                saved.ConfirmedEntityId.Should().Be(holder.EntityId);
+            var bindings = await fixture.TransactionRunner.ReadAsync(async runner =>
+            {
+                var cursor = await runner.RunAsync("""
+                    MATCH (:IdentityFactBinding)-[:DECIDED_BY]->(d:IdentityDecision {id:$id})
+                    RETURN count(*) AS total
+                    """, new { id = saved.DecisionId });
+                return ValueExtensions.As<long>((await cursor.SingleAsync())["total"]);
+            });
+            bindings.Should().Be(0);
+            if (mode == "repeat-missing-person")
+            {
+                (await store.DeleteAsync(previous.FactId, Scope)).Should().BeTrue();
+                Func<Task> stripped = () => save.PersistAsync(input with { RawEntities = [], IdentityPlans = [] }, Scope.OwnerId);
+                await stripped.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                (await store.FindByTripleAsync(actor, "repairs", repeatedValue, Scope)).Should().BeNull();
+                return;
+            }
+            if (mode is "repeat-deleted" or "repeat-superseded")
+            {
+                if (mode == "repeat-deleted") (await store.DeleteAsync(previous.FactId, Scope)).Should().BeTrue();
+                else (await store.SupersedeAsync(previous.FactId, a.FactId, Scope)).Should().BeTrue();
+                var replay = await save.PersistAsync(input, Scope.OwnerId);
+                replay.Outcomes.Should().ContainSingle(o => o.Kind == MemoryItemKind.Fact &&
+                    o.Status == IngestionItemStatus.Skipped && o.PersistedId == null);
+                var historical = await store.FindByTripleAsync(actor, "repairs", repeatedValue, Scope);
+                if (mode == "repeat-deleted") historical.Should().BeNull();
+                else
+                {
+                    historical!.FactId.Should().Be(previous.FactId);
+                    historical.SourceMessageIds.Should().Equal("turn-3");
+                    historical.InvalidatedAtUtc.Should().NotBeNull();
+                    historical.ValidUntil.Should().NotBeNull();
+                }
+                return;
+            }
+            if (mode is "repeat-uncertain" or "repeat-case" or "declaration-repeat-disputed") return;
+        }
         string? edit = (declaration ? mode.Replace("declaration-", "", StringComparison.Ordinal) : mode) switch
         {
-            "edited" or "small-edited" or "three-ranked-edited" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+            "edited" or "small-edited" or "three-ranked-edited" or "repeat-edited" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
             "edit" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
             "moved-intro" => "MATCH (m:Message {id:'turn-1'}) SET m.session_id='another'",
             "tool" => "MATCH (m:Message {id:'turn-2'}) SET m.tool_call_ids=['call']",
             "reversed" => "MATCH (m:Message {id:'turn-2'}),(p:Message {id:'turn-3'}) SET m.timestamp=p.timestamp+duration('PT1S')",
-            "foreign" => "MATCH (m:Message {id:'turn-3'}) CREATE (:Conversation {id:'other',user_id:'foreign'})-[:HAS_MESSAGE]->(m)",
+            "foreign" or "repeat-foreign" => "MATCH (m:Message {id:'turn-3'}) CREATE (:Conversation {id:'other',user_id:'foreign'})-[:HAS_MESSAGE]->(m)",
             "other-session" => "MATCH (m:Message {id:'turn-2'}) SET m.session_id='other'",
             "tie" => "MATCH (m:Message {id:'turn-3'}),(p:Message {id:'turn-2'}) SET m.timestamp=p.timestamp",
             "intervening" or "broad-ranked-intervening" or "broad-ranked-off" => """
@@ -323,7 +432,12 @@ public sealed partial class IdentityIngestionIntegrationTests
             else if (mode != "gate-chat-silent") ids.Should().BeEmpty();
             return;
         }
-        if (mode is "three-ranked" or "declaration" or "declaration-direct" or "declaration-ranked")
+        if (mode is "repeat" or "repeat-first" or "repeat-retry" or "declaration-repeat" or "declaration-repeat-retry")
+        {
+            ids.Should().Contain([role.FactId, a.FactId, b.FactId]);
+            MemoryContextFormatter.FormatRecallResult(result).Should().Contain("clocks").And.Contain("bicycles");
+        }
+        else if (mode is "three-ranked" or "declaration" or "declaration-direct" or "declaration-ranked")
         {
             ids.Should().BeEquivalentTo([role.FactId, a.FactId, b.FactId]);
             MemoryContextFormatter.FormatRecallResult(result).Should().Contain("clocks").And.Contain("bicycles");
@@ -349,6 +463,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             ids.Should().BeEquivalentTo([a.FactId, b.FactId]);
         else if (mode is "small-category" or "small-category-plain")
             ids.Should().NotContain(id => id == a.FactId || id == b.FactId);
+        else if (mode == "repeat-revoked")
+            ids.Should().NotContain(b.FactId);
         else if (mode == "revoked")
             ids.Should().NotContain(a.FactId);
         else

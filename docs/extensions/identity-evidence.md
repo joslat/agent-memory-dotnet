@@ -576,6 +576,14 @@ Owner imports rebuild the property using the remapped source of the
 typed receipt. An older addition that lost both its binding and lookup
 before this check was available cannot be located by this route.
 
+A plain duplicate activity that preserves an earlier bound citation has
+no new binding. Its first decision revision records the message in the
+same lookup at creation. Repeat protection rejects a retry missing the
+original actor decision, including after deletion of the earlier fact.
+An existing unmarked decision cannot acquire this receipt by replay.
+The lookup grants neither an identity confirmation nor permission to
+withdraw an activity. Owner import derives it from the marked observation.
+
 The backfill considers first revisions with the receipt marker, a matching owner and scope along
 the decision and binding links, and a single unambiguous source among surviving subject bindings.
 It fills missing values and preserves existing values. A source message need not exist for the

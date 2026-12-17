@@ -336,7 +336,7 @@ internal sealed partial class IdentityIngestion
     }
 
     public async Task<(ExtractionStageResult Extraction, EntityPersistenceResult Entities, RepeatedRole? Repeat,
-        RecordedRole? Recorded, bool QualifiedRevision)> PersistObservationsAsync(
+        RecordedRole? Recorded, bool QualifiedRevision, bool SkipActivity)> PersistObservationsAsync(
         ExtractionStageResult extraction, PreparedEmbeddings prepared, string? ownerId, MemoryTrustLevel trust,
         List<IngestionItemOutcome> outcomes, bool revisions, bool explicitCorrections, CancellationToken cancellationToken)
     {
@@ -360,6 +360,9 @@ internal sealed partial class IdentityIngestion
             _hostContext is null && _repository is IRepeatedRoleStore && ownerId is not null
             ? RepeatedRole.Find(extraction, prepared, ownerId, _configuration.MaxContextUtf8Bytes) : null;
         RecordedRole? recorded = null;
+        var protectedActor = await ProtectedActivityActorAsync(extraction, prepared, ownerId, cancellationToken)
+            .ConfigureAwait(false);
+        string? preservedDecisionId = null;
         var saved = new List<(IdentityDecision Decision, Entity Entity)>();
         async Task SaveAsync(IdentityDecisionWrite plan, PersonQualifier? paired = null)
         {
@@ -367,6 +370,12 @@ internal sealed partial class IdentityIngestion
             observation = observation with { Metadata = observation.Metadata.WithTrustLevel(
                 PersistenceMetadata.MaxTrustLevel(observation.Metadata.GetTrustLevel(), trust)) };
             var request = plan with { Decision = plan.Decision with { Observation = observation } };
+            bool preserve = protectedActor == plan.Decision.DecisionId;
+            if (preserve)
+                request = request with { Decision = request.Decision with
+                {
+                    Diagnostics = [.. request.Decision.Diagnostics, PreservedActivity]
+                } };
             IdentityDecision decision;
             if (paired?.Reassertion is not null && _repository is IRepeatedRoleStore repeats && ownerId is not null)
                 (decision, recorded) = await repeats.SaveRepeatedRoleAsync(request, paired, ownerId, cancellationToken)
@@ -388,9 +397,25 @@ internal sealed partial class IdentityIngestion
                         : operation.ReplacesId is null && !operation.ReplacementIsCorrection) &&
                     PersonQualifier.CurrentStatement(request.Decision.Context)?.Text == extraction.SourceText)
                     cue = cue with { AllowFamilyDeclaration = true };
+                if (preserve && paired is not null && cue is { AllowFamilyDeclaration: true, Revision: null,
+                    Previous: null, AgreementTarget: null, ByRole: { Reciprocal: false, Previous: false } })
+                    cue = cue with { SkipActivityWrite = true };
                 decision = await store.SaveQualifiedPersonAsync(request, cue, ownerId, cancellationToken).ConfigureAwait(false);
             }
             else decision = await _repository!.SaveAsync(request, ownerId, cancellationToken).ConfigureAwait(false);
+            // Replaying the same observation must not resurrect the activity
+            // after its original fact was deleted or moved into history.
+            if (preserve && !decision.Diagnostics.Contains(PreservedActivity))
+                throw new InvalidOperationException("The existing observation has no receipt for the skipped activity.");
+            if (decision.Diagnostics.Contains(PreservedActivity))
+            {
+                if (SingleWriterOperation(extraction, prepared) is not { Replaces: null, ReplacesId: null,
+                        ReplacementIsCorrection: false, AlsoReplacesIds.Count: 0 } repeated ||
+                    repeated.Subject != decision.Observation.Name ||
+                    PersonQualifier.CurrentStatement(decision.Context)?.Text != extraction.SourceText)
+                    throw new InvalidOperationException("The preserved activity requires its original statement.");
+                preservedDecisionId = decision.DecisionId;
+            }
             var entity = decision.Observation with { EntityId = decision.ConfirmedEntityId ?? decision.Observation.EntityId };
             saved.Add((decision, entity));
             PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Entity, decision.Observation.Name, entity.EntityId,
@@ -448,9 +473,11 @@ internal sealed partial class IdentityIngestion
             var collision = recorded is null && _hostContext is null
                 ? RepeatedRole.Collision(extraction, prepared, saved, ownerId) : null;
             var competing = await store.CheckRoleReplayAsync(ownerId, extraction.SourceMessageIds,
-                recorded is null ? repeat?.Role : null, collision, cancellationToken).ConfigureAwait(false);
+                recorded is null ? repeat?.Role : null, collision, preservedDecisionId, cancellationToken).ConfigureAwait(false);
             recorded ??= competing;
         }
+        if (protectedActor is not null && preservedDecisionId is null)
+            throw new InvalidOperationException("The original activity cannot be overwritten without a confirmed source.");
 
         // A planned confirmation can be downgraded during the write. Use the
         // committed decision inside this transaction before adding its new holder.
@@ -466,7 +493,39 @@ internal sealed partial class IdentityIngestion
         foreach (var group in saved.GroupBy(item => MemoryTripleCanonicalizer.CanonicalValue(item.Decision.Observation.Name), StringComparer.Ordinal))
             if (group.Count() == 1) map.Add(group.Single().Decision.Observation.Name, group.Single().Entity);
         return (extraction, new() { ByName = map, Count = saved.Select(item => item.Entity.EntityId).Distinct(StringComparer.Ordinal).Count() },
-            repeat, recorded, allowRevision && saved.Any(s => s.Decision.Diagnostics.Contains(WriterRevision.Receipt)));
+            repeat, recorded, allowRevision && saved.Any(s => s.Decision.Diagnostics.Contains(WriterRevision.Receipt)),
+            preservedDecisionId is not null);
+    }
+
+    internal const string PreservedActivity = "person_activity_citation_preserved";
+
+    // A natural-key merge changes the source even when the new observation
+    // stays pending. A plain repetition cannot replace the earlier evidence
+    // of two independent actions. This check grants no identity authority.
+    private async Task<string?> ProtectedActivityActorAsync(ExtractionStageResult input, PreparedEmbeddings prepared,
+        string? ownerId, CancellationToken cancellationToken = default)
+    {
+        if (!_configuration.PreserveRepeatedRoles || !_configuration.ConfirmPeopleByPriorFact ||
+            _hostContext is not null || _repository is not IRepeatedRoleStore store ||
+            string.IsNullOrWhiteSpace(ownerId) || input.SourceText is not { Length: > 0 and <= 2048 } text ||
+            input.SourceMessageIds is not [var root] || string.IsNullOrWhiteSpace(root) ||
+            input.IdentityRelationships.Count != 0 || prepared.Preferences.Count != 0 ||
+            SingleWriterOperation(input, prepared) is not
+                { SourceRole: "user", SourceTurn: null or 1, SourceQuoteStart: 0, ReplacementIsCorrection: false,
+                  Replaces: null, ReplacesId: null, AlsoReplacesIds.Count: 0,
+                  ValidFrom: null, ValidUntil: null, OccurredOn: null } item ||
+            item.SourceQuoteEnd != text.Length || PersonQualifier.IncludesModifier(item.Object) ||
+            !PersonQualifier.FullName(item.Subject) || !PersonQualifier.Action(item.Predicate, item.Object) ||
+            input.IdentityPlans.Where(p => p.Decision.Observation.Name == item.Subject).ToArray() is not [var actor] ||
+            actor.IncludeShared || actor.Decision.Observation is not { Type: "PERSON", SourceMessageIds: [var source] } ||
+            source != root || actor.Decision.Observation.OwnerId != ownerId ||
+            PersonQualifier.CurrentStatement(actor.Decision.Context)?.Text != text) return null;
+        bool uncertain = _configuration.DeferUncertainPersonReferences &&
+            PersonMentions.UncertainReference(text, item.Subject);
+        if (!uncertain && (PersonQualifier.NamedRole(text, item.Subject, item.Predicate, item.Object) is not { } role ||
+            text[role.SubjectEnd..] != $" {item.Predicate} {item.Object}.")) return null;
+        return await store.HasBoundActivityAsync(ownerId, root, item, cancellationToken).ConfigureAwait(false)
+            ? actor.Decision.DecisionId : null;
     }
 
     public async Task<IdentityDecision?> BindFactsAsync(IReadOnlyList<IdentityDecisionWrite> plans, FactPersistenceResult persisted,

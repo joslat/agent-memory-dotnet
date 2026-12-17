@@ -370,7 +370,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 // A verified declaration replay returns before ordinary
                 // persistence. A missing activity or binding cannot re-create it.
                 if (HasActiveWriteTransaction && frozen.Bindings.Count == 0 &&
-                    (current.Diagnostics.Contains(QualifiedByDeclaration) || IsAddition(current)))
+                    (current.Diagnostics.Contains(QualifiedByDeclaration) &&
+                     !current.Diagnostics.Contains(IdentityIngestion.PreservedActivity) || IsAddition(current)))
                     throw new InvalidOperationException("The original declaration-based activity is unavailable.");
                 if (current.ObservationKey != proposed.ObservationKey || current.Observation.Name != proposed.Observation.Name ||
                     current.Observation.Type != proposed.Observation.Type || current.Observation.OwnerId != ownerId ||
@@ -392,12 +393,20 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                     await MaterializeObservation(runner, current.Observation, current.ObservationKey, frozen.IncludeShared, cancellationToken).ConfigureAwait(false);
                     await Neo4jIdentityEvidenceRepository.AssertObservationContextAsync(runner, current, ownerId, cancellationToken).ConfigureAwait(false);
                 }
-                await runner.RunAsync(IdentityDecisionQueries.Create, new
+                var creation = new
                 {
                     decisionId = current.DecisionId, ownerScope = Scope(ownerId), ownerId, observationKey = current.ObservationKey,
                     recordJson = IdentityDecisionPayload.Encode(current), targetSnapshot = validated.TargetSnapshot,
                     revisionId = current.DecisionId + "/1", createdAt = current.CreatedAtUtc.ToString("O")
-                }).ConfigureAwait(false);
+                };
+                if (PreservedActivityRoot(current, ownerId) is { } preservedRoot)
+                    await runner.RunAsync(IdentityDecisionQueries.CreateWithPreservedActivity, new
+                    {
+                        creation.decisionId, creation.ownerScope, ownerId, creation.observationKey,
+                        creation.recordJson, creation.targetSnapshot, creation.revisionId, creation.createdAt, preservedRoot
+                    }).ConfigureAwait(false);
+                else
+                    await runner.RunAsync(IdentityDecisionQueries.Create, creation).ConfigureAwait(false);
                 if (current.PendingEntityIds.Count > 0)
                 {
                     var proposals = await runner.RunAsync(IdentityDecisionQueries.Proposals, new
@@ -410,6 +419,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             { decisionId = current.DecisionId, ownerScope = Scope(ownerId), limit = IdentityDecisionPayload.MaxBindings + 1 }).ConfigureAwait(false);
             var previousIds = (await idCursor.ToListAsync().ConfigureAwait(false)).Select(row => row["id"].As<string>()).ToHashSet(StringComparer.Ordinal);
             var bindings = frozen.Bindings.DistinctBy(binding => (binding.FactId, binding.Role)).ToArray();
+            if (bindings.Length != 0 && current.Diagnostics.Contains(IdentityIngestion.PreservedActivity))
+                throw new InvalidOperationException("A preserved activity observation cannot bind a fact.");
             var ids = bindings.Select(binding => BindingId(current.DecisionId, binding)).ToArray();
             if (previousIds.Union(ids, StringComparer.Ordinal).Count() > IdentityDecisionPayload.MaxBindings)
                 throw new InvalidOperationException("The decision exceeds its durable fact-binding bound.");

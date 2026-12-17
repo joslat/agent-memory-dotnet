@@ -608,6 +608,10 @@ internal static class IdentityDecisionQueries
         CREATE (d)-[:HAS_IDENTITY_REVISION]->(r)
         """;
 
+    // This observation deliberately has no binding. Register the source
+    // now so re-extraction without a person cannot recreate the old fact.
+    internal const string CreateWithPreservedActivity = Create + "\nSET r.identity_reassertion_root_id=$preservedRoot";
+
     /// <summary>
     /// IDENTITY-CONFIRMED-ALIAS: a decision confirmed as a person keeps the names its observation was seen under (its name
     /// and the short forms the writer's reference gave it) among that person's kept names (identity_surfaces), as Bind keeps
@@ -732,6 +736,22 @@ internal static class IdentityDecisionQueries
                    AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() }=1
                    AND COUNT { (b)-[:DECIDED_BY]->() }=1 AND COUNT { (b)-[:RESOLVES_TO]->() }=1
                    AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() } AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1 AS active
+        """;
+
+    // A soft invalidation can leave a node at the open merge key. A repeat
+    // must not clear it. A historical binding alone cannot block a new fact.
+    internal const string BoundActivityAtMergeKey = """
+        MATCH (f:Fact {owner_id:$ownerId, subject_key:$subjectKey, predicate_key:$predicateKey,
+                       object_key:$objectKey, period_key:''})
+        SET f.mention_count=f.mention_count
+        WITH f
+        WHERE size(f.source_message_ids)=1 AND f.source_message_ids<>[$root]
+        MATCH (f)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {owner_id:$ownerId, owner_scope:$ownerScope,
+            identity_fact_role:'Subject'})-[:RESOLVES_TO]->(:Entity {owner_id:$ownerId,type:'PERSON'}),
+              (b)-[:DECIDED_BY]->(d:IdentityDecision {owner_id:$ownerId,owner_scope:$ownerScope})
+        WHERE b.identity_source_ids=f.source_message_ids AND b.identity_decision_id=d.id
+          AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+        RETURN true AS present LIMIT 1
         """;
 
     internal const string QualifiedBindingFact = """

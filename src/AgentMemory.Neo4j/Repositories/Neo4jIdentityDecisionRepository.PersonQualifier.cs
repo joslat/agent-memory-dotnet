@@ -145,7 +145,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             {
                 if (cue.Revision?.IdentityOnlyAddition == true)
                     throw new InvalidOperationException("An added activity cannot overwrite an existing fact.");
-                return null;
+                // Both people were independently verified against the
+                // declaration. The observation can stand on its own when
+                // the writer will not merge or bind the repeated activity.
+                if (!cue.SkipActivityWrite || !found.Proof.Declaration ||
+                    !decision.Diagnostics.Contains(IdentityIngestion.PreservedActivity)) return null;
             }
         }
         // A shared subject may not be adjacent to the activity. Cite the

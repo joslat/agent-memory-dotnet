@@ -10,10 +10,19 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleStore
 {
-    // Both receipt types repeat an identified role. They share the owner and
-    // message lookup, but only a repeated role operation has a role replay.
+    // Restore the source lookup for each kind of role receipt on import.
     internal static string? RoleReceiptRoot(IdentityDecision decision, string ownerId) =>
-        AdditionRoot(decision, ownerId) ?? ReassertionRoot(decision, ownerId);
+        PreservedActivityRoot(decision, ownerId) ?? AdditionRoot(decision, ownerId) ?? ReassertionRoot(decision, ownerId);
+
+    private static string? PreservedActivityRoot(IdentityDecision decision, string? ownerId)
+    {
+        if (decision.Version != 1 || !decision.Diagnostics.Contains(IdentityIngestion.PreservedActivity)) return null;
+        if (ownerId is null || decision.Observation.OwnerId != ownerId || decision.Observation.Type != "PERSON" ||
+            decision.Observation.SourceMessageIds is not [var root] || string.IsNullOrWhiteSpace(root) ||
+            decision.Context.SourceMessageIds is not [var current] || root != current)
+            throw new InvalidOperationException("The preserved activity observation has inconsistent sources.");
+        return root;
+    }
 
     private static string? AdditionRoot(IdentityDecision decision, string ownerId)
     {
@@ -41,8 +50,27 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
         return root;
     }
 
+    public Task<bool> HasBoundActivityAsync(string ownerId, string root, ExtractedFact activity,
+        CancellationToken cancellationToken = default)
+    {
+        if (!HasActiveWriteTransaction) throw new InvalidOperationException("The repeat check must run inside ingestion.");
+        return tx.WriteAsync(async runner =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var cursor = await runner.RunAsync(IdentityDecisionQueries.BoundActivityAtMergeKey, new
+            {
+                ownerId, ownerScope = Scope(ownerId), root,
+                subjectKey = MemoryTripleCanonicalizer.CanonicalValue(activity.Subject),
+                predicateKey = MemoryTripleCanonicalizer.Canonical(activity.Predicate),
+                objectKey = MemoryTripleCanonicalizer.CanonicalValue(activity.Object)
+            }).ConfigureAwait(false);
+            return await cursor.FetchAsync().ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
     public Task<RecordedRole?> CheckRoleReplayAsync(string ownerId, IReadOnlyList<string> sourceIds,
-        ExtractedFact? unconfirmedRole, RoleCollision? collision, CancellationToken cancellationToken = default)
+        ExtractedFact? unconfirmedRole, RoleCollision? collision, string? preservedDecisionId,
+        CancellationToken cancellationToken = default)
     {
         if (!HasActiveWriteTransaction) throw new InvalidOperationException("The repeat check must run inside ingestion.");
         return tx.WriteAsync<RecordedRole?>(async runner =>
@@ -50,16 +78,26 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
             var cursor = await runner.RunAsync(IdentityDecisionQueries.RoleReceiptForMessages,
                 new { ownerId, ownerScope = Scope(ownerId), sourceIds }).ConfigureAwait(false);
             int count = 0;
+            bool preserved = false;
             while (await cursor.FetchAsync().ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (++count > 16) throw new InvalidOperationException("Too many candidate role receipts to check.");
                 var previous = IdentityDecisionPayload.Decode(cursor.Current["payload"].As<string>());
+                if (PreservedActivityRoot(previous, ownerId) is { } citation)
+                {
+                    if (preserved || citation != cursor.Current["root"].As<string>() || previous.DecisionId != preservedDecisionId)
+                        throw new InvalidOperationException("A preserved activity requires its original observation.");
+                    preserved = true;
+                    continue;
+                }
                 if (ReassertionRoot(previous, ownerId) is not { } root) continue;
                 if (root != cursor.Current["root"].As<string>())
                     throw new InvalidOperationException("The repeated role source disagrees with its receipt.");
                 throw new InvalidOperationException("A repeated role requires the original two operations on replay.");
             }
+            if (preservedDecisionId is not null && !preserved)
+                throw new InvalidOperationException("The preserved activity receipt is missing.");
             var receipts = await runner.RunAsync(CompetingRoleQueries.Receipt,
                 new { ownerId, sourceIds }).ConfigureAwait(false);
             var existing = await receipts.ToListAsync().ConfigureAwait(false);

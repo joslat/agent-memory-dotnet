@@ -55,6 +55,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     internal string? AgreementTarget { get; init; }
     internal string? RequiredSourceId { get; init; }
     internal bool AllowFamilyDeclaration { get; init; }
+    internal bool SkipActivityWrite { get; init; }
     internal RoleAssertion? Reassertion { get; init; }
     internal WriterRevision? Revision { get; init; }
 
