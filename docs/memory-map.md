@@ -223,7 +223,10 @@ When role-based writer corrections are enabled as well,
 an intervening activity naming both people can support an explicit
 withdrawal of the old value followed by the same named relative and
 role. A correction can instead name the full relationship and then
-state the actor and replacement activity. The store must find the
+state the actor and replacement activity. In this case the preceding
+action can identify the actor as the same named relative through a
+verified declaration. The final message must independently confirm the
+other person by full name. The store must find the
 sole preceding action independently before accepting the target.
 The update still needs its own approval. Scripted inputs exercise
 these paths. Live writer accuracy remains unknown. These are narrow

@@ -1597,8 +1597,13 @@ Dana Page, the writer’s checked full-name reference to Joan Heath, and
 a single correction targeting the preceding claim. A fact alone or a
 quote of just the final sentence is insufficient.
 
-The second statement must independently identify both people. The third
-must be a correction of the exact old fact. The update judge still
+With the named correction, the second statement can also be “That same
+daughter, Dana Page, repairs radios.” That statement must already have
+identified Dana through the declaration. Joan’s full name and confirmed
+identity are then required on the correction. “Scratch the radios” alone
+cannot establish who Joan is.
+
+The third statement must correct the exact old fact. The update judge still
 decides whether to close it. Use the strict current action checks
 and withdrawn-statement filtering to keep the correction in context
 and omit the withdrawn assertion from recalled chat.

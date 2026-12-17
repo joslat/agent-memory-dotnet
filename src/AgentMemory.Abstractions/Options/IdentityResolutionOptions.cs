@@ -183,7 +183,9 @@ public sealed class IdentityResolutionOptions
     /// fully named action can refer to the same person across three consecutive statements,
     /// including an explicit return that independently confirms both names.
     /// A correction naming the relationship and the actor can omit the old value if
-    /// the preceding action names both people and has just one eligible claim.
+    /// the preceding action has just one eligible claim and names both people or
+    /// identifies the actor as the same relative through a verified declaration.
+    /// In the latter case the correction must independently confirm the source by full name.
     /// Off by default. Off adds no matching, reads, calls or prompt changes.
     /// </summary>
     public bool ConfirmPeopleByPreviousRole { get; set; }

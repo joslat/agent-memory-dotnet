@@ -3823,7 +3823,15 @@ ordinary actor observation, a separately confirmed source and one writer
 correction. Neither two raw names nor a fact alone provide this proof.
 
 The intervening action may itself explicitly resume the same named
-relationship. Find its sole current claim independently of the writer’s
+relationship. It can also identify the same relative by role and full
+actor name alone if that return already has its own verified link to
+the preceding declaration. This case requires an explicit “same” reference
+and a single literal action. Reject an added activity or a mere reference
+to a discussion. Check the original conversation and session again, then
+verify the source person's full-name decision on the final correction.
+Without that name the final turn cannot correct such a return.
+
+Find the sole current claim independently of the writer’s
 target ID, then compare the ID. Require three consecutive user messages
 without tool calls. Reject a future-effective activity or a changed
 middle decision. Under the owner and fact locks, verify the sources,

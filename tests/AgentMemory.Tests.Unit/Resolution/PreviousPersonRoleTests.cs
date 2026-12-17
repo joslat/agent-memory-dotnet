@@ -114,6 +114,19 @@ public sealed class PreviousPersonRoleTests
     }
 
     [Theory]
+    [InlineData("The same niece, Lucy Lowe, repairs bicycles.", true)]
+    [InlineData("Lucy Lowe, that same niece, repairs bicycles.", true)]
+    [InlineData("The same niece, Lucy Lowe, also repairs bicycles.", false)]
+    [InlineData("The niece I mentioned, Lucy Lowe, repairs bicycles.", false)]
+    [InlineData("Lucy Lowe, the niece we discussed, repairs bicycles.", false)]
+    public void A_correction_needs_an_explicit_same_relative_and_a_plain_action(string text, bool same)
+    {
+        PreviousPersonRole.Read(text, "Lucy Lowe", "repairs", "bicycles").Should().NotBeNull();
+        var claim = PreviousPersonRole.ReadSameRelative(text, "Lucy Lowe", "repairs", "bicycles");
+        (claim?.Role == "niece").Should().Be(same);
+    }
+
+    [Theory]
     [InlineData("The same niece, Lucy Lowe, repairs bicycles.")]
     [InlineData("That same niece, Lucy Lowe, repairs bicycles.")]
     [InlineData("The niece I mentioned, Lucy Lowe, repairs bicycles.")]

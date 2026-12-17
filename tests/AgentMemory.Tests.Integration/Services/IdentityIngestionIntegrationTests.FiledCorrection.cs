@@ -210,6 +210,30 @@ public sealed partial class IdentityIngestionIntegrationTests
         CheckWriterCorrection(false, "declaration-directed-" + scenario);
 
     [Theory]
+    [InlineData("short")]
+    [InlineData("long")]
+    [InlineData("wrong-source")]
+    [InlineData("wrong-role")]
+    [InlineData("addition")]
+    [InlineData("denial")]
+    [InlineData("different")]
+    [InlineData("declined")]
+    [InlineData("altered")]
+    [InlineData("foreign")]
+    [InlineData("future")]
+    [InlineData("redirect")]
+    [InlineData("after-rival")]
+    [InlineData("after-session")]
+    [InlineData("after-actor")]
+    [InlineData("after-revoke")]
+    [InlineData("earlier-addition")]
+    [InlineData("earlier-mention")]
+    [InlineData("earlier-discussion")]
+    [InlineData("same-after-name")]
+    public Task A_named_correction_after_a_verified_return_needs_the_same_declaration(string scenario) =>
+        CheckWriterCorrection(false, "declaration-directed-" + scenario, verifiedReturn: true);
+
+    [Theory]
     [InlineData("declaration-amend-uncertain")]
     [InlineData("declaration-amend-wrong-value")]
     [InlineData("declaration-amend-plain")]
@@ -291,7 +315,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         CheckWriterCorrection(alternate, mode, strict: mode != "addition-disabled");
 
     private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false,
-        bool resume = false, bool recoverDeclaration = false, bool strict = false)
+        bool resume = false, bool recoverDeclaration = false, bool strict = false, bool verifiedReturn = false)
     {
         bool alternate = missing || resume && mode == "declaration-amend-front";
         string source = alternate ? "Lena Gray" : "Evan Lee";
@@ -310,6 +334,11 @@ public sealed partial class IdentityIngestionIntegrationTests
         string inverse = $"{actor}, whose {(missing ? "aunt" : "brother")} is {source},";
         string priorName = mode switch
         {
+            "declaration-directed-earlier-addition" => $"That same {role}, {actor}, also",
+            "declaration-directed-earlier-mention" => $"The {role} I mentioned, {actor},",
+            "declaration-directed-earlier-discussion" => $"{actor}, the {role} we discussed,",
+            "declaration-directed-same-after-name" => $"{actor}, the same {role},",
+            _ when verifiedReturn => $"That same {role}, {actor},",
             "declaration-amend-implicit" => $"That same {role}, {actor},",
             _ when resume && alternate => $"That was {source}'s {role} I just mentioned. {actor}",
             _ when resume => $"Returning to {source}'s {role}. {actor}",
@@ -403,7 +432,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 $"Let me correct what I said about {description}. {assertion}";
         }
         bool isCorrection = amendment != "change" && mode is not ("change" or "correction-as-change" or "activity-change" or "scope-change");
-        bool shouldJoin = directed ? amendment is "short" or "long" or "resumed" or "declined" or "altered" or "foreign" or "stacked" ||
+        bool shouldJoin = directed ? amendment is "short" or "long" or "resumed" or "declined" or "altered" or "foreign" or "stacked" or "same-after-name" ||
             amendment.StartsWith("after-", StringComparison.Ordinal) :
             amend ? amendment is "plain" or "front" or "declined" or "altered" or "foreign" ||
             amendment.StartsWith("after-", StringComparison.Ordinal) :
@@ -1046,7 +1075,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             }
             if (amendment.StartsWith("after-", StringComparison.Ordinal))
             {
-                if (amendment == "after-revoke") await RevokeSource(second);
+                if (amendment == "after-revoke") await RevokeSource(verifiedReturn ? third : second);
                 else if (amendment == "after-role") (await store.InvalidateAsync(relationship.FactId, Scope)).Should().BeTrue();
                 else if (amendment == "after-actor")
                 {

@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Named corrections after a verified return.** With previous-role
+  confirmation and family declarations enabled, a writer correction
+  naming both people can follow a verified activity that identifies
+  the same relative by role and full name. Neo4j checks all three
+  statements and the separate source identity before closing the old fact.
+
 - **A writer can mislabel an addition as a correction.** With explicit
   subject corrections and role qualification enabled, Neo4j can file a
   second, explicitly added activity under the verified person. Both facts

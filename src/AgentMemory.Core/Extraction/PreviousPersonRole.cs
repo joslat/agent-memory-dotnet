@@ -85,7 +85,15 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
     };
 
     internal static PreviousPersonRole? Read(string text, string name, string predicate, string value,
-        bool allowResumption = false)
+        bool allowResumption = false) => ReadReference(text, name, predicate, value, allowResumption, sameOnly: false);
+
+    // A named correction can rely on an earlier "same" reference for
+    // the actor. A mention, a discussion or an addition is insufficient.
+    internal static PreviousPersonRole? ReadSameRelative(string text, string name, string predicate, string value) =>
+        ReadReference(text, name, predicate, value, allowResumption: false, sameOnly: true);
+
+    private static PreviousPersonRole? ReadReference(string text, string name, string predicate, string value,
+        bool allowResumption, bool sameOnly)
     {
         if (text.Length is 0 or > 2048 || !PersonQualifier.FullName(name) ||
             !PersonQualifier.Action(predicate, value) || PersonQualifier.UncertainAction(predicate, value) ||
@@ -96,7 +104,7 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         if (allowResumption && !PersonQualifier.IncludesModifier(value) &&
             subject.EndsWith(". " + name, StringComparison.Ordinal))
             return ReadResumption(subject, name, predicate, value);
-        if (subject.EndsWith(" also", StringComparison.Ordinal)) subject = subject[..^5];
+        if (!sameOnly && subject.EndsWith(" also", StringComparison.Ordinal)) subject = subject[..^5];
         if (subject.Split(", ", StringSplitOptions.None) is not [var outer, var inner] || !inner.EndsWith(',')) return null;
         inner = inner[..^1];
         bool first = outer == name;
@@ -106,6 +114,7 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         {
             ["That" or "The", "same", var r] when !first => r,
             ["that" or "the", "same", var r] when first => r,
+            _ when sameOnly => null,
             [var article, var r, "I", .. var words]
                 when (first ? article is "the" or "that" : article is "The" or "That") &&
                     words is ["mentioned"] or ["just", "mentioned"] => r,

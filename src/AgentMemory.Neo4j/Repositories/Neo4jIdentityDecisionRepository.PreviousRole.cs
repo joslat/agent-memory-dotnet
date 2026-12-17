@@ -61,8 +61,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         return result;
     }
 
-    // The correction omits the source name or the old object. Require the
-    // intervening assertion to have confirmed both people independently.
+    // The return must already identify the actor. At least one of the
+    // return and the correction must independently confirm the source.
     private static async Task CheckWithdrawalsAsync(IAsyncQueryRunner runner, string ownerId,
         IReadOnlyList<PreviousRequest> requests, DateTimeOffset nowUtc, Dictionary<int, PreviousEndpoint> result,
         CancellationToken cancellationToken)
@@ -117,15 +117,27 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                     snapshot != row["snapshot"] as string || named.Value == prior.Replacement ||
                     PersonQualifier.IncludesModifier(named.Value) || !PersonQualifier.Action(named.Predicate, named.Value) ||
                     PersonQualifier.UncertainAction(named.Predicate, named.Value)) continue;
+                var sourceStatement = statement;
                 if (named.Previous)
                 {
-                    // A resumption must explicitly repeat both people in
-                    // the original conversation and session.
                     string previous = Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
                     {
                         conversation = row["conversation"].As<string>(), session = row["session"].As<string>()
                     })));
-                    if (!named.Resumed || named.PreviousContext != previous) continue;
+                    if (named.PreviousContext != previous) continue;
+                    if (!named.Resumed)
+                    {
+                        // The verified return named only the actor. Require the
+                        // correction itself to identify the original source and
+                        // role. An old value can never identify that source.
+                        string correction = row["correction"].As<string>();
+                        if (prior.Value is not null || PreviousPersonRole.ReadSameRelative(statement.Text,
+                                request.Name, prior.Predicate, named.Value)?.Role != named.Role ||
+                            PreviousPersonRole.ReadNamedStatement(correction,
+                                request.Name, prior.Predicate, prior.Replacement) is not { } explicitRole ||
+                            explicitRole.RepeatedSource != named.Source || explicitRole.Role != named.Role) continue;
+                        sourceStatement = new() { SourceId = request.Later, Text = correction };
+                    }
                 }
                 string context = Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
                 {
@@ -133,7 +145,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                     times = row["times"].As<List<string>>(), root, statement.Text, d.DecisionId,
                     correction = row["correction"].As<string>()
                 })));
-                references.Add(new(named.Source, link.SourceEntityId, statement));
+                references.Add(new(named.Source, link.SourceEntityId, sourceStatement));
                 validated.Add((group.Key, new(named.Source, link.FactId, original.SourceId, context)));
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException) { continue; }
