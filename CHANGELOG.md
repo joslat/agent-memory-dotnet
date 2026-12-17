@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Explicit corrections for same-subject facts.** With
+  `ExtractionOptions.RequireExplicitSubjectCorrections` enabled, Neo4j
+  keeps both facts when a writer and judge propose a correction without
+  a supported withdrawal in the user's statement. Requires same-subject
+  checks and bitemporal changes. Off by default.
+
 - **Private evidence for stored conversation turns.** The opt-in
   `IdentityResolutionOptions.UseOwnerOnlyConversationEvidence` checks
   target and context messages before the writer runs and uses private

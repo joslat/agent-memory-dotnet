@@ -81,13 +81,25 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                 !await Neo4jIdentityDecisionRepository.MatchesRevisionAsync(runner, priorSubject, currentSubject,
                     pair.Prior, pair.Current, pair.IsCorrection, cancellationToken).ConfigureAwait(false)) return false;
             bool revision = currentSubject.Diagnostics.Contains(WriterRevision.Receipt);
+            // A revision receipt pins the writer's proposal and the subject. It
+            // does not establish that the speaker withdrew an earlier activity.
+            // Use only the new fact's own source, which LockSources checks again.
+            bool explicitOnly = _requireExplicitSubjectCorrections && pair.IsCorrection;
+            if (explicitOnly)
+            {
+                if (reason != FactClosureReason.Correction || pair.Current.SourceMessageIds is not [var root] ||
+                    currentSubject.Context.Sources.Where(s => s.SourceId == root).ToArray() is not [var claim] ||
+                    WriterRevision.CorrectionStart(claim.Text) == 0 &&
+                    PreviousPersonRole.WithdrawalStart(claim.Text) == 0 &&
+                    PreviousPersonRole.NamedLead(claim.Text) == 0) return false;
+            }
             bool scoped = _checkNamedCorrections && currentSubject.Context.Sources.Any(s =>
                 pair.Current.SourceMessageIds.Contains(s.SourceId) && PreviousPersonRole.NamedLead(s.Text) > 0);
             if (verifyOnly && !scoped || scoped && (!pair.IsCorrection || reason != FactClosureReason.Correction ||
                 !revision || !currentSubject.Diagnostics.Contains(Neo4jIdentityDecisionRepository.QualifiedByPrevious)))
                 return false;
             bool directCorrection = false;
-            if (_checkDirectCorrections && !revision)
+            if ((_checkDirectCorrections || explicitOnly) && !revision)
             {
                 // A verified directory key can establish who the person is
                 // before role qualification runs. It cannot redirect a
@@ -96,6 +108,9 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                 {
                     if (!pair.Current.SourceMessageIds.Contains(fragment.SourceId)) continue;
                     int start = WriterRevision.DirectCorrectionStart(fragment.Text, pair.Prior, out var verb);
+                    // A plain announcement has no stated verb. The complete
+                    // assertion must supply it and match the earlier activity.
+                    if (explicitOnly && start > 0) verb ??= pair.Current.Predicate;
                     if (verb is null) continue;
                     if (start == 0 || !pair.IsCorrection || reason != FactClosureReason.Correction ||
                         pair.Current.SourceMessageIds.Count != 1 ||
@@ -106,6 +121,7 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     directCorrection = true;
                 }
             }
+            if (explicitOnly && !revision && !directCorrection) return false;
             var statementCheck = scoped ? SubjectReplacementQueries.SingleClaimSources :
                 revision || directCorrection ? SubjectReplacementQueries.OrderedSources : SubjectReplacementQueries.Sources;
             var verified = await runner.RunAsync(statementCheck, new { ownerId, sources }).ConfigureAwait(false);
@@ -125,9 +141,10 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     !await Neo4jIdentityDecisionRepository.CheckLockedWithdrawalAsync(runner, ownerId,
                         currentSubject, pair.Prior.FactId, _clock.GetUtcNow(), cancellationToken).ConfigureAwait(false))
                     return false;
-                // A new conversational lead identifies the preceding claim.
-                // Its scope limits withdrawal, independently of who spoke.
-                if (directCorrection || pair.IsCorrection && currentSubject.Context.Sources is [var assertion, _] &&
+                // A generic correction identifies the preceding claim. A
+                // confirmed subject does not distinguish an older activity
+                // with the same verb, possibly in a different conversation.
+                if (explicitOnly || directCorrection || pair.IsCorrection && currentSubject.Context.Sources is [var assertion, _] &&
                     !assertion.Text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
                     WriterRevision.CorrectionStart(assertion.Text) > 0)
                 {

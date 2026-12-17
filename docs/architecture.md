@@ -3175,6 +3175,29 @@ activities. Separate reads cannot
 exclude a concurrent change after the last check. This path does not
 judge arbitrary language, first observations or the contents of chat.
 
+**Explicit corrections.** With same-subject checks enabled, Neo4j can
+require `ExtractionOptions.RequireExplicitSubjectCorrections` at the
+point where a writer-named fact would be retired as a correction.
+The writer, judge and subject binding retain their existing roles.
+The revision receipt identifies the proposal and pins its target on
+replay. A receipt by itself cannot authorize retirement under this option.
+
+Require a single source for the new fact and a dated correction policy.
+Check the correction announcement, named relationship correction or
+withdrawal of a previous value on that source only. Role-based revisions
+still need their complete matching proof. For a person identified by
+other means, require complete literal activity statements for the same
+person and verb. A stated verb or withdrawn object must match the earlier
+activity. Check the live source contents, ownership and status under the
+same locks as the write. Both paths require consecutive messages from the
+user in the same conversation and session. This can add one read. On refusal neither
+fact is retired. The binding and proposal are preserved even when the
+judge has approved. No new automatic review or subsequent retry.
+
+This option does not govern temporal changes, relationships, preferences
+or other forms of invalidation. It defaults off and adds no reads, writes,
+provider calls or prompt changes while off.
+
 **Pending correction subjects.** With the same-subject guard and
 evidence-based identity active, `DeferCorrectionsForPendingSubjects`
 can withhold a single writer correction before the update judge. The

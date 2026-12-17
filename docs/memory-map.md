@@ -261,6 +261,15 @@ withdrawal of the former activity. The tests supply writer responses and
 an explicit replacement. Live writer omission frequency, automatic correction
 filing frequency and independent end-to-end gains remain unmeasured.
 
+**Explicit corrections — BUILT and WIRED, opt-in.** With same-subject
+checks and bitemporal changes, `RequireExplicitSubjectCorrections`
+lets Neo4j keep a previous activity when the source of a writer-named
+correction contains no supported withdrawal. Two facts can remain
+current on the same person even if the judge approved a correction.
+This can preserve an obsolete fact when a speaker corrects it implicitly.
+The option cannot prevent a mistaken proposal classified as a temporal
+change. Live frequency and independent answer quality are unmeasured.
+
 **Private evidence in the public service.** Owner-only relationship
 proofs require private candidates and sources. A normal tenant read
 can include shared rows, so finding the person in the candidate list

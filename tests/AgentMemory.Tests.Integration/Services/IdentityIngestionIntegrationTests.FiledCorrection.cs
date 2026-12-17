@@ -249,8 +249,23 @@ public sealed partial class IdentityIngestionIntegrationTests
     public Task Omitted_people_in_a_declaration_can_support_a_return_and_correction(bool alternate, string form) =>
         CheckWriterCorrection(alternate, "declaration-amend-" + form, resume: true, recoverDeclaration: true);
 
+    [Theory]
+    [InlineData(false, "explicit")]
+    [InlineData(true, "explicit")]
+    [InlineData(false, "prefix")]
+    [InlineData(false, "strict-prefix-intervening")]
+    [InlineData(true, "strict-prefix-other-session")]
+    [InlineData(true, "scope-label")]
+    [InlineData(false, "change")]
+    [InlineData(true, "declined")]
+    [InlineData(false, "without-judge")]
+    [InlineData(false, "declaration-amend-plain")]
+    [InlineData(false, "declaration-directed-short")]
+    public Task Strict_subject_correction_keeps_a_second_activity_without_a_withdrawal(bool alternate, string mode) =>
+        CheckWriterCorrection(alternate, mode, strict: true);
+
     private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false,
-        bool resume = false, bool recoverDeclaration = false)
+        bool resume = false, bool recoverDeclaration = false, bool strict = false)
     {
         bool alternate = missing || resume && mode == "declaration-amend-front";
         string source = alternate ? "Lena Gray" : "Evan Lee";
@@ -321,6 +336,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             _ when mode.Contains("reverse", StringComparison.Ordinal) => $"Correction: {inverse} repairs lamps.",
             "bare" => $"{actor} repairs lamps.",
             "different" => $"{actor}, Ivy Hart's {role}, repairs lamps.",
+            "strict-prefix-intervening" or "strict-prefix-other-session" => $"Correction: {identification} repairs lamps.",
             "prefix" or "prefix-delayed" or "correction-as-change" or "reminder" => $"Correction: {identification} repairs lamps.",
             "change" or "change-as-correction" => $"{identification} now repairs lamps.",
             _ => $"{identification} repairs lamps."
@@ -378,13 +394,13 @@ public sealed partial class IdentityIngestionIntegrationTests
             CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', role:'user', content:$text,
                 conversation_id:c.id, session_id:c.session_id, timestamp:datetime(), embedding:[1.0,0.0,0.0,0.0]})
             """, new { text = correction }));
-        if (mode == "scope-intervening" || amendment == "extra")
+        if (mode is "scope-intervening" or "strict-prefix-intervening" || amendment == "extra")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (c:Conversation {id:'conversation'}), (b:Message {id:'turn-2'})
                 CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'other', role:'user', content:'One more point.',
                     conversation_id:c.id, session_id:c.session_id, timestamp:b.timestamp+duration('PT5S')})
                 """));
-        if (mode == "scope-other-session" || amendment == "session")
+        if (mode is "scope-other-session" or "strict-prefix-other-session" || amendment == "session")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (b:Message {id:'turn-2'}) SET b.session_id='another-session'
                 """));
@@ -443,7 +459,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         int judgements = 0;
         var proposedPairs = new List<MemoryUpdatePair>();
         bool interposed = false;
-        judge.IsEnabled.Returns(true);
+        judge.IsEnabled.Returns(mode != "without-judge");
         judge.JudgeAsync(Arg.Any<MemoryUpdateRequest>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
@@ -490,6 +506,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     o.Extraction.RequireSameSubjectForWriterReplacements = mode != "legacy-closure";
                     o.Extraction.DeferCorrectionsForPendingSubjects = deferPending;
+                    o.Extraction.RequireExplicitSubjectCorrections = strict;
                     o.Extraction.QualifyWriterReplacementsByRole = amendment is not ("disabled" or "eager-off") &&
                         mode is not ("disabled" or "activity-disabled" or "scope-disabled");
                     o.Extraction.BitemporalChanges = mode != "undated-policy";
@@ -642,7 +659,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                 .Should().Equal(saved.Outcomes.Single(o => o.CorrectionNeedsIdentityReview).PersistedId);
             repeated.Outcomes.SelectMany(o => o.Closed).Should().BeEmpty();
         }
-        bool skipJudge = pendingCorrection || directed && !shouldJoin && amendment is not ("disabled" or "off");
+        bool skipJudge = mode == "without-judge" || pendingCorrection ||
+            directed && !shouldJoin && amendment is not ("disabled" or "off");
         judgements.Should().Be(skipJudge ? 0 : 1);
         if (directed && shouldJoin)
         {
@@ -670,7 +688,17 @@ public sealed partial class IdentityIngestionIntegrationTests
             closed.Should().BeEmpty();
             return;
         }
-        if (shouldClose || mode == "legacy-closure") closed.Should().Equal(prior.FactId);
+        bool keepBoth = strict && mode is "explicit" or "declined" or "without-judge";
+        if (mode is "strict-prefix-intervening" or "strict-prefix-other-session")
+        {
+            written.ConfirmedEntityId.Should().Be(id);
+            closed.Should().BeEmpty("a correction without a named old value must target the immediately preceding turn");
+            old.InvalidatedAtUtc.Should().BeNull();
+            current.InvalidatedAtUtc.Should().BeNull();
+            return;
+        }
+        if (keepBoth) closed.Should().BeEmpty("the second activity never withdrew the first");
+        else if (shouldClose || mode == "legacy-closure") closed.Should().Equal(prior.FactId);
         else closed.Should().BeEmpty();
         if (mode == "legacy-closure")
         {
@@ -714,6 +742,27 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await store.GetByIdAsync(original.FactId))!.SourceMessageIds.Should().Equal("turn-1");
         old.SourceMessageIds.Should().Equal("turn-2");
         current.SourceMessageIds.Should().Equal("turn-3");
+        if (keepBoth)
+        {
+            written.ConfirmedEntityId.Should().Be(id);
+            filed.Should().BeTrue();
+            old.InvalidatedAtUtc.Should().BeNull();
+            current.InvalidatedAtUtc.Should().BeNull();
+            var details = await store.GetPersonDetailsAsync([id], [], 8, Scope);
+            details.Select(f => f.FactId).Should().Contain([prior.FactId, current.FactId]);
+            prompt.Should().Contain("radios").And.Contain("lamps");
+            var links = await fixture.TransactionRunner.ReadAsync(async runner =>
+            {
+                var cursor = await runner.RunAsync("MATCH (:Fact {id:$id})-[:SUPERSEDED_BY]->(f) RETURN f.id AS id",
+                    new { id = prior.FactId });
+                return await cursor.ToListAsync(r => (string)r["id"]);
+            });
+            links.Should().BeEmpty();
+            var retry = await save.PersistAsync(third, Scope.OwnerId);
+            retry.Outcomes.SelectMany(o => o.Closed).Should().BeEmpty();
+            (await store.GetByIdAsync(prior.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            return;
+        }
         if (shouldClose)
         {
             result.Should().Be((true, true, true, true, true, true, true, true));

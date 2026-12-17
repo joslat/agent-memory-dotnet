@@ -346,6 +346,18 @@ public sealed class ExtractionOptions
     public bool RequireSameSubjectForWriterReplacements { get; set; }
 
     /// <summary>
+    /// With <see cref="RequireSameSubjectForWriterReplacements"/>, require an explicit
+    /// correction in the live user statement before Neo4j retires a writer-named fact
+    /// as a mistake. Keep the identity, the new fact and the judge request unchanged.
+    /// Requires bitemporal changes. An independently identified person needs a complete
+    /// direct correction. A role-based correction still requires its own verified
+    /// revision. Both require consecutive user statements in one conversation,
+    /// which can cost one additional read. Temporal changes are unaffected. Off by default.
+    /// Off adds no reads, writes, calls or prompt changes.
+    /// </summary>
+    public bool RequireExplicitSubjectCorrections { get; set; }
+
+    /// <summary>
     /// With evidence-based identity and <see cref="RequireSameSubjectForWriterReplacements"/>,
     /// skip the update judge for a single writer correction when the new fact's
     /// subject is still pending at binding time. Keep both statements and report

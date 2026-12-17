@@ -1210,6 +1210,29 @@ unsupported store or a fact that also names a relationship to end leaves the
 old memory in place. Check unresolved updates before relying on a single
 current value. After review, reconcile retained facts explicitly.
 
+To retain both facts when someone mentions a second activity without
+withdrawing the first, configure the Neo4j host with evidence-based
+identity and the following options.
+
+```csharp
+services.Configure<MemoryOptions>(options =>
+{
+    options.Extraction.RequireSameSubjectForWriterReplacements = true;
+    options.Extraction.BitemporalChanges = true;
+    options.Extraction.RequireExplicitSubjectCorrections = true;
+});
+```
+
+For example, someone who repairs radios can also repair lamps. A second
+statement about lamps alone cannot retire the statement about radios
+as a mistake. The ordinary update judge can still run. Inspect the
+fact's `Closed` list to see whether a correction actually took effect.
+The strict check covers writer-named fact corrections only. It can keep
+a genuine implicit or delayed correction open. The user must correct
+the immediately preceding statement in the same conversation and session.
+To qualify identities by family
+relationships, enable the separate role option below.
+
 To skip judging a single writer correction while its subject is still
 pending, enable the second option alongside the same-subject check.
 

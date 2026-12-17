@@ -95,6 +95,17 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("default", true)]
     [InlineData("change", true)]
     [InlineData("typed-correction", true)]
+    [InlineData("verb-strict-plain", false)]
+    [InlineData("verb-strict-edited", false)]
+    [InlineData("verb-strict-intervening", false)]
+    [InlineData("verb-strict-foreign", false)]
+    [InlineData("verb-strict-quoted", false)]
+    [InlineData("verb-strict-disclaimer", false)]
+    [InlineData("verb-strict-prefix", true)]
+    [InlineData("verb-strict-denial", false)]
+    [InlineData("verb-strict-verb", true)]
+    [InlineData("verb-strict-wrong", false)]
+    [InlineData("verb-strict-withdrawal", true)]
     [InlineData("stale-prior", false)]
     [InlineData("stale-winner", false)]
     [InlineData("edited", false)]
@@ -130,8 +141,17 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     {
         const string first = "Emil Strand maintains windmills.";
         bool announces = mode.StartsWith("verb-", StringComparison.Ordinal);
+        bool strictCorrection = mode.StartsWith("verb-strict-", StringComparison.Ordinal);
         string later = mode switch
         {
+            "verb-strict-plain" => "Emil Strand maintains beacons.",
+            "verb-strict-quoted" => "She said: Correction: Emil Strand maintains beacons.",
+            "verb-strict-disclaimer" => "Correction: Emil Strand never maintains beacons.",
+            "verb-strict-prefix" or "verb-strict-edited" or "verb-strict-intervening" or "verb-strict-foreign" =>
+                "Correction: Emil Strand maintains beacons.",
+            "verb-strict-denial" => "No correction. Emil Strand maintains beacons.",
+            "verb-strict-withdrawal" => "Scratch the windmills. Emil Strand maintains beacons.",
+            "verb-strict-wrong" => "I mixed up what he builds. Emil Strand maintains beacons.",
             "verb-mismatch" or "verb-off" => "I mixed up what he builds. Emil Strand maintains beacons.",
             "verb-pronoun" => "I mixed up what he maintains. As for Emil Strand, he maintains beacons.",
             "verb-question" => "I mixed up what he maintains. Emil Strand maintains beacons?",
@@ -194,6 +214,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             {
                 if (mode != "default") o.Extraction.RequireSameSubjectForWriterReplacements = true;
                 o.Extraction.BitemporalChanges = typed;
+                o.Extraction.RequireExplicitSubjectCorrections = strictCorrection;
                 o.Extraction.QualifyWriterReplacementsByRole = announces && mode is not ("verb-off" or "verb-object-off");
             });
             if (announces) services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true);
@@ -229,7 +250,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var original = await Say("initial", first, null);
         var prior = await facts.FindByTripleAsync("Emil Strand", "maintains", "windmills", Scope);
         prior.Should().NotBeNull();
-        if (mode == "verb-object-intervening")
+        if (mode is "verb-object-intervening" or "verb-strict-intervening")
             await view.ServiceProvider.GetRequiredService<IShortTermMemoryService>().AddMessageAsync(new Message
             {
                 MessageId = "between", ConversationId = "team", SessionId = "team", Role = "user",
@@ -246,6 +267,15 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         bool interfered = false;
         duringVerdict = async () =>
         {
+            if (mode == "verb-strict-edited")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (m:Message {id:'latest'}) SET m.content='Withdrawn.'
+                    """));
+            if (mode == "verb-strict-foreign")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (m:Message {id:'latest'})
+                    CREATE (:Conversation {id:'extra-parent',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
+                    """));
             if (mode is "verb-object-future" or "verb-future")
                 await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                     MATCH (m:Message {id:'latest'}) SET m.timestamp=datetime()+duration('P1D')
