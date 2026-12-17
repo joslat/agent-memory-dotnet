@@ -143,6 +143,15 @@ internal sealed partial class MemoryContextAssembler
             var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (words.Length < 6) return null;
             var lower = words.Select(w => w.ToLowerInvariant()).ToArray();
+            // Apply only an explicit present suffix. Keep the noun and
+            // whole subject for the same checks as the unqualified request.
+            int trailing = PresentSuffix(lower);
+            if (trailing != 0)
+            {
+                lower = lower[..^trailing];
+                words = words[..^trailing];
+                if (PresentSuffix(lower) != 0 || lower[^2] == "currently") return null;
+            }
             int start = lower switch
             {
                 ["what" or "which", "kind" or "kinds" or "type" or "types", "of", _, "does", ..] => 5,
@@ -317,17 +326,19 @@ internal sealed partial class MemoryContextAssembler
         }
     }
 
+    private static int PresentSuffix(string[] words) => words switch
+    {
+        [.., "these", "days"] or [.., "at", "present"] => 2,
+        [.., "currently" or "now" or "nowadays"] => 1,
+        _ => 0
+    };
+
     private static (string Subject, string Verb)? ParseAction(string[] words, bool includeActivities)
     {
         // A trailing time phrase qualifies the request. The existing
         // "currently ... these days" form remains valid.
         bool theseDays = words is [.., "these", "days"];
-        var trailing = words switch
-        {
-            [.., "these", "days"] or [.., "at", "present"] => 2,
-            [.., "currently" or "now" or "nowadays"] => 1,
-            _ => 0
-        };
+        int trailing = PresentSuffix(words);
         if (trailing != 0) words = words[..^trailing];
         var start = words switch
         {

@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Keep the requested object on current activity questions.** The
+  strict reader now accepts a trailing present qualifier on questions
+  such as “Which clocks does Jo Patel's sister repair now?” It still
+  checks the exact noun, the relationship and the underlying sources.
+
 - **Check uncertain family claims before filing.** When both local
   family declaration reading and uncertain-reference deferral are on,
   ingestion can reject a writer's positive family fact even if its

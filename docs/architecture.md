@@ -2839,8 +2839,12 @@ With live verification off the original parser runs unchanged.
 
 On an empty ranked page, a constrained request such as “Which radios
 does Dana Page repair?” can reach the same graph route. Keep the final
-object noun alongside the full name or directed role and verb. Check
-it after selecting one supported current activity and verifying its
+object noun alongside the full name or directed role and verb. This
+also works with a single trailing present qualifier such as “now”,
+“currently”, “nowadays”, “at present” or “these days”. Only the strict
+current path can use this reading. The original request still reaches
+the source and role checks. Reject repeated suffixes and conflicting
+modifiers. Check the noun after selecting one supported current activity and verifying its
 original source. Require an exact final word of a simple object such
 as “portable radios”. The construction “what kind of” also requires a
 describing word. A reference through a role must retain both the role

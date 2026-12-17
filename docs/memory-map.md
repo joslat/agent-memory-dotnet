@@ -456,6 +456,8 @@ between relatives. More than 64 outgoing subject bindings blocks the
 lookup of a hidden role.
 With an empty ranked page the same opt-in checks can restrict a new
 graph answer to a literal noun. “Which clocks” can find “wall clocks”.
+This also works when the question ends in a simple present-time
+qualifier such as “now”. It still requires a verified current fact.
 Matching a whole final word is limited to simple objects. It does not
 establish a broader category. With the opt-in pair check it can help
 restore the missing relationship on a two-activity page. Existing

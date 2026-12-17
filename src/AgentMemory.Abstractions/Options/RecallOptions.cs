@@ -424,6 +424,7 @@ public sealed record RecallOptions
     /// the same lookup and pair selection as a direct question.
     /// With no ranked facts, a single literal object noun can restrict the
     /// verified graph answer. The noun must match the final word exactly.
+    /// A single trailing present qualifier such as “now” keeps the same restriction.
     /// With <see cref="CompleteRankedPersonPair"/> the same literal check can enable
     /// the pair exchange on a full page of two activities by the same person.
     /// This does not classify or suppress unrelated ranked results.

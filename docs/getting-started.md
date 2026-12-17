@@ -1196,6 +1196,9 @@ If you also enable `CompleteRankedPersonPair`, a question such as
 “Which clocks does Jo Patel's sister repair?” can trigger a lookup
 of the role holder. With only two slots, two competing repair facts
 for that holder are withheld because their relationship cannot fit.
+On this strict current path you may also ask “Which clocks does Jo
+Patel's sister repair now?” The final noun must still match the
+verified object. This does not filter every ranked fact by category.
 
 For “What does Jo Patel's sister do?”, use an owner-only scope with
 `ValidTime = ValidTimeMode.Current`, `PersonDetails = true`,
