@@ -20,6 +20,7 @@ internal sealed partial class Neo4jFactRepository
         var snapshots = new Dictionary<string, string>(StringComparer.Ordinal);
         var qualified = new List<(IdentityDecision Decision, PersonQualifier.RoleReference? Role, Fact Activity)>();
         var messages = new HashSet<string>(StringComparer.Ordinal);
+        bool keyed = false;
         bool personal = IdentityRelationCue.IsPersonalRole(role.Predicate);
         if (route.TargetId is not string holder || role.SourceMessageIds is not [var initial] ||
             route.ExpectedRole is not { } expected || !SourceQuoteMetadata.SameWholeQuote(expected.Metadata, role.Metadata) ||
@@ -58,6 +59,14 @@ internal sealed partial class Neo4jFactRepository
                 }
                 qualified.Add((actor, named, fact));
             }
+            else if (route.ActionScope?.VerifyReviewedActions == true && actor.LatestReview is null)
+            {
+                if (!messages.Add(fact.SourceMessageIds[0]) ||
+                    !ReviewedPersonAction.SupportsAssertion(actor, fact, message, true) ||
+                    !await Neo4jIdentityDecisionRepository.CurrentPersonKeyAsync(runner, actor, owner,
+                        cancellationToken).ConfigureAwait(false)) return false;
+                keyed = true;
+            }
             else if (actor.LatestReview?.Action != IdentityReviewAction.Confirm ||
                 (route.ActionScope?.VerifyReviewedActions == true
                     ? !ReviewedPersonAction.Supports(actor, fact, message, true)
@@ -83,7 +92,7 @@ internal sealed partial class Neo4jFactRepository
                 linked = PersonQualifier.DescribedIntroduction(text, role.Object, action.Predicate, action.Object);
             }
             if (linked != (role.Subject, role.Predicate)) return false;
-            if (qualified.Count == 0) return true;
+            if (qualified.Count == 0) return !keyed || await stillCurrent().ConfigureAwait(false);
             if (prior is null || qualified.Count != facts.Length - 1) return false;
             if (!await AllSupportedAsync(prior, declaration: false).ConfigureAwait(false)) return false;
             if (qualified.Count == 1) return true;
@@ -93,7 +102,7 @@ internal sealed partial class Neo4jFactRepository
         }
         return qualified.Count == 0 && together.Count > 2 && QuotedRoleHolder.Find(text, together,
             [new ExtractedEntity { Name = role.Subject, Type = "PERSON" }], 0) is { } person &&
-            person.Name == role.Object;
+            person.Name == role.Object && (!keyed || await stillCurrent().ConfigureAwait(false));
 
         async Task<bool> AllSupportedAsync(Fact evidence, bool declaration)
         {
@@ -145,9 +154,10 @@ internal sealed partial class Neo4jFactRepository
             // Earlier read-only turns are not automatic identity receipts.
             // CurrentStatement and ReviewedPersonAction.Supports must both
             // use the same live target.
-            bool reviewedTarget = route.ActionScope?.VerifyReviewedActions == true && f != role && id != initial &&
-                decision.LatestReview?.Action == IdentityReviewAction.Confirm && decision.ContextualEvidence is null;
-            if (decision.Context.Sources.Count != 1 && !reviewedTarget)
+            bool independent = route.ActionScope?.VerifyReviewedActions == true && f != role && id != initial &&
+                decision.ContextualEvidence is null && (decision.LatestReview?.Action == IdentityReviewAction.Confirm ||
+                    decision is { LatestReview: null, Version: 1, Context.VerifiedKeys.Count: > 0 });
+            if (decision.Context.Sources.Count != 1 && !independent)
             {
                 if (f == role || id == initial || proof["later"] is not true ||
                     decision.Status != IdentityDecisionKind.Confirmed || decision.ConfirmedEntityId != entity ||
@@ -157,6 +167,8 @@ internal sealed partial class Neo4jFactRepository
                 return snapshots.TryAdd(decision.DecisionId, hash);
             }
             if (route.ActionScope?.VerifyReviewedActions == true && id != initial && proof["later"] is not true) return false;
+            if (independent && decision.LatestReview is null)
+                return whole && decision.Status == IdentityDecisionKind.Confirmed && decision.ConfirmedEntityId == entity;
             return whole && decision.Status == IdentityDecisionKind.Confirmed && decision.ConfirmedEntityId == entity &&
                 decision.LatestReview is { Action: IdentityReviewAction.Confirm } review &&
                 review.Version == decision.Version && review.CandidateEntityId == entity;

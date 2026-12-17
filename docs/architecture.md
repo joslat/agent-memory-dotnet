@@ -3095,6 +3095,36 @@ a claim with a future effective date. A reference to a
 relative needs the separate proof of that relationship. The judge may
 still approve an invalid proposal. The final store check can refuse it.
 
+**Directory-confirmed actions.** The same opt-in
+`VerifyReviewedPersonActions` check applies to a returning actor
+confirmed by a host key. It checks the original decision's stored
+revalidation result, then repeats the exact lookup with the original
+policy against current owner-only evidence. Both checks must uniquely
+confirm the same ID by key. A name match, key in model output, conflicting
+key, missing evidence or later assignment cannot substitute. The
+activity needs its own live source and complete assertion. A short
+description is allowed under the same rules as a human review.
+
+The bounded lookup runs before the final source and binding read.
+Group verification reads the group again after checking the keys. A
+group still needs a supported introduction and initial activity.
+A key alone cannot extend a standalone declaration. The narrow reader
+can also retain a direct correction under role-qualified replacement
+checks. It requires the committed correction edge, same actor, exact
+earlier value or stated verb and adjacent user statements. It rechecks
+the current fact, quoted text and original source in the same statement.
+A restatement can retain a historical binding whose sources are wholly
+disjoint from the current ones. A partially overlapping or missing source
+on a second subject binding still prevents delivery. This does not grant
+the right to close a fact. The independent chat omission check retains
+its earlier behavior.
+
+Each verification can add two bounded reads per key decision for up to
+eight decisions, plus a group reread. Overflow withholds the keyed
+activities. Separate reads cannot
+exclude a concurrent change after the last check. This path does not
+judge arbitrary language, first observations or the contents of chat.
+
 **Pending correction subjects.** With the same-subject guard and
 evidence-based identity active, `DeferCorrectionsForPendingSubjects`
 can withhold a single writer correction before the update judge. The

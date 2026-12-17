@@ -28,21 +28,31 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("Ian Teller", ", the former pilot, denies that he", false)]
     [InlineData("Dina Chase", ", a musician, or her sister", false)]
     public Task Reviewed_claim_checks_the_main_action_separately(string actor, string description, bool supported) =>
-        CheckReviewedActivityAsync(actor, description, supported, withContext: false);
+        CheckConfirmedActivityAsync(actor, description, supported, withContext: false);
 
     [Theory]
     [InlineData(", a local musician,", true)]
     [InlineData(", a local musician, never", false)]
     [InlineData(" watches as Lou Stone", false)]
     public Task Read_only_history_cannot_prove_or_suppress_a_reviewed_activity(string description, bool supported) =>
-        CheckReviewedActivityAsync("Dina Chase", description, supported, withContext: true);
+        CheckConfirmedActivityAsync("Dina Chase", description, supported, withContext: true);
 
     [Fact]
     public Task Editing_unrelated_read_only_history_leaves_the_reviewed_target_intact() =>
-        CheckReviewedActivityAsync("Dina Chase", ", a local musician,", true, withContext: true, editHistory: true);
+        CheckConfirmedActivityAsync("Dina Chase", ", a local musician,", true, withContext: true, editHistory: true);
 
-    private async Task CheckReviewedActivityAsync(string actor, string description, bool supported, bool withContext,
-        bool editHistory = false)
+    [Theory]
+    [InlineData("Fiona Lane", "", true, false)]
+    [InlineData("James Holt", ", a local musician,", true, true)]
+    [InlineData("Fiona Lane", " never", false, false)]
+    [InlineData("James Holt", " watches as Lou Stone", false, true)]
+    [InlineData("Fiona Lane", ", a musician, allegedly", false, true)]
+    public Task Directory_identity_needs_independent_action_support(string actor, string description,
+        bool supported, bool withContext) =>
+        CheckConfirmedActivityAsync(actor, description, supported, withContext, directory: true);
+
+    private async Task CheckConfirmedActivityAsync(string actor, string description, bool supported, bool withContext,
+        bool editHistory = false, bool directory = false)
     {
         const string anchor = "Joan Heath", role = "cousin";
         string first = $"{anchor}'s {role} {actor} draws portraits.";
@@ -65,8 +75,23 @@ public sealed partial class IdentityIngestionIntegrationTests
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
         vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
             call.Arg<string>().StartsWith(actor, StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
+        var authority = Substitute.For<IIdentityContextProvider>();
+        if (directory)
+            authority.GetContextAsync(Arg.Any<ExtractedEntity>(), Arg.Any<EntityIdentityResolutionContext>(),
+                Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>()).Returns(c =>
+                c.Arg<ExtractedEntity>().Name != actor ? null : new IdentityHostEvidence
+                {
+                    Keys = [new() { Namespace = "staff", Authority = "directory", SourceId = "staff:42",
+                        Values = new Dictionary<string, string> { ["employee"] = "42" } }],
+                    Kind = new() { Kind = IdentitySubjectKind.Reference, Authority = "directory", SourceId = "roster" }
+                });
         await using var host = Host(conversationalPolicies: true, writerClient: client,
-            fullNameMentions: true, vectors: vectors);
+            fullNameMentions: true, vectors: vectors, hostContext: directory ? authority : null,
+            configure: services =>
+            {
+                if (directory) services.Configure<IdentityResolutionOptions>(o => o.Policies["PERSON"] =
+                    o.Policies["PERSON"] with { IdentityProperties = ["employee"] });
+            });
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
         var store = services.GetRequiredService<IFactRepository>();
@@ -99,11 +124,11 @@ public sealed partial class IdentityIngestionIntegrationTests
         proposed.ExpectedCandidates.Should().Contain(c => c.Entity.EntityId == personId);
         await save.PersistAsync(next, Scope.OwnerId);
         var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
-        var pending = (await StoredDecisions()).Single(d => d.DecisionId == proposed.Decision.DecisionId);
-        pending.Status.Should().Be(IdentityDecisionKind.Pending);
-        pending.Context.SourceMessageIds.Should().Equal("turn-2");
-        pending.Context.Sources.Should().HaveCount(withContext ? 2 : 1);
-        if (withContext) pending.Context.Sources.Should().ContainSingle(s =>
+        var savedActor = (await StoredDecisions()).Single(d => d.DecisionId == proposed.Decision.DecisionId);
+        savedActor.Status.Should().Be(directory ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
+        savedActor.Context.SourceMessageIds.Should().Equal("turn-2");
+        savedActor.Context.Sources.Should().HaveCount(withContext ? 2 : 1);
+        if (withContext) savedActor.Context.Sources.Should().ContainSingle(s =>
             s.SourceId == earlier.MessageId && s.Text == earlier.Content);
         var current = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
         current.Should().NotBeNull();
@@ -138,16 +163,40 @@ public sealed partial class IdentityIngestionIntegrationTests
                 (!through || facts.Any(f => f.FactId == relation.FactId) && prompt.Contains(actor));
         }
         bool Exposed(RecallResult result) => MemoryContextFormatter.FormatRecallResult(result).Contains("radios");
-        Delivered(await Ask(true, true)).Should().BeFalse();
-        var confirmed = await decisions.ReviewAsync(new()
+        long version = savedActor.Version;
+        if (directory)
         {
-            DecisionId = pending.DecisionId, OperationId = "review-actor", ExpectedVersion = pending.Version,
-            Action = IdentityReviewAction.Confirm, CandidateEntityId = personId, Actor = "fixture:owner",
-            Reason = "The owner identified the actor."
-        }, Scope.OwnerId);
+            savedActor.ConfirmedEntityId.Should().Be(personId);
+            savedActor.Context.VerifiedKeys.Should().ContainSingle().Which.Values["employee"].Should().Be("42");
+            savedActor.LatestReview.Should().BeNull();
+        }
+        else
+        {
+            Delivered(await Ask(true, true)).Should().BeFalse();
+            var confirmed = await decisions.ReviewAsync(new()
+            {
+                DecisionId = savedActor.DecisionId, OperationId = "review-actor", ExpectedVersion = savedActor.Version,
+                Action = IdentityReviewAction.Confirm, CandidateEntityId = personId, Actor = "fixture:owner",
+                Reason = "The owner identified the actor."
+            }, Scope.OwnerId);
+            version = confirmed.CurrentDecision.Version;
+        }
         (await store.GetPersonDetailsAsync([personId], [], 8, Scope)).Should().Contain(f => f.FactId == current.FactId);
-        Delivered(await Ask(true, true, check: false)).Should().BeFalse();
-        if (withContext)
+        if (directory)
+        {
+            // Pin the existing behavior with separate action checks off.
+            Delivered(await Ask(true, false, "do", check: false)).Should().BeFalse();
+            Delivered(await Ask(false, true, check: false), false).Should().BeTrue();
+            if (supported)
+            {
+                var foreign = await ((IRelatedPersonRepository)store).ReadLivePersonHitsAsync(
+                    [relation.FactId], [current.FactId], "other-owner", DateTimeOffset.UtcNow,
+                    ReviewedActionCheck.Single);
+                foreign.Should().BeEmpty();
+            }
+        }
+        else Delivered(await Ask(true, true, check: false)).Should().BeFalse();
+        if (withContext && !directory)
         {
             Exposed(await Ask(true, false, "do", check: false)).Should().BeFalse();
             Exposed(await Ask(true, false, "do", verifySources: false)).Should().BeFalse();
@@ -192,7 +241,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
         else (Exposed(graph), Exposed(direct), Exposed(ranked), Exposed(group), Exposed(two))
             .Should().Be((false, false, false, false, false));
-        if (description == ", the other pilot,")
+        if (description == ", the other pilot," || directory && supported && !withContext)
         {
             // After a restore, a newer receipt must not replace the live quote.
             async Task ReplaceLatest(string from, string to) =>
@@ -201,15 +250,38 @@ public sealed partial class IdentityIngestionIntegrationTests
                     WHERE d.identity_revision = revision.identity_revision
                     SET d.identity_record_json = replace(d.identity_record_json,$from,$to),
                         revision.identity_record_json = replace(revision.identity_record_json,$from,$to)
-                    """, new { id = pending.DecisionId, from, to }));
-            await ReplaceLatest("other pilot", "local pilot");
-            var mismatched = await Ask(false, true);
-            await ReplaceLatest("local pilot", "other pilot");
-            Exposed(mismatched).Should().BeFalse();
+                    """, new { id = savedActor.DecisionId, from, to }));
+            if (directory)
+            {
+                await ReplaceLatest("verified_key_equal", "unproved_key");
+                (Exposed(await Ask(false, true)), Exposed(await Ask(true, false, "do")))
+                    .Should().Be((false, false));
+                await ReplaceLatest("unproved_key", "verified_key_equal");
+                Delivered(await Ask(true, false, "do")).Should().BeTrue();
+            }
+            else
+            {
+                await ReplaceLatest("other pilot", "local pilot");
+                var mismatched = await Ask(false, true);
+                await ReplaceLatest("local pilot", "other pilot");
+                Exposed(mismatched).Should().BeFalse();
+            }
+        }
+        if (directory && supported && withContext)
+        {
+            // A later conflicting staff ID does not change the stored
+            // version of the original decision. Recheck the live evidence.
+            await services.GetRequiredService<IIdentityEvidenceRepository>().AssertKeyAsync(personId,
+                new() { Namespace = "staff", Authority = "directory", SourceId = "staff:other",
+                    Values = new Dictionary<string, string> { ["employee"] = "other" } },
+                ["employee"], Scope.OwnerId);
+            (Exposed(await Ask(false, true)), Exposed(await Ask(true, false, "do")), Exposed(await Ask(true, true, slots: 2)))
+                .Should().Be((false, false, false));
+            return;
         }
         await decisions.ReviewAsync(new()
         {
-            DecisionId = pending.DecisionId, OperationId = "revoke", ExpectedVersion = confirmed.CurrentDecision.Version,
+            DecisionId = savedActor.DecisionId, OperationId = "revoke", ExpectedVersion = version,
             Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "The owner withdrew the match."
         }, Scope.OwnerId);
         (Exposed(await Ask(true, false)), Exposed(await Ask(true, true, slots: 2)), Exposed(await Ask(true, true)))

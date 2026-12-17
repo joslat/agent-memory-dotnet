@@ -121,6 +121,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("verb-object-intervening", false)]
     [InlineData("verb-object-role", false)]
     [InlineData("verb-object-scratch", true)]
+    [InlineData("verb-object-restated", true)]
     [InlineData("verb-object-future", false)]
     [InlineData("verb-future", false)]
     [InlineData("changed-date", false)]
@@ -138,7 +139,8 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             "verb-object-mismatch" or "verb-object-off" => "Scratch the generators. Emil Strand maintains beacons.",
             "verb-object-relative" => "Scratch the generators. Emil Strand, the brother I mentioned, maintains beacons.",
             "verb-object-role" => "Scratch the windmills. Emil Strand, the brother I mentioned, maintains beacons.",
-            "verb-object-scratch" or "verb-object-change" or "verb-object-intervening" or "verb-object-future" =>
+            "verb-object-scratch" or "verb-object-change" or "verb-object-intervening" or "verb-object-future" or
+                "verb-object-restated" =>
                 "Scratch the windmills. Emil Strand maintains beacons.",
             "verb-object-denial" => "I was wrong about the windmills. Emil Strand never maintains beacons.",
             "verb-object" or "verb-object-elsewhere" => "I was wrong about the windmills. Emil Strand maintains beacons.",
@@ -161,7 +163,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                 }
             })));
         client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
-            .Returns(Answer(first, "windmills", false), mode == "restated" ? Answer(first, "windmills", false) :
+            .Returns(Answer(first, "windmills", false), mode is "restated" or "verb-object-restated" ? Answer(first, "windmills", false) :
                 Answer(later, "beacons", true), Answer(later, "beacons", true));
         var authority = Substitute.For<IIdentityContextProvider>();
         static IdentityHostEvidence Proof(string key) => new()
@@ -233,7 +235,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                 MessageId = "between", ConversationId = "team", SessionId = "team", Role = "user",
                 Content = "Here is another topic.", TimestampUtc = DateTimeOffset.UtcNow
             });
-        if (mode == "restated")
+        if (mode is "restated" or "verb-object-restated")
         {
             var repeat = await Say("again", first, null);
             repeat.ConfirmedEntityId.Should().Be(original.Observation.EntityId);
@@ -312,6 +314,43 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var kept = await facts.GetPersonDetailsAsync([originalId!], [], 8, Scope);
         kept.Any(f => f.FactId == prior.FactId).Should().Be(!closes && mode != "stale-prior");
         kept.Any(f => f.FactId == current.FactId).Should().Be(!different && mode is not ("pending" or "stale-winner" or "revoked"));
+        if (mode is "verb-matched" or "verb-object-scratch" or "verb-object-restated" or "verb-object" or "verb-object-denial" or
+            "verb-object-elsewhere" or "verb-object-intervening" or "verb-object-mismatch")
+        {
+            var request = new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "clean", Query = "What does Emil Strand maintain?",
+                Question = "What does Emil Strand maintain?", QueryEmbedding = [1, 0, 0, 0],
+                Options = new RecallOptions
+                {
+                    Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
+                    VerifyRankedPersonActions = true, VerifyPersonActionSources = true, VerifyReviewedPersonActions = true,
+                    ValidTime = ValidTimeMode.Current, MaxFacts = 3, MaxRelatedPersonFacts = 2,
+                    MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxEntities = 0, MaxRelationships = 0,
+                    MaxPreferences = 0, MaxTraces = 0, EventDetails = false, MinSimilarityScore = 0
+                }
+            };
+            async Task CheckAnswer(bool expected)
+            {
+                var recall = await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(request);
+                recall.Context.RelevantFacts.Items.Any(f => f.FactId == current.FactId).Should().Be(expected);
+                Core.Services.MemoryContextFormatter.FormatRecallResult(recall).Contains("beacons").Should().Be(expected);
+            }
+            await CheckAnswer(closes);
+            if (closes)
+            {
+                await fixture.TransactionRunner.WriteAsync(async runner =>
+                {
+                    if (mode == "verb-object-scratch")
+                        await runner.RunAsync("MATCH (m:Message {id:'initial'}) SET m.content = 'Removed.'");
+                    else if (mode == "verb-object")
+                        await runner.RunAsync("MATCH (m:Message {id:'initial'}) SET m.timestamp=datetime()+duration('P1D')");
+                    else
+                        await runner.RunAsync("MATCH (:Fact {object:'windmills'})-[e:SUPERSEDED_BY]->(:Fact) DELETE e");
+                });
+                await CheckAnswer(false);
+            }
+        }
     }
 
     private static UnifiedExtractionResult Input(string name = "Acme go live", string type = "EVENT") => new()

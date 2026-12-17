@@ -97,6 +97,19 @@ internal static class PersonDetailQueries
         RETURN f, checked, live
         """;
 
+    // Keep the correction edge, its sources and the selected activity in
+    // the same read. A staged role proof must never outlive a retraction.
+    internal const string LivePersonHitsWithCorrections = $$"""
+        CALL () {
+          {{LivePersonHits}}
+        }
+        WITH f AS selected, checked, live
+        CALL (selected, checked) {
+          {{SubjectReplacementQueries.KeyedCorrections}}
+        }
+        RETURN selected AS f, checked, live, corrections
+        """;
+
     /// <summary>
     /// RECALL-NAMESAKE-LEAK: who each recalled fact (bound by identity, or linked by ABOUT) and message (MENTIONS) is about,
     /// live and in scope, with each entity's facts that say what it is and, for the caller's own entities only, up to four

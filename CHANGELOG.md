@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Directory-confirmed activities.** With `VerifyReviewedPersonActions`
+  and live source checks enabled, a verified person key can support
+  connected activity answers. The reader rechecks the key and what the
+  source actually says. It can withhold a previously ranked activity.
+
 - **Corrections that name the old value.** With role-qualified replacements
   enabled, a verified person ID can no longer let a writer retire the wrong
   activity after a recognized object withdrawal. The store checks the

@@ -12,6 +12,9 @@ internal static class ReviewedPersonAction
     internal static bool Supports(IdentityDecision actor, Fact fact, string liveText, bool grouped) =>
         actor.LatestReview is { Action: IdentityReviewAction.Confirm } review &&
         review.Version == actor.Version && review.CandidateEntityId == actor.ConfirmedEntityId &&
+        SupportsAssertion(actor, fact, liveText, grouped);
+
+    internal static bool SupportsAssertion(IdentityDecision actor, Fact fact, string liveText, bool grouped) =>
         actor.Observation.Name == fact.Subject && fact.SourceMessageIds is [var root] &&
         PersonQualifier.CurrentStatement(actor.Context) is { } source && source.SourceId == root && source.Text == liveText &&
         SourceQuoteMetadata.MatchesRange(fact.Metadata, 0, source.Text.Length) &&

@@ -78,7 +78,33 @@ internal sealed partial class Neo4jFactRepository
                 for (int i = 0; i < reciprocal.Length; i++)
                     if (!valid.Contains(i)) expected.Remove(reciprocal[i].Decision.DecisionId);
             }
-            var cursor = await runner.RunAsync(PersonDetailQueries.LivePersonHits, new
+            // Finish any directory lookups before reading the live roots
+            // and bindings. An activity veto must not erase the role when
+            // the two share a decision in the same statement.
+            HashSet<string>? keyedActors = null;
+            if (actions.Count > 0 && reviewCheck is ReviewedActionCheck.Single or ReviewedActionCheck.GroupVerified)
+            {
+                var keyed = expected.Values.Select(item => item.Decision).Where(d => d is
+                    { Status: IdentityDecisionKind.Confirmed, Context.VerifiedKeys.Count: > 0,
+                        LatestReview: null, ContextualEvidence: null }).Take(9).ToArray();
+                if (keyed.Length is > 0 and <= 8)
+                {
+                    keyedActors = new(StringComparer.Ordinal);
+                    foreach (var actor in keyed)
+                        if (await Neo4jIdentityDecisionRepository.CurrentPersonKeyAsync(runner, actor, ownerId,
+                                cancellationToken).ConfigureAwait(false))
+                            keyedActors.Add(actor.DecisionId);
+                }
+            }
+            bool corrections = _checkDirectCorrections && reviewCheck == ReviewedActionCheck.Single &&
+                keyedActors is not null && keyedActors.Any(id =>
+                {
+                    if (PersonQualifier.CurrentStatement(expected[id].Decision.Context) is not { } source) return false;
+                    WriterRevision.CorrectionStart(source.Text, out var verb);
+                    return verb is not null || PreviousPersonRole.WithdrawalStart(source.Text) > 0;
+                });
+            var statement = corrections ? PersonDetailQueries.LivePersonHitsWithCorrections : PersonDetailQueries.LivePersonHits;
+            var cursor = await runner.RunAsync(statement, new
             {
                 ownerId, ownerScope, now = (now < nowUtc ? nowUtc : now).ToString("O"),
                 roleIds = roles.ToArray(), activityIds = actions.ToArray(),
@@ -87,6 +113,8 @@ internal sealed partial class Neo4jFactRepository
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (rows.Count == 0) return [];
+            var withdrawals = corrections ? rows.ToDictionary(r => r["f"].As<Dictionary<string, object>>()["id"].As<string>(),
+                r => r["corrections"].As<List<Dictionary<string, object>>>(), StringComparer.Ordinal) : null;
             var live = rows[0]["live"].As<List<Dictionary<string, object>>>().ToDictionary(
                 row => row["i"].As<int>(), row => (row["seconds"].As<long>(), row["nanos"].As<long>()));
             var hits = rows.Select(row => new LiveHit(MapToFact(row["f"].As<Dictionary<string, object>>(), null),
@@ -161,7 +189,7 @@ internal sealed partial class Neo4jFactRepository
                     return review.Action == IdentityReviewAction.Confirm && review.CandidateEntityId == person &&
                         d.Status == IdentityDecisionKind.Confirmed && d.ConfirmedEntityId == person &&
                         (reviewCheck == ReviewedActionCheck.Off || !actions.Contains(fact.FactId) ||
-                            reviewCheck is ReviewedActionCheck.Single or ReviewedActionCheck.GroupVerified &&
+                            reviewCheck is ReviewedActionCheck.Single or ReviewedActionCheck.GroupVerified or ReviewedActionCheck.Excerpt &&
                             binding["slot"].As<string>() == "Subject" &&
                             binding["roots"].As<List<Dictionary<string, object>>>() is [var rootMessage] &&
                             fact.SourceMessageIds is [var origin] && origin == rootMessage["id"].As<string>() &&
@@ -170,6 +198,15 @@ internal sealed partial class Neo4jFactRepository
                 if (d.Version != 1 || item.Payload != binding["observation"].As<string>()) return false;
                 if (d.Status == IdentityDecisionKind.New) return d.Observation.EntityId == person;
                 if (d.Status != IdentityDecisionKind.Confirmed || d.ConfirmedEntityId != person) return false;
+                if (d.ContextualEvidence is null && d.Context.VerifiedKeys.Count > 0 && actions.Contains(fact.FactId) &&
+                    reviewCheck is not (ReviewedActionCheck.Off or ReviewedActionCheck.Excerpt))
+                    return keyedActors?.Contains(d.DecisionId) == true && binding["slot"].As<string>() == "Subject" &&
+                        binding["roots"].As<List<Dictionary<string, object>>>() is [var target] &&
+                        fact.SourceMessageIds is [var sourceId] && sourceId == target["id"].As<string>() &&
+                        (ReviewedPersonAction.SupportsAssertion(d, fact, target["text"].As<string>(),
+                            reviewCheck == ReviewedActionCheck.GroupVerified) ||
+                         withdrawals is not null && withdrawals[fact.FactId] is [var priorClaim] &&
+                         KeyedCorrectionMatches(priorClaim, ownerId, d, fact, target["text"].As<string>()));
                 if (d.ContextualEvidence is not { } evidence) return true;
                 foreach (var citation in evidence.Citations)
                 {
@@ -190,6 +227,29 @@ internal sealed partial class Neo4jFactRepository
                     LivePriorAction(item.Support, d, fact, person, hits);
             }
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool KeyedCorrectionMatches(Dictionary<string, object> row, string ownerId,
+        IdentityDecision decision, Fact current, string text)
+    {
+        if (row["decision"] as string != decision.DecisionId || row["text"] as string != text ||
+            row["actor"] as string != decision.ConfirmedEntityId) return false;
+        var prior = MapToFact(row["prior"].As<Dictionary<string, object>>(), null);
+        var original = IdentityDecisionPayload.Decode(row["payload"].As<string>());
+        var previous = row["previous"].As<string>();
+        int start = WriterRevision.DirectCorrectionStart(text, prior, out var verb);
+        return start > 0 && verb is not null &&
+            original is { Version: 1, LatestReview: null, Observation.Type: "PERSON", PendingEntityIds.Count: 0 } &&
+            original.Observation.OwnerId == ownerId && original.Observation.Name == prior.Subject &&
+            (original.Status == IdentityDecisionKind.New && original.Observation.EntityId == decision.ConfirmedEntityId ||
+                original.Status == IdentityDecisionKind.Confirmed && original.ConfirmedEntityId == decision.ConfirmedEntityId) &&
+            row["binding"] as string == Neo4jIdentityDecisionRepository.BindingId(original.DecisionId, prior.FactId, "Subject") &&
+            prior.SourceMessageIds is [var priorId] && original.Observation.SourceMessageIds is [var observed] &&
+            priorId == observed && PersonQualifier.CurrentStatement(original.Context) is { } source &&
+            source.SourceId == priorId && source.Text == previous &&
+            RelatedPersonRoute.QuotesWholeMessage(prior, previous.Length) &&
+            RelatedPersonRoute.QuotesWholeMessage(current, text.Length) &&
+            WriterRevision.MatchesDirectCorrection(previous, text[start..], verb, prior, current);
     }
 
     private bool LivePriorAction(Neo4jIdentityDecisionRepository.Support support, IdentityDecision decision,

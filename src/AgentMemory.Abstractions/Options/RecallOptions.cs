@@ -455,8 +455,11 @@ public sealed record RecallOptions
 
     /// <summary>
     /// In live-source person action recall, verify the main action separately
-    /// from a human confirmation of the actor. A short descriptive aside can
-    /// accompany the name. Unverified reviewed activities can be withheld.
+    /// from a human confirmation or a host's verified key for the returning actor.
+    /// A short descriptive aside can accompany the name. An unsupported activity
+    /// can be withheld. For keyed returns, each verification can recheck up to
+    /// eight decisions with at most two owner-only reads each and one further
+    /// group read. Direct corrections are checked with the selected facts.
     /// Requires <see cref="VerifyPersonActionSources"/>. Off by default.
     /// Off adds no matching, reads, calls or prompt changes.
     /// </summary>

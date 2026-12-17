@@ -1073,6 +1073,14 @@ A review by itself cannot establish what Anne repairs. This option
 defaults off. It can add a group read on a full page and can omit
 valid actions with more complex wording.
 
+If your application supplies verified person keys, this setting also
+checks returning actors against the current directory evidence in the
+store. It can recover a related activity from a fully quoted statement.
+An unsupported statement can disappear from ranked results even when
+the ID matches. Each verification can add up to two reads per keyed
+decision for up to eight decisions and one further group read.
+This setting does not filter chat messages.
+
 If search returns only activities for a role question, the reader can
 check names and person details even when the fact section is full.
 When the matching relationship points to a name shared by two people,

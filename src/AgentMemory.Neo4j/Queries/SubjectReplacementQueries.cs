@@ -99,9 +99,7 @@ internal static class SubjectReplacementQueries
     // Sources has already locked both user statements and their parents.
     // A reference to the preceding statement cannot target a fact from
     // another session, an earlier topic or a tie in the message order.
-    internal const string AdjacentSources = """
-        MATCH (p:Message {id:$priorId})<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
-              -[:HAS_MESSAGE]->(m:Message {id:$currentId})
+    private const string Adjacent = """
         WHERE p.conversation_id=c.id AND m.conversation_id=c.id AND size(c.id)>0
           AND p.session_id=c.session_id AND m.session_id=c.session_id AND size(c.session_id)>0
           AND p.timestamp < m.timestamp AND m.timestamp <= datetime($now)
@@ -111,6 +109,46 @@ internal static class SubjectReplacementQueries
             WHERE t<>p AND t<>m AND
               (t.timestamp IS NULL OR (t.timestamp>=p.timestamp AND t.timestamp<=m.timestamp))
           }
-        RETURN count(*)=1 AS adjacent
+        """;
+
+    internal const string AdjacentSources = """
+        MATCH (p:Message {id:$priorId})<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
+              -[:HAS_MESSAGE]->(m:Message {id:$currentId})
+        """ + "\n" + Adjacent + "\nRETURN count(*)=1 AS adjacent";
+
+    // A direct correction can supply a single activity only while the
+    // actual supersession, its actor and both source statements still agree.
+    internal const string KeyedCorrections = """
+        WITH selected.id AS id, [entry IN checked | entry.decision] AS keys
+        MATCH (old:Fact {owner_id:$ownerId})-[:SUPERSEDED_BY]->(f:Fact {id:id, owner_id:$ownerId})
+        WHERE f.invalidated_at IS NULL AND old.invalidated_reason='correction' AND old.invalidated_at<=datetime($now)
+          AND old.subject=f.subject AND old.predicate=f.predicate AND old.object<>f.object
+          AND COUNT { (old)-[:SUPERSEDED_BY]->() }=1 AND COUNT { ()-[:SUPERSEDED_BY]->(f) }=1
+        MATCH (old)-[:EXTRACTED_FROM]->(p:Message)<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
+              -[:HAS_MESSAGE]->(m:Message)<-[:EXTRACTED_FROM]-(f)
+        """ + "\n" + Adjacent + "\n" + """
+          AND p.role='user' AND m.role='user' AND p.invalidated_at IS NULL AND m.invalidated_at IS NULL
+          AND size(p.content)<=2048 AND size(m.content)<=2048
+          AND old.source_message_ids=[p.id] AND f.source_message_ids=[m.id]
+          AND COUNT { (old)-[:EXTRACTED_FROM]->() }<=64 AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1
+        MATCH (old)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Subject'})
+              -[:RESOLVES_TO]->(actor:Entity {owner_id:$ownerId})<-[:RESOLVES_TO]-
+              (target:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(f),
+              (b)-[:DECIDED_BY]->(d:IdentityDecision)-[:HAS_IDENTITY_REVISION]->(revision:IdentityDecisionRevision)
+        WHERE target.identity_decision_id IN keys AND target.identity_source_ids=[m.id]
+          AND b.identity_decision_id=d.id AND b.identity_source_ids=[p.id] AND b.identity_observed_surface=old.subject
+          AND COUNT { (old)-[:HAS_IDENTITY_BINDING]->() } <= 64
+          AND COUNT {
+            MATCH (old)-[:HAS_IDENTITY_BINDING]->(other:IdentityFactBinding {identity_fact_role:'Subject'})
+            WHERE coalesce(size(other.identity_source_ids), 0) = 0
+               OR any(source IN other.identity_source_ids WHERE source IN old.source_message_ids)
+          } = 1
+          AND COUNT { (b)-[:RESOLVES_TO]->() }=1 AND COUNT { (b)-[:DECIDED_BY]->() }=1
+          AND all(n IN [b,target,d,revision] WHERE n.owner_id=$ownerId AND n.owner_scope=$ownerScope)
+          AND d.identity_revision=1 AND revision.identity_revision=1 AND revision.identity_record_json=d.identity_record_json
+          AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() } AND size(d.identity_record_json)<=65536
+        WITH old, d, b, actor, target, p, m LIMIT 2
+        RETURN collect({prior:old {.*, embedding:null}, payload:d.identity_record_json, binding:b.id, actor:actor.id,
+            decision:target.identity_decision_id, previous:p.content, text:m.content}) AS corrections
         """;
 }

@@ -376,6 +376,14 @@ when the single target statement independently supports the activity.
 This narrow English check can omit genuine claims. It cannot resolve
 unreviewed names or remove old wording from chat history.
 
+**Directory-confirmed actions · BUILT and WIRED, opt-in.** The same
+check can recover a later activity under a named relationship using
+a verified key supplied by the application. The original decision,
+current key and quoted assertion must agree. A denial or another
+person's action can be withheld even if search ranked the fact.
+This is limited to supported English statements. It does not infer a
+directory key, join an unresolved actor or screen the conversation.
+
 **Completing a ranked pair · BUILT and WIRED, opt-in.**
 `CompleteRankedPersonPair` can exchange a second activity by the same
 person for the relationship needed to explain a selected action. It
