@@ -78,4 +78,10 @@ internal static class SubjectReplacementQueries
           AND NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(m) WHERE other <> c }
         RETURN count(DISTINCT [proof.factId, m.id]) AS verified
         """;
+
+    // Both statements are locked by Sources. Compare their original
+    // instants, including fractions of a second, even on delayed ingestion.
+    internal const string OrderedSources = Sources + """
+        , collect({fact:proof.factId, seconds:m.timestamp.epochSeconds, nanos:m.timestamp.nanosecond}) AS times
+        """;
 }

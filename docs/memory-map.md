@@ -232,6 +232,15 @@ storage. Real changes preserve the earlier conversation as history. These
 checks supply the writer operations and judge decisions. The rate at which
 a live writer supplies a correct operation and quote is unknown.
 
+A marked correction can repeat the original activity to identify a person
+by full name. The original statement must still establish the activity
+and relationship together. An alternative activity, the fact being
+corrected or a bare repeated name cannot supply that evidence.
+An earlier or simultaneous writer revision cannot close a newer fact
+on this path. Strict source verification can also withhold a corrected
+activity after a new competing name or role appears. Raw conversation
+can still mention it.
+
 When reciprocal confirmation is also enabled, a marked correction can
 identify the returning person through the other end of the family role.
 Both references need independent support. In current recall, withdrawal

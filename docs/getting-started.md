@@ -1190,6 +1190,15 @@ Check the write outcome's `Closed` list separately from the new fact ID.
 If the write fails because the same fact already exists, review its
 provenance before trying to consolidate the two sources.
 
+The correction can also identify the person by the earlier activity.
+For example, after “Joan Heath’s daughter Dana Page draws portraits.”
+and “Dana Page, Joan Heath’s daughter, repairs radios.” the user could
+say “Correction: Dana Page, who draws portraits, repairs lamps.”
+The writer must target the radios fact. The role and the drawing activity
+must both remain independently verifiable. This form requires the
+correction prefix and a delimited description. It cannot express a
+change over time. The message being corrected must predate the correction.
+
 With the full-name scan and `ConfirmPeopleByReciprocalRole` enabled,
 the correction can describe the relationship from the other direction.
 After a parent introduced a daughter by name, a message such as

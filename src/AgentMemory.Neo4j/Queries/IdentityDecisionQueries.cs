@@ -183,7 +183,7 @@ internal static class IdentityDecisionQueries
         WHERE f.predicate_key IN $roles AND f.invalidated_at IS NULL AND f.created_at <= datetime($now)
           AND coalesce(f.valid_from, f.occurred_on, f.valid_from_inferred, f.created_at) <= datetime($now)
           AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
-        RETURN f.id AS id, CASE WHEN size(f.subject) <= 256 THEN f.subject END AS subject
+        RETURN f.id AS id, f.predicate_key AS predicate, CASE WHEN size(f.subject) <= 256 THEN f.subject END AS subject
         LIMIT 65
         """;
 

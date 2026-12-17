@@ -2986,13 +2986,25 @@ changes, prior-fact confirmation and the atomic identity store. No new
 model participates. Off adds no query, changes no prompt and leaves ordinary
 qualification untouched.
 
-The subject must give a full name and an unambiguous directed description.
+The subject must give a full name and an unambiguous description.
 The store must independently verify a live relationship, the original
 activity with a different verb, the initial bindings, both people and their
 sources. Neither of the supporting facts can be the proposed target. A
 single correction can carry the literal prefix `Correction: `. A change
 must mark its action with `now`. All offsets refer to the unmodified
 message. Reject a partial quote, multiple closing targets or explicit dates.
+
+In a marked correction the subject can cite the original activity in a
+relative clause. Require one literal subject, a distinct verb and an
+exact, unmodified terminal assertion. The original owner-scoped activity
+must identify a single directed personal role in the same statement.
+Require both original decisions and bindings, complete quotes and an
+unambiguous name at each end. Keep the two full statements as citations.
+Record the corrected predicate, value and subject boundary on the
+revision. Keep the earlier action separate from any spoken role. Recheck
+the evidence and the operation on closure and replay. A subsequent
+withdrawal can hide the corrected action in both message sections when
+the sole original assertion and its exact offsets still match.
 
 With `ConfirmPeopleByReciprocalRole` and the full-name scan, the explicit
 correction can describe a family role from the opposite direction. Require
@@ -3003,6 +3015,18 @@ the prefix in the original offsets. A real change over time still needs the
 original directed description. A withdrawn action following a verified
 reminder or a marked reciprocal correction can be omitted from both message
 sections without modifying the stored text.
+
+For these writer revisions, compare the two user messages under the
+same lock as the closing decision. The message naming the target must
+be strictly earlier than the replacement. Equal or missing timestamps
+and delayed older corrections leave the target open.
+
+With `VerifyPersonActionSources`, strict current recall of corrections
+identified by an activity also checks both people, other entity types
+and competing roles. Three additional bounded reads serve the whole
+selected batch. Incomplete name pages or more than 64 live role claims
+across the requested predicates prevent verification. This affects
+selected facts. A user message can remain visible as conversation.
 
 The persisted decision records the proposed target and operation in its
 existing evidence. The normal judge runs after the transaction. An approving

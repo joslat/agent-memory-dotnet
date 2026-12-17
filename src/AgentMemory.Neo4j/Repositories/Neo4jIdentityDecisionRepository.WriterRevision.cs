@@ -27,7 +27,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
             previous is { Version: 1, LatestReview: null, Status: IdentityDecisionKind.Confirmed } &&
             previous.Diagnostics.Contains(QualifiedByFact) &&
             ReadContextualSnapshots(decision, out var proof) is not null &&
-            proof?.Revision == new WriterRevision(prior.FactId, correction) &&
+            proof?.Revision?.MatchesOperation(prior.FactId, correction) == true &&
             prior.Subject == current.Subject && prior.Predicate == current.Predicate && prior.Object != current.Object &&
             !prior.SourceMessageIds.Intersect(current.SourceMessageIds, StringComparer.Ordinal).Any() &&
             await MatchesQualifiedBindingAsync(runner, previous, prior.FactId, cancellationToken).ConfigureAwait(false) &&
@@ -62,14 +62,15 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
                 turn.SourceId != root || turn.Text != text || row["binding"].As<string>() != BindingId(d.DecisionId, factId, "Subject") ||
                 row["targets"].As<List<string>>() is not [var target] || target != id ||
                 ReadContextualSnapshots(d, out var proof) is null ||
-                proof is not { Introduction: { } introduction, ByRole: { } role, Revision: { } revision } ||
-                role.Predicate != candidate.Predicate || role.Value != candidate.Object ||
-                revision != new WriterRevision(prior, candidate.ReplacementIsCorrection) ||
+                proof is not { Introduction: { } introduction, Revision: { } revision } ||
+                (proof.ByRole?.Predicate ?? revision.Activity?.Predicate) != candidate.Predicate ||
+                (proof.ByRole?.Value ?? revision.Activity?.Value) != candidate.Object ||
+                !revision.MatchesOperation(prior, candidate.ReplacementIsCorrection) ||
                 !await StillResolvesAsync(runner, d, id, row["snapshot"] as string, clock ?? TimeProvider.System,
                     cancellationToken).ConfigureAwait(false) ||
                 !await MatchesQualifiedBindingAsync(runner, d, factId, cancellationToken).ConfigureAwait(false))
                 throw new InvalidOperationException("The original writer revision cannot be verified.");
-            return new(id, introduction.SourceEntityId, role.Source, factId);
+            return new(id, introduction.SourceEntityId, proof.ByRole?.Source, factId);
         }, cancellationToken).ConfigureAwait(false);
     }
 }

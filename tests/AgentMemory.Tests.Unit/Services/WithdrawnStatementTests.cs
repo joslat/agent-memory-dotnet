@@ -94,7 +94,17 @@ public sealed class WithdrawnStatementTests
     [InlineData("Correction: Arlo Dean, whose aunt is Bea Wells, never collects maps.", null)]
     [InlineData("Correction: Arlo Dean, whose aunt is Bea Wells, says Lara Smith collects maps.", null)]
     [InlineData("Correction: Arlo Dean, whose aunt is Bea Wells, collects maps. They are rare.", null)]
-    public void A_correction_from_the_other_direction_needs_the_original_sole_statement(string text, string? expected)
+    [InlineData("Correction: Arlo Dean, who draws portraits, collects maps.",
+        "Correction: Arlo Dean, who draws portraits, […]")]
+    [InlineData("Correction: The person who draws portraits, Arlo Dean, collects maps.",
+        "Correction: The person who draws portraits, Arlo Dean, […]")]
+    [InlineData("Correction: Arlo Dean, who draws portraits, now collects maps.", null)]
+    [InlineData("Correction: Arlo Dean, who draws portraits, also collects maps.", null)]
+    [InlineData("Correction: Arlo Dean, who draws portraits, never collects maps.", null)]
+    [InlineData("Correction: Arlo Dean, who draws portraits, says Lara Smith collects maps.", null)]
+    [InlineData("Correction: Arlo Dean, who collects clocks, collects maps.", null)]
+    [InlineData("Correction: Remember Arlo Dean, who draws portraits? Arlo Dean collects maps.", null)]
+    public void An_indirect_correction_needs_the_original_sole_statement(string text, string? expected)
     {
         var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
         var action = Claim with { Metadata = offsets, IsSoleClaim = true, OriginalSubjectText = true };

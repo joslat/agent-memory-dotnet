@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person corrections.** With role-based writer replacements enabled,
+  a marked correction can identify the actor through the original
+  activity. The store still requires both verified people, the earlier
+  role and the separate action in their original statement. These
+  writer revisions can close only facts from earlier user messages.
+
 - **Person identity.** Quoted role capture and prior-fact confirmation
   now recognize “The sister of A is B, who …” when both people are named
   in full. A clause following the other person still cannot identify B.

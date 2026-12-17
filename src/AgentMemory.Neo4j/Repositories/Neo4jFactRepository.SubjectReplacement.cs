@@ -1,5 +1,6 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Neo4j.Queries;
@@ -71,8 +72,20 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             if (currentSubject is null || priorSubject is null ||
                 !await Neo4jIdentityDecisionRepository.MatchesRevisionAsync(runner, priorSubject, currentSubject,
                     pair.Prior, pair.Current, pair.IsCorrection, cancellationToken).ConfigureAwait(false)) return false;
-            var verified = await runner.RunAsync(SubjectReplacementQueries.Sources, new { ownerId, sources }).ConfigureAwait(false);
-            if ((await verified.SingleAsync().ConfigureAwait(false))["verified"].As<long>() != sources.Count) return false;
+            bool revision = currentSubject.Diagnostics.Contains(WriterRevision.Receipt);
+            var verified = await runner.RunAsync(revision ? SubjectReplacementQueries.OrderedSources : SubjectReplacementQueries.Sources,
+                new { ownerId, sources }).ConfigureAwait(false);
+            var result = await verified.SingleAsync().ConfigureAwait(false);
+            if (result["verified"].As<long>() != sources.Count) return false;
+            if (revision)
+            {
+                if (result["times"].As<List<Dictionary<string, object>>>() is not [var a, var b]) return false;
+                if (a["fact"].As<string>() == pair.Current.FactId) (a, b) = (b, a);
+                if (a["fact"].As<string>() != pair.Prior.FactId || b["fact"].As<string>() != pair.Current.FactId ||
+                    a["seconds"] is not long start || b["seconds"] is not long end ||
+                    a["nanos"] is not long first || b["nanos"] is not long last ||
+                    (start, first).CompareTo((end, last)) >= 0) return false;
+            }
             cancellationToken.ThrowIfCancellationRequested();
             var statement = reason is null ? FactQueries.Supersede(true) : FactQueries.SupersedeWithReason(true);
             var cursor = await runner.RunAsync(statement, new

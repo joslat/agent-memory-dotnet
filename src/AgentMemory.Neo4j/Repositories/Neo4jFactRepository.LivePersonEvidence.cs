@@ -93,6 +93,24 @@ internal sealed partial class Neo4jFactRepository
                     row["checked"].As<List<Dictionary<string, object>>>()))
                 .Where(h => h.Evidence.All(e => OriginalStatementMatches(e, ownerId, h.Fact)))
                 .ToDictionary(h => h.Fact.FactId, StringComparer.Ordinal);
+            var corrections = expected.Values.Where(item => item.Support?.Revision?.Activity is not null).ToArray();
+            if (corrections.Length > 0)
+            {
+                var checks = new List<Neo4jIdentityDecisionRepository.RoleNameCheck>();
+                var decisions = new List<string>();
+                foreach (var item in corrections)
+                {
+                    var link = item.Support!.Introduction!;
+                    if (!hits.TryGetValue(link.FactId, out var intro)) continue;
+                    checks.Add(new(intro.Fact.Subject, link.SourceEntityId, item.Decision.Observation.Name,
+                        item.Decision.ConfirmedEntityId!, IdentityRelationCue.RoleSpellings(intro.Fact.Predicate), link.FactId));
+                    decisions.Add(item.Decision.DecisionId);
+                }
+                var verified = await Neo4jIdentityDecisionRepository.CheckRoleNamesAsync(runner, ownerId, checks,
+                    now < nowUtc ? nowUtc : now, checkOtherTypes: true, cancellationToken).ConfigureAwait(false);
+                for (int i = 0; i < decisions.Count; i++)
+                    if (!verified.Contains(i)) expected.Remove(decisions[i]);
+            }
             return ids.Where(id => hits.TryGetValue(id, out var item) &&
                 item.Evidence.All(e => Current(e, item.Fact))).Select(id => hits[id].Fact).ToArray();
 
@@ -152,11 +170,16 @@ internal sealed partial class Neo4jFactRepository
                 is not { } cue || cue.Verb != support.Predicate || cue.Value != support.Value ||
                 !SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) ||
                 !SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length))) return false;
-        if (support.Introduction is not { } link) return support.ByRole is null;
-        if (reminder || support.ByRole is { Reciprocal: true })
+        if (support.Revision?.Activity is { } corrected &&
+            (current.Predicate != corrected.Predicate || current.Object != corrected.Value ||
+             !support.Revision.MatchesActivity(later.Text, current.Subject, support.Predicate, support.Value) ||
+             !SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) ||
+             !SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length))) return false;
+        if (support.Introduction is not { } link) return support.ByRole is null && support.Revision is null;
+        if (reminder || support.ByRole is { Reciprocal: true } || support.Revision?.Activity is not null)
         {
             if (!PersonQualifier.TryPriorAssertion(prior.Text, current.Subject, action.Fact.Predicate,
-                    action.Fact.Object, out var introduction))
+                    action.Fact.Object, out var introduction) && support.Revision?.Activity is null)
                 introduction = PersonQualifier.DescribedIntroduction(prior.Text, current.Subject,
                     action.Fact.Predicate, action.Fact.Object);
             if (!hits.TryGetValue(link.FactId, out var initial) ||

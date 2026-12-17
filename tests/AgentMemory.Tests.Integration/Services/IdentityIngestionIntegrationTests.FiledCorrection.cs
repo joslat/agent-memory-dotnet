@@ -57,17 +57,44 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "reverse-edit")]
     [InlineData(false, "reverse-revoked")]
     [InlineData(false, "reminder")]
+    [InlineData(false, "activity")]
+    [InlineData(true, "activity")]
+    [InlineData(false, "activity-both")]
+    [InlineData(false, "activity-front")]
+    [InlineData(false, "activity-disabled")]
+    [InlineData(false, "activity-uncertain")]
+    [InlineData(false, "activity-declined")]
+    [InlineData(false, "activity-unmarked")]
+    [InlineData(true, "activity-other")]
+    [InlineData(false, "activity-self")]
+    [InlineData(false, "activity-change")]
+    [InlineData(false, "activity-namesake")]
+    [InlineData(false, "activity-missing")]
+    [InlineData(false, "activity-rival")]
+    [InlineData(false, "activity-foreign")]
+    [InlineData(false, "activity-edit")]
+    [InlineData(false, "activity-offset")]
+    [InlineData(false, "activity-withdrawn")]
+    [InlineData(false, "activity-live-company")]
+    [InlineData(false, "activity-live-rival")]
+    [InlineData(false, "activity-live-role")]
+    [InlineData(false, "activity-delayed")]
+    [InlineData(false, "activity-same-time")]
+    [InlineData(false, "prefix-delayed")]
     public async Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
         string actor = missing ? "Leon Dale" : "Sam Cole";
         string role = missing ? "nephew" : "brother";
+        bool activity = mode.StartsWith("activity", StringComparison.Ordinal);
         string first = missing ? $"{actor}, the {role} of {source}, draws portraits." :
             $"{source}'s {role} {actor} draws portraits.";
+        if (missing && activity) first = $"The {role} of {source} is {actor}, who draws portraits.";
         string inverse = $"{actor}, whose {(missing ? "aunt" : "brother")} is {source},";
         string priorName = mode switch
         {
             "both-reverse" => inverse,
+            "activity-both" => $"{actor}, who draws portraits,",
             "reminder" => $"Remember {actor}, who draws portraits? {actor}",
             _ => $"{actor}, {source}'s {role},"
         };
@@ -75,20 +102,31 @@ public sealed partial class IdentityIngestionIntegrationTests
         string identification = missing ? $"{source}'s {role} {actor}" : $"{actor}, the {role} of {source},";
         string correction = mode switch
         {
+            "activity-front" => $"Correction: The person who draws portraits, {actor}, repairs lamps.",
+            "activity-other" => $"Correction: {actor}, who draws landscapes, repairs lamps.",
+            "activity-uncertain" => $"Correction: {actor}, who draws portraits, also repairs lamps.",
+            "activity-unmarked" => $"{actor}, who draws portraits, repairs lamps.",
+            "activity-self" => $"Correction: {actor}, who repairs radios, repairs lamps.",
+            "activity-namesake" => $"Correction: Another {actor}, who draws portraits, repairs lamps.",
+            _ when activity => $"Correction: {actor}, who draws portraits, repairs lamps.",
             "reverse-wrong" => $"Correction: {actor}, whose daughter is {source}, repairs lamps.",
             "reverse-other" => $"Correction: {actor}, whose brother is Abel Cross, repairs lamps.",
             "reverse-unmarked" => $"{inverse} repairs lamps.",
             _ when mode.Contains("reverse", StringComparison.Ordinal) => $"Correction: {inverse} repairs lamps.",
             "bare" => $"{actor} repairs lamps.",
             "different" => $"{actor}, Ivy Hart's {role}, repairs lamps.",
-            "prefix" or "correction-as-change" or "reminder" => $"Correction: {identification} repairs lamps.",
+            "prefix" or "prefix-delayed" or "correction-as-change" or "reminder" => $"Correction: {identification} repairs lamps.",
             "change" or "change-as-correction" => $"{identification} now repairs lamps.",
             _ => $"{identification} repairs lamps."
         };
-        bool isCorrection = mode is not ("change" or "correction-as-change");
+        bool isCorrection = mode is not ("change" or "correction-as-change" or "activity-change");
         bool shouldJoin = mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
-            "reverse" or "both-reverse" or "reverse-revoked" or "reverse-declined" or "reminder";
-        bool shouldClose = shouldJoin && mode is not ("declined" or "judge-failed" or "reverse-declined");
+            "reverse" or "both-reverse" or "reverse-revoked" or "reverse-declined" or "reminder" or
+            "activity" or "activity-front" or "activity-both" or "activity-declined" or "activity-withdrawn" or
+            "activity-live-company" or "activity-live-rival" or "activity-live-role" or
+            "activity-delayed" or "activity-same-time" or "prefix-delayed";
+        bool shouldClose = shouldJoin && mode is not ("declined" or "judge-failed" or "reverse-declined" or "activity-declined" or
+            "activity-delayed" or "activity-same-time" or "prefix-delayed");
         await SaveInitialMessages(first, later);
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
             MATCH (c:Conversation {id:'conversation'}), (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
@@ -96,6 +134,11 @@ public sealed partial class IdentityIngestionIntegrationTests
             CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', role:'user', content:$text,
                 conversation_id:c.id, session_id:c.session_id, timestamp:datetime(), embedding:[1.0,0.0,0.0,0.0]})
             """, new { text = correction }));
+        if (mode is "activity-delayed" or "activity-same-time" or "prefix-delayed")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (b:Message {id:'turn-2'}), (c:Message {id:'turn-3'})
+                SET c.timestamp=b.timestamp-duration({seconds:$seconds})
+                """, new { seconds = mode == "activity-same-time" ? 0 : 20 }));
         List<object> intro = [];
         if (!missing) intro.AddRange([ObserveName(source), ObserveName(actor)]);
         intro.Add(ObserveFact($"{source} | {role} | {actor}", first));
@@ -138,9 +181,10 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     "stale-citation" => "MATCH (f:Fact {object:'lamps'}) SET f.metadata='{}'",
                     "stale-prior-quote" => "MATCH (f:Fact {object:'radios'}) SET f.metadata='{}'",
-                    "stale-role" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
+                    "stale-role" or "activity-edit" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
+                    "activity-offset" => "MATCH (f:Fact {object:'portraits'}) SET f.metadata='{}'",
                     "reverse-edit" => "MATCH (m:Message {id:'turn-3'}) SET m.content='Withdrawn.'",
-                    "foreign-source" or "reverse-foreign" => """
+                    "foreign-source" or "reverse-foreign" or "activity-foreign" => """
                         MATCH (m:Message {id:'turn-3'})
                         CREATE (:Conversation {id:'foreign',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
                         """,
@@ -152,7 +196,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                     interposed = true;
                 }
                 return (IReadOnlyDictionary<string, double>)call.Arg<MemoryUpdateRequest>().Pairs
-                    .ToDictionary(p => p.Key, _ => mode is "declined" or "reverse-declined" ? 0d : 1d);
+                    .ToDictionary(p => p.Key, _ => mode is "declined" or "reverse-declined" or "activity-declined" ? 0d : 1d);
             });
         await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true,
             vectors: vectors, configure: services =>
@@ -161,7 +205,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 services.Configure<MemoryOptions>(o =>
                 {
                     o.Extraction.RequireSameSubjectForWriterReplacements = mode != "legacy-closure";
-                    o.Extraction.QualifyWriterReplacementsByRole = mode != "disabled";
+                    o.Extraction.QualifyWriterReplacementsByRole = mode is not ("disabled" or "activity-disabled");
                     o.Extraction.BitemporalChanges = mode != "undated-policy";
                 });
                 services.Configure<IdentityResolutionOptions>(o =>
@@ -211,8 +255,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             (await StoredDecisions()).Should().NotContain(d => d.DecisionId == person.DecisionId);
             return;
         }
-        if (mode == "missing-proof") (await store.InvalidateAsync(original.FactId, Scope)).Should().BeTrue();
-        if (mode == "rival")
+        if (mode is "missing-proof" or "activity-missing") (await store.InvalidateAsync(original.FactId, Scope)).Should().BeTrue();
+        if (mode is "rival" or "activity-rival")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 CREATE (:Entity {id:'rival',owner_id:$owner,type:'PERSON',name:$actor,
                     canonical_name:$actor,created_at:datetime(),confidence:1.0})
@@ -228,7 +272,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         var written = (await StoredDecisions()).Single(d => d.DecisionId == person.DecisionId);
         var old = (await store.GetByIdAsync(prior.FactId))!;
         var closed = saved.Outcomes.SelectMany(o => o.Closed).ToArray();
-        if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote" or "reverse-foreign" or "reverse-edit")
+        if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote" or "reverse-foreign" or "reverse-edit" or
+            "activity-edit" or "activity-offset" or "activity-foreign")
         {
             interposed.Should().BeTrue();
             written.ConfirmedEntityId.Should().Be(id);
@@ -247,10 +292,10 @@ public sealed partial class IdentityIngestionIntegrationTests
         var filed = (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Any(f => f.FactId == current.FactId);
         await using var read = host.CreateAsyncScope();
         var memory = read.ServiceProvider.GetRequiredService<IMemoryService>();
-        async Task<RecallResult> Ask(bool throughRole, bool ranked = false, bool chat = false)
+        async Task<RecallResult> Ask(bool throughRole, bool ranked = false, bool chat = false, bool broad = false)
         {
             string target = throughRole ? $"{source}'s {role}" : actor;
-            string q = $"What does {target} repair?";
+            string q = broad ? $"What does {target} do?" : $"What does {target} repair?";
             return await memory.RecallAsync(new RecallRequest
             {
                 UserId = Scope.OwnerId, SessionId = chat ? "scenario" : "other", Query = q, Question = q,
@@ -259,7 +304,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
-                    VerifyPersonActionSources = mode.Contains("reverse", StringComparison.Ordinal),
+                    VerifyPersonActionSources = activity || mode.Contains("reverse", StringComparison.Ordinal),
                     MaxFacts = 3, MaxRelatedPersonFacts = 2, MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
                     MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
                     MinSimilarityScore = 0
@@ -290,6 +335,13 @@ public sealed partial class IdentityIngestionIntegrationTests
                 return await cursor.ToListAsync(r => (string)r["id"]);
             });
             links.Should().Equal(current.FactId);
+            if (activity)
+            {
+                var all = await Ask(true, broad: true);
+                all.Context.RelevantFacts.Items.Select(f => f.FactId)
+                    .Should().BeEquivalentTo([relationship.FactId, original.FactId, current.FactId]);
+                written.ContextualEvidence!.Citations.Select(c => c.Quote).Should().Equal(correction, first);
+            }
             foreach (bool through in new[] { false, true })
             {
                 var withChat = through ? chatResult : await Ask(false, true, true);
@@ -357,6 +409,32 @@ public sealed partial class IdentityIngestionIntegrationTests
                 await revoked.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
                 foreach (var through in new[] { false, true })
                     MemoryContextFormatter.FormatRecallResult(await Ask(through, true)).Should().NotContain("lamps");
+                return;
+            }
+            if (mode.StartsWith("activity-live-", StringComparison.Ordinal))
+            {
+                if (mode == "activity-live-role")
+                    await store.UpsertAsync(new Fact
+                    {
+                        FactId = "other", OwnerId = Scope.OwnerId, Subject = source, Predicate = role,
+                        Object = "Max Doyle", Confidence = 1, SourceMessageIds = ["source"], CreatedAtUtc = DateTimeOffset.UtcNow
+                    });
+                else
+                    await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                        CREATE (:Entity {id:'rival',owner_id:$owner,type:$type,name:'Other Name', aliases:[$source],
+                            canonical_name:'other name', created_at:datetime(),confidence:1.0})
+                        """, new { owner = Scope.OwnerId, source, type = mode == "activity-live-rival" ? "PERSON" : "ORGANIZATION" }));
+                Func<Task> disputed = () => save.PersistAsync(third, Scope.OwnerId);
+                await disputed.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                foreach (var through in new[] { false, true }) Present(await Ask(through, true)).Should().BeFalse();
+                return;
+            }
+            if (mode == "activity-withdrawn")
+            {
+                (await store.InvalidateAsync(original.FactId, Scope)).Should().BeTrue();
+                Func<Task> ungrounded = () => save.PersistAsync(third, Scope.OwnerId);
+                await ungrounded.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                foreach (var through in new[] { false, true }) Present(await Ask(through, true)).Should().BeFalse();
                 return;
             }
             if (shouldClose)

@@ -11,7 +11,7 @@ internal interface IWriterRevisionStore
         string text, ExtractedFact? candidate, CancellationToken cancellationToken = default);
 }
 
-internal sealed record RevisionReplay(string ActorId, string SourceId, string SourceName, string FactId);
+internal sealed record RevisionReplay(string ActorId, string SourceId, string? SourceName, string FactId);
 
 // The earlier introduction identifies the person performing the action. Neither this
 // target nor the verdict can establish identity. Pin both operation fields
@@ -20,6 +20,16 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
 {
     internal const string Receipt = "person_qualified_writer_revision";
     internal const string Prefix = "Correction: ";
+
+    // When the speaker repeats an earlier activity instead of the role,
+    // the initial relationship must still be verified independently.
+    internal sealed record CorrectedAction(string Predicate, string Value, int SubjectEnd);
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CorrectedAction? Activity { get; init; }
+
+    internal bool MatchesOperation(string priorId, bool correction) =>
+        PriorId == priorId && Correction == correction && (Activity is null || correction);
 
     internal static bool Enabled(ExtractionOptions options) => options.QualifyWriterReplacementsByRole &&
         options.RequireSameSubjectForWriterReplacements && options.BitemporalChanges;
@@ -32,10 +42,36 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
                 ReplacesId: { Length: > 0 and <= 4096 } prior, SourceQuoteStart: 0 } ||
             string.IsNullOrWhiteSpace(prior) || text.Length is 0 or > 2048) return null;
         var revision = new WriterRevision(prior, item.ReplacementIsCorrection);
-        if (revision.Read(text, item.Subject, item.Predicate, item.Object, counterpart) is not { } role) return null;
         int remaining = maxBytes - Encoding.UTF8.GetByteCount(text);
-        return remaining <= 0 ? null : new(role.Role, role.Source, remaining) { ByRole = role, Revision = revision };
+        if (remaining <= 0) return null;
+        if (revision.Read(text, item.Subject, item.Predicate, item.Object, counterpart) is { } role)
+            return new(role.Role, role.Source, remaining) { ByRole = role, Revision = revision };
+        if (!revision.Correction || counterpart is not null ||
+            ReadActivity(text, item.Subject, item.Predicate, item.Object) is not { } earlier) return null;
+        return new(earlier.Verb, earlier.Value, remaining)
+        {
+            Revision = revision with { Activity = new(item.Predicate, item.Object, earlier.SubjectEnd) }
+        };
     }
+
+    // Only a marked assertion with a single grammatical subject can
+    // withdraw a fact. Keep the start of the omitted suffix in the full
+    // original string. Reminders and temporal changes have different scope.
+    internal static (string Verb, string Value, int SubjectEnd)? ReadActivity(
+        string text, string name, string verb, string value)
+    {
+        if (text.Length > 2048 || !text.StartsWith(Prefix, StringComparison.Ordinal) ||
+            !text.EndsWith('.') || text.Contains('?') || PersonQualifier.UncertainAction(verb, value) ||
+            PersonQualifier.Statement(text[Prefix.Length..], name, verb, value) is not { } prior ||
+            PersonQualifier.UncertainAction(prior.Verb, prior.Value)) return null;
+        int end = Prefix.Length + prior.SubjectEnd;
+        if (text[end..] != $" {verb} {value}." || text[end - 1] is not (',' or ')')) return null;
+        return (prior.Verb, prior.Value, end);
+    }
+
+    internal bool MatchesActivity(string text, string name, string priorVerb, string priorValue) =>
+        Correction && Activity is { Predicate.Length: > 0, Value.Length: > 0 } action &&
+        ReadActivity(text, name, action.Predicate, action.Value) == (priorVerb, priorValue, action.SubjectEnd);
 
     internal PersonQualifier.RoleReference? Read(string text, string name, string verb, string value,
         string? counterpart = null)

@@ -632,11 +632,15 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 decision.Context.Sources is not [var statement, _] || !PersonQualifier.CitesBothStatements(decision) ||
                 !inverse.Matches(statement.Text, decision.Observation.Name, inverse.Predicate, inverse.Value, proof.Revision))) return null;
         if (decision.Diagnostics.Contains(WriterRevision.Receipt) != (proof?.Revision is not null) ||
-            proof?.Revision is { } revision && (!role || proof.Reassertion is not null ||
-                proof.ByRole is not { } actor || string.IsNullOrWhiteSpace(revision.PriorId) ||
-                revision.PriorId == proof.FactId || revision.PriorId == proof.Introduction?.FactId ||
+            proof?.Revision is { } revision && (proof is not { Legacy: false, Reassertion: null, Introduction: { } introduction } ||
+                string.IsNullOrWhiteSpace(revision.PriorId) ||
+                revision.PriorId == proof.FactId || revision.PriorId == introduction.FactId ||
                 PersonQualifier.CurrentStatement(decision.Context) is not { } turn ||
-                !actor.Matches(turn.Text, decision.Observation.Name, actor.Predicate, actor.Value, revision)))
+                (revision.Activity is not null
+                    ? role || proof.ByRole is not null || !PersonQualifier.CitesBothStatements(decision) ||
+                        !revision.MatchesActivity(turn.Text, decision.Observation.Name, proof.Predicate, proof.Value)
+                    : !role || proof.ByRole is not { } actor ||
+                        !actor.Matches(turn.Text, decision.Observation.Name, actor.Predicate, actor.Value, revision))))
             return null;
         bool repeated = receipt.RootElement.TryGetProperty("repeatedRole", out var assertion);
         if (repeated != (proof?.Reassertion is not null) || repeated &&

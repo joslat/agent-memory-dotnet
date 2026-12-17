@@ -93,6 +93,8 @@ internal sealed partial class MemoryContextAssembler
         if (claim is { IsSoleClaim: true, Retained: null, VerifiedRepeat: false, OriginalSubjectText: true } &&
             MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true))
         {
+            if (revisions && WriterRevision.ReadActivity(text, claim.Subject, claim.Predicate, claim.Object) is { } activity)
+                return text[..activity.SubjectEnd] + " […]";
             if (revisions && text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
                 ReciprocalPersonRole.Description(text[WriterRevision.Prefix.Length..], claim.Subject,
                     claim.Predicate, claim.Object) is { } inverse)
