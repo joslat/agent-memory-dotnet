@@ -393,10 +393,13 @@ internal sealed class PersistenceStage : IPersistenceStage
         var failFast = forceFailFast || _identity?.Enabled == true || _options.FailureMode == IngestionFailureMode.FailFast;
         var outcomes = new List<IngestionItemOutcome>(extraction.Outcomes);
         outcomes.AddRange(prepared.Outcomes);
+        if (extraction.LocalDeclaration is { } local &&
+            (_identity is not { Enabled: true, CanReadFamilyDeclarations: true } || !local.Matches(extraction, prepared, ownerId)))
+            throw new InvalidOperationException("The local declaration or its owner changed.");
         if (_identity is { Enabled: true, CheckFamilyReplay: true } && await _identity.ReplayIntroductionAsync(
             extraction, prepared, ownerId, outcomes, cancellationToken).ConfigureAwait(false) is { } replay) return replay;
         bool revisions = ownerId is not null && _identity is { Enabled: true } && _identity.CheckRevisions(_options);
-        if (ownerId is not null && _identity is { Enabled: true } && (revisions || _identity.CheckDeclarations) &&
+        if (extraction.LocalDeclaration is null && ownerId is not null && _identity is { Enabled: true } && (revisions || _identity.CheckDeclarations) &&
             await _identity.ReplayRevisionAsync(extraction, prepared, ownerId, outcomes,
                 revisions, cancellationToken).ConfigureAwait(false) is { } retry) return retry;
         var closings = new List<(string Winner, string Loser)>();
@@ -475,6 +478,10 @@ internal sealed class PersistenceStage : IPersistenceStage
                 ? IdentityIngestion.CorrectionForReview(extraction, prepared, persistedFacts, ownerId) : null;
             pendingCorrection = await _identity.BindFactsAsync(extraction.IdentityPlans, persistedFacts, ownerId,
                 correctionId, cancellationToken).ConfigureAwait(false);
+            // Verify both live endpoints in the same transaction before any success can escape.
+            if (extraction.LocalDeclaration is not null && await _identity.ReplayIntroductionAsync(
+                extraction, prepared, ownerId, [], cancellationToken).ConfigureAwait(false) is null)
+                throw new InvalidOperationException("The local declaration has no complete receipt.");
             if (pendingCorrection)
             {
                 for (int i = 0; i < outcomes.Count; i++)

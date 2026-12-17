@@ -25,7 +25,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     public bool HasActiveWriteTransaction => tx is INeo4jAtomicTransactionRunner atomic && atomic.HasActiveWriteTransaction;
 
     public async Task<FamilyReplay?> ReadFamilyReplayAsync(string ownerId, IReadOnlyList<string> roots,
-        Lazy<FamilyIntroduction?> input, bool checkDeclarations, CancellationToken cancellationToken = default)
+        Lazy<FamilyIntroduction?> input, bool checkDeclarations, bool verifyNames, CancellationToken cancellationToken = default)
     {
         if (!HasActiveWriteTransaction) throw new InvalidOperationException("Family replay requires a transaction.");
         return await tx.WriteAsync<FamilyReplay?>(async runner =>
@@ -47,7 +47,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 throw new InvalidOperationException("The original family introduction changed.");
             cancellationToken.ThrowIfCancellationRequested();
             if (current.Action is null)
-                return await ReplayDeclarationAsync(runner, ownerId, root, current, prior, cancellationToken)
+                return await ReplayDeclarationAsync(runner, ownerId, root, current, prior, verifyNames, cancellationToken)
                     .ConfigureAwait(false);
             if (prior.Any(d => d.Diagnostics.Contains(FamilyIntroduction.DeclarationReceipt)))
                 throw new InvalidOperationException("The original family declaration changed.");

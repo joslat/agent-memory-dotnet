@@ -4100,6 +4100,31 @@ the capture option enabled for retry protection. Detection depends on
 the source still being linked to an original entity or the bound fact.
 This option defaults off. Off adds no prompt, lookup, embedding or write.
 
+**Reading a standalone declaration before completion.** With
+`LlmExtractionOptions.MemoryWriterReadFamilyDeclarations` and the
+declaration option above, the selected built-in event-identity writer
+delegates a small set of single English user assertions to extraction.
+The reader checks the whole target for one directed family relationship
+between two full names. It uses no earlier context or candidate names
+to supply words. A match narrows the owner's read scope to private
+evidence before either name is planned. The write must have the same
+owner. Ownerless and shared writes cannot select this route.
+
+The proposal retains the exact source, owner and required operation.
+It goes through validation and embedding preparation. No inferred fact
+end can start an adjudication. An existing receipt must still have
+the original text, relationship, two decisions and live bindings.
+Without a receipt the write requires two new people and a new fact.
+Recheck the receipt inside the same transaction after binding, including
+name collisions across types, aliases and competing directed roles.
+A conflict fails the operation. There is no unbound fallback write.
+Application operation IDs keep their own applied-once receipt semantics.
+
+With the switch off there is no parsing, query or change to a request.
+The same applies to custom writers, imports and pre-extracted results.
+Direct writer calls remain unchanged. A skipped chat completion saves
+neither the host's fact embedding nor the cost of checking the store.
+
 **First mentions inside a quoted role statement.** With
 `IdentityResolutionOptions.ObserveQuotedRoleHolders` on, the store-aware writer
 can supply a role and one to four actions while omitting the new person's entity.

@@ -36,7 +36,7 @@ namespace AgentMemory.Extraction.Llm;
 /// vector); and today is the clock's date in UTC.
 /// </para>
 /// </remarks>
-internal sealed class LlmMemoryWriter : IMemoryWriter
+internal sealed class LlmMemoryWriter : IMemoryWriter, IFamilyDeclarationWriter
 {
     private readonly LlmExtractionOptions _options;
     private readonly LlmExtractionRunner _runner;
@@ -59,6 +59,9 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
     }
 
     public bool IsEnabled => _options.UseMemoryWriter;
+
+    bool IFamilyDeclarationWriter.ReadFamilyDeclarations =>
+        _options.MemoryWriterReadFamilyDeclarations && _operationFormat is not null;
 
     public async Task<UnifiedExtractionResult> WriteAsync(MemoryWriteRequest request, CancellationToken cancellationToken = default)
     {

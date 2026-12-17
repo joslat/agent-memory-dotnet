@@ -1627,6 +1627,30 @@ It adds exact name checks, a source lookup on owned writes and stricter
 retry checks. Keep this option on for retries. A changed operation can
 fail the write. Leave it off to retain ordinary writer behavior.
 
+For a standalone opening such as “Ivy Green is Mira Stone’s sister.”
+the built-in writer can also skip the initial chat call. On your
+existing identity-enabled Neo4j host with conversational person policies
+and two available mention slots, configure the registered writer.
+
+```csharp
+services.Configure<IdentityResolutionOptions>(o => o.ObserveQuotedFamilyDeclarations = true);
+services.Configure<LlmExtractionOptions>(o =>
+{
+    o.UseMemoryWriter = true;
+    o.MemoryWriterEventIdentities = true;
+    o.MemoryWriterReadFamilyDeclarations = true;
+});
+```
+
+Use the stored message ID and matching user with `ExtractAndPersistAsync`.
+Request entities and facts. Supply one plain user message without
+earlier context. The service can attach context from the session
+automatically. Context, other speakers, tool calls and unmatched wording
+keep the normal writer path. A recognized declaration requires both
+people to be new or an intact retry of the original write. Treat a
+conflict as an ingestion failure. Do not retry under a fresh message ID.
+The fact still goes to your configured embedding provider.
+
 For a later reference to this person, use the stored relationship.
 Enable `IdentityResolutionOptions.ConfirmPeopleByFamilyDeclaration`
 with `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.

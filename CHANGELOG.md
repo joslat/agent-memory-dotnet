@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Local family declarations.** With event identities, the built-in
+  writer can skip a chat completion for a standalone user declaration
+  about two new people. Enable `MemoryWriterReadFamilyDeclarations`
+  and `ObserveQuotedFamilyDeclarations` together. The write requires
+  the original user evidence and both identity bindings. Fact embeddings
+  still use the host's provider.
+
 - **A relative's activity in a full result page.** With strict source
   verification enabled, an independently supported activity can no
   longer stand in for a current family relationship with an unresolved

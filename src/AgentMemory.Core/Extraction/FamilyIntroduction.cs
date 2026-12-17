@@ -11,7 +11,7 @@ internal interface IFamilyIntroductionStore
         CancellationToken cancellationToken = default);
 
     Task<FamilyReplay?> ReadFamilyReplayAsync(string ownerId, IReadOnlyList<string> roots,
-        Lazy<FamilyIntroduction?> input, bool checkDeclarations, CancellationToken cancellationToken = default);
+        Lazy<FamilyIntroduction?> input, bool checkDeclarations, bool verifyNames, CancellationToken cancellationToken = default);
 }
 
 internal sealed record FamilyReplay(string AnchorId, string ActorId, string RelationId, string? ActionId);
@@ -82,6 +82,7 @@ internal sealed partial class IdentityIngestion
 {
     private readonly IdentityPlanner? _firstMentionPlanner;
     internal bool ObserveFamilyIntroductions => _firstMentionPlanner is not null && MaxMentions >= 2;
+    internal bool CanReadFamilyDeclarations => ObserveFamilyIntroductions && _configuration.ObserveQuotedFamilyDeclarations;
     internal bool CheckFamilyReplay =>
         _configuration.ObserveQuotedFamilyIntroductions || _configuration.ObserveQuotedFamilyDeclarations;
 
@@ -138,7 +139,7 @@ internal sealed partial class IdentityIngestion
                 ? FamilyIntroduction.Find(input.SourceText, input.FilteredFacts, [], 0,
                     declaration: input.FilteredFacts.Count == 1) : null);
         var replay = await store.ReadFamilyReplayAsync(owner, input.SourceMessageIds, proposed,
-            _configuration.ObserveQuotedFamilyDeclarations, cancellationToken).ConfigureAwait(false);
+            _configuration.ObserveQuotedFamilyDeclarations, input.LocalDeclaration is not null, cancellationToken).ConfigureAwait(false);
         if (replay is null) return null;
         var current = proposed.Value;
         if (current is null || input.RawEntities.Any(e => e.Type != "PERSON" ||

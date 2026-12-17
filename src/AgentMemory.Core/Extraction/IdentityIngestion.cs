@@ -347,6 +347,8 @@ internal sealed partial class IdentityIngestion
         if (extraction.FamilyIntroduction is not null)
             extraction = await AdmitIntroductionAsync(extraction, prepared, ownerId, cancellationToken).ConfigureAwait(false);
         bool introduced = !ReferenceEquals(beforeIntroduction, extraction);
+        if (extraction.LocalDeclaration is not null && (!introduced || extraction.FamilyIntroduction is not { Action: null }))
+            throw new InvalidOperationException("The local declaration requires two fresh identities.");
         var checkHolder = extraction.QuotedHolder is not null && prepared.Facts.Count == extraction.FilteredFacts.Count &&
             prepared.Facts.Select(f => f.Item).SequenceEqual(extraction.FilteredFacts);
         if (checkHolder && extraction.IdentityPlans is [{ Decision.Status: IdentityDecisionKind.New }])

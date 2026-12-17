@@ -265,7 +265,7 @@ filing frequency and independent end-to-end gains remain unmeasured.
 `ConfirmPeopleByFamilyDeclaration` and prior-fact confirmation, a
 relationship filed at both original people can support a later named
 action and its correction even if no activity accompanied the introduction.
-The writer must supply the exact relationship, the later activity and
+By default the writer supplies the exact relationship, the later activity and
 whole-message citations. Normally the writer must also supply both
 original person entries. With `ObserveQuotedFamilyDeclarations` a single
 fully quoted relationship can supply either or both omitted entries for
@@ -276,6 +276,15 @@ omissions in live writer output is unknown. Strict current action recall
 rechecks the evidence, including a later full-name confirmation when
 one was required. Revoking that confirmation withholds the dependent
 activity without withdrawing independent statements.
+
+**BUILT and WIRED, tested on controlled turns.** A separate opt-in
+can read a complete family declaration locally before asking the
+built-in writer. It can create both people and file the relationship
+when the chat model would omit all three. Two existing names, a changed
+source or a rival claim can prevent the write. A complete answer still
+depends on recognizing the same people later, resolving corrections
+and filtering stale chat. There is no independent quality estimate for
+this path.
 
 With previous-role confirmation and role-qualified corrections, a user
 can explicitly return to both named people, state an activity, then

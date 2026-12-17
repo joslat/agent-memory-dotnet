@@ -72,7 +72,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
     // Both original decisions carry a receipt. Revalidate the exact historical
     // endpoints even if the writer now supplies the previously omitted names.
     private async Task<FamilyReplay> ReplayDeclarationAsync(IAsyncQueryRunner runner, string ownerId, string root,
-        FamilyIntroduction current, IReadOnlyList<IdentityDecision> prior, CancellationToken cancellationToken)
+        FamilyIntroduction current, IReadOnlyList<IdentityDecision> prior, bool verifyNames, CancellationToken cancellationToken)
     {
         string now = (clock ?? TimeProvider.System).GetUtcNow().ToString("O");
         var relation = current.Role;
@@ -94,6 +94,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         if (endpoints.Count != 2 || Endpoint("Subject", relation.Subject) is not { } source ||
             Endpoint("Object", relation.Object) is not { } actor || source == actor)
             throw new InvalidOperationException("The original family endpoints changed.");
+        if (verifyNames && !(await CheckRoleNamesAsync(runner, ownerId,
+            [new(relation.Subject, source, relation.Object, actor, IdentityRelationCue.RoleSpellings(relation.Predicate), id, true)],
+            (clock ?? TimeProvider.System).GetUtcNow(), checkOtherTypes: true, cancellationToken).ConfigureAwait(false)).Contains(0))
+            throw new InvalidOperationException("The declaration has a competing name or role.");
         return new(source, actor, id, null);
 
         string? Endpoint(string slot, string name)

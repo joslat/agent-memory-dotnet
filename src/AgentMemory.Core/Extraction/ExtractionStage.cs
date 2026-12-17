@@ -190,9 +190,27 @@ internal sealed class ExtractionStage : IExtractionStage
         // no writer were enabled (and is persisted as an extractor turn): the step down is logged, tagged and reported.
         (UnifiedExtractionResult Result, IReadOnlyList<IngestionItemOutcome> Outcomes)? written = null;
         string? writerFallback = null;
+        SourceFamilyDeclaration? localDeclaration = null;
         if (preExtracted is null && writer is not null)
         {
-            var attempt = await WriteSafeAsync(writer, window, scope, typesToExtract, cancellationToken).ConfigureAwait(false);
+            (UnifiedExtractionResult Result, IReadOnlyList<IngestionItemOutcome> Outcomes) attempt;
+            if (writer is IFamilyDeclarationWriter { ReadFamilyDeclarations: true } &&
+                _identity is { Enabled: true, CanReadFamilyDeclarations: true } &&
+                typesToExtract.HasFlag(ExtractionTypes.Entities | ExtractionTypes.Facts) &&
+                AgentMemory.Core.Services.SharedScopes.WriteOwner(scope) is { Length: > 0 } declarationOwner &&
+                !window.HasContext && messages is [{ } singleDeclaration])
+                localDeclaration = SourceFamilyDeclaration.Read(singleDeclaration, declarationOwner);
+            if (localDeclaration is not null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // Public tenant reads can include shared rows. A local writer, like the
+                // store-aware writer, can use only its owner's evidence. Never narrow
+                // another writer's scope or treat the shared-only sentinel as an owner.
+                scope = MemoryScope.For(localDeclaration.Owner, includeShared: false);
+                attempt = (new UnifiedExtractionResult { Facts = [localDeclaration.Role] }, []);
+            }
+            else
+                attempt = await WriteSafeAsync(writer, window, scope, typesToExtract, cancellationToken).ConfigureAwait(false);
             if (attempt.Outcomes.Count > 0 && _options.FallBackToExtractorsWhenWriterFails
                 && (inputMode == ExtractionInputMode.Unspecified || HasExtractor(typesToExtract)))
             {
@@ -339,7 +357,8 @@ internal sealed class ExtractionStage : IExtractionStage
         // the writer was not shown becomes a gated implied mention the reader decides; none when the option is off. The
         // result's RawEntities stay what the extraction returned.
         var toResolve = rawEntities;
-        if (_identity?.Enabled == true && messages.Count == 1 && messages[0].Content is { Length: > 0 } turnText)
+        if (localDeclaration is null && _identity?.Enabled == true &&
+            messages.Count == 1 && messages[0].Content is { Length: > 0 } turnText)
         {
             var factEnds = await _identity.StoredFactEndsAsync(validFacts, rawEntities, turnText, scope, cancellationToken).ConfigureAwait(false);
             if (factEnds.Count > 0) toResolve = [.. rawEntities, .. factEnds];
@@ -680,6 +699,7 @@ internal sealed class ExtractionStage : IExtractionStage
             NamedRoleCorrection = namedCorrection,
             QuotedHolder = quotedHolder,
             FamilyIntroduction = introduction,
+            LocalDeclaration = localDeclaration,
             DistinctPerson = distinctPerson,
             IdentityRelationships = _identity?.Enabled == true
                 ? IdentityIngestion.WithRelationshipEndpoints(identityRelationships, identityPlans) : [],

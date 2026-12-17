@@ -200,6 +200,15 @@ public sealed class LlmExtractionOptions
     public bool MemoryWriterFullNameMentions { get; set; }
 
     /// <summary>
+    /// In event-identity mode, allow the ingestion pipeline to read an exact single user declaration of
+    /// a family relationship locally, skipping the writer completion. Requires identity resolution and
+    /// ObserveQuotedFamilyDeclarations. The host's fact embedding service still runs. Persistence requires
+    /// two fresh identities or an intact, identical retry. Off by default, with no parsing, extra reads
+    /// or changes to the writer request. Does not affect direct calls to the writer.
+    /// </summary>
+    public bool MemoryWriterReadFamilyDeclarations { get; set; }
+
+    /// <summary>
     /// LINK-SLICE (event-identity mode; default false): the links today's guards refuse become gated candidates
     /// (<c>ExtractedEntityReference.Gated</c>) that evidence-based identity confirms only on a reader's "same": a fact end
     /// naming exactly one shown stored person, organisation or place that is refused for a one-word name not said in the
