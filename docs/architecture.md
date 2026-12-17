@@ -3354,9 +3354,9 @@ and `ConfirmPeopleByPriorFact`, an owned user message can establish the
 directed relationship without also naming an activity. The original
 writer must supply both people. Require a complete, affirmative family
 declaration, a matching whole quote on the fact, two distinct full names
-and both original version-one decisions and bindings. The later statement
-must identify both people and the same directed role. The full-name scan
-must independently confirm the source. A single matching spelling, bare
+and both original version-one decisions and bindings. When the later statement
+names both people and the same directed role, the full-name scan must
+independently confirm the source. A single matching spelling, bare
 name, pronoun, indefinite reference or update target cannot establish this.
 
 The original activity check runs first. With no such activity, the store
@@ -3387,7 +3387,8 @@ whose subject gives a full name and explicitly refers back to a family
 role. Keep that decision pending during contextual adjudication. Require
 one current role for the named holder, even when an alternative is
 unbound. The previous user statement must identify the relationship and
-a different activity. Both statements must have unique membership in the
+a different activity unless `ConfirmPeopleByFamilyDeclaration` also allows
+the preceding standalone declaration. Both statements must have unique membership in the
 same owned conversation and session, with strict order and no intervening
 message. Missing, stale or tied evidence blocks the match.
 
@@ -3395,7 +3396,17 @@ The other endpoint comes solely from the stored introduction. Preserve
 both statements as citations and record a digest of the conversation and
 session on the role receipt. Moving both statements together breaks that
 proof. Check aliases at both ends for competing claims.
-Verify both bindings, the earlier action, both full quotes and the
+For a standalone declaration the second message must supply a single
+new activity. Exclude replacement, correction and reinforcement operations.
+The store checks the exact role fact, its original message and the
+conversation and session again after locking the declaration. Reject a
+second relationship of this kind for the same holder, including aliases.
+Record both checks in the existing declaration receipt. The missing name
+does not become another observation. A subsequent correction still needs
+its own independently supported reference. Either option off disables
+only this combination while retaining the other option’s normal behavior.
+
+Verify both bindings, any earlier action, both full quotes and the
 relationship again under the write lock. The option adds no inferred
 relationship or model call. Grouped recall and strict current selection
 recheck the earlier statement. Under `VerifyPersonActionSources`, one

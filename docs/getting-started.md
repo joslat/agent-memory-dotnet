@@ -1449,6 +1449,13 @@ be unambiguous. The speaker must explicitly refer back to the earlier
 role. A different conversation or an intervening message blocks this
 route. Use strict source verification to recheck the evidence at recall.
 
+If the first message only says “Dana Page is Joan Heath’s daughter.”,
+also enable `ConfirmPeopleByFamilyDeclaration`. Have the writer name
+both people and quote the whole relationship. The same follow-up can
+then identify Dana. Even a single assistant reply between the two
+messages blocks this match. Use a separate, independently verified
+reference for a correction.
+
 For a family role described from the other person's perspective, enable
 `IdentityResolutionOptions.ConfirmPeopleByReciprocalRole` alongside
 `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.

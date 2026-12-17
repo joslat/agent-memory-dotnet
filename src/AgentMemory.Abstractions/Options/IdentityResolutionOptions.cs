@@ -155,7 +155,9 @@ public sealed class IdentityResolutionOptions
     /// <summary>
     /// With <see cref="ConfirmPeopleByPriorFact"/>, verify an explicit reference to the same
     /// named relative in the immediately preceding user message in one conversation.
-    /// Require both original people, their relationship and a different verified action.
+    /// Require both original people, their relationship and a different verified action,
+    /// unless <see cref="ConfirmPeopleByFamilyDeclaration"/> supplies a verified standalone
+    /// declaration. The reference alone can only identify a new action.
     /// Off by default. Off adds no matching, reads, calls or prompt changes.
     /// </summary>
     public bool ConfirmPeopleByPreviousRole { get; set; }

@@ -24,8 +24,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         {
             if (Role is not { FactId.Length: > 0, SourceEntityId.Length: > 0, SourceDecisionId.Length: > 0 } ||
                 string.IsNullOrEmpty(HolderDecisionId) || HolderDecisionId == Role.SourceDecisionId ||
-                Reference is not { Previous: false, Reciprocal: false, Source.Length: > 0, Role.Length: > 0,
+                Reference is not { Reciprocal: false, Source.Length: > 0, Role.Length: > 0,
                     Predicate.Length: > 0, Value.Length: > 0 } ||
+                Reference.Previous && Revision is not null ||
                 Revision?.Activity is not null || !PersonQualifier.CitesBothStatements(decision) ||
                 decision.Context.Sources is not [var current, var prior] ||
                 !PersonQualifier.DeclaresFamily(prior.Text, Reference.Source, Reference.Role, decision.Observation.Name) ||
@@ -72,9 +73,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                 source.DecisionId == holder.DecisionId || source.Observation.EntityId == target) return null;
             var role = new IntroductionProof(id, source.Observation.EntityId, source.DecisionId);
             var valid = await CheckRoleNamesAsync(runner, ownerId,
-                [new(cue.Source, role.SourceEntityId, name, target, cue.PriorSpellings(), id, false)],
+                [new(cue.Source, role.SourceEntityId, name, target, cue.PriorSpellings(), id, cue.Previous)],
                 nowUtc, checkOtherTypes: true, cancellationToken).ConfigureAwait(false);
             if (!valid.Contains(0)) return null;
+            if (cue.Previous && !await MatchesPreviousAsync(runner, ownerId, name, current.SourceId,
+                cue, id, root, nowUtc, cancellationToken).ConfigureAwait(false)) return null;
             return (new Support(id, holder.DecisionId, cue.Role, name, role) { ByRole = cue, Declaration = true },
                 PersonQualifier.CurrentStatement(holder.Context)!);
         }

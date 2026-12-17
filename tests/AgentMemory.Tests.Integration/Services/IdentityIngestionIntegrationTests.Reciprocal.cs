@@ -89,10 +89,50 @@ public sealed partial class IdentityIngestionIntegrationTests
     public Task An_explicit_previous_role_requires_the_same_conversation(string role, string description, string mode)
         => CheckReturningRole(role, description, mode, previous: true);
 
-    private async Task CheckReturningRole(string role, string description, string mode, bool previous)
+    [Theory]
+    [InlineData("right")]
+    [InlineData("replay")]
+    [InlineData("off")]
+    [InlineData("no-declaration")]
+    [InlineData("different-session")]
+    [InlineData("other-conversation")]
+    [InlineData("eager-other")]
+    [InlineData("same-time")]
+    [InlineData("intervening")]
+    [InlineData("competing")]
+    [InlineData("second-source")]
+    [InlineData("second-by-alias")]
+    [InlineData("same-name")]
+    [InlineData("missing")]
+    [InlineData("edited")]
+    [InlineData("offset")]
+    [InlineData("foreign")]
+    [InlineData("denied")]
+    [InlineData("other-actor")]
+    [InlineData("late-edit")]
+    [InlineData("late-order")]
+    [InlineData("late-move-both")]
+    [InlineData("late-session")]
+    [InlineData("late-rival")]
+    [InlineData("late-namesake")]
+    [InlineData("late-alias")]
+    [InlineData("late-anchor")]
+    [InlineData("late-insert")]
+    [InlineData("late-role")]
+    [InlineData("assistant")]
+    [InlineData("late-delete")]
+    [InlineData("late-withdrawn")]
+    [InlineData("late-redirect")]
+    [InlineData("correction-flag")]
+    [InlineData("confirmed-operation")]
+    public Task A_standalone_relationship_and_the_next_return_need_both_proofs(string mode)
+        => CheckReturningRole("daughter", mode == "replay" ? "the daughter I mentioned" : "That same daughter",
+            mode, previous: true, declaration: true);
+
+    private async Task CheckReturningRole(string role, string description, string mode, bool previous, bool declaration = false)
     {
         const string anchor = "Joan Heath", actor = "Dana Page";
-        string first = $"{anchor}'s {role} {actor} draws portraits.";
+        string first = declaration ? $"{actor} is {anchor}'s {role}." : $"{anchor}'s {role} {actor} draws portraits.";
         var modifier = mode switch { "denied" => "never ", "other-actor" => "says Sam Reed ", _ => "" };
         string later = previous && char.IsUpper(description[0])
             ? $"{description}, {actor}, {modifier}repairs radios." : $"{actor}, {description}, {modifier}repairs radios.";
@@ -122,12 +162,13 @@ public sealed partial class IdentityIngestionIntegrationTests
                     role:'user', session_id:c.session_id, conversation_id:c.id, timestamp:datetime()-duration({minutes:$offset})})
                 """, new { offset }));
         if (mode == "long") await ExtendConversation(8);
-        if (mode == "intervening")
+        async Task Intervene(string speaker) =>
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (c:Conversation {id:'conversation'})
                 CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'between', content:'We met another family.',
-                    role:'user', session_id:c.session_id, conversation_id:c.id, timestamp:datetime()-duration('PT90S')})
-                """));
+                    role:$speaker, session_id:c.session_id, conversation_id:c.id, timestamp:datetime()-duration('PT90S')})
+                """, new { speaker }));
+        if (mode is "intervening" or "assistant") await Intervene(mode == "intervening" ? "user" : "assistant");
         static AI.ChatResponse Reply(object[] ops) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
         var client = Substitute.For<AI.IChatClient>();
@@ -137,7 +178,9 @@ public sealed partial class IdentityIngestionIntegrationTests
             {
                 string context = call.Arg<IEnumerable<AI.ChatMessage>>().Last(m => m.Role == AI.ChatRole.User).Text;
                 if (!context.Contains("STORED (live, most relevant):")) return Reply([]);
-                return ++writers == 1
+                if (++writers == 1 && declaration)
+                    return Reply([ObserveName(anchor), ObserveName(actor), ObserveFact($"{anchor} | {role} | {actor}", first)]);
+                return writers == 1
                     ? Reply([ObserveName(anchor), ObserveName(actor), ObserveFact($"{anchor} | {role} | {actor}", first),
                         ObserveFact($"{actor} | draws | portraits", first)])
                     : Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | radios", later)]);
@@ -153,6 +196,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 o.ConfirmPeopleByPriorFact = true;
                 o.ConfirmPeopleByReciprocalRole = !previous && mode != "off";
                 o.ConfirmPeopleByPreviousRole = previous && mode != "off";
+                o.ConfirmPeopleByFamilyDeclaration = declaration && mode != "no-declaration";
             }));
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
@@ -175,7 +219,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             });
         });
         var relation = (await store.FindByTripleAsync(anchor, role, actor, Scope))!;
-        var prior = (await store.FindByTripleAsync(actor, "draws", "portraits", Scope))!;
+        var prior = declaration ? relation : (await store.FindByTripleAsync(actor, "draws", "portraits", Scope))!;
         async Task CompetingAlias()
         {
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
@@ -227,8 +271,19 @@ public sealed partial class IdentityIngestionIntegrationTests
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 CREATE (:Entity {id:'other-person',owner_id:$owner,name:$actor,type:'PERSON'})
                 """, new { owner = Scope.OwnerId, actor }));
+        if (mode == "correction-flag")
+        {
+            var changed = next.FilteredFacts.Single() with { ReplacementIsCorrection = true };
+            next = next with { RawFacts = [changed], FilteredFacts = [changed] };
+        }
+        if (mode == "confirmed-operation") next = next with { ConfirmedFactIds = [relation.FactId] };
         await save.PersistAsync(next, Scope.OwnerId);
-        if (mode == "replay") await save.PersistAsync(next, Scope.OwnerId);
+        if (mode == "replay")
+        {
+            var retry = await save.PersistAsync(next, Scope.OwnerId);
+            if (declaration)
+                retry.Outcomes.Should().ContainSingle(o => o.Kind == MemoryItemKind.Fact && o.Effect == MemoryWriteEffect.AlreadyStored);
+        }
         var decision = (await StoredDecisions()).Single(d => d.DecisionId == proposed.Decision.DecisionId);
         var current = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
         current.Should().NotBeNull();
@@ -242,6 +297,13 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
         (decision.ConfirmedEntityId, filed, qualified).Should().Be((personId, true, true));
         PersonQualifier.CitesBothStatements(decision).Should().BeTrue();
+        if (declaration)
+        {
+            decision.Diagnostics.Should().Contain("person_qualified_by_family_declaration")
+                .And.Contain("person_qualified_by_previous_role");
+            decision.ContextualEvidence!.Citations.Select(c => c.Quote).Should().Equal(later, first);
+            (await store.FindByTripleAsync(actor, "draws", "portraits", Scope)).Should().BeNull();
+        }
         string spoken = previous ? role : description.Split(' ').Single(w => w is "mother" or "daughter" or "cousin" or "sister" or "niece");
         (await store.FindByTripleAsync(actor, spoken, anchor, Scope)).Should().BeNull();
         await using var reader = host.CreateAsyncScope();
@@ -278,7 +340,19 @@ public sealed partial class IdentityIngestionIntegrationTests
         (Delivered(await Ask(false, true), false), Delivered(await Ask(true, false)),
             Delivered(await Ask(true, true)), Delivered(await Ask(true, true, slots: 2)),
             Delivered(await Ask(true, false, "do"))).Should().Be((true, true, true, true, true));
-        if (mode == "late-edit")
+        if (mode == "late-insert") await Intervene("assistant");
+        else if (mode == "late-delete") (await store.DeleteAsync(current.FactId, Scope)).Should().BeTrue();
+        else if (mode == "late-withdrawn") (await store.InvalidateAsync(relation.FactId, Scope)).Should().BeTrue();
+        else if (mode == "late-redirect")
+        {
+            var change = next.FilteredFacts.Single() with { Object = "ovens" };
+            Func<Task> retry = () => save.PersistAsync(next with { FilteredFacts = [change], RawFacts = [change] }, Scope.OwnerId);
+            await retry.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+            (await store.FindByTripleAsync(actor, "repairs", "ovens", Scope)).Should().BeNull();
+            Delivered(await Ask(true, true)).Should().BeTrue();
+            return;
+        }
+        else if (mode == "late-edit")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
                 "MATCH (m:Message {id:'turn-1'}) SET m.content='Removed.'"));
         else if (mode == "late-role")
@@ -336,6 +410,11 @@ public sealed partial class IdentityIngestionIntegrationTests
                 .Should().BeTrue();
         }
         else return;
+        if (declaration)
+        {
+            Func<Task> retry = () => save.PersistAsync(next, Scope.OwnerId);
+            await retry.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+        }
         (Exposed(await Ask(false, true)), Exposed(await Ask(true, false)), Exposed(await Ask(true, true)),
             Exposed(await Ask(true, true, slots: 2)), Exposed(await Ask(true, false, "do")))
             .Should().Be((false, false, false, false, false));

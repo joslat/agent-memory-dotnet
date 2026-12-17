@@ -343,13 +343,23 @@ internal sealed partial class IdentityIngestion
             if (paired?.Reassertion is not null && _repository is IRepeatedRoleStore repeats && ownerId is not null)
                 (decision, recorded) = await repeats.SaveRepeatedRoleAsync(request, paired, ownerId, cancellationToken)
                     .ConfigureAwait(false);
-            else decision = _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
+            else if (_configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
                 _repository is IQualifiedPersonStore store && ownerId is not null &&
                 prepared.Facts is [var detail] && extraction.FilteredFacts is [var fact] && fact == detail.Item &&
                 (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes,
-                    allowRevision, allowAgreement, _configuration.ConfirmPeopleByPreviousRole)) is { } cue
-                    ? await store.SaveQualifiedPersonAsync(request, cue, ownerId, cancellationToken).ConfigureAwait(false)
-                    : await _repository!.SaveAsync(request, ownerId, cancellationToken).ConfigureAwait(false);
+                    allowRevision, allowAgreement, _configuration.ConfirmPeopleByPreviousRole)) is { } cue)
+            {
+                // A reference to the preceding turn supplies only the actor.
+                // Resolve the missing endpoint from the live declaration in
+                // the store. A correction still needs independent evidence.
+                if (cue.Previous is not null && CheckDeclarations &&
+                    SingleWriterOperation(extraction, prepared) is { SourceRole: "user", SourceTurn: null or 1,
+                        Replaces: null, ReplacesId: null, AlsoReplacesIds.Count: 0, ReplacementIsCorrection: false } &&
+                    PersonQualifier.CurrentStatement(request.Decision.Context)?.Text == extraction.SourceText)
+                    cue = cue with { AllowFamilyDeclaration = true };
+                decision = await store.SaveQualifiedPersonAsync(request, cue, ownerId, cancellationToken).ConfigureAwait(false);
+            }
+            else decision = await _repository!.SaveAsync(request, ownerId, cancellationToken).ConfigureAwait(false);
             var entity = decision.Observation with { EntityId = decision.ConfirmedEntityId ?? decision.Observation.EntityId };
             saved.Add((decision, entity));
             PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Entity, decision.Observation.Name, entity.EntityId,

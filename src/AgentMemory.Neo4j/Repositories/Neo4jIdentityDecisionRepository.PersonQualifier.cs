@@ -216,9 +216,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 [new(named, role.FactId, source.Observation.EntityId, role.Object, target, current, initial)],
                 cancellationToken).ConfigureAwait(false)).Contains(0)) return false;
         if (named is { Previous: true } &&
-            (!(await PreviousRolesAsync(runner, owner, [new(role.Object, named.Role, current.SourceId)],
-                nowUtc, cancellationToken).ConfigureAwait(false)).TryGetValue(0, out var endpoint) ||
-             endpoint != new PreviousEndpoint(named.Source, role.FactId, initial, named.PreviousContext!) ||
+            (!await MatchesPreviousAsync(runner, owner, role.Object, current.SourceId, named,
+                role.FactId, initial, nowUtc, cancellationToken).ConfigureAwait(false) ||
              !SourceQuoteMetadata.MatchesRange(prior.Metadata, 0, text.Length) ||
              !SourceQuoteMetadata.MatchesRange(role.Metadata, 0, text.Length))) return false;
 
@@ -276,8 +275,17 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 await CheckReassertionAsync(runner, decision, proof, cancellationToken).ConfigureAwait(false));
     }
 
-    // The role nominates the earlier actor. The earlier activity must be
-    // independently bound and introduced through that exact directed role.
+    // Recheck the nominated fact, not just its subject. Neither moving the
+    // two messages together nor replacing the fact preserves the reference.
+    private static async Task<bool> MatchesPreviousAsync(IAsyncQueryRunner runner, string owner, string name,
+        string currentId, PersonQualifier.RoleReference cue, string roleId, string originalId, DateTimeOffset nowUtc,
+        CancellationToken cancellationToken) =>
+        (await PreviousRolesAsync(runner, owner, [new(name, cue.Role, currentId)], nowUtc, cancellationToken)
+            .ConfigureAwait(false)).TryGetValue(0, out var endpoint) &&
+        endpoint == new PreviousEndpoint(cue.Source, roleId, originalId, cue.PreviousContext!);
+
+    // Prefer a separately bound earlier activity. Only the standalone
+    // path can use the declaration itself when no such activity exists.
     private static async Task<(Support Proof, IdentitySourceFragment Source)?> ReadRoleSupportAsync(
         IAsyncQueryRunner runner, string ownerId, string target, string name, IdentitySourceFragment current,
         PersonQualifier.RoleReference cue, WriterRevision? revision, TimeProvider? time, bool allowDeclaration,
@@ -306,7 +314,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             now = (time ?? TimeProvider.System).GetUtcNow().ToString("O")
         }).ConfigureAwait(false);
         var matches = await anchors.ToListAsync().ConfigureAwait(false);
-        if (matches.Count == 0 && allowDeclaration && !cue.Reciprocal && !cue.Previous &&
+        if (matches.Count == 0 && allowDeclaration && !cue.Reciprocal &&
             IdentityRelationCue.IsFamilyRole(cue.Role))
             return await ReadDeclarationAsync(runner, ownerId, target, name, current, cue,
                 (time ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false);
@@ -319,10 +327,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (support is not { } found || found.Proof.Introduction is not { } role ||
             role.FactId != anchor["roleId"].As<string>() || found.Proof.FactId != anchor["actionId"].As<string>()) return null;
 
-        if (cue.Previous &&
-            (!(await PreviousRolesAsync(runner, ownerId, [new(name, cue.Role, current.SourceId)],
-                (time ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false)).TryGetValue(0, out var endpoint) ||
-             endpoint != new PreviousEndpoint(cue.Source, role.FactId, found.Source.SourceId, cue.PreviousContext!))) return null;
+        if (cue.Previous && !await MatchesPreviousAsync(runner, ownerId, name, current.SourceId, cue,
+            role.FactId, found.Source.SourceId, (time ?? TimeProvider.System).GetUtcNow(), cancellationToken)
+                .ConfigureAwait(false)) return null;
 
         if (!await VerifyIntroducerAsync(runner, ownerId, role, cue.Source, found.Source, cancellationToken)
                 .ConfigureAwait(false)) return null;

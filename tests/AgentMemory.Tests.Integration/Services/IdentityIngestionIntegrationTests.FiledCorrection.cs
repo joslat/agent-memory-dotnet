@@ -105,6 +105,7 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "declaration-revoke")]
     [InlineData(false, "declaration-edit")]
     [InlineData(false, "declaration-declined")]
+    [InlineData(false, "declaration-previous")]
     public async Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
@@ -119,6 +120,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         string inverse = $"{actor}, whose {(missing ? "aunt" : "brother")} is {source},";
         string priorName = mode switch
         {
+            "declaration-previous" => $"That same {role}, {actor},",
             "both-reverse" => inverse,
             "activity-both" => $"{actor}, who draws portraits,",
             "reminder" => $"Remember {actor}, who draws portraits? {actor}",
@@ -266,6 +268,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     o.ConfirmPeopleByPriorFact = true;
                     o.ConfirmPeopleByFamilyDeclaration = declaration;
+                    o.ConfirmPeopleByPreviousRole = mode == "declaration-previous";
                     o.ConfirmPeopleByReciprocalRole = mode.Contains("reverse", StringComparison.Ordinal) && mode != "reverse-off";
                     o.ObserveQuotedFamilyIntroductions = true;
                 });

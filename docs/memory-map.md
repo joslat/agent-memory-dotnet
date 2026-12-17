@@ -197,8 +197,10 @@ General impact on linking and recall is unmeasured.
 `ConfirmPeopleByPreviousRole` can verify an explicit return such as
 “that same daughter” with a full name and a literal activity. The
 preceding user message must establish both people, their relationship
-and an independent activity. This is a narrow English construction for
-adjacent messages. It cannot resolve a pronoun, a bare role or a
+and an independent activity. With `ConfirmPeopleByFamilyDeclaration` a
+standalone declaration with both original bindings also qualifies for
+a new activity. This is a narrow English construction for adjacent
+messages. It cannot resolve a pronoun, a bare role or a
 reference across conversations. Ordinary search and raw chat can still
 surface unverified wording.
 

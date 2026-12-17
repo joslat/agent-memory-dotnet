@@ -9,8 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Family relationship evidence.** Opt in to `ConfirmPeopleByFamilyDeclaration`
   with prior-fact confirmation to use a fully cited relationship between
   two people as evidence for a later explicitly named activity. The first
-  statement can contain the relationship alone. Use strict current person
-  recall to recheck the evidence when retrieving that activity.
+  statement can contain the relationship alone. With `ConfirmPeopleByPreviousRole`
+  the very next user message can refer back to the same relative by full
+  name and role. Use strict current person recall to recheck the evidence.
 
 - **Family introductions.** A first, fully quoted description such as
   “a sister of” or “an uncle of” can establish a named family relationship

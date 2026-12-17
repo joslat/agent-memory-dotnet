@@ -142,15 +142,18 @@ internal sealed partial class IdentityIngestion
         WriterRevision.Enabled(options) && _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
         _repository is IWriterRevisionStore and IQualifiedPersonStore;
 
+    private static ExtractedFact? SingleWriterOperation(ExtractionStageResult input, PreparedEmbeddings prepared) =>
+        input is { Path: ExtractionPath.Writer, WrittenByWriter: true, SourceMessageIds.Count: 1,
+            RawFacts: [var raw], FilteredFacts: [var kept], RawRelationships.Count: 0, RawPreferences.Count: 0,
+            ConfirmedFactIds.Count: 0, ConfirmedPreferenceIds.Count: 0, IdentityIncludeSharedSources: false } &&
+        prepared.Facts is [{ Item: var item, AdditionalClosings.Count: 0 }] && raw == kept && kept == item ? item : null;
+
     internal async Task<PersistenceResult?> ReplayRevisionAsync(ExtractionStageResult input, PreparedEmbeddings prepared,
         string owner, List<IngestionItemOutcome> outcomes, bool revisions, CancellationToken cancellationToken = default)
     {
         if (_repository is not IWriterRevisionStore store || input.SourceMessageIds.Count == 0 ||
             prepared.Facts.Count == 0) return null;
-        var candidate = input is { Path: ExtractionPath.Writer, WrittenByWriter: true, SourceMessageIds.Count: 1,
-            RawFacts: [var raw], FilteredFacts: [var kept], RawRelationships.Count: 0, RawPreferences.Count: 0,
-            ConfirmedFactIds.Count: 0, ConfirmedPreferenceIds.Count: 0, IdentityIncludeSharedSources: false } &&
-            prepared.Facts is [{ Item: var item, AdditionalClosings.Count: 0 }] && raw == kept && kept == item ? item : null;
+        var candidate = SingleWriterOperation(input, prepared);
         RevisionReplay? replay = null;
         if (CheckDeclarations)
             replay = await store.ReadRevisionAsync(owner, input.SourceMessageIds, input.SourceText, candidate,
