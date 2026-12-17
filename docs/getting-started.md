@@ -570,7 +570,17 @@ that type. Only when no judge answered anything is the whole recall the floor. A
 it is asked again on the next turn. The trace (`MemoryGateTrace.LateJudges`, `FloorTypes`) and the `memory.gate` span
 (`memory.gate.late`, `memory.gate.floor_types`) say who was late and which types took the floor.
 
-What it adds to the Conversational preset:
+For questions about an activity through a relationship, you can set
+`gate.JudgeVerifiedPersonAnswers = true` in the same registration.
+Use current owner-only recall with `PersonDetails`, `PersonActionOnly`,
+`VerifyRankedPersonActions`, a positive `MaxRelatedPersonFacts` and
+enough room for every fact. Leave projection disabled. For example, a
+question about a cousin's activity can present the relationship and the
+activity to the judge together. The judge may keep or reject the whole
+answer. Direct questions and unrelated memories keep individual decisions.
+The change is opt-in. Test your judge's calibration on the combined input.
+
+What the Recommended preset adds to the Conversational preset:
 
 - **Automatic query splitting is off** (`FanOut.Enabled = false`). The gate judges candidates for
   the original query. Explicit `RecallRequest.SubQueries` still work; hosts can re-enable automatic

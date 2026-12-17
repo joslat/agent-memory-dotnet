@@ -428,10 +428,27 @@ internal sealed partial class MemoryContextAssembler
 
     // Ordinary search, namesake handling, reranking and budgeting go first.
     // Reuse the bounded person lookup without treating a search hit as proof.
+    // Reconcile graph copies with the final page. A late veto, a stale
+    // search hit or a missing member cannot certify a partial group.
+    private static Fact[]? SelectedPersonAnswer(Fact[] evidence, IReadOnlyList<Fact> facts, string owner, DateTimeOffset now)
+    {
+        if (evidence.Length is < 2 or > 9 ||
+            evidence.Select(f => f.FactId).Distinct(StringComparer.Ordinal).Count() != evidence.Length) return null;
+        for (int i = 0; i < evidence.Length; i++)
+        {
+            var verified = evidence[i];
+            if (facts.Where(f => f.FactId == verified.FactId).ToArray() is not [var selected] ||
+                !CurrentOwnedDetail(selected, owner, now) || !CurrentOwnedDetail(verified, owner, now) ||
+                !RelatedPersonRoute.SameAnswerEvidence(selected, verified)) return null;
+            evidence[i] = selected;
+        }
+        return evidence;
+    }
+
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadPersonActionAsync(
         string question, IReadOnlyList<Fact> ranked, LookAheadResult lookAhead, ProspectiveDueResult due,
         RecallOptions options, MemoryScope scope, int space, Stopwatch? budgetClock,
-        CancellationToken cancellationToken = default)
+        Action<Fact, IReadOnlyList<Fact>>? capture, CancellationToken cancellationToken = default)
     {
         bool canAdd = space > 0 && ranked.Count < options.MaxFacts;
         bool check = options.VerifyRankedPersonActions && options.MaxRelatedPersonFacts > 0;
@@ -443,7 +460,7 @@ internal sealed partial class MemoryContextAssembler
         var proof = direct && ranked.Count > 0 && _longTerm is LongTermMemoryService { RelatedPeople: { } repository }
             ? new RankedRoleCheck(repository) : null;
         var result = await ReadActivityAsync(question, ranked, lookAhead, due, options, scope, space, budgetClock,
-            canAdd, check, direct, proof, cancellationToken).ConfigureAwait(false);
+            canAdd, check, direct, proof, direct ? capture : null, cancellationToken).ConfigureAwait(false);
         if (proof is null) return result;
         return await CheckRankedRolesAsync(proof, question, ranked, result, scope.OwnerId!,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
@@ -452,7 +469,7 @@ internal sealed partial class MemoryContextAssembler
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadActivityAsync(
         string question, IReadOnlyList<Fact> ranked, LookAheadResult lookAhead, ProspectiveDueResult due,
         RecallOptions options, MemoryScope scope, int space, Stopwatch? budgetClock, bool canAdd, bool check, bool direct,
-        RankedRoleCheck? proof, CancellationToken cancellationToken = default)
+        RankedRoleCheck? proof, Action<Fact, IReadOnlyList<Fact>>? capture, CancellationToken cancellationToken = default)
     {
         bool includeActivities = options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current;
         var parsed = PersonAction(question, includeActivities, direct);
@@ -584,6 +601,7 @@ internal sealed partial class MemoryContextAssembler
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (verified.Count == 0) return ([], []);
             var group = MissingActivities(role, verified, ranked, scope.OwnerId!, _clock.GetUtcNow(), space);
+            if (group.Count != 0) capture?.Invoke(role, verified);
             if (proof is not null && group.Count != 0) proof.Activities = verified;
             RelatedOutcome(group.Count == 0 ? "none_selected" : "added");
             return (group, []);
@@ -599,7 +617,7 @@ internal sealed partial class MemoryContextAssembler
             details.Count < options.MaxPersonDetailFacts)
         {
             var change = await CheckRoleActivitiesAsync(route, scopeCheck, canonical, details, ranked, verify.SingleOrDefault(),
-                lookAhead, due, scope, space, Remaining(options.LatencyBudget, budgetClock), cancellationToken)
+                lookAhead, due, scope, space, Remaining(options.LatencyBudget, budgetClock), capture, cancellationToken)
                 .ConfigureAwait(false);
             if (change.Removed.Length > 0)
             {
@@ -661,8 +679,13 @@ internal sealed partial class MemoryContextAssembler
             var finalNow = _clock.GetUtcNow();
             if (!CurrentOwnedDetail(role, owner, finalNow) || !CurrentOwnedDetail(detail, owner, finalNow)) return [];
             if (rankedAction is not null)
-                return SameRankedEvidence(rankedAction, detail, owner, finalNow) ? [role] : [];
+            {
+                if (!SameRankedEvidence(rankedAction, detail, owner, finalNow)) return [];
+                capture?.Invoke(role, [detail]);
+                return [role];
+            }
             if (original.Any(f => f.FactId == detail.FactId)) return [];
+            capture?.Invoke(role, [detail]);
             return roleShown ? [detail] : [role, detail];
         }
     }

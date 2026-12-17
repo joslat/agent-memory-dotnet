@@ -1,0 +1,237 @@
+using System.Text.Json;
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Services;
+using AgentMemory.Gate;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace AgentMemory.Tests.Unit.Gate;
+
+public sealed class VerifiedPersonAnswerTests
+{
+    private static Fact Item(string id, string subject, string verb, string value) => new()
+    {
+        FactId = id, OwnerId = "owner", Subject = subject, Predicate = verb, Object = value,
+        Confidence = 1, SourceMessageIds = ["source"], CreatedAtUtc = DateTimeOffset.UnixEpoch,
+        Metadata = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = 72 }
+    };
+
+    private static readonly Fact Role = Item("r", "Tara Hill", "mentor", "Rob Vale");
+    private static readonly Fact Activity = Item("a", "Rob Vale", "draws", "landscapes");
+    private static readonly Fact Other = Item("b", "Kim Long", "sells", "frames");
+    private static readonly Fact Due = Item("a", "Kai Moss", "books", "rooms");
+
+    private static MemoryContextSection<Fact> Section(params Fact[] facts) => new()
+    {
+        Items = facts, RankedItems = [.. facts.Select((f, i) => new MemoryContextRankedItem(f.FactId, .97 - .1 * i, i + 1, i + 1))]
+    };
+
+    private static MemoryContext Context() => new()
+    {
+        SessionId = "s", AssembledAtUtc = DateTimeOffset.UnixEpoch,
+        RelevantFacts = Section(Activity, Other, Role), DueFacts = Section(Due),
+        VerifiedPersonAnswer = [Role, Activity]
+    };
+
+    private sealed class Inner(MemoryContext wide, MemoryContext floor) : IMemoryContextAssembler
+    {
+        public List<RecallRequest> Reads { get; } = [];
+
+        public Task<MemoryContext> AssembleContextAsync(RecallRequest request, CancellationToken cancellationToken = default)
+        {
+            Reads.Add(request);
+            return Task.FromResult(Reads.Count == 1 ? wide : floor);
+        }
+
+        public Task<MemoryContext> AssembleContextAsOfAsync(RecallRequest request, DateTimeOffset asOf,
+            DateTimeOffset? systemAsOf = null, CancellationToken cancellationToken = default) => Task.FromResult(floor);
+    }
+
+    private sealed class Judge(double? group, double? other, double? due) : IMemoryGate
+    {
+        internal MemoryGateRequest? Last { get; private set; }
+
+        public Task<MemoryGateDecision> DecideAsync(MemoryGateRequest request, CancellationToken cancellationToken = default)
+        {
+            Last = request;
+            var scores = new Dictionary<string, double>();
+            foreach (var c in request.Candidates)
+            {
+                var score = c.MemoryType != "semantic" ? due : c.Text.Contains("Kim Long") ? other : group;
+                if (score.HasValue) scores[c.Key] = score.Value;
+            }
+            return Task.FromResult(new MemoryGateDecision(scores, "local"));
+        }
+    }
+
+    private static RecallRequest Request() => new()
+    {
+        SessionId = "s", UserId = "owner", Query = "What does Tara Hill's mentor draw?",
+        Options = new RecallOptions { Scope = MemoryScope.For("owner", false), PersonDetails = true,
+            PersonActionOnly = true, VerifyRankedPersonActions = true, MaxRelatedPersonFacts = 2,
+            MaxFacts = 4, ValidTime = ValidTimeMode.Current }
+    };
+
+    private static GatedMemoryContextAssembler Wrap(Inner inner, Judge judge, bool enable = true,
+        MemoryGateMode mode = MemoryGateMode.Judge) => new(inner, judge, Options.Create(new MemoryGateOptions
+            { JudgeVerifiedPersonAnswers = enable, Mode = mode }), NullLogger<GatedMemoryContextAssembler>.Instance);
+
+    [Theory]
+    [InlineData(0.9, 0.05, true)]
+    [InlineData(0.05, 0.9, false)]
+    [InlineData(null, 0.9, false)]
+    public async Task Decisions_apply_to_the_group_without_transferring_to_other_sections(double? score, double due, bool kept)
+    {
+        var wide = Context();
+        var inner = new Inner(wide, wide);
+        var judge = new Judge(score, 0.9, due);
+        var result = await Wrap(inner, judge).AssembleContextAsync(Request());
+        inner.Reads.Should().ContainSingle();
+        judge.Last!.Candidates.Should().HaveCount(3);
+        var facts = result.RelevantFacts;
+        facts.Items.Should().Equal(kept ? wide.RelevantFacts.Items : [Other]);
+        facts.RankedItems.Should().Equal(wide.RelevantFacts.RankedItems.Where(i => kept || i.ItemId == "b"));
+        result.DueFacts.Items.Should().HaveCount(kept ? 0 : 1);
+        result.DueFacts.RankedItems.Should().HaveCount(kept ? 0 : 1);
+        result.VerifiedPersonAnswer.Should().BeNull();
+        var trace = (MemoryGateTrace)result.Metadata[MemoryGateTrace.MetadataKey];
+        trace.Offered.Should().Be(4);
+        trace.Kept.Should().Be(kept ? 3 : 2);
+        trace.Items.Where(i => i.MemoryType == "semantic" && i.ItemId != "b").Should()
+            .OnlyContain(i => i.Kept == kept && i.Probability == score);
+    }
+
+    [Theory]
+    [InlineData("same", true)]
+    [InlineData("absent", false)]
+    [InlineData("partial", false)]
+    [InlineData("different", false)]
+    [InlineData("citation", false)]
+    [InlineData("changed-owner", false)]
+    [InlineData("duplicate", false)]
+    public async Task A_fallback_must_reverify_the_whole_answer_and_compare_the_actual_facts(string mode, bool include)
+    {
+        var wide = Context();
+        var current = mode switch
+        {
+            "different" => Activity with { Object = "bridges" },
+            "citation" => Activity with { Metadata = new Dictionary<string, object>
+                { ["source_quote_start"] = 1, ["source_quote_end"] = 72 } },
+            "changed-owner" => Activity with { OwnerId = "another-owner" },
+            _ => Activity with { Metadata = new Dictionary<string, object> {
+                ["source_quote_start"] = JsonSerializer.SerializeToElement(0), ["source_quote_end"] = JsonSerializer.SerializeToElement(72) } }
+        };
+        var floor = wide with
+        {
+            RelevantFacts = mode switch
+            {
+                "partial" => Section(Role), "duplicate" => Section(Role, current, current), _ => Section(Role, current)
+            },
+            VerifiedPersonAnswer = mode == "absent" ? null : [Role, current]
+        };
+        var inner = new Inner(wide, floor);
+        var judge = new Judge(null, null, 0.05);
+        var result = await Wrap(inner, judge).AssembleContextAsync(Request());
+        inner.Reads.Should().HaveCount(2).And.OnlyContain(r => r.CapturePersonAnswer);
+        result.RelevantFacts.Items.Should().Equal(include ? new[] { Activity, Role } : []);
+        result.DueFacts.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_unanswered_other_section_cannot_take_a_group_members_ID_from_the_floor()
+    {
+        var wide = Context();
+        var inner = new Inner(wide, wide with { DueFacts = Section() });
+        var result = await Wrap(inner, new Judge(null, null, null)).AssembleContextAsync(Request());
+        result.RelevantFacts.Items.Should().Equal(Activity, Other, Role);
+        result.DueFacts.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Disabled_grouping_keeps_the_wide_search_and_each_original_question()
+    {
+        var plain = Context() with { VerifiedPersonAnswer = null, DueFacts = Section() };
+        var inner = new Inner(plain, plain);
+        var judge = new Judge(.9, .9, .9);
+        var result = await Wrap(inner, judge, enable: false).AssembleContextAsync(Request());
+        inner.Reads.Single().CapturePersonAnswer.Should().BeFalse();
+        inner.Reads.Single().Options.MaxFacts.Should().Be(50);
+        judge.Last!.Candidates.Select(c => (c.Key, c.Text)).Should().Equal(
+            ("c1", "Rob Vale | draws | landscapes"), ("c2", "Kim Long | sells | frames"), ("c3", "Tara Hill | mentor | Rob Vale"));
+        result.RelevantFacts.Items.Should().Equal(plain.RelevantFacts.Items);
+        result.RelevantFacts.RankedItems.Should().Equal(plain.RelevantFacts.RankedItems);
+    }
+
+    [Theory]
+    [InlineData(MemoryGateMode.Floor)]
+    [InlineData(MemoryGateMode.Everything)]
+    public async Task No_extra_proof_or_decision_outside_judging(MemoryGateMode mode)
+    {
+        var plain = Context() with { VerifiedPersonAnswer = null };
+        var inner = new Inner(plain, plain);
+        var judge = new Judge(.05, .05, .05);
+        var gate = Wrap(inner, judge, mode: mode);
+        var result = await gate.AssembleContextAsync(Request());
+        inner.Reads.Single().CapturePersonAnswer.Should().BeFalse();
+        result.RelevantFacts.Items.Should().Equal(plain.RelevantFacts.Items);
+        (await gate.AssembleContextAsOfAsync(Request(), DateTimeOffset.UtcNow)).Should().BeSameAs(plain);
+        judge.Last.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_direct_search_without_a_proven_connection_still_searches_wide()
+    {
+        var direct = Context() with { VerifiedPersonAnswer = null, RelevantFacts = Section(Activity) };
+        var inner = new Inner(direct, direct);
+        var judge = new Judge(.9, .05, .05);
+        var result = await Wrap(inner, judge).AssembleContextAsync(Request() with { Query = "What does Rob Vale draw?" });
+        inner.Reads.Single().Options.MaxFacts.Should().Be(50);
+        result.RelevantFacts.Items.Should().Equal(Activity);
+    }
+
+    [Fact]
+    public async Task A_group_that_cannot_fit_never_spends_an_unrelated_facts_budget()
+    {
+        var wide = Context() with { DueFacts = Section() };
+        var judge = new Judge(.9, .9, .9);
+        var request = Request();
+        var result = await Wrap(new Inner(wide, wide), judge).AssembleContextAsync(
+            request with { Options = request.Options with { MaxFacts = 1 } });
+        judge.Last!.Candidates.Single().Text.Should().Be("Kim Long | sells | frames");
+        result.RelevantFacts.Items.Should().Equal(Other);
+        result.RelevantFacts.RankedItems.Single().Should().Be(wide.RelevantFacts.RankedItems[1]);
+    }
+
+    [Fact]
+    public async Task Projected_recall_keeps_its_original_individual_candidates()
+    {
+        var projected = Context() with { Projection = new ProjectedContext() };
+        var judge = new Judge(.9, .9, .9);
+        await Wrap(new Inner(projected, projected), judge).AssembleContextAsync(Request());
+        judge.Last!.Candidates.Where(c => c.MemoryType == "semantic").Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task An_explicit_group_needs_all_original_references_and_preserves_a_multi_activity_order()
+    {
+        var second = Item("c", "Rob Vale", "sells", "prints");
+        var wide = Context() with
+        {
+            RelevantFacts = Section(Activity, Other, second, Role),
+            VerifiedPersonAnswer = [Role, Activity, second]
+        };
+        var judge = new Judge(.9, .05, .05);
+        var result = await Wrap(new Inner(wide, wide), judge).AssembleContextAsync(Request());
+        result.RelevantFacts.Items.Should().Equal(Activity, second, Role);
+        var combined = judge.Last!.Candidates.Single(c => c.Text.Contains("mentor"));
+        var payload = JsonSerializer.Deserialize<JsonElement>(combined.Text);
+        payload.GetProperty("activities").GetArrayLength().Should().Be(2);
+
+        var replaced = wide with { RelevantFacts = Section(Activity with { Object = "a map" }, Other, second, Role) };
+        await Wrap(new Inner(replaced, replaced), judge).AssembleContextAsync(Request());
+        judge.Last.Candidates.Where(c => c.MemoryType == "semantic").Should().HaveCount(4);
+    }
+}

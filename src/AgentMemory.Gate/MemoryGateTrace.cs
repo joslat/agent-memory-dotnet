@@ -47,7 +47,8 @@ public sealed record MemoryGateTrace(
 /// <param name="ItemId">The memory's id (fact, entity, relationship, preference, message or trace id).</param>
 /// <param name="MemoryType">Its type as the judge was told it: semantic, prospective, entity-graph, preference, episodic,
 /// reasoning.</param>
-/// <param name="Text">The memory as the judge was shown it.</param>
+/// <param name="Text">The memory as the judge was shown it. With joint person judging, each member
+/// records the same combined text, probability and decision.</param>
 /// <param name="Probability">
 /// The judges' blended score. With compound judging, the maximum of baseline and valid part scores;
 /// that union score is not a calibrated probability. Null when the judges were not asked or did not answer.

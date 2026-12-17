@@ -301,4 +301,8 @@ public sealed record MemoryContext
     /// The caller applies its own threshold and bounds; core memories here were kept by the gate's own rule as before.
     /// </summary>
     public IReadOnlyDictionary<string, double>? CompanionDecisions { get; init; }
+
+    // References to the exact selected role followed by its verified activities.
+    // Only the in-process gate consumes this transient evidence.
+    internal IReadOnlyList<Fact>? VerifiedPersonAnswer { get; init; }
 }

@@ -34,9 +34,10 @@ internal static class GateCandidates
     }
 
     /// <summary>The context with only <paramref name="kept"/> in the gated sections; everything else as it was.</summary>
-    public static MemoryContext Keep(MemoryContext context, IReadOnlySet<string> kept) => context with
+    public static MemoryContext Keep(MemoryContext context, IReadOnlySet<string> kept,
+        IReadOnlySet<string>? keptFacts = null) => context with
     {
-        RelevantFacts = Filter(context.RelevantFacts, f => f.FactId, kept),
+        RelevantFacts = Filter(context.RelevantFacts, f => f.FactId, keptFacts ?? kept),
         DueFacts = Filter(context.DueFacts, f => f.FactId, kept),
         ExpiringFacts = Filter(context.ExpiringFacts, f => f.FactId, kept),
         RelevantEntities = Filter(context.RelevantEntities, e => e.EntityId, kept),

@@ -1681,6 +1681,35 @@ what that means for it — for most, the query is never issued at all rather tha
 | Trace outcomes in context (§3.4.1.5) | `ContextFormatOptions.IncludeTraceOutcomes` | `false` | brings `ProcedureTrustClause` with it |
 | Schema extensions (§4.3.1) | `Neo4jOptions.Extensions` | empty set | empty is the base schema, byte-identical |
 | Compound-question judging | `MemoryGateOptions.CompoundQuestions` | `false` | Same candidate pool, at most three additional focuses; no planner resolution or extra calls/prompt/metadata changes when off; development comparison did not qualify promotion |
+| Joint relevance for a verified person answer | `MemoryGateOptions.JudgeVerifiedPersonAnswers` | `false` | One semantic question for an explicitly verified relationship and its activities. Off adds no evidence collection, reads or calls and preserves judge and prompt bytes. |
+
+**Judging a connected person answer.** With the option enabled in Judge
+mode, the gate requests a transient record of a verified answer from
+the wide read. The current owner-only `PersonActionOnly` path requires
+ranked verification, a positive person detail limit and a positive
+related limit. Core records a relationship and the activities proved by
+its scoped graph read. It compares each member with the final selected
+copy after ranking and removal, including owner, validity and citation.
+Only one occurrence per member may survive. The gate checks these
+references in the final fact section and consumes the record in process.
+The record is internal and never sent to the judge or a remote client.
+
+The semantic question contains a JSON object with the dated relationship
+and an array of dated activities. One score applies to all of them. A group
+larger than the caller's fact limit is excluded before judging. Character
+budgeting still happens in Core and each fact has its own cost. Ordinary
+search stays wide. A trace still counts individual facts, with the shared
+question text, score and disposition repeated for each member. Their
+original order and ranking scores survive. A reminder with the same ID
+cannot inherit the group decision.
+
+If a semantic type receives no scores, the normal recall must independently
+return the same complete verified group before it can pass the type fallback.
+If another semantic candidate has a score, an unanswered group stays out.
+A failed gate still uses the original full fallback. The grouped decision
+does not govern direct answers, projected contexts, unverified search hits,
+chat, as-of recall or subsequent per-item rendering policies. The ordinary
+threshold has no measured calibration for a joint question.
 
 **Compound-question judging** (`AMGATE001`) is optional coordination inside `GatedMemoryContextAssembler`.
 The existing gate first decides on the complete question. `ICompoundQuestionPlanner` can then provide

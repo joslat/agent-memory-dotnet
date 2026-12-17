@@ -197,6 +197,15 @@ When the reader cannot verify an answer, it skips person enrichment.
 It cannot remove unrelated search results or
 obsolete conversation history. See [eligibility and costs](architecture.md).
 
+**Keeping a connected answer together — BUILT and WIRED, opt-in.**
+`MemoryGateOptions.JudgeVerifiedPersonAnswers` lets the gate ask one
+relevance question about a verified relationship and its activities.
+Each fact keeps its own slot. A direct question still asks about the
+individual activity. Scripted decisions with Neo4j demonstrated both
+the split under individual selection and the joint selection behaviour.
+Live model quality and latency remain unmeasured. Projected recall,
+chat and downstream formatting policies stay separate.
+
 **Checking ranked actions — BUILT and WIRED, opt-in.** With
 `VerifyRankedPersonActions` and the related action path enabled, the reader
 can withhold a matching activity when search found both facts independently

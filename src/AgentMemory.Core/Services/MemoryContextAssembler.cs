@@ -1355,13 +1355,15 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             }
         }
 
+        Fact[]? verifiedAnswer = null;
         if (recallOpts.PersonActionOnly && period is null && includeMemory && PersonDetailsOn(recallOpts) &&
             (!truncated || recallOpts.VerifyRankedPersonActions) && fanOutReport is null)
         {
             var (additions, removed) = await ReadPersonActionAsync(request.Question ?? request.Query, facts,
                 lookAhead, prospective, recallOpts, scope,
                 truncated ? 0 : ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead),
-                budgetClock, cancellationToken).ConfigureAwait(false);
+                budgetClock, request.CapturePersonAnswer ? (role, actions) => verifiedAnswer = [role, .. actions] : null,
+                cancellationToken).ConfigureAwait(false);
             if (removed.Length > 0)
             {
                 var ids = removed.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
@@ -1469,6 +1471,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             AssembledAtUtc = _clock.GetUtcNow(),
             QueryEmbeddingUnavailable = queryEmbeddingUnavailable,
             Projection = projection,
+            VerifiedPersonAnswer = verifiedAnswer is not null && projection is null &&
+                scope is { HasOwnerFilter: true, IncludeShared: false }
+                ? SelectedPersonAnswer(verifiedAnswer, facts, scope.OwnerId!, _clock.GetUtcNow()) : null,
             SeparatesSharedKnowledge = SharedBudgetFor(scope, _options.SharedRecallBudget) is not null,
             RelevantRelationships = new MemoryContextSection<RecalledRelationship> { Items = relationships },
             WorkingMemoryBlock = workingMemory?.Text,

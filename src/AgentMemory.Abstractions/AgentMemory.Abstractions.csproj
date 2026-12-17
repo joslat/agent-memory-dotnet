@@ -21,6 +21,9 @@
     <!-- MemoryTelemetry's helpers (exception recording, recall-span typing, baggage) are implementation
          details of the packages that emit spans; only the span names and attribute keys are public. -->
     <InternalsVisibleTo Include="AgentMemory.Core" />
+    <!-- A request can carry an in-process request for verified person evidence.
+         This is never part of a host's serialized recall contract. -->
+    <InternalsVisibleTo Include="AgentMemory.Gate" />
     <InternalsVisibleTo Include="AgentMemory.AgentFramework" />
     <InternalsVisibleTo Include="AgentMemory.Extraction.Llm" />
     <InternalsVisibleTo Include="AgentMemory.Tests.Integration" />

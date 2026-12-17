@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Connected recall.** Enable `MemoryGateOptions.JudgeVerifiedPersonAnswers`
+  to ask one relevance question for a verified person relationship and
+  its activities in current, owner-only recall. The group must fit the
+  requested fact limit. Each member keeps its own rank and trace entry.
+
 - **Person identity.** With `ConfirmPeopleByPriorFact`, a later explicit
   relationship can identify someone introduced in a description such as
   “Mila Ray (Nina Hart’s cousin) fixes clocks.” Both original facts need

@@ -92,4 +92,7 @@ public sealed record RecallRequest
     /// <remarks>Never serialized: it carries a running task, and a request with it is meaningful only in-process.</remarks>
     [System.Text.Json.Serialization.JsonIgnore]
     public RecallCompanions? Companions { get; init; }
+
+    // Requested only by a judging gate on its own recall. No proof on the wire.
+    internal bool CapturePersonAnswer { get; init; }
 }

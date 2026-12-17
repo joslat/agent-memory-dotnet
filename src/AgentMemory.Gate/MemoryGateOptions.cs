@@ -83,6 +83,15 @@ public sealed class MemoryGateOptions
     public int WideLimit { get; set; } = 50;
 
     /// <summary>
+    /// In Judge mode, ask one relevance question for a verified current person
+    /// relationship and the activities it supports. Requires owner-only
+    /// PersonActionOnly recall with ranked verification and no projection.
+    /// Each fact still consumes its own slot. Off by default with no extra
+    /// evidence collection, queries, calls or changes to judge input or output.
+    /// </summary>
+    public bool JudgeVerifiedPersonAnswers { get; set; }
+
+    /// <summary>
     /// The judges' deadline. The judges are asked at once; at the deadline the gate keeps whoever answered: each memory type
     /// is judged by the judges that answered it in time (both blended, or one alone at its own
     /// <see cref="SystemOneEndpoint.Threshold"/>), a memory type no judge answered in time takes the similarity floor's
