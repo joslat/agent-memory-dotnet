@@ -55,14 +55,19 @@ internal sealed partial class MemoryContextAssembler
             if (one is [var only] && SameRankedEvidence(hit, only, scope.OwnerId!, _clock.GetUtcNow()) &&
                 RelatedPersonRoute.SameAnswerEvidence(hit, only)) return null;
         }
+        bool declarations = _identity?.CheckFamilyDeclarations == true;
         var check = route with
         {
             ForRankedRole = !route.ForNamedActor,
-            ActionScope = evidence with { CompleteActivities = true, RequireAdditivePair = true }
+            ActionScope = evidence with
+            {
+                CompleteActivities = true, RequireAdditivePair = true, AllowFamilyDeclaration = declarations
+            }
         };
         var live = await ReadRelatedAsync(check, [role], lookAhead, due, scope, question, 3, int.MaxValue, false,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
-        if (live.Count != 3 || live.GroupBy(f => f.Predicate).SingleOrDefault(g => g.Count() == 2) is not { } pair)
+        if ((live.Count != 3 && !(declarations && live.Count == 2)) ||
+            live.GroupBy(f => f.Predicate).SingleOrDefault(g => g.Count() == 2) is not { } pair)
             return isolated.Length == 0 ? null : ([], isolated);
         var now = _clock.GetUtcNow();
         if (!broad && (FocusRelated(ask.Verb, role.Object, live, live, now) is not [var a, var b] ||
@@ -71,13 +76,29 @@ internal sealed partial class MemoryContextAssembler
         Fact[] group = [role, .. answers];
         var copies = ranked.Where(f => group.Any(g => g.FactId == f.FactId)).ToArray();
         var missing = group.Where(g => !copies.Any(f => f.FactId == g.FactId)).ToArray();
-        if (answers.Count > options.MaxRelatedPersonFacts || missing.Length > options.MaxFacts - ranked.Count ||
-            ContextBudgetEstimator.EstimateChars(missing) > space || copies.Length + missing.Length != group.Length ||
+        if (answers.Count > options.MaxRelatedPersonFacts || copies.Length + missing.Length != group.Length ||
             copies.Any(f => !group.Any(g => SameRankedEvidence(f, g, scope.OwnerId!, now) &&
                 RelatedPersonRoute.SameAnswerEvidence(f, g))) ||
             ranked.Except(copies).Any(f => evidence.SubjectKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(f.Subject)) &&
                 !live.Any(g => SameRankedEvidence(f, g, scope.OwnerId!, now) && RelatedPersonRoute.SameAnswerEvidence(f, g))))
             return ([], copies);
+        if (missing.Length > options.MaxFacts - ranked.Count)
+        {
+            // Only a different, independently verified activity of the
+            // requested holder may give up its slot for the missing link.
+            if (!options.CompleteRankedPersonPair || broad || route.ForNamedActor || space <= 0 ||
+                ResolveProjectionOptions(options.Projection).AnnotateMatchQuality ||
+                options.MaxFacts != 3 || ranked.Count != 3 || proof.HolderHits.Count != 3 ||
+                missing is not [var linkToAdd] || linkToAdd.FactId != role.FactId ||
+                ranked.Except(copies).ToArray() is not [var other] || other.Subject != role.Object ||
+                PersonActionEvidence.MayAnswer(other.Predicate, ask.Verb) ||
+                !live.Any(f => SameRankedEvidence(other, f, scope.OwnerId!, now) &&
+                    RelatedPersonRoute.SameAnswerEvidence(other, f)) ||
+                ContextBudgetEstimator.EstimateChars(missing) > (long)space + ContextBudgetEstimator.EstimateItemChars(other))
+                return ([], copies);
+            proof.DisplacedActivity = other;
+        }
+        else if (ContextBudgetEstimator.EstimateChars(missing) > space) return ([], copies);
         proof.Additive = true;
         proof.ReviewCheck = ReviewedActionCheck.GroupVerified;
         capture?.Invoke(role, answers);

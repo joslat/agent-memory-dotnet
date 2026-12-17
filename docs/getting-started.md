@@ -1159,14 +1159,20 @@ Jo Patel's sister, repairs clocks.” Immediately after that, “Lara Nash,
 the sister of Jo Patel, also repairs bicycles.” Both later actions need
 independent confirmations through `ConfirmPeopleByPriorFact`. Preserve
 the whole user statements and their source IDs.
+To start with “Lara Nash is Jo Patel's sister.” instead, enable
+`ConfirmPeopleByFamilyDeclaration` when writing and reading. Both
+later messages must independently establish the link to that introduction.
 
 For “What does Jo Patel's sister repair?”, use current owner-only recall
 with `PersonDetails`, `PersonActionOnly`, `VerifyRankedPersonActions`,
 `VerifyPersonActionSources`, `IncludeRelatedActivities` and
 `IncludeAdditivePersonActions` enabled. Allow at least two related facts
 and three fact slots for both activities and the relationship. A broad
-question also needs room for the first activity. This opt-in can add
+question also needs room for any activity in the introduction. This opt-in can add
 database reads. A second statement alone does not establish coexistence.
+With `CompleteRankedPersonPair` enabled, if both repairs and painting
+take up all three slots, the relationship can replace painting for the
+focused repair question. The complete group still has to pass verification.
 If you also enable `CompleteRankedPersonPair`, a question such as
 “Which clocks does Jo Patel's sister repair?” can trigger a lookup
 of the role holder. With only two slots, two competing repair facts

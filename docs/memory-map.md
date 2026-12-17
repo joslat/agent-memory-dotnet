@@ -511,9 +511,13 @@ missing binding or guarantee that the entire context is relevant.
 checks and related activities enabled, `IncludeAdditivePersonActions` can
 return both objects when a user explicitly adds a second activity using
 “also” on the next turn. Both actions must independently repeat the same
-person and role and be confirmed against the original introduction. The
-relationship and both activities must fit together. A broad question also
-requires room for the original activity. With `CompleteRankedPersonPair`
+person and role and be confirmed against the original introduction. A
+standalone family declaration qualifies when the corresponding identity
+checks are enabled. The relationship and both activities must fit together.
+A broad question also requires room for any activity in the introduction.
+On a full three-fact page, `CompleteRankedPersonPair` can exchange one
+other verified activity by that person for the missing relationship.
+With `CompleteRankedPersonPair`
 also enabled, a two-slot role question about a specific object type can
 withhold two competing activities even when the role did not rank.
 This does not resolve implicit

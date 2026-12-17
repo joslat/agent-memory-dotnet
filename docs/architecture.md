@@ -3032,8 +3032,11 @@ requires current owner-only person action recall, `IncludeRelatedActivities`,
 `VerifyRankedPersonActions` and `VerifyPersonActionSources`. It defaults
 off. Off issues no additional read and preserves ranking and prompt bytes.
 With it enabled, a named actor or a directed role can nominate a group for
-an additional bounded read. The introduction must supply one relationship
-and a different activity. Each of exactly two later activities must have
+an additional bounded read. The introduction supplies one relationship
+and a different activity, or a standalone family declaration when
+`ConfirmPeopleByFamilyDeclaration` is enabled. In the latter case both
+later decisions must independently cite the same original declaration
+and pass the live checks on both endpoints. Each later activity must have
 its own confirmation against that introduction and repeat the same name
 and role. The first is a plain assertion. The next user message must say
 “also” immediately before the same verb and give a distinct object.
@@ -3044,11 +3047,18 @@ Both checks of the complete set verify the receipts and order. The reader
 excludes tool calls, revisions, reassertions and single-valued predicates.
 It preserves verified ranked copies, charging only missing items. A focused
 answer needs the role and both activities. A broad answer additionally
-needs the original activity. If a member fails the final check or the
+needs any activity from the introduction. If a member fails the final check or the
 budget is insufficient, the group is withheld. For a focused role question
 without a ranked link, a matching ranked action must qualify as the unique
 answer or join a verified group. For broad role questions, repeated
 ranked activities with the same verb also require the group proof.
+For a focused role question with `CompleteRankedPersonPair` enabled,
+three ranked activities can fill the page while omitting the relationship.
+If both answers and one different activity from the same verified group
+are present, the relationship may replace that different activity. Only
+its cost can be reclaimed. Keep all three in the final live check so that
+a failed exchange can retain the unrelated activity if still valid. No
+exchange is allowed with match-quality annotation or a truncated page.
 With `CompleteRankedPersonPair` enabled, a two-slot question restricted
 by an object noun retains the requested role and verb even if both hits
 match the verb. The bounded person and role lookup can then identify

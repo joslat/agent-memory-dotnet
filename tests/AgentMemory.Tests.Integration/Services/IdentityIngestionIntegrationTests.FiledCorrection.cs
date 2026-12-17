@@ -73,6 +73,7 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "activity-rival")]
     [InlineData(false, "activity-foreign")]
     [InlineData(false, "activity-edit")]
+    [InlineData(false, "activity-expired")]
     [InlineData(false, "activity-offset")]
     [InlineData(false, "activity-withdrawn")]
     [InlineData(false, "activity-live-company")]
@@ -133,6 +134,7 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "declaration-amend-after-offset")]
     [InlineData(false, "declaration-amend-after-actor")]
     [InlineData(false, "declaration-amend-after-role")]
+    [InlineData(false, "declaration-amend-after-expiry")]
     [InlineData(false, "declaration-amend-after-edge")]
     [InlineData(false, "declaration-amend-altered")]
     [InlineData(false, "declaration-amend-revoked")]
@@ -472,6 +474,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                     "stale-prior-quote" => "MATCH (f:Fact {object:'radios'}) SET f.metadata='{}'",
                     "stale-role" or "activity-edit" or "declaration-edit" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
                     "activity-offset" => "MATCH (f:Fact {object:'portraits'}) SET f.metadata='{}'",
+                    "activity-expired" => "MATCH (f:Fact {object:'portraits'}) SET f.valid_until=datetime('2025-01-01T00:00:00Z')",
                     "declaration-amend-altered" or "declaration-directed-altered" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
                     "declaration-directed-stacked" => """
                         MATCH (m:Message {id:'turn-3'})<-[:EXTRACTED_FROM]-(f:Fact)
@@ -679,7 +682,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             return;
         }
         if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote" or "reverse-foreign" or "reverse-edit" or
-            "activity-edit" or "activity-offset" or "activity-foreign" or "declaration-edit" ||
+            "activity-edit" or "activity-expired" or "activity-offset" or "activity-foreign" or "declaration-edit" ||
             amendment is "altered" or "foreign" or "stacked")
         {
             interposed.Should().BeTrue();
@@ -873,6 +876,10 @@ public sealed partial class IdentityIngestionIntegrationTests
                 else await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(amendment switch
                 {
                     "after-edit" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+                    "after-expiry" => """
+                        MATCH (f:Fact {owner_id:$owner,subject:$source})-[:EXTRACTED_FROM]->(:Message {id:'turn-1'})
+                        SET f.valid_until=datetime('2025-01-01T00:00:00Z')
+                        """,
                     "after-snapshot" => """
                         MATCH (:Message {id:'turn-2'})<-[:EXTRACTED_FROM]-(:Fact)-[:HAS_IDENTITY_BINDING]->()
                               -[:DECIDED_BY]->(d:IdentityDecision)
@@ -989,6 +996,32 @@ public sealed partial class IdentityIngestionIntegrationTests
                 MemoryContextFormatter.FormatRecallResult(after).Should().NotContain("lamps");
                 (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-3"))!.Content.Should().Be(correction);
             }
+        }
+        if (pendingCorrection)
+        {
+            // Confirming the person does not approve the proposed withdrawal.
+            var reviews = services.GetRequiredService<IIdentityDecisionRepository>();
+            written.PendingEntityIds.Should().Contain(id);
+            var confirm = new IdentityReviewRequest
+            {
+                DecisionId = written.DecisionId, OperationId = "review-person", ExpectedVersion = written.Version,
+                Action = IdentityReviewAction.Confirm, CandidateEntityId = id,
+                Actor = "fixture:owner", Reason = "The later observation names the same person."
+            };
+            Func<Task> foreign = () => reviews.ReviewAsync(confirm, "another-owner");
+            await foreign.Should().ThrowAsync<InvalidOperationException>();
+            var decision = (await reviews.ReviewAsync(confirm, Scope.OwnerId)).CurrentDecision;
+            decision.Version.Should().Be(written.Version + 1);
+            Func<Task> stale = () => reviews.ReviewAsync(confirm with
+            {
+                OperationId = "revoke-old-version", Action = IdentityReviewAction.Revoke, CandidateEntityId = null
+            }, Scope.OwnerId);
+            await stale.Should().ThrowAsync<InvalidOperationException>();
+            (await StoredDecisions()).Single(d => d.DecisionId == written.DecisionId)
+                .ConfirmedEntityId.Should().Be(id);
+            (await store.GetByIdAsync(prior.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            (await store.GetByIdAsync(current.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            judgements.Should().Be(0);
         }
     }
 }

@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Explicit additions after family introductions.** Strict additive
+  recall can now verify two activities against a standalone family
+  declaration when enabled. With `CompleteRankedPersonPair` it can
+  replace a third activity by the same person with the missing relationship
+  on a full three-fact page.
+
 - **Competing activities on a full page.** With strict additive recall
   and `CompleteRankedPersonPair` enabled, a role question restricted by
   an object noun can withhold two competing answers when their

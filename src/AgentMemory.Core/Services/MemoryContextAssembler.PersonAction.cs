@@ -632,6 +632,10 @@ internal sealed partial class MemoryContextAssembler
                 group.UnionWith(result.Removed.Select(f => f.FactId));
                 return ([], ranked.Where(f => group.Contains(f.FactId)).ToArray());
             }
+            // Keep the third hit in the live check. If a member of the
+            // answer failed that check, the exchange never takes place.
+            if (proof.DisplacedActivity is { } other && !result.Removed.Any(f => f.FactId == other.FactId))
+                return (result.Added, [.. result.Removed, other]);
             return result;
         }
         if (asksRole && result.Added.Count == 0)

@@ -6,6 +6,8 @@ using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Services;
 using AgentMemory.Gate;
+using AgentMemory.Neo4j.Infrastructure;
+using AgentMemory.Neo4j.Queries;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Neo4j.Driver;
@@ -32,6 +34,23 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("small-category-other-verb")]
     [InlineData("small-category-other-person")]
     [InlineData("three")]
+    [InlineData("three-ranked")]
+    [InlineData("three-ranked-off")]
+    [InlineData("three-ranked-edited")]
+    [InlineData("three-ranked-late")]
+    [InlineData("three-ranked-other")]
+    [InlineData("declaration")]
+    [InlineData("declaration-direct")]
+    [InlineData("declaration-ranked")]
+    [InlineData("declaration-read-off")]
+    [InlineData("declaration-plain")]
+    [InlineData("declaration-edit")]
+    [InlineData("declaration-foreign")]
+    [InlineData("declaration-intervening")]
+    [InlineData("declaration-reversed")]
+    [InlineData("declaration-other-session")]
+    [InlineData("declaration-tie")]
+    [InlineData("declaration-rival")]
     [InlineData("limited")]
     [InlineData("tool")]
     [InlineData("moved-intro")]
@@ -63,11 +82,14 @@ public sealed partial class IdentityIngestionIntegrationTests
         bool second = mode == "gate-chat-second";
         string source = second ? "Ravi Hill" : "Alma Reed";
         string actor = second ? "Anita King" : "Dana Moore";
-        string first = $"{source}'s sister {actor} paints flowers.";
+        bool declaration = mode.StartsWith("declaration", StringComparison.Ordinal);
+        bool limitedPage = mode.StartsWith("three-ranked", StringComparison.Ordinal);
+        string first = declaration ? $"{actor} is {source}'s sister." : $"{source}'s sister {actor} paints flowers.";
         string later = $"{actor}, {source}'s sister, repairs clocks.";
         string final = mode switch
         {
-            "plain" or "small-plain" or "small-category-plain" => "Dana Moore, the sister of Alma Reed, repairs bicycles.",
+            "plain" or "small-plain" or "small-category-plain" or "declaration-plain" =>
+                "Dana Moore, the sister of Alma Reed, repairs bicycles.",
             "change" or "small-change" => "Dana Moore, the sister of Alma Reed, now repairs bicycles.",
             "gate-chat-second" => $"{source}'s sister {actor} also repairs bicycles.",
             _ => "Dana Moore, the sister of Alma Reed, also repairs bicycles."
@@ -84,7 +106,9 @@ public sealed partial class IdentityIngestionIntegrationTests
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
         var client = Substitute.For<AI.IChatClient>();
         client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
-            .Returns(Reply(ObserveName(source), ObserveName(actor), ObserveFact($"{source} | sister | {actor}", first),
+            .Returns(declaration
+                ? Reply(ObserveName(source), ObserveName(actor), ObserveFact($"{source} | sister | {actor}", first))
+                : Reply(ObserveName(source), ObserveName(actor), ObserveFact($"{source} | sister | {actor}", first),
                     ObserveFact($"{actor} | paints | flowers", first)),
                 Reply(ObserveName(actor), ObserveFact($"{actor} | repairs | clocks", later)),
                 Reply(ObserveName(actor), ObserveFact($"{actor} | repairs | bicycles", final)));
@@ -96,6 +120,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             {
                 o.ConfirmPeopleByPriorFact = true;
                 o.ObserveQuotedFamilyIntroductions = true;
+                o.ConfirmPeopleByFamilyDeclaration = declaration;
+                o.ObserveQuotedFamilyDeclarations = declaration;
             }));
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
@@ -116,9 +142,10 @@ public sealed partial class IdentityIngestionIntegrationTests
         var holder = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains(actor));
         (await store.GetPersonDetailsAsync([holder.EntityId], [], 8, Scope)).Select(f => f.FactId)
             .Should().Contain([a.FactId, b.FactId]);
-        string? edit = mode switch
+        string? edit = (declaration ? mode.Replace("declaration-", "", StringComparison.Ordinal) : mode) switch
         {
-            "edited" or "small-edited" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+            "edited" or "small-edited" or "three-ranked-edited" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+            "edit" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
             "moved-intro" => "MATCH (m:Message {id:'turn-1'}) SET m.session_id='another'",
             "tool" => "MATCH (m:Message {id:'turn-2'}) SET m.tool_call_ids=['call']",
             "reversed" => "MATCH (m:Message {id:'turn-2'}),(p:Message {id:'turn-3'}) SET m.timestamp=p.timestamp+duration('PT1S')",
@@ -143,6 +170,16 @@ public sealed partial class IdentityIngestionIntegrationTests
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
                 "MATCH (f:Fact {id:$id}) SET f.embedding=[1.0,0.0,0.0,0.0]", new { id = original.FactId }));
         if (mode == "revoked") (await store.InvalidateAsync(a.FactId, Scope)).Should().BeTrue();
+        if (mode == "three-ranked-other")
+        {
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (f:Fact {id:$id}) SET f.embedding=[0.8,0.6,0.0,0.0]", new { id = original.FactId }));
+            await store.UpsertAsync(new Fact
+            {
+                FactId = "unrelated", OwnerId = Scope.OwnerId, Subject = "Lou Ames", Predicate = "grows",
+                Object = "flowers", CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1, Embedding = [0, 1, 0, 0]
+            });
+        }
 
         bool gated = mode.StartsWith("gate-", StringComparison.Ordinal);
         bool judgeChat = mode.StartsWith("gate-chat-", StringComparison.Ordinal);
@@ -166,10 +203,35 @@ public sealed partial class IdentityIngestionIntegrationTests
                     o.OmitRejectedPersonActivity = judgeChat && mode != "gate-chat-off";
                 });
             });
-        await using var read = (judgeHost ?? host).CreateAsyncScope();
+        int finalChecks = 0;
+        var intercepted = new BeforeRelatedRead(fixture.TransactionRunner, () => Task.CompletedTask);
+        if (mode == "three-ranked-late")
+            intercepted.Decorate = actual =>
+            {
+                var proxy = Substitute.For<IAsyncQueryRunner>();
+                async Task<IResultCursor> RunAsync(string query, object parameters)
+                {
+                    if (query == PersonDetailQueries.SelectedPersonDecisions && ++finalChecks == 1)
+                        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                            "MATCH (m:Message {id:'turn-3'}) SET m.content='Withdrawn.'"));
+                    return await actual.RunAsync(query, parameters);
+                }
+                proxy.RunAsync(Arg.Any<string>(), Arg.Any<object>())
+                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+                proxy.RunAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object?>>())
+                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+                return proxy;
+            };
+        await using var alteredRead = mode is "declaration-read-off" or "three-ranked-late"
+            ? Host(conversationalPolicies: true, vectors: vectors, configure: s =>
+            {
+                s.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true);
+                if (mode == "three-ranked-late") s.AddSingleton<INeo4jTransactionRunner>(intercepted);
+            }) : null;
+        await using var read = (alteredRead ?? judgeHost ?? host).CreateAsyncScope();
         string question = mode switch
         {
-            "direct" => "What does Dana Moore repair?",
+            "direct" or "declaration-direct" => "What does Dana Moore repair?",
             "small-category-other-verb" => "Which clocks does Alma Reed's sister collect?",
             "small-category-other-person" => "Which clocks does Lana Vale's sister repair?",
             "small-category" or "small-category-plain" or "small-category-off" => "Which clocks does Alma Reed's sister repair?",
@@ -182,9 +244,9 @@ public sealed partial class IdentityIngestionIntegrationTests
         {
             Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
             VerifyRankedPersonActions = true, VerifyPersonActionSources = true, VerifyReviewedPersonActions = true,
-            CompleteRankedPersonPair = true, PrioritizeVerifiedPersonAction = true,
+            CompleteRankedPersonPair = mode != "three-ranked-off", PrioritizeVerifiedPersonAction = !limitedPage,
             IncludeAdditivePersonActions = mode is not ("off" or "off-ranked" or "broad-ranked-off" or "small-category-off"),
-            MaxFacts = small ? 2 : mode == "three" ? 3 : 4,
+            MaxFacts = small ? 2 : mode == "three" || limitedPage || declaration ? 3 : 4,
             MaxRelatedPersonFacts = mode == "limited" ? 1 : 3,
             MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
             ValidTime = ValidTimeMode.Current, MaxEntities = 0, MaxRelationships = 0,
@@ -193,7 +255,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
         {
             UserId = Scope.OwnerId, SessionId = chat ? "scenario" : "other", Query = question, Question = question,
-            QueryEmbedding = chat ? [1, 0, 0, 0] : small || mode is "ranked" or "off-ranked" ? [0, 1, 0, 0] : [],
+            QueryEmbedding = chat ? [1, 0, 0, 0] :
+                small || limitedPage || mode is "ranked" or "off-ranked" or "declaration-ranked" ? [0, 1, 0, 0] : [],
             Options = options
         });
         var ids = result.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
@@ -229,7 +292,23 @@ public sealed partial class IdentityIngestionIntegrationTests
             else if (mode != "gate-chat-silent") ids.Should().BeEmpty();
             return;
         }
-        if (mode is "connected" or "broad" or "direct" or "ranked" or "chat" or "three" or "gate-accept" or "gate-unavailable")
+        if (mode is "three-ranked" or "declaration" or "declaration-direct" or "declaration-ranked")
+        {
+            ids.Should().BeEquivalentTo([role.FactId, a.FactId, b.FactId]);
+            MemoryContextFormatter.FormatRecallResult(result).Should().Contain("clocks").And.Contain("bicycles");
+        }
+        else if (mode == "three-ranked-other")
+            ids.Should().Equal("unrelated");
+        else if (mode == "three-ranked-late")
+        {
+            finalChecks.Should().BeGreaterThan(0);
+            ids.Should().Equal(original.FactId);
+        }
+        else if (mode == "three-ranked-off")
+            ids.Should().Equal(original.FactId);
+        else if (declaration || limitedPage)
+            ids.Should().NotContain(id => id == a.FactId || id == b.FactId);
+        else if (mode is "connected" or "broad" or "direct" or "ranked" or "chat" or "three" or "gate-accept" or "gate-unavailable")
         {
             ids.Should().Contain([role.FactId, a.FactId, b.FactId]);
             if (mode == "broad") ids.Should().Contain(original.FactId);
