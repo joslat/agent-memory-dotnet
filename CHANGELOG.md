@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Private evidence for stored conversation turns.** The opt-in
+  `IdentityResolutionOptions.UseOwnerOnlyConversationEvidence` checks
+  target and context messages before the writer runs and uses private
+  identity candidates throughout the turn. This lets the public service
+  use owner-only relationship proofs without a custom isolation policy.
+
 - **Local family declarations.** With event identities, the built-in
   writer can skip a chat completion for a standalone user declaration
   about two new people. Enable `MemoryWriterReadFamilyDeclarations`

@@ -38,6 +38,8 @@ internal sealed class IdentityActivation : IMemoryTierSource
     /// <summary>Whether evidence-based identity runs; false means the previous resolver.</summary>
     public bool Active => _fallback.Value is null;
 
+    internal bool OwnerOnlyConversationEvidence => _options.Value.UseOwnerOnlyConversationEvidence;
+
     // A read-only host can inspect an existing dispute without a writer.
     internal bool CheckRepeatedRoles => _storage && _options.Value is
         { Enabled: not false, ConfirmPeopleByPriorFact: true, PreserveRepeatedRoles: true };

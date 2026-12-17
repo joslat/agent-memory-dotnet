@@ -10,6 +10,7 @@ namespace AgentMemory.Core.Extraction;
 internal sealed record ExtractionStageResult
 {
     public ExtractionPath Path { get; init; }
+    public OwnedTurnEvidence? OwnedTurn { get; init; }
     /// <summary>Side-effect-free original observations and proposed identity decisions, present only in the opt-in mode.</summary>
     public IReadOnlyList<IdentityDecisionWrite> IdentityPlans { get; init; } = Array.Empty<IdentityDecisionWrite>();
 

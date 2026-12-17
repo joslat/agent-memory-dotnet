@@ -589,7 +589,14 @@ internal sealed class MemoryService : IMemoryService
             }
         }
 
-        request = await WithExtractionContextAsync(request, cancellationToken).ConfigureAwait(false);
+        // The private turn reader must authorize the window before loading any context.
+        if (_identity?.OwnerOnlyConversationEvidence == true && request.InputMode == ExtractionInputMode.ConversationTurn)
+        {
+            if (_extraction is not MemoryExtractionPipeline pipeline || !pipeline.ReadsOwnedTurn(request))
+                throw new InvalidOperationException("Private conversation evidence requires the built-in extraction pipeline.");
+        }
+        else
+            request = await WithExtractionContextAsync(request, cancellationToken).ConfigureAwait(false);
         var result = await _extraction.ExtractAsync(request, cancellationToken).ConfigureAwait(false);
 
         // Unmarked only once extracted: a failed extraction leaves them waiting for the next telling turn.

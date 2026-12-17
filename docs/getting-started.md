@@ -449,6 +449,27 @@ extractor can handle a requested type, the writer's failure remains a failure. `
 does not require or call a provider. The existing adapters and retrospective helper methods continue
 to use `Unspecified`; no default or preset has changed.
 
+For private identity evidence on stored turns, configure your existing
+identity-enabled Neo4j host with a writer and the built-in extraction pipeline.
+
+```csharp
+services.Configure<IdentityResolutionOptions>(o => o.UseOwnerOnlyConversationEvidence = true);
+```
+
+Send one stored user message per call to `ExtractAndPersistAsync` with
+`InputMode = ExtractionInputMode.ConversationTurn`, the matching `UserId`
+and `SessionId`. Leave `ContextMessages` empty to load earlier turns
+automatically. If supplying them, use live messages in chronological order
+from the same conversation. They and the target must be among the most
+recent `ShortTerm.MaxMessagesPerQuery` messages in this owner's session
+(100 by default). This includes retries. The option requires matching
+request, read and write owner IDs and a target dated no later than the
+host clock. For a lead of up to 32 ms the reader can request up to 34 ms
+of delay and recheck the time. Neo4j rechecks the messages at write time. It rejects a shared
+or unverifiable target. A matching name in shared knowledge cannot provide
+identity evidence on this path. Ordinary recall still honors its own
+shared-read setting.
+
 The MCP `extract_and_persist` tool exposes the same choice as optional `inputMode`:
 
 ```json

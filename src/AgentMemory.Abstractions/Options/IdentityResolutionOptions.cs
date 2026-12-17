@@ -33,6 +33,16 @@ public sealed class IdentityResolutionOptions
     /// <c>ExtractionOptions.ExtractionContextTurns</c> wins; 0 adds none. Between 0 and 32.
     /// </summary>
     public int ContextTurns { get; set; } = 4;
+
+    /// <summary>
+    /// In the built-in extraction pipeline, require one live stored user message
+    /// and matching access to the owner's private evidence for explicit ConversationTurn
+    /// requests. Load earlier context from the same owner's recent session page and
+    /// verify any explicit context against it before the writer sees it. Requires active
+    /// identity resolution and an owned message reader. Out-of-page or disputed messages
+    /// fail the request. Off by default, with no change to reads, prompts or scope.
+    /// </summary>
+    public bool UseOwnerOnlyConversationEvidence { get; set; }
     /// <summary>
     /// Rules keyed by entity type. A type without a rule uses conservative review-only defaults, except in automatic mode
     /// (<see cref="Enabled"/> null), which uses <see cref="ApplyConversationalPolicies"/> for EVENT, PERSON and

@@ -20,6 +20,10 @@ internal sealed partial class MemoryExtractionPipeline : IMemoryExtractionPipeli
     private readonly ILogger<MemoryExtractionPipeline> _logger;
     private readonly IMemoryIsolationPolicy _isolationPolicy;
     private readonly ExtractionOptions _options;
+    private readonly OwnedConversationReader? _ownedTurns;
+
+    internal bool ReadsOwnedTurn(ExtractionRequest request) =>
+        _ownedTurns is not null && request.InputMode == ExtractionInputMode.ConversationTurn;
     private readonly IReadOnlyList<IMultiSessionUnifiedMemoryExtractor> _multiSessionExtractors;
     // Nullable so a host that builds this pipeline by hand -- or a container assembled before 30.6 --
     // keeps working. The accountant is an enrichment; its absence must degrade to "no aggregates", not
@@ -35,7 +39,8 @@ internal sealed partial class MemoryExtractionPipeline : IMemoryExtractionPipeli
         IMemoryIsolationPolicy isolationPolicy,
         IOptions<ExtractionOptions>? extractionOptions = null,
         IEnumerable<IMultiSessionUnifiedMemoryExtractor>? multiSessionExtractors = null,
-        Extraction.Derivation.IDerivedMemoryAccountant? accountant = null)
+        Extraction.Derivation.IDerivedMemoryAccountant? accountant = null,
+        OwnedConversationReader? ownedTurns = null)
     {
         _extractionStage = extractionStage;
         _persistenceStage = persistenceStage;
@@ -45,6 +50,7 @@ internal sealed partial class MemoryExtractionPipeline : IMemoryExtractionPipeli
         _multiSessionExtractors = (multiSessionExtractors ?? [])
             .ToList().AsReadOnly();
         _accountant = accountant;
+        _ownedTurns = ownedTurns;
     }
 
     /// <summary>
@@ -155,6 +161,13 @@ internal sealed partial class MemoryExtractionPipeline : IMemoryExtractionPipeli
         // Resolved through the central isolation policy (#100) so SingleTenant/WarnOnUnscoped/
         // StrictMultiTenant behave identically for extraction as for every other tenant operation.
         var (scope, ownerId) = resolvedTarget ?? ResolveTarget(request, nameof(ExtractAsync));
+        OwnedTurnEvidence? evidence = null;
+        if (ReadsOwnedTurn(request))
+        {
+            request = await _ownedTurns!.ReadAsync(request, scope, ownerId, cancellationToken).ConfigureAwait(false);
+            scope = scope! with { IncludeShared = false };
+            evidence = OwnedTurnEvidence.Capture(ownerId!, request);
+        }
 
         // R2. An applied-once write: its receipt, if any, answers before any model is asked.
         AppliedOnceOperation? once = null;
@@ -187,6 +200,7 @@ internal sealed partial class MemoryExtractionPipeline : IMemoryExtractionPipeli
                 request.TypesToExtract, scope, cancellationToken).ConfigureAwait(false);
 
         staged = WithoutSharedPreferences(request, staged);
+        if (evidence is not null) staged = staged with { OwnedTurn = evidence };
         if (once is not null) staged = staged with { AppliedOnce = once };
 
         // #92 Phase 3: a per-request TrustLevel override wins; otherwise fall back to the configured default.

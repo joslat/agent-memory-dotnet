@@ -520,7 +520,22 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IMemoryIsolationPolicy>(),
             sp.GetService<IOptions<ExtractionOptions>>(),
             sp.GetServices<IMultiSessionUnifiedMemoryExtractor>(),
-            sp.GetService<AgentMemory.Core.Extraction.Derivation.IDerivedMemoryAccountant>()));
+            sp.GetService<AgentMemory.Core.Extraction.Derivation.IDerivedMemoryAccountant>(),
+            OwnedTurns(sp)));
+
+        static OwnedConversationReader? OwnedTurns(IServiceProvider sp)
+        {
+            var identity = sp.GetRequiredService<IdentityActivation>();
+            if (!identity.OwnerOnlyConversationEvidence) return null;
+            var memory = sp.GetRequiredService<IOptions<MemoryOptions>>().Value;
+            var reader = identity.Active &&
+                sp.GetService<Abstractions.Repositories.IIdentityDecisionRepository>() is IOwnedConversationStore
+                ? sp.GetService<Abstractions.Repositories.IMessageRepository>() as Abstractions.Repositories.IOwnedMessageReader
+                : null;
+            return new(reader,
+                identity.ContextTurns(memory.Extraction.ExtractionContextTurns), memory.ShortTerm.MaxMessagesPerQuery,
+                sp.GetRequiredService<TimeProvider>());
+        }
 
         // 30.6. Registered UNCONDITIONALLY with the flag read inside AccountAsync -- the reranker
         // pattern. A conditional registration reads the options once, at container-build time, so a

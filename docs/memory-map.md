@@ -261,6 +261,15 @@ withdrawal of the former activity. The tests supply writer responses and
 an explicit replacement. Live writer omission frequency, automatic correction
 filing frequency and independent end-to-end gains remain unmeasured.
 
+**Private evidence in the public service.** Owner-only relationship
+proofs require private candidates and sources. A normal tenant read
+can include shared rows, so finding the person in the candidate list
+does not guarantee a link. With `UseOwnerOnlyConversationEvidence` the
+built-in pipeline checks stored `ConversationTurn` inputs against the
+authorized owner's conversation before extraction. It can file a later
+activity under the original person and retrieve it through a relationship.
+Ambiguous candidates can still leave the activity pending.
+
 **Standalone family declarations — BUILT and WIRED, opt-in.** With
 `ConfirmPeopleByFamilyDeclaration` and prior-fact confirmation, a
 relationship filed at both original people can support a later named

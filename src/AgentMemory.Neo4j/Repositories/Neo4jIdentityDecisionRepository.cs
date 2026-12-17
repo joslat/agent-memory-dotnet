@@ -18,11 +18,39 @@ namespace AgentMemory.Neo4j.Repositories;
 
 /// <summary>Atomic, source-preserving decision storage. No model runs inside these transactions.</summary>
 internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionRunner tx, IOptions<Neo4jOptions> options, TimeProvider? clock = null)
-    : IIdentityDecisionRepository, IQuotedPersonStore, IFamilyIntroductionStore
+    : IIdentityDecisionRepository, IQuotedPersonStore, IFamilyIntroductionStore, IOwnedConversationStore
 {
     public bool IsEnabled => options.Value.Extensions.Contains("identity-evidence");
     public bool SupportsAtomicIngestion => IsEnabled && tx is INeo4jAtomicTransactionRunner;
     public bool HasActiveWriteTransaction => tx is INeo4jAtomicTransactionRunner atomic && atomic.HasActiveWriteTransaction;
+
+    public async Task ValidateOwnedTurnAsync(OwnedTurnEvidence evidence, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!HasActiveWriteTransaction) throw new InvalidOperationException("Private turns require an identity transaction.");
+        await tx.WriteAsync(async runner =>
+        {
+            var window = evidence.Context.Append(evidence.Target).ToArray();
+            var pending = window.ToDictionary(m => m.MessageId, m => m.TimestampUtc, StringComparer.Ordinal);
+            var cursor = await runner.RunAsync(IdentityDecisionQueries.LockOwnedConversation, new
+            {
+                ownerId = evidence.Owner, conversation = evidence.Target.ConversationId, session = evidence.Target.SessionId,
+                sources = window.Select(m => new
+                {
+                    id = m.MessageId, role = m.Role, text = m.Content, tools = m.ToolCallIds.ToArray()
+                }).ToArray()
+            }).ConfigureAwait(false);
+            while (await cursor.FetchAsync().ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!pending.Remove(cursor.Current["id"].As<string>(), out var stamp) ||
+                    Neo4jDateTimeHelper.ReadDateTimeOffset(cursor.Current["stamp"]) != stamp)
+                    throw new InvalidOperationException("The stored conversation changed during extraction.");
+            }
+            if (pending.Count != 0) throw new InvalidOperationException("The stored conversation is no longer intact.");
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task<FamilyReplay?> ReadFamilyReplayAsync(string ownerId, IReadOnlyList<string> roots,
         Lazy<FamilyIntroduction?> input, bool checkDeclarations, bool verifyNames, CancellationToken cancellationToken = default)

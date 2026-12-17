@@ -389,6 +389,37 @@ unchanged. Core's no-op stubs are excluded from explicit-mode provider availabil
 failure fallback, provenance, scope, trust and persistence policies otherwise retain their contracts.
 This is an additive selection API, not a provider preset or a measured policy improvement.
 
+**Private evidence for explicit turns.** With
+`IdentityResolutionOptions.UseOwnerOnlyConversationEvidence`, the built-in
+pipeline authorizes each `ConversationTurn` before loading its history.
+The service skips its usual session-only context read. The pipeline
+requires the policy's tenant read owner, write owner and request user
+to agree. It narrows the authorized scope to private rows. The writer,
+candidate planner, fact-end checks and persistence receive that scope.
+Recall retains its own policy and options.
+
+The owned message reader checks a single recent session page, bounded by
+`ShortTerm.MaxMessagesPerQuery`. The stored target and any supplied context
+must match IDs, conversation, session, role, content and tool call IDs.
+Stored timestamps and metadata take precedence. Automatic context keeps
+earlier messages in that conversation up to the configured turn count.
+Explicit context must be distinct, earlier and in order. Unsupported
+storage, an absent user, a missing or disputed message and an invalid
+window fail before a provider sees the turn. The stored target cannot be
+dated ahead of the host clock. For a clock lead of up to 32 ms the
+reader can wait twice if a timer returns early. It requests up to 34 ms
+of delay in total and checks the clock again after each wait. It never
+advances the timestamp or the clock. Keep the database
+and application clocks in sync. Before persistence, the Neo4j identity transaction locks the
+conversation and the messages used for extraction. It rechecks ownership,
+the parent link, session, clock, speaker, text, tool IDs and liveness.
+An edit during extraction prevents the write. Existing identity restrictions
+on applied-once operation IDs still apply.
+
+The option defaults off. Off adds no message read, provider call or
+prompt change. Unspecified inputs and imports keep their previous paths.
+Batch validation already excludes explicit conversation turns.
+
 Core's `ExtractBatchAsync` resolves every request's read scope and write owner before extraction or
 persistence, including when no multi-session extractor is enabled. A late policy rejection fails the
 whole batch before work starts. Those exact resolutions are reused during processing, so custom

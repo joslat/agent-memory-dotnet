@@ -25,6 +25,23 @@ internal static class IdentityDecisionQueries
         SET s.identity_lock_version = 1
         """;
 
+    // The writer used one stored user message plus the exact earlier
+    // context. Lock in stable order, then recheck both sides of ownership.
+    internal const string LockOwnedConversation = """
+        UNWIND $sources AS source
+        WITH source ORDER BY source.id
+        MATCH (c:Conversation {id:$conversation, user_id:$ownerId, session_id:$session})
+            -[:HAS_MESSAGE]->(m:Message {id:source.id})
+        SET c.user_id=c.user_id, m.content=m.content
+        WITH c,m,source
+        WHERE c.id=$conversation AND c.session_id=$session AND c.user_id=$ownerId
+          AND m.id=source.id AND m.session_id=$session AND m.conversation_id=c.id
+          AND m.role=source.role AND m.content=source.text AND m.invalidated_at IS NULL
+          AND coalesce(m.tool_call_ids,[]) = source.tools AND m.timestamp IS NOT NULL
+          AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1
+        RETURN m.id AS id, m.timestamp AS stamp
+        """;
+
     internal const string ValidateRoots = """
         UNWIND $sourceIds AS sourceId
         OPTIONAL MATCH (m:Message {id: sourceId})

@@ -390,6 +390,11 @@ internal sealed class PersistenceStage : IPersistenceStage
         bool forceFailFast = false)
     {
         var sourceMessageIds = extraction.SourceMessageIds;
+        if (extraction.OwnedTurn is { } evidence)
+        {
+            if (_identity is null) throw new InvalidOperationException("Private turns require evidence-based identity.");
+            await _identity.ValidateOwnedTurnAsync(evidence, extraction, ownerId, cancellationToken).ConfigureAwait(false);
+        }
         var failFast = forceFailFast || _identity?.Enabled == true || _options.FailureMode == IngestionFailureMode.FailFast;
         var outcomes = new List<IngestionItemOutcome>(extraction.Outcomes);
         outcomes.AddRange(prepared.Outcomes);
