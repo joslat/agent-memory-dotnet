@@ -371,6 +371,8 @@ checks can also withhold a valid answer after a harmless edit.
 `VerifyReviewedPersonActions` checks the statement behind an action
 after a reviewer identifies the actor. A short description can separate
 the name and action. The grouped reader also checks a full ranked page.
+It can keep a reviewed activity extracted with earlier read-only turns
+when the single target statement independently supports the activity.
 This narrow English check can omit genuine claims. It cannot resolve
 unreviewed names or remove old wording from chat history.
 

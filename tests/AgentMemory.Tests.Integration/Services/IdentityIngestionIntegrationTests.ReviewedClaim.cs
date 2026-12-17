@@ -27,7 +27,22 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("Alexa Brooks", ", a musician, allegedly", false)]
     [InlineData("Ian Teller", ", the former pilot, denies that he", false)]
     [InlineData("Dina Chase", ", a musician, or her sister", false)]
-    public async Task Reviewed_claim_checks_the_main_action_separately(string actor, string description, bool supported)
+    public Task Reviewed_claim_checks_the_main_action_separately(string actor, string description, bool supported) =>
+        CheckReviewedActivityAsync(actor, description, supported, withContext: false);
+
+    [Theory]
+    [InlineData(", a local musician,", true)]
+    [InlineData(", a local musician, never", false)]
+    [InlineData(" watches as Lou Stone", false)]
+    public Task Read_only_history_cannot_prove_or_suppress_a_reviewed_activity(string description, bool supported) =>
+        CheckReviewedActivityAsync("Dina Chase", description, supported, withContext: true);
+
+    [Fact]
+    public Task Editing_unrelated_read_only_history_leaves_the_reviewed_target_intact() =>
+        CheckReviewedActivityAsync("Dina Chase", ", a local musician,", true, withContext: true, editHistory: true);
+
+    private async Task CheckReviewedActivityAsync(string actor, string description, bool supported, bool withContext,
+        bool editHistory = false)
     {
         const string anchor = "Joan Heath", role = "cousin";
         string first = $"{anchor}'s {role} {actor} draws portraits.";
@@ -61,8 +76,24 @@ public sealed partial class IdentityIngestionIntegrationTests
         await save.PersistAsync(start, Scope.OwnerId);
         var personId = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains(actor)).EntityId;
         var relation = (await store.FindByTripleAsync(anchor, role, actor, Scope))!;
-        var next = await stage.ExtractAsync([InitialTurn(later) with { MessageId = "turn-2",
-            TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) }], ExtractionTypes.All, Scope);
+        var returnTurn = InitialTurn(later) with { MessageId = "turn-2", TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-1) };
+        var earlier = InitialTurn(first);
+        if (withContext && (!supported || editHistory))
+        {
+            // Even the exact requested action in read-only history cannot
+            // repair a denial or a different actor in the target statement.
+            earlier = InitialTurn(editHistory ? "The fair opens tomorrow." : $"{actor} repairs radios.") with
+            {
+                MessageId = "source", TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(-3)
+            };
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (m:Message {id:'source'}) SET m.content=$text
+                """, new { text = earlier.Content }));
+        }
+        var next = withContext
+            ? await stage.ExtractWithContextAsync(new ExtractionWindow { Targets = [returnTurn], Context = [earlier] },
+                ExtractionTypes.All, Scope)
+            : await stage.ExtractAsync([returnTurn], ExtractionTypes.All, Scope);
         writers.Should().Be(2);
         var proposed = next.IdentityPlans.Single(p => p.Decision.Observation.Name == actor);
         proposed.ExpectedCandidates.Should().Contain(c => c.Entity.EntityId == personId);
@@ -70,12 +101,16 @@ public sealed partial class IdentityIngestionIntegrationTests
         var decisions = services.GetRequiredService<IIdentityDecisionRepository>();
         var pending = (await StoredDecisions()).Single(d => d.DecisionId == proposed.Decision.DecisionId);
         pending.Status.Should().Be(IdentityDecisionKind.Pending);
+        pending.Context.SourceMessageIds.Should().Equal("turn-2");
+        pending.Context.Sources.Should().HaveCount(withContext ? 2 : 1);
+        if (withContext) pending.Context.Sources.Should().ContainSingle(s =>
+            s.SourceId == earlier.MessageId && s.Text == earlier.Content);
         var current = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
         current.Should().NotBeNull();
         await using var reader = host.CreateAsyncScope();
         var memory = reader.ServiceProvider.GetRequiredService<IMemoryService>();
         async Task<RecallResult> Ask(bool through, bool ranked, string verb = "repair", int slots = 3,
-            bool check = true, bool priority = false)
+            bool check = true, bool priority = false, bool verifySources = true)
         {
             string target = through ? $"{anchor}'s {role}" : actor;
             string q = $"What does {target} {verb}?";
@@ -86,7 +121,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 Options = new RecallOptions
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
-                    VerifyRankedPersonActions = true, VerifyPersonActionSources = true, CompleteRankedPersonPair = true,
+                    VerifyRankedPersonActions = true, VerifyPersonActionSources = verifySources, CompleteRankedPersonPair = true,
                     VerifyReviewedPersonActions = check, PrioritizeVerifiedPersonAction = priority,
                     ValidTime = ValidTimeMode.Current, MaxFacts = slots,
                     MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0,
@@ -112,6 +147,11 @@ public sealed partial class IdentityIngestionIntegrationTests
         }, Scope.OwnerId);
         (await store.GetPersonDetailsAsync([personId], [], 8, Scope)).Should().Contain(f => f.FactId == current.FactId);
         Delivered(await Ask(true, true, check: false)).Should().BeFalse();
+        if (withContext)
+        {
+            Exposed(await Ask(true, false, "do", check: false)).Should().BeFalse();
+            Exposed(await Ask(true, false, "do", verifySources: false)).Should().BeFalse();
+        }
         var graph = await Ask(true, false);
         var direct = await Ask(false, true);
         var ranked = await Ask(true, true);
@@ -122,6 +162,14 @@ public sealed partial class IdentityIngestionIntegrationTests
             (Delivered(graph), Delivered(direct, false), Delivered(ranked), Delivered(group), Delivered(two))
                 .Should().Be((true, true, true, true, true));
             MemoryContextFormatter.FormatRecallResult(group).Should().Contain("portraits");
+            if (editHistory)
+            {
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (m:Message {id:'source'}) SET m.content='The fair opens next week.'
+                    """));
+                Delivered(await Ask(true, false, "do")).Should().BeTrue();
+                Delivered(await Ask(true, true, slots: 2)).Should().BeTrue();
+            }
             var full = await Ask(true, true, "do");
             var roomy = await Ask(true, true, "do", slots: 6);
             var preferred = await Ask(false, true, priority: true);

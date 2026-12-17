@@ -141,7 +141,13 @@ internal sealed partial class Neo4jFactRepository
             bool whole = Offset(f, SourceQuoteMetadata.StartKey) == 0;
             if (decision.Status == IdentityDecisionKind.New)
                 return whole && id == initial && decision.Version == 1 && decision.Observation.EntityId == entity;
-            if (decision.Context.Sources.Count != 1)
+            // An explicit review identifies the actor of the single target.
+            // Earlier read-only turns are not automatic identity receipts.
+            // CurrentStatement and ReviewedPersonAction.Supports must both
+            // use the same live target.
+            bool reviewedTarget = route.ActionScope?.VerifyReviewedActions == true && f != role && id != initial &&
+                decision.LatestReview?.Action == IdentityReviewAction.Confirm && decision.ContextualEvidence is null;
+            if (decision.Context.Sources.Count != 1 && !reviewedTarget)
             {
                 if (f == role || id == initial || proof["later"] is not true ||
                     decision.Status != IdentityDecisionKind.Confirmed || decision.ConfirmedEntityId != entity ||

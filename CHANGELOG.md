@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Reviewed activities.** Live source verification can retain an action
+  after a reviewer confirms the person, even when the extractor also
+  saw earlier messages for context. Only the target statement can prove
+  the action.
+
 - **Selecting a relative's activity.** With family declarations and live source
   verification enabled, ranked pair completion and activity priority can now
   use a relationship stated before either activity. Both actions still need

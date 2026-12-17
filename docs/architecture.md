@@ -2795,7 +2795,11 @@ check an explicitly confirmed actor's action against the live statement.
 Confirming the actor leaves the action to be proved. The review version,
 chosen identity, source text and whole quote must agree. A simple English
 action must follow the full name, optionally separated by a short
-description in paired delimiters. A narrow question can also retain an
+description in paired delimiters. One reviewed target can carry earlier
+read-only context. The reader locates the single target by its source ID
+and checks it against the current user message. The review identifies
+the person. Earlier context cannot supply the action or act as an
+automatic identity confirmation. A narrow question can also retain an
 answer after a separate reference to the person. The grouped reader
 requires the original introduction, a later statement and a complete
 set of supported activities, even when search already filled the page.
