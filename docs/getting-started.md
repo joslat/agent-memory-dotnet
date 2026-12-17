@@ -1028,6 +1028,13 @@ supporting message has been withdrawn. If search also finds other activities
 under the holder's name, the reader checks each activity's subject in the
 same request, even when you asked about a different verb. Keep the original
 messages and identity revisions with their owner after a data transfer.
+To check the cited introduction even for a narrow question, set
+`VerifyPersonActionSources = true` together with
+`VerifyRankedPersonActions` in current owner-only person action recall.
+This optional check can hide a selected activity if an earlier message
+was edited or a supporting fact was withdrawn. It uses up to two bounded
+database reads for the selected evidence. It leaves chat unchanged.
+
 If search returns only activities for a role question, the reader can
 check names and person details even when the fact section is full.
 When the matching relationship points to a name shared by two people,

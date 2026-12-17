@@ -240,6 +240,13 @@ the split under individual selection and the joint selection behaviour.
 Live model quality and latency remain unmeasured. Projected recall,
 chat and downstream formatting policies stay separate.
 
+**Live evidence for person actions · BUILT and WIRED, opt-in.**
+`VerifyPersonActionSources` rechecks a selected activity's identity
+evidence even when a narrow question retrieves just that action.
+An edit to the introduction can invalidate an otherwise current answer.
+This does not prevent stale wording in message history. Whole-source
+checks can also withhold a valid answer after a harmless edit.
+
 **Checking ranked actions — BUILT and WIRED, opt-in.** With
 `VerifyRankedPersonActions` and the related action path enabled, the reader
 can withhold a matching activity when search found both facts independently

@@ -613,7 +613,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     internal static Dictionary<string, string>? ReadContextualSnapshots(IdentityDecision decision) =>
         ReadContextualSnapshots(decision, out _);
 
-    private static Dictionary<string, string>? ReadContextualSnapshots(IdentityDecision decision, out Support? proof)
+    internal static Dictionary<string, string>? ReadContextualSnapshots(IdentityDecision decision, out Support? proof)
     {
         proof = null;
         // Only called for an already committed decision read from storage. Initial caller JSON

@@ -12,8 +12,8 @@ namespace AgentMemory.Neo4j.Repositories;
 internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPersonStore
 {
     private const string QualifiedByFact = "person_qualified_by_fact";
-    private sealed record IntroductionProof(string FactId, string SourceEntityId, string SourceDecisionId);
-    private sealed record Support(string FactId, string DecisionId, string Predicate, string Value,
+    internal sealed record IntroductionProof(string FactId, string SourceEntityId, string SourceDecisionId);
+    internal sealed record Support(string FactId, string DecisionId, string Predicate, string Value,
         IntroductionProof? Introduction)
     {
         // Only a stored receipt with no Introduction property predates

@@ -2661,6 +2661,30 @@ including any unrelated or outdated material they already contain. It uses
 the same bounded name and detail reads and at most one related read, with no
 extra model call. No extra reads, filtering or prompt changes occur by default.
 
+**Verifying the sources of a selected action.** With current, owner-only
+person action recall, `VerifyPersonActionSources` can extend
+`VerifyRankedPersonActions` to the final set of person facts. This
+includes graph additions, the directly verified hit and activities
+selected through a relationship. A role can be missing from the ranked
+page even when an activity on that page belongs to its holder.
+
+The Neo4j reader discovers up to 128 decisions for at most 64 candidate
+facts. In the final read it checks the binding, original observation,
+unchanged decision revision, source message and any contextual quotations.
+Each cited message must retain its complete text, user role and unique
+parent conversation under the same owner. A stored prior-action proof also
+requires the original action and any introduction with the same bindings.
+For an explicit named role, both earlier facts must cite the complete
+statement. The lookup is limited to 128 source fragments and 192 facts
+including support. Explicit human confirmations retain their own authority.
+
+The two reads replace the final ranked binding lookup for this path.
+Missing or changed support can remove an action, including a ranked copy.
+An incomplete graph answer loses its additions. The check does not repair
+the graph, verify a model's interpretation, remove chat text or certify
+other search results. The option defaults off. Disabled adds no matching,
+queries, model calls or prompt changes.
+
 **Verifying actions already in search.** `VerifyRankedPersonActions` is a
 separate opt-in for the owner-only, live `PersonActionOnly` path with a
 positive related allowance. Historical recall ignores it because present

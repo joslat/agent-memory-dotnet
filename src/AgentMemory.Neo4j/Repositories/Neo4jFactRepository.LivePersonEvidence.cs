@@ -1,0 +1,135 @@
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Resolution;
+using AgentMemory.Neo4j.Queries;
+using Neo4j.Driver;
+
+namespace AgentMemory.Neo4j.Repositories;
+
+internal sealed partial class Neo4jFactRepository
+{
+    private sealed record LiveHit(Fact Fact, List<Dictionary<string, object>> Evidence);
+
+    public async Task<IReadOnlyList<Fact>> ReadLivePersonHitsAsync(IReadOnlyList<string> roleIds,
+        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        const int max = IRelatedPersonRepository.MaxRankedPersonHits;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) ||
+            (long)roleIds.Count + activityIds.Count is 0 or > max) return [];
+        var ids = roleIds.Concat(activityIds).Distinct(StringComparer.Ordinal).ToArray();
+        if (ids.Length != roleIds.Count + activityIds.Count) return [];
+        var ownerScope = "owned:" + ownerId;
+        return await _tx.ReadAsync<IReadOnlyList<Fact>>(async runner =>
+        {
+            var discovery = await runner.RunAsync(PersonDetailQueries.SelectedPersonDecisions,
+                new { ids, ownerId, ownerScope, roleIds }).ConfigureAwait(false);
+            var records = await discovery.ToListAsync().ConfigureAwait(false);
+            if (records.Count is 0 or > 2 * max) return [];
+            var roles = roleIds.ToHashSet(StringComparer.Ordinal);
+            var actions = activityIds.ToHashSet(StringComparer.Ordinal);
+            var sources = new Dictionary<(string Id, string Text), int>();
+            var expected = new Dictionary<string, (string Payload, IdentityDecision Decision,
+                Neo4jIdentityDecisionRepository.Support? Support)>(StringComparer.Ordinal);
+            foreach (var record in records)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var payload = record["payload"].As<string>();
+                var d = IdentityDecisionPayload.Decode(payload);
+                if (d.Observation.OwnerId != ownerId || d.Observation.Type != "PERSON") continue;
+                Neo4jIdentityDecisionRepository.Support? support = null;
+                if (d.LatestReview is null && d.ContextualEvidence is { } evidence)
+                {
+                    if (d is not { Status: IdentityDecisionKind.Confirmed, Version: 1, ConfirmedEntityId: { } actor } ||
+                        evidence.Verdict != IdentityAdjudicationVerdict.Same || evidence.CandidateId != actor ||
+                        evidence.Citations.Count == 0 ||
+                        Neo4jIdentityDecisionRepository.ReadContextualSnapshots(d, out support) is null ||
+                        d.Diagnostics.Contains("person_qualified_by_fact") != (support is not null)) continue;
+                    foreach (var fragment in d.Context.Sources)
+                        if (fragment.OriginIds is [var origin] && origin == fragment.SourceId)
+                            sources.TryAdd((origin, fragment.Text), sources.Count);
+                    if (sources.Count > 2 * max) return [];
+                    if (support is not null)
+                    {
+                        actions.Add(support.FactId);
+                        if (support.Introduction is { } introduction) roles.Add(introduction.FactId);
+                    }
+                }
+                if (!expected.TryAdd(d.DecisionId, (payload, d, support))) return [];
+            }
+            if (roles.Overlaps(actions) || roles.Count + actions.Count > 3 * max) return [];
+            cancellationToken.ThrowIfCancellationRequested();
+            var now = _clock.GetUtcNow();
+            var cursor = await runner.RunAsync(PersonDetailQueries.LivePersonHits, new
+            {
+                ownerId, ownerScope, now = (now < nowUtc ? nowUtc : now).ToString("O"),
+                roleIds = roles.ToArray(), activityIds = actions.ToArray(),
+                sources = sources.Select(p => new { id = p.Key.Id, text = p.Key.Text, index = p.Value }).ToArray()
+            }).ConfigureAwait(false);
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (rows.Count == 0) return [];
+            var live = rows[0]["live"].As<List<int>>().ToHashSet();
+            var hits = rows.Select(row => new LiveHit(MapToFact(row["f"].As<Dictionary<string, object>>(), null),
+                    row["checked"].As<List<Dictionary<string, object>>>()))
+                .Where(h => h.Evidence.All(e => OriginalStatementMatches(e, ownerId, h.Fact)))
+                .ToDictionary(h => h.Fact.FactId, StringComparer.Ordinal);
+            return ids.Where(id => hits.TryGetValue(id, out var item) &&
+                item.Evidence.All(e => Current(e, item.Fact))).Select(id => hits[id].Fact).ToArray();
+
+            bool Current(Dictionary<string, object> binding, Fact fact)
+            {
+                if (!expected.TryGetValue(binding["decision"].As<string>(), out var item) ||
+                    item.Payload != binding["latest"].As<string>()) return false;
+                var d = item.Decision;
+                var person = binding["person"].As<string>();
+                if (d.Version != binding["version"].As<long>() || d.Observation.Name != binding["surface"].As<string>() ||
+                    d.PendingEntityIds.Count != 0) return false;
+                if (d.LatestReview is { } review)
+                    return review.Action == IdentityReviewAction.Confirm && review.CandidateEntityId == person &&
+                        d.Status == IdentityDecisionKind.Confirmed && d.ConfirmedEntityId == person;
+                if (d.Version != 1 || item.Payload != binding["observation"].As<string>()) return false;
+                if (d.Status == IdentityDecisionKind.New) return d.Observation.EntityId == person;
+                if (d.Status != IdentityDecisionKind.Confirmed || d.ConfirmedEntityId != person) return false;
+                if (d.ContextualEvidence is not { } evidence) return true;
+                foreach (var citation in evidence.Citations)
+                {
+                    if (string.IsNullOrWhiteSpace(citation.Quote) ||
+                        d.Context.Sources.Where(s => s.SourceId == citation.SourceId).ToArray() is not [var source] ||
+                        source.OriginIds is not [var root] || root != source.SourceId ||
+                        !source.Text.Contains(citation.Quote, StringComparison.Ordinal) ||
+                        !sources.TryGetValue((root, source.Text), out int index) || !live.Contains(index)) return false;
+                }
+                return item.Support is null || binding["slot"].As<string>() == "Subject" &&
+                    LivePriorAction(item.Support, d, fact, person, hits);
+            }
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool LivePriorAction(Neo4jIdentityDecisionRepository.Support support, IdentityDecision decision,
+        Fact current, string person, Dictionary<string, LiveHit> hits)
+    {
+        if (decision.Context.Sources is not [var later, var prior] || later.SourceId == prior.SourceId ||
+            current.SourceMessageIds is not [var root] || root != later.SourceId ||
+            !hits.TryGetValue(support.FactId, out var action) || action.Fact.Subject != current.Subject ||
+            action.Fact.Predicate != support.Predicate || action.Fact.Object != support.Value ||
+            !OriginalBinding(action, "Subject", support.DecisionId, person, prior.SourceId)) return false;
+        if (support.Introduction is not { } link) return support.ByRole is null;
+        return hits.TryGetValue(link.FactId, out var role) && role.Fact.Object == current.Subject &&
+            OriginalBinding(role, "Subject", link.SourceDecisionId, link.SourceEntityId, prior.SourceId) &&
+            OriginalBinding(role, "Object", support.DecisionId, person, prior.SourceId) &&
+            (support.ByRole is not { } named || PersonQualifier.CitesBothStatements(decision) &&
+                SourceQuoteMetadata.MatchesRange(role.Fact.Metadata, 0, prior.Text.Length) &&
+                SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length) &&
+                role.Fact.Subject == named.Source && role.Fact.Predicate == named.Role &&
+                current.Predicate == named.Predicate && current.Object == named.Value);
+    }
+
+    private static bool OriginalBinding(LiveHit hit, string slot, string decision, string target, string source) =>
+        hit.Fact.SourceMessageIds is [var root] && root == source &&
+        hit.Evidence.Any(e => e["slot"].As<string>() == slot && e["decision"].As<string>() == decision &&
+            e["person"].As<string>() == target && e["version"].As<long>() == 1 &&
+            e["latest"].As<string>() == e["observation"].As<string>());
+}

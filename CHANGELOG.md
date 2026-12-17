@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person recall.** Enable `RecallOptions.VerifyPersonActionSources` to
+  recheck selected person actions against cited messages and supporting
+  facts. This includes ranked results and graph additions. It defaults off.
+
 - **Person identity.** `IdentityResolutionOptions.DeferBarePersonActions`
   can leave a name and a single action for review before calling a
   contextual adjudicator. It defaults off.

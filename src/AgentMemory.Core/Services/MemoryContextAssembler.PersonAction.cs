@@ -457,13 +457,81 @@ internal sealed partial class MemoryContextAssembler
         bool direct = check && options.ValidTime == ValidTimeMode.Current && options.MaxPersonDetailFacts > 0;
         // Keep the original ranking in view for the activity check. Removing a
         // disputed role first could hide the reason to check a matching activity.
-        var proof = direct && ranked.Count > 0 && _longTerm is LongTermMemoryService { RelatedPeople: { } repository }
-            ? new RankedRoleCheck(repository) : null;
+        bool strict = direct && options.VerifyPersonActionSources;
+        var proof = direct && (ranked.Count > 0 || strict) && _longTerm is LongTermMemoryService { RelatedPeople: { } repository }
+            ? new RankedRoleCheck(repository, strict) : null;
         var result = await ReadActivityAsync(question, ranked, lookAhead, due, options, scope, space, budgetClock,
-            canAdd, check, direct, proof, direct ? capture : null, cancellationToken).ConfigureAwait(false);
-        if (proof is null) return result;
-        return await CheckRankedRolesAsync(proof, question, ranked, result, scope.OwnerId!,
+            canAdd, check, direct, proof, strict && proof is not null ? Track : direct ? capture : null,
+            cancellationToken).ConfigureAwait(false);
+        if (proof is not null)
+            result = await CheckRankedRolesAsync(proof, question, ranked, result, scope.OwnerId!,
+                Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+        if (!strict || proof is null) return result;
+        return await CheckSelectedSourcesAsync(proof, ranked, result, scope.OwnerId!,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+
+        void Track(Fact role, IReadOnlyList<Fact> activities)
+        {
+            proof!.RoleId = role.FactId;
+            proof.Activities = activities;
+            capture?.Invoke(role, activities);
+        }
+    }
+
+    // The ranker can return just the action. Conversely a complete answer
+    // can come entirely from expansion. Check the surviving facts together.
+    private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> CheckSelectedSourcesAsync(
+        RankedRoleCheck proof, IReadOnlyList<Fact> ranked, (IReadOnlyList<Fact> Added, Fact[] Removed) result, string owner,
+        TimeSpan? remaining, CancellationToken cancellationToken)
+    {
+        var removed = result.Removed.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+        var selected = ranked.Where(f => !removed.Contains(f.FactId)).Concat(result.Added).ToArray();
+        var roles = proof.RankedRoles.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+        if (proof.RoleId is { } role) roles.Add(role);
+        var actions = proof.RankedActions.Concat(proof.HolderHits).Concat(proof.Activities).Concat(result.Added)
+            .Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+        if (proof.DirectActivityId is { } direct) actions.Add(direct);
+        var surviving = selected.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+        roles.IntersectWith(surviving);
+        actions.IntersectWith(surviving);
+        actions.ExceptWith(roles);
+        if (roles.Count + actions.Count == 0) return result;
+        var refused = roles.Concat(actions).ToHashSet(StringComparer.Ordinal);
+        if (refused.Count > IRelatedPersonRepository.MaxRankedPersonHits || remaining <= TimeSpan.Zero) return Filter();
+        using var expiry = remaining.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        if (expiry is not null) expiry.CancelAfter(remaining!.Value);
+        var token = expiry?.Token ?? cancellationToken;
+        try
+        {
+            var read = Observed(proof.Repository.ReadLivePersonHitsAsync([.. roles], [.. actions], owner, _clock.GetUtcNow(), token));
+            var live = (await read.WaitAsync(token).ConfigureAwait(false)).ToDictionary(f => f.FactId, StringComparer.Ordinal);
+            token.ThrowIfCancellationRequested();
+            var now = _clock.GetUtcNow();
+            foreach (var group in selected.GroupBy(f => f.FactId))
+                if (live.TryGetValue(group.Key, out var verified) && group.All(f =>
+                    SameRankedEvidence(f, verified, owner, now) && RelatedPersonRoute.SameAnswerEvidence(f, verified)))
+                    refused.Remove(group.Key);
+        }
+        catch (OperationCanceledException) when (expiry?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        {
+            RelatedOutcome("read_timeout");
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RelatedOutcome("read_error");
+        }
+        return Filter();
+
+        (IReadOnlyList<Fact>, Fact[]) Filter()
+        {
+            if (refused.Count == 0) return result;
+            bool lostRole = proof.RoleId is { } link && refused.Contains(link);
+            if (lostRole) refused.UnionWith(proof.Activities.Select(f => f.FactId));
+            bool incomplete = lostRole || proof.Activities.Any(f => refused.Contains(f.FactId));
+            return (incomplete ? [] : result.Added.Where(f => !refused.Contains(f.FactId)).ToArray(),
+                [.. result.Removed, .. ranked.Where(f => refused.Contains(f.FactId) && !removed.Contains(f.FactId))]);
+        }
     }
 
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadActivityAsync(
@@ -543,6 +611,9 @@ internal sealed partial class MemoryContextAssembler
             if (disputed.Length != 0) return ([], disputed);
         }
         if (proof is not null && route?.ActionScope is not null) proof.RoleId = route.FactId;
+        if (proof is { VerifySources: true } && route?.ActionScope is { } live)
+            proof.HolderHits = ranked.Where(f => live.HolderKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(f.Subject)) &&
+                !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate)).ToArray();
         if (priority && route is null && names is not null && details.Count < options.MaxPersonDetailFacts &&
             (directHits.Length == 0 || directHits is [var match] &&
                 string.Equals(match.Subject, ask.Subject, StringComparison.OrdinalIgnoreCase)))

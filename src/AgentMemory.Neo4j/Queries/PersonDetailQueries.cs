@@ -64,6 +64,39 @@ internal static class PersonDetailQueries
         RETURN f {.*, embedding:null} AS f, evidence
         """;
 
+    // The first pass only discovers which sources and prior actions to
+    // recheck. The final statement reads the decision again with its binding.
+    public const string SelectedPersonDecisions = """
+        UNWIND $ids AS id
+        MATCH (f:Fact {id:id, owner_id:$ownerId})-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)
+              -[:DECIDED_BY]->(d:IdentityDecision {owner_id:$ownerId, owner_scope:$ownerScope})
+        WHERE b.owner_id=$ownerId AND b.owner_scope=$ownerScope
+          AND size(d.identity_record_json) <= 65536
+          AND (b.identity_fact_role='Subject' OR id IN $roleIds)
+        RETURN DISTINCT d.identity_record_json AS payload LIMIT 129
+        """;
+
+    public const string LivePersonHits = $$"""
+        CALL () {
+          UNWIND $sources AS s
+          MATCH (c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message {id:s.id})
+          WHERE m.content=s.text AND m.role='user' AND m.invalidated_at IS NULL
+            AND m.timestamp <= datetime($now) AND m.conversation_id=c.id
+            AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
+          RETURN collect(s.index) AS live
+        }
+        CALL () {
+          {{SettledPersonHits}}
+        }
+        WITH f, evidence, live
+        UNWIND evidence AS e
+        MATCH (d:IdentityDecision {id:e.decision, owner_id:$ownerId, owner_scope:$ownerScope})
+        WHERE size(d.identity_record_json) <= 65536
+        WITH f, evidence, live, collect(e {.*, latest:d.identity_record_json, version:d.identity_revision}) AS checked
+        WHERE size(checked)=size(evidence)
+        RETURN f, checked, live
+        """;
+
     /// <summary>
     /// RECALL-NAMESAKE-LEAK: who each recalled fact (bound by identity, or linked by ABOUT) and message (MENTIONS) is about,
     /// live and in scope, with each entity's facts that say what it is and, for the caller's own entities only, up to four

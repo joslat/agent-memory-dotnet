@@ -404,6 +404,15 @@ public sealed record RecallOptions
     public bool VerifyRankedPersonActions { get; init; }
 
     /// <summary>
+    /// In current owner-only person action recall with <see cref="VerifyRankedPersonActions"/>,
+    /// check the selected full-name activities and relationships against their live bindings,
+    /// cited messages and supporting facts. Applies to search results and graph additions.
+    /// Uses up to two bounded store reads. Off by default with no extra matching,
+    /// queries, calls or prompt changes. Does not filter conversation text.
+    /// </summary>
+    public bool VerifyPersonActionSources { get; init; }
+
+    /// <summary>
     /// In current owner-only <see cref="PersonActionOnly"/> recall with
     /// <see cref="VerifyRankedPersonActions"/>, prefer a requested activity over
     /// another activity by the same person when the store can prove both and

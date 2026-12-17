@@ -38,6 +38,16 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(true, "different")]
     [InlineData(true, "existing")]
     [InlineData(true, "existing-off")]
+    [InlineData(false, "live-edit")]
+    [InlineData(true, "live-edit")]
+    [InlineData(false, "live-current")]
+    [InlineData(true, "live-foreign")]
+    [InlineData(false, "live-speaker")]
+    [InlineData(false, "live-invalid")]
+    [InlineData(true, "live-off")]
+    [InlineData(true, "live-offset")]
+    [InlineData(false, "live-unrelated")]
+    [InlineData(true, "live-long")]
     public async Task Contextual_agreement_preserves_independent_evidence(bool inverse, string mode)
     {
         string anchor = inverse ? "Lee Moore" : "Joan Heath";
@@ -45,10 +55,12 @@ public sealed partial class IdentityIngestionIntegrationTests
         string actor = overlap ? "Rose Bush" : inverse ? "Jamie Banks" : "Seth Miller";
         string role = overlap ? "niece" : inverse ? "sister" : "nephew";
         string action = overlap ? "trims" : "repairs", value = overlap ? "rose bush" : "radios";
+        if (mode == "live-long") value = "old portable radios";
         string first = $"{anchor}'s {role} {actor} draws portraits.";
         string later = mode switch
         {
             "bare" => $"{actor} repairs radios.",
+            "live-long" => $"{actor}, the {role} of {anchor}, repairs {value}.",
             "overlap" or "overlap-off" => $"{actor}, {anchor}'s {role}, {action} {value}.",
             "denial" => $"{actor}, {anchor}'s {role}, never repairs radios.",
             "wrong" => $"{actor} knows that Eva Scott repairs radios.",
@@ -200,6 +212,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, ValidTime = ValidTimeMode.Current, MaxFacts = slots,
+                    VerifyPersonActionSources = mode.StartsWith("live-", StringComparison.Ordinal) && mode != "live-off",
                     MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0,
                     MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
                     MinSimilarityScore = 0
@@ -217,6 +230,16 @@ public sealed partial class IdentityIngestionIntegrationTests
         var graph = Delivered(await Ask(true, false));
         var searched = Delivered(await Ask(true, true));
         var group = Delivered(await Ask(true, false, "do"));
+        if (mode == "live-long")
+        {
+            verified.Should().BeFalse();
+            (direct, graph).Should().Be((true, true));
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'"));
+            (Delivered(await Ask(false, false), false), Delivered(await Ask(true, false)),
+                Delivered(await Ask(false, true), false)).Should().Be((false, false, false));
+            return;
+        }
         if (mode == "off")
         {
             (verified, direct, graph, searched, group).Should().Be((false, true, true, false, false));
@@ -230,6 +253,59 @@ public sealed partial class IdentityIngestionIntegrationTests
         var proof = JsonDocument.Parse(decision.EvidenceJson).RootElement.GetProperty("priorAction");
         proof.GetProperty("FactId").GetString().Should().Be(initial.FactId);
         proof.GetProperty("Introduction").GetProperty("FactId").GetString().Should().Be(relation.FactId);
+        if (mode.StartsWith("live-", StringComparison.Ordinal))
+        {
+            if (mode == "live-unrelated")
+            {
+                var other = await store.UpsertAsync(new Fact
+                {
+                    FactId = "shop", OwnerId = Scope.OwnerId, Subject = "Silver Market", Predicate = "sells",
+                    Object = "books", Confidence = 1, SourceMessageIds = ["source"], CreatedAtUtc = DateTimeOffset.UtcNow,
+                    Embedding = [0, 1, 0, 0]
+                });
+                (await Ask(false, true, slots: 6)).Context.RelevantFacts.Items.Should().Contain(f => f.FactId == other.FactId);
+                return;
+            }
+            if (mode == "live-invalid") (await store.InvalidateAsync(initial.FactId, Scope)).Should().BeTrue();
+            else if (mode == "live-offset")
+                await store.UpsertAsync(relation with
+                {
+                    Metadata = new Dictionary<string, object>(relation.Metadata) { ["source_quote_start"] = 1 }
+                });
+            else await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(mode switch
+            {
+                "live-current" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+                "live-speaker" => "MATCH (m:Message {id:'turn-1'}) SET m.role='assistant'",
+                "live-foreign" => """
+                    MATCH (m:Message {id:'turn-1'})
+                    CREATE (:Conversation {id:'foreign',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
+                    """,
+                _ => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'"
+            }));
+            static bool Exposed(RecallResult result) =>
+                MemoryContextFormatter.FormatRecallResult(result).Contains("radios") ||
+                result.Context.RelevantFacts.Items.Any(f => f.Object == "radios");
+            var narrow = await Ask(true, false);
+            var ranked = await Ask(true, true);
+            var two = await Ask(true, true, slots: 2);
+            var person = await Ask(false, false);
+            var hit = await Ask(false, true);
+            var grouped = await Ask(true, false, "do");
+            if (mode == "live-off")
+            {
+                (Exposed(narrow), Exposed(two), Exposed(person), Exposed(hit)).Should().Be((true, true, true, true));
+                return;
+            }
+            (Exposed(narrow), Exposed(ranked), Exposed(two), Exposed(person), Exposed(hit), Exposed(grouped))
+                .Should().Be((false, false, false, false, false, false));
+            if (mode == "live-current")
+            {
+                MemoryContextFormatter.FormatRecallResult(await Ask(false, true, "draw")).Should().Contain("portraits");
+                narrow.Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == relation.FactId,
+                    "the role was added solely to explain the action that failed its source check");
+            }
+            return;
+        }
         if (mode == "edited")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
                 "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'"));

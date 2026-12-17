@@ -10,9 +10,13 @@ internal sealed partial class MemoryContextAssembler
 {
     // At most one graph route can supply the requested answer. Track that
     // route and the hits it verified, including those already in the prompt.
-    private sealed class RankedRoleCheck(IRelatedPersonRepository repository)
+    private sealed class RankedRoleCheck(IRelatedPersonRepository repository, bool verifySources)
     {
         internal IRelatedPersonRepository Repository { get; } = repository;
+        internal bool VerifySources { get; } = verifySources;
+        internal IReadOnlyList<Fact> RankedRoles { get; set; } = [];
+        internal IReadOnlyList<Fact> RankedActions { get; set; } = [];
+        internal IReadOnlyList<Fact> HolderHits { get; set; } = [];
         internal string? RoleId { get; set; }
         internal string? DirectActivityId { get; set; }
         internal IReadOnlyList<Fact> Activities { get; set; } = [];
@@ -145,6 +149,14 @@ internal sealed partial class MemoryContextAssembler
         }
         if (roles.Length == 0 && actions.Length == 0 ||
             candidates.Length > IRelatedPersonRepository.MaxRankedPersonHits) return Withhold(candidates);
+        if (proof.VerifySources)
+        {
+            // The final read also checks these bindings. Include the graph
+            // additions and the cited messages in that same statement.
+            proof.RankedRoles = roles;
+            proof.RankedActions = actions;
+            return result;
+        }
         try
         {
             var read = Observed(proof.Repository.ReadSettledPersonHitsAsync(roles.Select(f => f.FactId).ToArray(),
