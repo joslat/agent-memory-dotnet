@@ -63,7 +63,9 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         {
             ["That" or "The", "same", var r] when !first => r,
             ["that" or "the", "same", var r] when first => r,
-            [var article, var r, "I", "mentioned"] when article == (first ? "the" : "The") => r,
+            [var article, var r, "I", .. var words]
+                when (first ? article is "the" or "that" : article is "The" or "That") &&
+                    words is ["mentioned"] or ["just", "mentioned"] => r,
             [var article, var r, "we", "discussed"]
                 when article == (first ? "the" : "The") => r,
             _ => null

@@ -167,6 +167,8 @@ public sealed class IdentityResolutionOptions
     /// <summary>
     /// With <see cref="ConfirmPeopleByPriorFact"/>, verify an explicit return
     /// through both original bindings of a standalone family declaration.
+    /// An introduction can name a relative without claiming uniqueness.
+    /// A competing live holder still blocks the subsequent confirmation.
     /// Adds bounded reads for the declaration, names and conflicting roles.
     /// Off by default. Off adds no matching, reads, calls or prompt changes.
     /// </summary>

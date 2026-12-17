@@ -199,7 +199,11 @@ General impact on linking and recall is unmeasured.
 preceding user message must establish both people, their relationship
 and an independent activity. With `ConfirmPeopleByFamilyDeclaration` a
 standalone declaration with both original bindings also qualifies for
-a new activity. When role-based writer corrections are enabled as well,
+a new activity. It may introduce a named relative using “a” or “an”.
+The return must still identify the actor. For example, “the aunt I just
+mentioned” next to her full name can refer back to the preceding message.
+Competing live relatives block this path.
+When role-based writer corrections are enabled as well,
 an intervening activity naming both people can support an explicit
 withdrawal of the old value followed by the same named relative and
 role. The update still needs its own approval. Scripted inputs exercise

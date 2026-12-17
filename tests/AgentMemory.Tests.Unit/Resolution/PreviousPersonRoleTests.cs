@@ -15,6 +15,9 @@ public sealed class PreviousPersonRoleTests
     [InlineData("The same niece, Lucy Lowe, repairs bicycles.")]
     [InlineData("That same niece, Lucy Lowe, repairs bicycles.")]
     [InlineData("The niece I mentioned, Lucy Lowe, repairs bicycles.")]
+    [InlineData("That niece I just mentioned, Lucy Lowe, repairs bicycles.")]
+    [InlineData("Lucy Lowe, that niece I mentioned, repairs bicycles.")]
+    [InlineData("Lucy Lowe, the niece I just mentioned, repairs bicycles.")]
     [InlineData("Lucy Lowe, the niece we discussed, also repairs bicycles.")]
     public void Only_the_store_can_supply_the_earlier_endpoint(string text)
     {
@@ -39,6 +42,11 @@ public sealed class PreviousPersonRoleTests
     [InlineData("Lucy Lowe, the niece, repairs bicycles.")]
     [InlineData("Lucy Lowe, another niece we discussed, repairs bicycles.")]
     [InlineData("Lucy Lowe, the niece I have not mentioned, repairs bicycles.")]
+    [InlineData("That niece I never mentioned, Lucy Lowe, repairs bicycles.")]
+    [InlineData("That niece I just mentioned. Lucy Lowe repairs bicycles.")]
+    [InlineData("That niece I just mentioned, Lucy Lowe, might repair bicycles.")]
+    [InlineData("A niece I just mentioned, Lucy Lowe, repairs bicycles.")]
+    [InlineData("That niece I just mentioned, Sally Howe, repairs bicycles.")]
     [InlineData("The niece I mentioned, Lucy Lowe, usually repairs bicycles.")]
     [InlineData("I think that same niece, Lucy Lowe, repairs bicycles.")]
     [InlineData("That same niece, Lucy, repairs bicycles.")]

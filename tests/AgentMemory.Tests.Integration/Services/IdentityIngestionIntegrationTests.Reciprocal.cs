@@ -129,10 +129,37 @@ public sealed partial class IdentityIngestionIntegrationTests
         => CheckReturningRole("daughter", mode == "replay" ? "the daughter I mentioned" : "That same daughter",
             mode, previous: true, declaration: true);
 
-    private async Task CheckReturningRole(string role, string description, string mode, bool previous, bool declaration = false)
+    [Theory]
+    [InlineData("uncle", "the uncle I just mentioned", "right", false)]
+    [InlineData("aunt", "That aunt I mentioned", "replay", true)]
+    [InlineData("sister", "That sister I just mentioned", "replay", false)]
+    [InlineData("nephew", "that nephew I mentioned", "right", true)]
+    [InlineData("uncle", "That uncle I just mentioned", "competing", true)]
+    [InlineData("uncle", "That uncle I just mentioned", "same-name", false)]
+    [InlineData("uncle", "that uncle I mentioned", "no-declaration", true)]
+    [InlineData("aunt", "The aunt I just mentioned", "off", false)]
+    [InlineData("aunt", "the aunt I just mentioned", "missing", true)]
+    [InlineData("aunt", "the aunt I just mentioned", "other-conversation", false)]
+    [InlineData("aunt", "the aunt I just mentioned", "foreign", true)]
+    [InlineData("nephew", "The nephew I just mentioned", "assistant-introduction", true)]
+    [InlineData("sister", "That sister I mentioned", "eager-other", false)]
+    [InlineData("sister", "That sister I mentioned", "second-by-alias", false)]
+    [InlineData("aunt", "the aunt I just mentioned", "late-withdrawn", false)]
+    [InlineData("aunt", "the aunt I just mentioned", "late-rival", true)]
+    [InlineData("aunt", "the aunt I just mentioned", "late-edit", true)]
+    public Task A_named_relative_is_not_proof_of_uniqueness(string role, string description, string mode, bool named)
+    {
+        string article = role is "aunt" or "uncle" ? "an" : "a";
+        string first = named ? $"Joan Heath has {article} {role} named Dana Page." :
+            $"Dana Page is {article} {role} of Joan Heath.";
+        return CheckReturningRole(role, description, mode, previous: true, declaration: true, introduction: first);
+    }
+
+    private async Task CheckReturningRole(string role, string description, string mode, bool previous,
+        bool declaration = false, string? introduction = null)
     {
         const string anchor = "Joan Heath", actor = "Dana Page";
-        string first = declaration ? $"{actor} is {anchor}'s {role}." : $"{anchor}'s {role} {actor} draws portraits.";
+        string first = introduction ?? (declaration ? $"{actor} is {anchor}'s {role}." : $"{anchor}'s {role} {actor} draws portraits.");
         var modifier = mode switch { "denied" => "never ", "other-actor" => "says Sam Reed ", _ => "" };
         string later = previous && char.IsUpper(description[0])
             ? $"{description}, {actor}, {modifier}repairs radios." : $"{actor}, {description}, {modifier}repairs radios.";
@@ -231,6 +258,9 @@ public sealed partial class IdentityIngestionIntegrationTests
             });
         }
         if (mode == "second-by-alias") await CompetingAlias();
+        if (mode == "assistant-introduction")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'turn-1'}) SET m.role='assistant'"));
         if (mode == "missing")
             (await store.InvalidateAsync(relation.FactId, Scope)).Should().BeTrue();
         if (mode is "foreign" or "edited" or "offset")

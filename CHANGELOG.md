@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Returning relatives.** Optional family confirmation can use a
+  declaration that names one relative, including “has a cousin named …”.
+  With previous-role confirmation, an explicit reference such as “that
+  cousin I just mentioned” must still give the full name and pass the
+  checks for competing relatives and original user statements.
+
 - **Current activity questions.** On an empty ranked page, strict person
   action recall can check an explicit object noun against one verified
   activity. A question about a relative also requires the relationship.

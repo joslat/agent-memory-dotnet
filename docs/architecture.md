@@ -3381,6 +3381,15 @@ names both people and the same directed role, the full-name scan must
 independently confirm the source. A single matching spelling, bare
 name, pronoun, indefinite reference or update target cannot establish this.
 
+An introduction such as “Joan Heath has an aunt named Dana Page” or
+“Dana Page is an aunt of Joan Heath” establishes the directed relationship
+between two named people. It makes no claim that there is only one aunt.
+With previous-role confirmation enabled too, a following statement such as
+“That aunt I just mentioned, Dana Page, repairs radios” can identify the
+actor. A topic followed by a separate assertion does not qualify. The
+same checks on both names, competing holders and original user statements
+apply on replay and verified recall.
+
 The original activity check runs first. With no such activity, the store
 locks the unique live relationship and original and later user messages,
 then verifies each endpoint and checks for competing names, types and

@@ -15,6 +15,8 @@ public sealed class FamilyDeclarationTests
     [InlineData("Drew Lane is the cousin of Bo York.")]
     [InlineData("Bo York’s cousin is Drew Lane.")]
     [InlineData("The cousin of Bo York is Drew Lane.")]
+    [InlineData("Bo York has a cousin named Drew Lane.")]
+    [InlineData("Drew Lane is a cousin of Bo York.")]
     public void Exactly_one_family_relationship_has_a_direction(string first)
     {
         PersonQualifier.DeclaresFamily(first, "Bo York", "cousin", "Drew Lane").Should().BeTrue();
@@ -30,6 +32,13 @@ public sealed class FamilyDeclarationTests
     [InlineData("Drew Lane is Bo York's cousin. No.", "Bo York", "cousin", "Drew Lane")]
     [InlineData("Drew Lane is not Bo York's cousin.", "Bo York", "cousin", "Drew Lane")]
     [InlineData("Drew Lane is Bo York's former cousin.", "Bo York", "cousin", "Drew Lane")]
+    [InlineData("Drew Lane has a cousin named Bo York.", "Bo York", "cousin", "Drew Lane")]
+    [InlineData("Bo York has no cousin named Drew Lane.", "Bo York", "cousin", "Drew Lane")]
+    [InlineData("Bo York has a cousin named Drew Lane or Drew Lowe.", "Bo York", "cousin", "Drew Lane")]
+    [InlineData("Bo York had a cousin named Drew Lane.", "Bo York", "cousin", "Drew Lane")]
+    [InlineData("Bo York has a cousin named Drew Lane?", "Bo York", "cousin", "Drew Lane")]
+    [InlineData("Maybe Drew Lane is a cousin of Bo York.", "Bo York", "cousin", "Drew Lane")]
+    [InlineData("Drew Lane is not an aunt of Bo York.", "Bo York", "aunt", "Drew Lane")]
     public void A_triple_cannot_override_the_sentence(string text, string source, string role, string actor) =>
         PersonQualifier.DeclaresFamily(text, source, role, actor).Should().BeFalse();
 }

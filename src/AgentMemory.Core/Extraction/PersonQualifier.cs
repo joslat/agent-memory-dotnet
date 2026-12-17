@@ -182,8 +182,13 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             InstructionLikeContentDetector.IsMatch(text) || QuotedRoleHolder.InstitutionName(source) ||
             QuotedRoleHolder.InstitutionName(holder) || Hedge(source) || Hedge(holder)) return false;
         var body = text.Replace('’', '\'');
+        // An indefinite introduction still names both people. Only the
+        // store can rule out other holders when someone refers back.
+        var article = role[0] is 'a' or 'e' or 'i' or 'o' or 'u' ? "an" : "a";
         return body == $"{holder} is {source}'s {role}." || body == $"{source}'s {role} is {holder}." ||
-            body == $"{holder} is the {role} of {source}." || body == $"The {role} of {source} is {holder}.";
+            body == $"{holder} is the {role} of {source}." || body == $"The {role} of {source} is {holder}." ||
+            body == $"{holder} is {article} {role} of {source}." ||
+            body == $"{source} has {article} {role} named {holder}.";
 
         static bool Hedge(string name) => name.Split(' ')[0].ToLowerInvariant() is
             "probably" or "presumably" or "supposedly" or "potentially" or "unlikely" or "likely" or
