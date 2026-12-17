@@ -247,6 +247,12 @@ An edit to the introduction can invalidate an otherwise current answer.
 This does not prevent stale wording in message history. Whole-source
 checks can also withhold a valid answer after a harmless edit.
 
+**Completing a ranked pair · BUILT and WIRED, opt-in.**
+`CompleteRankedPersonPair` can exchange a second activity by the same
+person for the relationship needed to explain a selected action. It
+requires the complete activity evidence and current source checks. It
+cannot supply missing identity evidence or fit two facts into one slot.
+
 **Checking ranked actions — BUILT and WIRED, opt-in.** With
 `VerifyRankedPersonActions` and the related action path enabled, the reader
 can withhold a matching activity when search found both facts independently

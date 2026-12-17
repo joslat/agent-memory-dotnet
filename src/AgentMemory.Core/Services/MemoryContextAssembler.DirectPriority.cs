@@ -30,21 +30,23 @@ internal sealed partial class MemoryContextAssembler
             .Select(MemoryTripleCanonicalizer.CanonicalValue).Distinct(StringComparer.Ordinal).ToArray();
     }
 
-    // A verified group can contain the answer and another activity. Only
-    // verify the group when the introduction is already ranked. The caller
-    // decides whether to apply the proposed selection or retain every hit.
+    // A verified group can contain the answer and another activity.
+    // A missing role may only replace an independently verified activity
+    // by this same actor. Otherwise the introduction must already rank.
     // The full group is proof, never an additional prompt allowance.
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> CheckRoleActivitiesAsync(
         RelatedRequest route, PersonActionScope evidence, string question, IReadOnlyList<Fact> details,
         IReadOnlyList<Fact> ranked, Fact? requestedHit, LookAheadResult lookAhead, ProspectiveDueResult due, MemoryScope scope,
-        int space, TimeSpan? remaining, Action<Fact, IReadOnlyList<Fact>>? capture, CancellationToken cancellationToken)
+        int space, TimeSpan? remaining, Action<Fact, IReadOnlyList<Fact>>? capture, bool missingRole,
+        CancellationToken cancellationToken)
     {
         var owner = scope.OwnerId!;
         var now = _clock.GetUtcNow();
-        if (ranked.Where(f => f.FactId == route.FactId).ToArray() is not [var link] ||
-            details.Where(f => f.FactId == route.FactId).ToArray() is not [var role] ||
-            !Matches(link, role) || details.Any(f => !CurrentOwnedDetail(f, owner, now) ||
+        if (details.Where(f => f.FactId == route.FactId).ToArray() is not [var role] ||
+            details.Any(f => !CurrentOwnedDetail(f, owner, now) ||
                 PersonActionEvidence.PossibleWithdrawal(f.Predicate))) return ([], []);
+        var links = ranked.Where(f => f.FactId == route.FactId).ToArray();
+        if (missingRole ? links.Length != 0 : links is not [var link] || !Matches(link, role)) return ([], []);
 
         var actor = new List<Fact>();
         foreach (var hit in ranked)
@@ -58,6 +60,8 @@ internal sealed partial class MemoryContextAssembler
         }
         if (actor.Count is 0 or > 8 || actor.All(f => PersonActionEvidence.MayAnswer(f.Predicate, route.Action)) ||
             ranked.Select(f => f.FactId).Distinct(StringComparer.Ordinal).Count() != ranked.Count) return ([], []);
+        if (missingRole && (actor.Count != 2 || actor.Count(f =>
+            PersonActionEvidence.MayAnswer(f.Predicate, route.Action)) != 1)) return ([], []);
 
         var proof = route with { ForRankedRole = true, ActionScope = evidence with { CompleteActivities = true } };
         var live = await ReadRelatedAsync(proof, details, lookAhead, due, scope, question,
@@ -71,6 +75,13 @@ internal sealed partial class MemoryContextAssembler
 
         var removed = actor.Where(f => f.FactId != answer.FactId).ToArray();
         if (removed.Length == 0) return ([], []);
+        if (missingRole)
+        {
+            if (removed.Length != 1 || (long)space + ContextBudgetEstimator.EstimateChars(removed) <
+                ContextBudgetEstimator.EstimateItemChars(role)) return ([], []);
+            capture?.Invoke(role, [answer]);
+            return ([role], removed);
+        }
         capture?.Invoke(role, [answer]);
         if (removed.Length != actor.Count) return ([], removed);
         if ((long)space + ContextBudgetEstimator.EstimateChars(removed) <

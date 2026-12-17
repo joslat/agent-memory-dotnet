@@ -48,6 +48,14 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(true, "live-offset")]
     [InlineData(false, "live-unrelated")]
     [InlineData(true, "live-long")]
+    [InlineData(true, "pair")]
+    [InlineData(false, "pair")]
+    [InlineData(true, "pair-off")]
+    [InlineData(false, "pair-invalid")]
+    [InlineData(false, "pair-unrelated")]
+    [InlineData(true, "pair-namesake")]
+    [InlineData(true, "pair-conflict")]
+    [InlineData(false, "pair-budget")]
     public async Task Contextual_agreement_preserves_independent_evidence(bool inverse, string mode)
     {
         string anchor = inverse ? "Lee Moore" : "Joan Heath";
@@ -212,7 +220,9 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, ValidTime = ValidTimeMode.Current, MaxFacts = slots,
-                    VerifyPersonActionSources = mode.StartsWith("live-", StringComparison.Ordinal) && mode != "live-off",
+                    CompleteRankedPersonPair = mode.StartsWith("pair", StringComparison.Ordinal) && mode != "pair-off",
+                    VerifyPersonActionSources = mode != "live-off" && (mode.StartsWith("live-", StringComparison.Ordinal) ||
+                        mode.StartsWith("pair", StringComparison.Ordinal)),
                     MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0,
                     MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
                     MinSimilarityScore = 0
@@ -253,6 +263,75 @@ public sealed partial class IdentityIngestionIntegrationTests
         var proof = JsonDocument.Parse(decision.EvidenceJson).RootElement.GetProperty("priorAction");
         proof.GetProperty("FactId").GetString().Should().Be(initial.FactId);
         proof.GetProperty("Introduction").GetProperty("FactId").GetString().Should().Be(relation.FactId);
+        if (mode.StartsWith("pair", StringComparison.Ordinal))
+        {
+            if (mode == "pair-budget")
+            {
+                await using var small = Host(conversationalPolicies: true, contextBudget: new() { MaxCharacters = 10 });
+                await using var smallReader = small.CreateAsyncScope();
+                memory = smallReader.ServiceProvider.GetRequiredService<IMemoryService>();
+                var limited = await Ask(true, true, slots: 2);
+                limited.Context.Truncated.Should().BeTrue();
+                Delivered(limited).Should().BeFalse();
+                return;
+            }
+            if (mode == "pair-namesake")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                    "CREATE (:Entity {id:'rival',owner_id:$owner,name:$actor,type:'PERSON'})",
+                    new { owner = Scope.OwnerId, actor }));
+            if (mode == "pair-conflict")
+                await store.UpsertAsync(new Fact
+                {
+                    FactId = "rival", OwnerId = Scope.OwnerId, Subject = actor, Predicate = action,
+                    Object = "lamps", Confidence = 1, SourceMessageIds = ["source"], CreatedAtUtc = DateTimeOffset.UtcNow
+                });
+            if (mode == "pair-invalid")
+                (await store.InvalidateAsync(initial.FactId, Scope)).Should().BeTrue();
+            if (mode == "pair-unrelated")
+            {
+                await store.UpsertAsync(initial with { Embedding = [1, 0, 0, 0] });
+                await store.UpsertAsync(new Fact
+                {
+                    FactId = "other", OwnerId = Scope.OwnerId, Subject = "Silver Market", Predicate = "sells",
+                    Object = "books", Confidence = 1, SourceMessageIds = ["source"], CreatedAtUtc = DateTimeOffset.UtcNow,
+                    Embedding = [0, 1, 0, 0]
+                });
+            }
+            var one = await Ask(true, true, slots: 1);
+            one.Context.RelevantFacts.Items.Count.Should().BeLessThanOrEqualTo(1);
+            var two = await Ask(true, true, slots: 2);
+            var shown = two.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
+            if (mode is "pair-namesake" or "pair-conflict")
+            {
+                shown.Should().NotContain(relation.FactId);
+                return;
+            }
+            if (mode == "pair-invalid")
+            {
+                shown.Should().NotContain(current.FactId);
+                return;
+            }
+            if (mode == "pair-unrelated")
+            {
+                shown.Should().Contain("other");
+                shown.Should().NotContain(relation.FactId);
+                return;
+            }
+            if (mode == "pair-off")
+            {
+                shown.Should().BeEquivalentTo(new[] { current.FactId, initial.FactId });
+                return;
+            }
+            Delivered(two).Should().BeTrue();
+            shown.Should().BeEquivalentTo(new[] { current.FactId, relation.FactId });
+            MemoryContextFormatter.FormatRecallResult(two).Should().NotContain("portraits");
+            Delivered(await Ask(true, true)).Should().BeTrue();
+            Delivered(await Ask(false, true, slots: 2), false).Should().BeTrue();
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'"));
+            MemoryContextFormatter.FormatRecallResult(await Ask(true, true, slots: 2)).Should().NotContain("radios");
+            return;
+        }
         if (mode.StartsWith("live-", StringComparison.Ordinal))
         {
             if (mode == "live-unrelated")

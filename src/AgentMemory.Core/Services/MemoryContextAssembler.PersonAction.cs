@@ -683,16 +683,21 @@ internal sealed partial class MemoryContextAssembler
         var verify = check ? RankedRoleActions(ask, ranked, subjects) : [];
         if (verify.Length > 1) return ([], verify);
         if (proof?.RoleId is not null) proof.Activities = verify;
-        if (roleGroup && (rolePriority || verify.Length == 1) &&
+        bool missingRole = options.CompleteRankedPersonPair && proof is { VerifySources: true, HolderHits.Count: 2 } &&
+            !verifyOnly && !roleCheckOnly && !canAdd && space > 0 && ranked.Count == options.MaxFacts &&
+            ranked.Count is >= 2 and <= IRelatedPersonRepository.MaxRankedPersonHits && ask.Verb is not ("do" or "does") &&
+            route is { TargetId: not null, PossibleTargets: null } && !ranked.Any(f => f.FactId == route.FactId) &&
+            !ResolveProjectionOptions(options.Projection).AnnotateMatchQuality;
+        if ((missingRole || roleGroup && (rolePriority || verify.Length == 1)) &&
             route?.ActionScope is { } scopeCheck && subjects.Values.Distinct().Count() == 1 &&
             details.Count < options.MaxPersonDetailFacts)
         {
             var change = await CheckRoleActivitiesAsync(route, scopeCheck, canonical, details, ranked, verify.SingleOrDefault(),
-                lookAhead, due, scope, space, Remaining(options.LatencyBudget, budgetClock), capture, cancellationToken)
+                lookAhead, due, scope, space, Remaining(options.LatencyBudget, budgetClock), capture, missingRole, cancellationToken)
                 .ConfigureAwait(false);
             if (change.Removed.Length > 0)
             {
-                if (rolePriority) return change;
+                if (missingRole || rolePriority) return change;
                 // The verified answer was already ranked. Verification alone
                 // leaves every supported hit and its original rank intact.
                 if (change.Added.Count == 0) return ([], []);

@@ -413,6 +413,15 @@ public sealed record RecallOptions
     public bool VerifyPersonActionSources { get; init; }
 
     /// <summary>
+    /// With <see cref="VerifyPersonActionSources"/>, allow a missing relationship
+    /// to replace one other verified activity by the same person when the ranked
+    /// page is full and already includes the requested action. The whole activity
+    /// set and relationship must be verified and the pair must fit the caller's
+    /// budget. Off by default. Off adds no read, ranking change or prompt bytes.
+    /// </summary>
+    public bool CompleteRankedPersonPair { get; init; }
+
+    /// <summary>
     /// In current owner-only <see cref="PersonActionOnly"/> recall with
     /// <see cref="VerifyRankedPersonActions"/>, prefer a requested activity over
     /// another activity by the same person when the store can prove both and

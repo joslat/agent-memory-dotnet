@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Connected recall.** `RecallOptions.CompleteRankedPersonPair` can
+  exchange another verified activity by the same person for a missing
+  relationship on a full result page. It defaults off.
+
 - **Person recall.** Enable `RecallOptions.VerifyPersonActionSources` to
   recheck selected person actions against cited messages and supporting
   facts. This includes ranked results and graph additions. It defaults off.

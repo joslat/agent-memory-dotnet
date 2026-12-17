@@ -1035,6 +1035,13 @@ This optional check can hide a selected activity if an earlier message
 was edited or a supporting fact was withdrawn. It uses up to two bounded
 database reads for the selected evidence. It leaves chat unchanged.
 
+If search fills two slots with a person's activities, the question
+“What does Nina's cousin repair?” can still need the fact naming the
+cousin. With the live source checks above, set
+`CompleteRankedPersonPair = true` to let a verified relationship
+replace one other verified activity by the same person. This requires
+room for both facts. It defaults off and can add a graph lookup.
+
 If search returns only activities for a role question, the reader can
 check names and person details even when the fact section is full.
 When the matching relationship points to a name shared by two people,

@@ -2685,6 +2685,18 @@ the graph, verify a model's interpretation, remove chat text or certify
 other search results. The option defaults off. Disabled adds no matching,
 queries, model calls or prompt changes.
 
+**Completing a ranked pair.** In the same live-source configuration,
+`CompleteRankedPersonPair` lets the reader use a full fact page for a
+question about a related person's action. If search supplies two actions
+by the holder and omits the role, the reader can exchange the other action
+for the missing relationship. The requested hit retains its identity and
+score. Both actions must match the verified activity set for the same
+unique introduction. The check accounts for all names, the selected
+verb and competing facts. Unrelated hits are ineligible for replacement.
+One slot and enough characters must be available after the exchange.
+This option is independent of `PrioritizeVerifiedPersonAction`. It defaults
+off and then adds no queries or changes to ranking or the prompt.
+
 **Verifying actions already in search.** `VerifyRankedPersonActions` is a
 separate opt-in for the owner-only, live `PersonActionOnly` path with a
 positive related allowance. Historical recall ignores it because present
