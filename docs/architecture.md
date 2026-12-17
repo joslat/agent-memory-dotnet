@@ -1741,9 +1741,14 @@ owner, source and review checks on the same IDs. A lost or changed member
 vetoes the full group before the gate builds its trace. The trace preserves
 the vote. Unrelated scores stand. A failed or late read also withholds the
 group, and caller cancellation still propagates. No second judge or search
-runs. This narrows the interval for a concurrent withdrawal. It does not
-lock the result during delivery, search for newly competing claims that
-leave every member live, or independently edit recalled chat.
+runs. Final verification repeats the original directed lookup under the
+same owner and rechecks the names at both ends. This bounded check covers
+new namesakes, unbound withdrawals and rival role claims. A group that
+required a complete set of activities must prove that same set, including
+activities used only as evidence. Newly returned facts cannot enter the
+prompt through this check.
+There is no lock during delivery, general contradiction inference or
+independent edit to recalled chat.
 
 If a semantic type receives no scores, the normal recall must independently
 return the same complete verified group before it can pass the type fallback.

@@ -101,6 +101,7 @@ internal sealed partial class MemoryContextAssembler
         }
         else if (ContextBudgetEstimator.EstimateChars(missing) > space) return ([], copies);
         proof.Additive = true;
+        proof.VerifiedRoute = (check, question, live);
         proof.ReviewCheck = ReviewedActionCheck.GroupVerified;
         capture?.Invoke(role, answers);
         return (missing, []);

@@ -567,17 +567,31 @@ internal sealed partial class MemoryContextAssembler
         if (members is null || proof is not { VerifySources: true }) return members;
 
         // The gate can spend time waiting on an external decision. Recheck
-        // only the approved facts without resubmitting the question or
-        // repeating extraction, ranking or any model call.
+        // the approved facts and their proof without repeating extraction,
+        // ranking or any model call.
+        var saved = proof.VerifiedRoute;
         var check = new RankedRoleCheck(proof.Repository, true)
         {
             RoleId = members[0].FactId, Activities = members[1..], ReviewCheck = proof.ReviewCheck
         };
         return new LivePersonAnswer(members, async token =>
         {
+            if (saved is not { } original || original.Route.FactId != members[0].FactId ||
+                original.Route.ActionScope is not { } scope) return false;
             var result = await CheckSelectedSourcesAsync(check, members, ([], []), owner,
                 Remaining(budget, clock), token).ConfigureAwait(false);
-            return result.Removed.Length == 0;
+            if (result.Removed.Length != 0) return false;
+
+            // Repeat the same bounded proof, including any activities that
+            // supported a narrower answer. Only a veto can leave this read.
+            var live = await ReadRelatedAsync(original.Route with { RecheckNames = true },
+                [members[0]], LookAheadResult.None, ProspectiveDueResult.Empty, MemoryScope.For(owner, false),
+                original.Question, original.Activities.Count, int.MaxValue, !scope.CompleteActivities,
+                Remaining(budget, clock), token).ConfigureAwait(false);
+            var now = _clock.GetUtcNow();
+            return !(Remaining(budget, clock) <= TimeSpan.Zero) && CurrentOwnedDetail(members[0], owner, now) &&
+                live.Count == original.Activities.Count && original.Activities.All(prior =>
+                    live.Any(f => SameRankedEvidence(prior, f, owner, now) && RelatedPersonRoute.SameAnswerEvidence(prior, f)));
         });
     }
 
@@ -937,8 +951,9 @@ internal sealed partial class MemoryContextAssembler
                 - ContextBudgetEstimator.EstimateItemChars(role));
             int capacity = Math.Min(options.MaxRelatedPersonFacts, options.MaxFacts - 1);
             bool declarations = proof is not null && _identity?.CheckFamilyDeclarations == true;
-            var verified = await ReadRelatedAsync(route with
-                { ActionScope = evidence with { CompleteActivities = true, AllowFamilyDeclaration = declarations } },
+            var completeRoute = route with
+                { ActionScope = evidence with { CompleteActivities = true, AllowFamilyDeclaration = declarations } };
+            var verified = await ReadRelatedAsync(completeRoute,
                 details, lookAhead, due, scope, canonical, capacity, budget, false,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (verified.Count == 0) return ([], []);
@@ -949,6 +964,7 @@ internal sealed partial class MemoryContextAssembler
                 SelectedPersonAnswer([role, .. verified], ranked, scope.OwnerId!, _clock.GetUtcNow()) is not null;
             if (group.Count != 0 || complete)
             {
+                if (proof is not null) proof.VerifiedRoute = (completeRoute, canonical, verified);
                 capture?.Invoke(role, verified);
                 if (proof is not null) proof.Activities = verified;
                 if (proof is { ReviewCheck: ReviewedActionCheck.GroupRequired })
@@ -975,7 +991,7 @@ internal sealed partial class MemoryContextAssembler
             var groupScope = rankedDeclarations && (missingRole || rolePriority)
                 ? scopeCheck with { AllowFamilyDeclaration = true } : scopeCheck;
             var change = await CheckRoleActivitiesAsync(route, groupScope, canonical, details, ranked, verify.SingleOrDefault(),
-                lookAhead, due, scope, space, Remaining(options.LatencyBudget, budgetClock), capture, missingRole, cancellationToken)
+                lookAhead, due, scope, space, Remaining(options.LatencyBudget, budgetClock), proof, capture, missingRole, cancellationToken)
                 .ConfigureAwait(false);
             if (change.Removed.Length > 0)
             {
@@ -1036,6 +1052,7 @@ internal sealed partial class MemoryContextAssembler
             if (answer is not [var detail]) return [];
             var finalNow = _clock.GetUtcNow();
             if (!CurrentOwnedDetail(role, owner, finalNow) || !CurrentOwnedDetail(detail, owner, finalNow)) return [];
+            if (proof is not null) proof.VerifiedRoute = (route, canonical, answer);
             if (rankedAction is not null)
             {
                 if (!SameRankedEvidence(rankedAction, detail, owner, finalNow)) return [];

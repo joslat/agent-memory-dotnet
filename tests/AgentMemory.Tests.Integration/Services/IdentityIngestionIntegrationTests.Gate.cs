@@ -220,6 +220,13 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("neither", true)]
     [InlineData("withdraw-role", true)]
     [InlineData("withdraw-action", true)]
+    [InlineData("new-negative", true)]
+    [InlineData("new-rival", true)]
+    [InlineData("new-namesake", true)]
+    [InlineData("new-holder", true)]
+    [InlineData("new-other-owner", true)]
+    [InlineData("new-expired", true)]
+    [InlineData("new-unrelated", true)]
     public async Task Connected_answer_at_the_gate_requires_the_relationship_and_the_activity(string policy, bool literal = false)
     {
         const string first = "Robin Grey's cousin is Lara Nash. Lara Nash builds boats.";
@@ -245,7 +252,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             services.AddAgentMemoryGate(o => { o.WideLimit = 3; o.JudgeVerifiedPersonAnswers = enabled; });
         });
         bool withdraw = policy is "withdraw-role" or "withdraw-action";
-        var judge = new AnswerGate(withdraw ? "together" : policy);
+        bool insert = policy.StartsWith("new-", StringComparison.Ordinal);
+        var judge = new AnswerGate(withdraw || insert ? "together" : policy);
         await using var gated = Gated(judge, true);
         async Task<RecallResult> Ask(IServiceProvider provider, string question, int slots = 2, string? otherOwner = null)
         {
@@ -270,6 +278,47 @@ public sealed partial class IdentityIngestionIntegrationTests
         Facts(await Ask(host, direct)).Should().Equal(action.FactId);
         Facts(await Ask(host, related)).Should().Equal(role.FactId, action.FactId);
         Facts(await Ask(host, related, 1)).Should().BeEmpty();
+
+        if (insert)
+        {
+            bool rival = policy == "new-rival";
+            bool namesake = policy is "new-namesake" or "new-holder";
+            bool unrelated = policy == "new-unrelated";
+            judge.BeforeVote = async () =>
+            {
+                if (namesake)
+                {
+                    await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                        "CREATE (:Entity {id:'rival', owner_id:$owner, name:$name, type:'PERSON'})",
+                        new { owner = Scope.OwnerId, name = policy == "new-holder" ? role.Object : role.Subject }));
+                    return;
+                }
+                await store.UpsertAsync(new Fact
+                {
+                    FactId = "additional", OwnerId = policy == "new-other-owner" ? "another" : Scope.OwnerId,
+                    Subject = rival ? role.Subject : action.Subject,
+                    Predicate = rival ? role.Predicate : unrelated ? "plays" : "no longer builds",
+                    Object = rival ? "Tess James" : unrelated ? "chess" : action.Object,
+                    CreatedAtUtc = action.CreatedAtUtc, Confidence = 1,
+                    ValidUntil = policy == "new-expired" ? DateTimeOffset.UtcNow.AddMinutes(-1) : null
+                });
+            };
+            var answer = await Ask(gated, related);
+            judge.Calls.Should().ContainSingle();
+            var fresh = Facts(await Ask(host, related));
+            bool conflict = rival || namesake || policy == "new-negative";
+            fresh.Should().Equal(conflict ? Array.Empty<string>() : [role.FactId, action.FactId]);
+            Facts(answer).Should().Equal(fresh);
+            var traceAfter = (MemoryGateTrace)answer.Context.Metadata[MemoryGateTrace.MetadataKey];
+            traceAfter.Items.Where(i => i.MemoryType == "semantic").Should().HaveCount(2)
+                .And.OnlyContain(i => i.Kept == !conflict && i.Probability == 0.9);
+            if (conflict)
+            {
+                answer.Context.RelevantFacts.RankedItems.Should().BeEmpty();
+                MemoryContextFormatter.FormatRecallResult(answer).Should().NotContain("boats").And.NotContain("cousin");
+            }
+            return;
+        }
 
         if (withdraw)
         {

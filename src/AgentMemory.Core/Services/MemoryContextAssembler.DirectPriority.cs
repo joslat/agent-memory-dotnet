@@ -40,7 +40,7 @@ internal sealed partial class MemoryContextAssembler
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> CheckRoleActivitiesAsync(
         RelatedRequest route, PersonActionScope evidence, string question, IReadOnlyList<Fact> details,
         IReadOnlyList<Fact> ranked, Fact? requestedHit, LookAheadResult lookAhead, ProspectiveDueResult due, MemoryScope scope,
-        int space, TimeSpan? remaining, Action<Fact, IReadOnlyList<Fact>>? capture, bool missingRole,
+        int space, TimeSpan? remaining, RankedRoleCheck? verification, Action<Fact, IReadOnlyList<Fact>>? capture, bool missingRole,
         CancellationToken cancellationToken)
     {
         var owner = scope.OwnerId!;
@@ -78,6 +78,7 @@ internal sealed partial class MemoryContextAssembler
 
         var removed = actor.Where(f => f.FactId != answer.FactId).ToArray();
         if (removed.Length == 0) return ([], []);
+        if (verification is not null) verification.VerifiedRoute = (proof, question, live);
         if (missingRole)
         {
             if (removed.Length != 1 || (long)space + ContextBudgetEstimator.EstimateChars(removed) <

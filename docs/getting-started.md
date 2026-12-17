@@ -600,10 +600,11 @@ question about a cousin's activity can present the relationship and the
 activity to the judge together. The judge may keep or reject the whole
 answer. Direct single answers and unrelated memories keep individual decisions.
 The change is opt-in. Test your judge's calibration on the combined input.
-With `VerifyPersonActionSources = true`, an accepted group costs a final
-store check. If the role or an activity was withdrawn during the vote,
-the gate excludes the group from current facts. The recorded vote can
-therefore be positive while the trace shows the group was excluded.
+With `VerifyPersonActionSources = true`, an accepted group costs extra
+reads to check its sources, names and the original relationship. Withdrawals,
+a new namesake, a competing role or a change to the supporting activities
+can exclude the group even if its original facts still exist. The trace
+can therefore show a positive vote for an excluded group.
 
 If an explicitly rejected activity keeps reappearing in recalled chat,
 you can also set `gate.OmitRejectedPersonActivity = true`. Set

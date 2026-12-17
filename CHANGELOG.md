@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Current evidence after joint relevance decisions.** With joint judging
   and strict source verification enabled, the gate rechecks approved facts
   before returning them. A relationship or activity withdrawn during the
-  vote can no longer survive in the selected group.
+  vote can no longer survive in the selected group. A new namesake,
+  competing role, separate denial or changed set of supporting activities
+  can also veto the group while the original facts remain live.
 
 - **Named corrections after a verified return.** With previous-role
   confirmation and family declarations enabled, a writer correction

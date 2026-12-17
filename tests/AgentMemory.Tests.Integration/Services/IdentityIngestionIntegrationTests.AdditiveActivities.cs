@@ -57,6 +57,9 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("reversed")]
     [InlineData("off-ranked")]
     [InlineData("gate-accept")]
+    [InlineData("gate-accept-broad")]
+    [InlineData("gate-late-claim")]
+    [InlineData("gate-late-broad")]
     [InlineData("gate-refuse")]
     [InlineData("gate-unavailable")]
     [InlineData("gate-chat-reject")]
@@ -182,15 +185,26 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
 
         bool gated = mode.StartsWith("gate-", StringComparison.Ordinal);
+        bool lateClaim = mode is "gate-late-claim" or "gate-late-broad";
         bool judgeChat = mode.StartsWith("gate-chat-", StringComparison.Ordinal);
         var gate = new AnswerGate(mode switch
         {
-            "gate-accept" or "gate-chat-accept" => "all",
+            "gate-accept" or "gate-chat-accept" or "gate-accept-broad" => "all",
+            _ when lateClaim => "all",
             "gate-unavailable" => "unavailable",
             "gate-chat-silent" => "silent",
             _ when judgeChat => "chat",
             _ => "neither"
         });
+        if (lateClaim)
+            gate.BeforeVote = async () =>
+            {
+                await store.UpsertAsync(new Fact
+                {
+                    FactId = "late", OwnerId = Scope.OwnerId, Subject = actor, Predicate = "collects",
+                    Object = "stamps", CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1
+                });
+            };
         await using var judgeHost = !gated ? null : Host(conversationalPolicies: true,
             configure: s =>
             {
@@ -236,6 +250,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             "small-category-other-person" => "Which clocks does Lana Vale's sister repair?",
             "small-category" or "small-category-plain" or "small-category-off" => "Which clocks does Alma Reed's sister repair?",
             "broad" or "broad-ranked-intervening" or "broad-ranked-off" or "gate-chat-broad" => "What does Alma Reed's sister do?",
+            "gate-accept-broad" or "gate-late-broad" => $"What does {source}'s sister do?",
             _ => $"What does {source}'s sister repair?"
         };
         bool chat = mode == "chat" || judgeChat;
@@ -252,13 +267,14 @@ public sealed partial class IdentityIngestionIntegrationTests
             ValidTime = ValidTimeMode.Current, MaxEntities = 0, MaxRelationships = 0,
             MaxPreferences = 0, MaxTraces = 0, EventDetails = false, MinSimilarityScore = 0
         };
-        var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+        var request = new RecallRequest
         {
             UserId = Scope.OwnerId, SessionId = chat ? "scenario" : "other", Query = question, Question = question,
             QueryEmbedding = chat ? [1, 0, 0, 0] :
                 small || limitedPage || mode is "ranked" or "off-ranked" or "declaration-ranked" ? [0, 1, 0, 0] : [],
             Options = options
-        });
+        };
+        var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(request);
         var ids = result.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
         ids.Should().OnlyHaveUniqueItems().And.HaveCountLessThanOrEqualTo(options.MaxFacts);
         if (gated)
@@ -267,6 +283,21 @@ public sealed partial class IdentityIngestionIntegrationTests
             candidate.Text.Should().Contain($"sister | {actor}").And.Contain("repairs | clocks")
                 .And.Contain("repairs | bicycles");
             if (mode == "gate-refuse") ids.Should().BeEmpty();
+            if (lateClaim)
+            {
+                await using var fresh = host.CreateAsyncScope();
+                var now = await fresh.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(request);
+                now.Context.RelevantFacts.Items.Should().BeEmpty();
+                ids.Should().BeEmpty();
+                result.Context.RelevantFacts.RankedItems.Should().BeEmpty();
+                MemoryContextFormatter.FormatRecallResult(result).Should().NotContain("clocks").And.NotContain("bicycles");
+                return;
+            }
+            if (mode == "gate-accept-broad")
+            {
+                ids.Should().BeEquivalentTo([role.FactId, a.FactId, b.FactId, original.FactId]);
+                return;
+            }
         }
         if (judgeChat)
         {

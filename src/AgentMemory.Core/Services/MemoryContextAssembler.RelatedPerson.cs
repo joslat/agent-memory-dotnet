@@ -26,6 +26,7 @@ internal sealed partial class MemoryContextAssembler
         IReadOnlyList<string>? PossibleTargets = null, PersonActionScope? ActionScope = null)
     {
         internal bool ForNamedActor { get; init; }
+        internal bool RecheckNames { get; init; }
         internal bool ForRankedRole { get; init; }
 
         internal bool SameActivityRoute(RelatedRequest? check, Fact role, IReadOnlyList<PersonMentions.Person> people) =>
@@ -127,7 +128,8 @@ internal sealed partial class MemoryContextAssembler
                     scope.OwnerId!, now, token)).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             bool broad = route.ActionScope?.CompleteActivities == true;
-            if ((broad || route.PossibleTargets is not null) && found.Count != 0)
+            bool verifyNames = broad || route.RecheckNames;
+            if ((verifyNames || route.PossibleTargets is not null) && found.Count != 0)
             {
                 // Ordinary entity writes can introduce a rival after the initial page, including for
                 // the source. Check the visible names again before relying on the contested route.
@@ -137,9 +139,9 @@ internal sealed partial class MemoryContextAssembler
                 var people = page.People.Select(p => new PersonMentions.Person(p.EntityId, p.Surfaces)).ToArray();
                 var check = route.ForNamedActor ? DirectProof(role, route.Action, route.TargetId!, people,
                     route.ActionScope?.VerifyReviewedActions == true, route.ActionScope?.AllowFamilyDeclaration == true) :
-                    FindRelatedPerson(question, route.SourceId, people, direct, !broad, allowOf: broad);
+                    FindRelatedPerson(question, route.SourceId, people, direct, !verifyNames, allowOf: verifyNames);
                 bool same = route.ForNamedActor ? route.SameDirectProof(check) :
-                    broad ? route.SameActivityRoute(check, role, people) :
+                    verifyNames ? route.SameActivityRoute(check, role, people) :
                     check?.PossibleTargets is { } latest && route.PossibleTargets!.ToHashSet(StringComparer.Ordinal).SetEquals(latest);
                 var named = route.ForNamedActor ? route.TargetId! : route.SourceId;
                 if (!same || !PersonMentions.Candidates(question, people).SequenceEqual([named]))
