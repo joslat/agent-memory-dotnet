@@ -170,7 +170,14 @@ internal sealed partial class MemoryContextAssembler
         var matching = candidates.Where(f => words.Any(w => PersonActionEvidence.MayAnswer(f.Predicate, w))).ToArray();
         if (directWords is not null && matching.Length == 0) return [];
         if (matching.Length > 0) candidates = matching;
+        return await AmbiguousHitsAsync(candidates, null, scope, remaining, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Fact[]> AmbiguousHitsAsync(Fact[] candidates, IReadOnlyList<PersonMentions.Person>? known,
+        MemoryScope scope, TimeSpan? remaining, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
+        if (known is not null) return Shared(known);
         if (remaining <= TimeSpan.Zero) return candidates;
         using var expiry = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (expiry is not null) expiry.CancelAfter(remaining!.Value);
@@ -181,12 +188,7 @@ internal sealed partial class MemoryContextAssembler
             var page = await read.WaitAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (page.BoundReached || page.People.Any(p => !p.Complete)) return candidates;
-            var ambiguous = page.People.SelectMany(p => p.Surfaces.Select(s => (Name: PersonMentions.Key(s), p.EntityId)))
-                .Where(e => e.Name is not null && holders.Contains(e.Name))
-                .GroupBy(e => e.Name, StringComparer.Ordinal)
-                .Where(g => g.Select(e => e.EntityId).Distinct(StringComparer.Ordinal).Skip(1).Any())
-                .Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
-            return [.. candidates.Where(f => ambiguous.Contains(PersonMentions.Key(f.Subject)))];
+            return Shared(page.People.Select(p => new PersonMentions.Person(p.EntityId, p.Surfaces)));
         }
         catch (OperationCanceledException) when (expiry?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
         {
@@ -198,6 +200,18 @@ internal sealed partial class MemoryContextAssembler
             cancellationToken.ThrowIfCancellationRequested();
             RelatedOutcome("read_error");
             return candidates;
+        }
+
+        Fact[] Shared(IEnumerable<PersonMentions.Person> people)
+        {
+            var keys = candidates.Select(f => PersonMentions.Key(f.Subject)).OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
+            var shared = people.SelectMany(p => p.Surfaces.Select(s => (Name: PersonMentions.Key(s), p.Id)))
+                .Where(e => e.Name is not null && keys.Contains(e.Name))
+                .GroupBy(e => e.Name, StringComparer.Ordinal)
+                .Where(g => g.Select(e => e.Id).Distinct(StringComparer.Ordinal).Skip(1).Any())
+                .Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+            return [.. candidates.Where(f => shared.Contains(PersonMentions.Key(f.Subject)))];
         }
     }
 
@@ -467,6 +481,21 @@ internal sealed partial class MemoryContextAssembler
             result = await CheckRankedRolesAsync(proof, question, ranked, result, scope.OwnerId!,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
         if (!strict || proof is null) return result;
+        if (ranked.Count > 0 && MentionsPersonalRole(question))
+        {
+            // Look up only remaining hits which the normal route did not
+            // already check. A title-cased business need not be a person.
+            var checkedIds = proof.RankedActions.Concat(proof.HolderHits).Concat(proof.Activities)
+                .Concat(result.Removed).Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+            var candidates = ranked.Where(f => !checkedIds.Contains(f.FactId) && f.FactId != proof.DirectActivityId &&
+                PersonQualifier.FullName(f.Subject) && PersonQualifier.Action(f.Predicate, f.Object)).ToArray();
+            if (candidates.Length != 0)
+            {
+                var disputed = await AmbiguousHitsAsync(candidates, proof.Names, scope,
+                    Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+                proof.HolderHits = [.. proof.HolderHits, .. disputed];
+            }
+        }
         return await CheckSelectedSourcesAsync(proof, ranked, result, scope.OwnerId!,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
 
@@ -476,6 +505,25 @@ internal sealed partial class MemoryContextAssembler
             proof.Activities = activities;
             capture?.Invoke(role, activities);
         }
+    }
+
+    // A role can be missing from the ranked page. The requested verb may
+    // also be unknown or differ from another selected activity. Neither
+    // permits that activity to bypass its own subject and citation check.
+    // This cue can only require verification. It never authorizes a join,
+    // a traversal, an addition or a substitution.
+    private static bool MentionsPersonalRole(string question)
+    {
+        if (string.IsNullOrWhiteSpace(question) || question.Length > 512) return false;
+        var words = PersonMentions.Tokens(question).ToArray();
+        for (int i = 1; i < words.Length; i++)
+        {
+            if (!IdentityRelationCue.CanDescribeKnownPerson(words[i].Word)) continue;
+            if (i >= 3 && words[i - 1].Word == "s" && words[i - 1].Joined && words[i].Joined ||
+                i + 3 < words.Length && words[i + 1].Word == "of" && words[i + 1].Joined && words[i + 2].Joined)
+                return true;
+        }
+        return false;
     }
 
     // The ranker can return just the action. Conversely a complete answer
@@ -606,6 +654,7 @@ internal sealed partial class MemoryContextAssembler
             options with { ResolveContestedNames = false }, false, scope, cancellationToken,
             Remaining(options.LatencyBudget, budgetClock), optionalRead: priorityOnly).ConfigureAwait(false);
 
+        if (proof is { VerifySources: true }) proof.Names = names;
         if (verifyOnly && route is not null) return ([], directHits);
         // A changed relationship can remove the route itself. Search may
         // still return the requested activity without the link, even when

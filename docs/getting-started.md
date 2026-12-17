@@ -1036,6 +1036,13 @@ was edited or a supporting fact was withdrawn. It uses up to two bounded
 database reads for the selected evidence, plus up to two batch reads for
 reciprocal family references. It leaves chat unchanged.
 
+For example, “Which equipment does Drew Wyatt’s sister repair?” can
+retrieve two activities while omitting the relationship. The same
+source check covers simple activities under shared full names in that
+result. Identifying namesakes can require one extra directory read.
+It can hide an unverified activity even when the question parser cannot
+select an answer. Keep the default off if those bindings are unavailable.
+
 If search fills two slots with a person's activities, the question
 “What does Nina's cousin repair?” can still need the fact naming the
 cousin. With the live source checks above, set

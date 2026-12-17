@@ -266,6 +266,11 @@ chat and downstream formatting policies stay separate.
 **Live evidence for person actions · BUILT and WIRED, opt-in.**
 `VerifyPersonActionSources` rechecks a selected activity's identity
 evidence even when a narrow question retrieves just that action.
+On an explicit English role question, the check also covers simple
+activities under shared full names that ranked without the relationship.
+It can withhold an activity with a pending subject even if the verb
+was not recognized. It cannot resolve the pending identity or decide
+whether a different, independently supported person answers the question.
 An edit to the introduction can invalidate an otherwise current answer.
 This does not prevent stale wording in message history. Whole-source
 checks can also withhold a valid answer after a harmless edit.

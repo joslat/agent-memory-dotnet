@@ -409,6 +409,9 @@ public sealed record RecallOptions
     /// In current owner-only person action recall with <see cref="VerifyRankedPersonActions"/>,
     /// check the selected full-name activities and relationships against their live bindings,
     /// cited messages and supporting facts. Applies to search results and graph additions.
+    /// An English role reference includes simple activities under shared full
+    /// names even when the relationship is absent or the verb is unrecognized.
+    /// This can add one bounded name lookup when no directory is available.
     /// Uses two bounded store reads and, for reciprocal references, up to two
     /// additional batch reads of names and decisions. Off by default with no extra matching,
     /// queries, calls or prompt changes. Does not filter conversation text.

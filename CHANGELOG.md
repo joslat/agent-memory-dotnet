@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person recall.** With live source verification enabled, a ranked
+  activity under a shared full name on an English role question must pass
+  its subject check even when the relationship did not rank or the
+  requested verb differed. This covers simple activity statements.
+
 - **Person corrections.** With both role-based replacement and reciprocal
   confirmation enabled, an explicitly marked correction can refer to the
   other side of a family relationship. Withdrawal omission also covers

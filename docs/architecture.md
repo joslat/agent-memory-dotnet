@@ -2668,6 +2668,17 @@ includes graph additions, the directly verified hit and activities
 selected through a relationship. A role can be missing from the ranked
 page even when an activity on that page belongs to its holder.
 
+For an English possessive or “role of” reference, a simple full-name
+activity may enter through ranking alone, even for an unrecognized
+question or a different verb. Reuse the owner's complete directory or
+read it once to find names shared by several people among the remaining
+hits. Include those activities in the same live check as the recognized
+answer. On a missing or incomplete directory, require proof for all
+such candidates. If the combined set exceeds the proof limit, withhold
+the affected facts. The wording cannot establish a relationship or
+authorize a join. An independently settled activity can remain visible.
+This check alone does not establish that it answers the role.
+
 The Neo4j reader discovers up to 128 decisions for at most 64 candidate
 facts. In the final read it checks the binding, original observation,
 unchanged decision revision, source message and any contextual quotations.
