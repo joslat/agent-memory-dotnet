@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Explicit additions in person recall.** With
+  `RecallOptions.IncludeAdditivePersonActions` and strict current activity
+  recall enabled, Neo4j can return two activities with the same verb when
+  the second statement explicitly adds another object. Both citations and
+  the relationship must fit. Off by default.
+
 - **Explicit corrections for same-subject facts.** With
   `ExtractionOptions.RequireExplicitSubjectCorrections` enabled, Neo4j
   keeps both facts when a writer and judge propose a correction without

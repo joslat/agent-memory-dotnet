@@ -492,6 +492,14 @@ public sealed record RecallOptions
     public bool IncludeRelatedActivities { get; init; }
 
     /// <summary>
+    /// With <see cref="IncludeRelatedActivities"/> and strict ranked source verification, allow
+    /// two activities with the same verb when the same user explicitly adds the second one
+    /// in the next message. The relationship and both answers must fit together.
+    /// Off by default. Off adds no reads and leaves ranking and prompt bytes unchanged.
+    /// </summary>
+    public bool IncludeAdditivePersonActions { get; init; }
+
+    /// <summary>
     /// With <see cref="PersonDetails"/> enabled, follow a named person's role in a surviving fact
     /// (for example, "Livia's mentor") to the other person's live subject facts. Requires owned,
     /// decision-backed bindings on both ends. Live recall only. Zero (default) does no extra work

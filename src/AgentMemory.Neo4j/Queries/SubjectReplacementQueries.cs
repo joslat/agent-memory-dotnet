@@ -116,6 +116,16 @@ internal static class SubjectReplacementQueries
               -[:HAS_MESSAGE]->(m:Message {id:$currentId})
         """ + "\n" + Adjacent + "\nRETURN count(*)=1 AS adjacent";
 
+    internal const string ConsecutiveActivities = """
+        MATCH (p:Message {id:$priorId})<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
+              -[:HAS_MESSAGE]->(m:Message {id:$currentId}), (c)-[:HAS_MESSAGE]->(i:Message {id:$introId})
+        """ + "\n" + Adjacent + "\n" + """
+          AND i.conversation_id=c.id AND i.session_id=c.session_id AND i.timestamp<p.timestamp
+          AND all(t IN [i,p,m] WHERE t.role='user' AND t.invalidated_at IS NULL
+              AND size(coalesce(t.tool_call_ids,[]))=0 AND COUNT { ()-[:HAS_MESSAGE]->(t) }=1)
+        RETURN count(*)=1 AS adjacent
+        """;
+
     // A direct correction can supply a single activity only while the
     // actual supersession, its actor and both source statements still agree.
     internal const string KeyedCorrections = """

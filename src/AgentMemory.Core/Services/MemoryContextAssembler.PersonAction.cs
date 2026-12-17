@@ -612,6 +612,20 @@ internal sealed partial class MemoryContextAssembler
         }
         result = await CheckSelectedSourcesAsync(proof, ranked, result, scope.OwnerId!,
             Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+        if (proof.Additive)
+        {
+            // Either ranked-role review or the final live read can veto
+            // just one member. Do not retain its siblings in isolation.
+            var group = proof.Activities.Select(f => f.FactId).Append(proof.RoleId!).ToHashSet(StringComparer.Ordinal);
+            group.ExceptWith(result.Added.Select(f => f.FactId));
+            if (group.Overlaps(result.Removed.Select(f => f.FactId)) ||
+                !group.IsSubsetOf(ranked.Select(f => f.FactId)))
+            {
+                group.UnionWith(result.Removed.Select(f => f.FactId));
+                return ([], ranked.Where(f => group.Contains(f.FactId)).ToArray());
+            }
+            return result;
+        }
         if (asksRole && result.Added.Count == 0)
         {
             var unfiled = await UnfiledRoleActionsAsync(question, ranked, result.Removed, proof, scope.OwnerId!,
@@ -816,6 +830,12 @@ internal sealed partial class MemoryContextAssembler
         if (proof is { VerifySources: true } && route?.ActionScope is { } live)
             proof.HolderHits = ranked.Where(f => live.HolderKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(f.Subject)) &&
                 !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate)).ToArray();
+        if (options.IncludeAdditivePersonActions && includeActivities && proof is { VerifySources: true } &&
+            !verifyOnly && !roleCheckOnly && literal is null && names is not null &&
+            details.Count < options.MaxPersonDetailFacts && subjects.Values.Distinct().Count() == 1 &&
+            await ReadAdditiveActionsAsync(ask, route, canonical, details, subjects, names, ranked, lookAhead, due,
+                scope, space, options, proof, capture, budgetClock, cancellationToken)
+                .ConfigureAwait(false) is { } additive) return additive;
         // A separate introduction can support a ranked exchange only
         // under the same live source checks as the complete activity set.
         bool rankedDeclarations = (priority || rolePriority || options.CompleteRankedPersonPair) &&

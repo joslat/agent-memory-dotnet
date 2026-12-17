@@ -2,8 +2,10 @@ using System.Text.Json;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Security;
+using AgentMemory.Neo4j.Queries;
 using Neo4j.Driver;
 
 namespace AgentMemory.Neo4j.Repositories;
@@ -17,6 +19,8 @@ internal sealed partial class Neo4jFactRepository
         string owner, Fact role, Fact[] facts, List<Dictionary<string, object>> proofs, DateTimeOffset nowUtc,
         Func<Task<bool>> stillCurrent, CancellationToken cancellationToken)
     {
+        bool additive = route.ActionScope?.RequireAdditivePair == true;
+        if (additive && (facts.Length != 3 || facts.Select(f => f.Predicate).Distinct().Count() != 2)) return false;
         var snapshots = new Dictionary<string, string>(StringComparer.Ordinal);
         var qualified = new List<(IdentityDecision Decision, PersonQualifier.RoleReference? Role, Fact Activity)>();
         var messages = new HashSet<string>(StringComparer.Ordinal);
@@ -73,6 +77,8 @@ internal sealed partial class Neo4jFactRepository
                     : message != $"{fact.Subject} {fact.Predicate} {fact.Object}.")) return false;
         }
         if (qualified.Count == 0 && !personal) return false;
+        if (additive && (together.Count != 2 || qualified.Count != 2 ||
+            prior is null || prior.Predicate == qualified[0].Activity.Predicate)) return false;
         if (together.Count == 1)
         {
             if (route.ActionScope?.AllowFamilyDeclaration != true || qualified.Count != facts.Length ||
@@ -113,7 +119,39 @@ internal sealed partial class Neo4jFactRepository
                         snapshots[decision.DecisionId], role, sourceDecision, first, evidence, text, named, activity, nowUtc,
                         declaration, cancellationToken).ConfigureAwait(false)) return false;
             }
-            return true;
+            return !additive || await ConsecutiveAsync().ConfigureAwait(false);
+        }
+
+        async Task<bool> ConsecutiveAsync()
+        {
+            // Receipt order is unrelated to message order. Read the connector
+            // in the actual cited statement, then prove that order in the store.
+            string? priorId = null, currentId = null;
+            var firstAction = qualified[0].Activity;
+            if (MemoryRelationCardinality.IsSingleValued(firstAction.Predicate) ||
+                MemoryTripleCanonicalizer.CanonicalValue(firstAction.Object) ==
+                    MemoryTripleCanonicalizer.CanonicalValue(qualified[1].Activity.Object)) return false;
+            foreach (var (decision, named, action) in qualified)
+            {
+                if (named is not { Previous: false, Reciprocal: false, Resumed: false, Prior: null } ||
+                    named.Source != role.Subject || named.Role != role.Predicate ||
+                    action.Predicate != firstAction.Predicate || PersonQualifier.IncludesModifier(action.Object) ||
+                    PersonQualifier.UncertainAction(action.Predicate, action.Object) ||
+                    Neo4jIdentityDecisionRepository.ReadContextualSnapshots(decision, out var receipt) is null ||
+                    receipt is not { Revision: null, Reassertion: null } ||
+                    PersonQualifier.CurrentStatement(decision.Context) is not { } statement ||
+                    named.SubjectEnd < 1 || named.SubjectEnd >= statement.Text.Length) return false;
+                var suffix = statement.Text[named.SubjectEnd..];
+                var claim = $" {action.Predicate} {action.Object}.";
+                if (suffix == claim) priorId = statement.SourceId;
+                else if (suffix == " also" + claim) currentId = statement.SourceId;
+                else return false;
+            }
+            if (priorId is null || currentId is null) return false;
+            cancellationToken.ThrowIfCancellationRequested();
+            var cursor = await runner.RunAsync(SubjectReplacementQueries.ConsecutiveActivities,
+                new { priorId, currentId, introId = initial, ownerId = owner, now = nowUtc.ToString("O") }).ConfigureAwait(false);
+            return (await cursor.SingleAsync().ConfigureAwait(false))["adjacent"].As<bool>();
         }
 
         ExtractedFact Quoted(Fact f) => new()

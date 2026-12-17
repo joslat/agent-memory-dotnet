@@ -1150,6 +1150,21 @@ two facts. When search returns the relationship plus another activity of
 Jo's sister, the same option can keep the role and select the requested
 activity if the entire group can be verified.
 
+For two objects of the same activity, consider three user messages in one
+session. “Jo Patel's sister Lara Nash paints flowers.” Then “Lara Nash,
+Jo Patel's sister, repairs clocks.” Immediately after that, “Lara Nash,
+the sister of Jo Patel, also repairs bicycles.” Both later actions need
+independent confirmations through `ConfirmPeopleByPriorFact`. Preserve
+the whole user statements and their source IDs.
+
+For “What does Jo Patel's sister repair?”, use current owner-only recall
+with `PersonDetails`, `PersonActionOnly`, `VerifyRankedPersonActions`,
+`VerifyPersonActionSources`, `IncludeRelatedActivities` and
+`IncludeAdditivePersonActions` enabled. Allow at least two related facts
+and three fact slots for both activities and the relationship. A broad
+question also needs room for the first activity. This opt-in can add
+database reads. A second statement alone does not establish coexistence.
+
 For “What does Jo Patel's sister do?”, use an owner-only scope with
 `ValidTime = ValidTimeMode.Current`, `PersonDetails = true`,
 `PersonActionOnly = true`, `IncludeRelatedActivities = true`,

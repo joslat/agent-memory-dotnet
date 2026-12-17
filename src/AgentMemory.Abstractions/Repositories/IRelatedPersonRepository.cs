@@ -13,6 +13,9 @@ internal sealed record PersonActionScope(string Verb, IReadOnlyList<string> Sour
 {
     internal IReadOnlyList<string> SubjectKeys { get; } = [.. SourceKeys, .. HolderKeys];
     internal bool CompleteActivities { get; init; }
+    // A nonempty result must certify both consecutive returns and their
+    // distinct objects against the same introducing role and activity.
+    internal bool RequireAdditivePair { get; init; }
     internal bool AllowFamilyDeclaration { get; init; }
     internal bool VerifyReviewedActions { get; init; }
 }

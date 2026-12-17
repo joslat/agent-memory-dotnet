@@ -171,7 +171,8 @@ internal sealed partial class MemoryContextAssembler
                 found.Count > limit || !CurrentOwnedDetail(role, scope.OwnerId!, finalNow) ||
                 found.Any(f => !CurrentOwnedDetail(f, scope.OwnerId!, finalNow) || f.Subject != target ||
                     PersonActionEvidence.PossibleWithdrawal(f.Predicate)) ||
-                found.Select(f => f.Predicate).Distinct(StringComparer.OrdinalIgnoreCase).Count() != found.Count ||
+                (!route.ActionScope.RequireAdditivePair &&
+                    found.Select(f => f.Predicate).Distinct(StringComparer.OrdinalIgnoreCase).Count() != found.Count) ||
                 ContextBudgetEstimator.EstimateChars(found) > space) return [];
             var group = SelectRelated(target, direct, dated, found, finalNow, limit, space);
             if (group.Count != found.Count) return [];

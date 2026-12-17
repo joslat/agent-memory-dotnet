@@ -3015,6 +3015,30 @@ missing activity may replace a different verified one within the budget.
 An unresolved rival still prevents selection. The complete set is proof
 only. This option never expands the broad activity allowance.
 
+**Two objects for the same activity.** `IncludeAdditivePersonActions`
+requires current owner-only person action recall, `IncludeRelatedActivities`,
+`VerifyRankedPersonActions` and `VerifyPersonActionSources`. It defaults
+off. Off issues no additional read and preserves ranking and prompt bytes.
+With it enabled, a named actor or a directed role can nominate a group for
+an additional bounded read. The introduction must supply one relationship
+and a different activity. Each of exactly two later activities must have
+its own confirmation against that introduction and repeat the same name
+and role. The first is a plain assertion. The next user message must say
+“also” immediately before the same verb and give a distinct object.
+
+The store checks the live sources in one owned conversation and session,
+strict timestamp order and no intervening turn between the two returns.
+Both checks of the complete set verify the receipts and order. The reader
+excludes tool calls, revisions, reassertions and single-valued predicates.
+It preserves verified ranked copies, charging only missing items. A focused
+answer needs the role and both activities. A broad answer additionally
+needs the original activity. If a member fails the final check or the
+budget is insufficient, the group is withheld. For a focused role question
+without a ranked link, a matching ranked action must qualify as the unique
+answer or join a verified group. For broad role questions, repeated
+ranked activities with the same verb also require the group proof.
+This option does not filter chat history.
+
 **Complete activities for one relationship.** When `PersonDetails`,
 `PersonActionOnly` and `IncludeRelatedActivities` are enabled, a broad
 question like “What does Jo Patel's sister do?” can request all supported

@@ -22,6 +22,7 @@ internal sealed partial class MemoryContextAssembler
         internal string? RoleId { get; set; }
         internal string? DirectActivityId { get; set; }
         internal IReadOnlyList<Fact> Activities { get; set; } = [];
+        internal bool Additive { get; set; }
     }
 
     private static bool HasKnownRole(string subject) => subject.Split(' ') switch

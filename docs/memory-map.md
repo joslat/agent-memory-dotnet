@@ -504,6 +504,16 @@ be withheld even if a subject binding remains. Other people's facts
 and the messages stay in place. It cannot fill a
 missing binding or guarantee that the entire context is relevant.
 
+**Explicit additions — BUILT and WIRED, opt-in.** With strict live source
+checks and related activities enabled, `IncludeAdditivePersonActions` can
+return both objects when a user explicitly adds a second activity using
+“also” on the next turn. Both actions must independently repeat the same
+person and role and be confirmed against the original introduction. The
+relationship and both activities must fit together. A broad question also
+requires room for the original activity. This does not resolve implicit
+changes, modify filing or remove messages from the chat. General gains
+are unmeasured.
+
 **Broad activity questions — BUILT and WIRED, opt-in.** For a question about
 what a relative does, `IncludeRelatedActivities` can add a complete group
 of current activities. It requires an unambiguous relationship, exact user
