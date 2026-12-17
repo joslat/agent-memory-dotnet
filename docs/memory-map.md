@@ -199,7 +199,12 @@ General impact on linking and recall is unmeasured.
 preceding user message must establish both people, their relationship
 and an independent activity. With `ConfirmPeopleByFamilyDeclaration` a
 standalone declaration with both original bindings also qualifies for
-a new activity. This is a narrow English construction for adjacent
+a new activity. When role-based writer corrections are enabled as well,
+an intervening activity naming both people can support an explicit
+withdrawal of the old value followed by the same named relative and
+role. The update still needs its own approval. Scripted inputs exercise
+these paths. Live writer accuracy remains unknown. These are narrow
+English constructions for adjacent
 messages. It cannot resolve a pronoun, a bare role or a
 reference across conversations. Ordinary search and raw chat can still
 surface unverified wording.

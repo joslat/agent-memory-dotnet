@@ -24,6 +24,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         public string? CounterpartDecisionId { get; init; }
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? PreviousContext { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public PreviousPersonRole.Withdrawal? Prior { get; init; }
         internal bool Previous => PreviousContext is not null;
         internal bool Reciprocal => CounterpartDecisionId is not null;
 
@@ -35,8 +37,13 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
 
         internal bool Matches(string text, string name, string predicate, string value, WriterRevision? revision = null) =>
             PreviousContext is { } context ? context.Length == 64 && context.All(Uri.IsHexDigit) &&
-                revision is null && !Reciprocal && FullName(Source) &&
-                PreviousPersonRole.Read(text, name, predicate, value)?.From(Source, context) == this :
+                !Reciprocal && FullName(Source) && (revision switch
+                {
+                    null => PreviousPersonRole.Read(text, name, predicate, value),
+                    { Correction: true, Activity: null } => PreviousPersonRole.ReadCorrection(
+                        text, name, predicate, value, revision.PriorId),
+                    _ => null
+                })?.From(Source, context) == this :
             this == (revision is not null ? revision.Read(text, name, predicate, value, CounterpartDecisionId) :
                 CounterpartDecisionId is { } id ? ReciprocalPersonRole.Read(text, name, predicate, value, id) :
                 NamedRole(text, name, predicate, value));
@@ -243,12 +250,14 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         CitesBothStatements(d) ? id : null;
 
     internal static PersonQualifier? Find(ExtractionStageResult extraction, IdentityDecisionWrite request,
-        string ownerId, int maxBytes, bool allowRevision = false, bool allowAgreement = false, bool allowPrevious = false) =>
-        FindCore(extraction, request, ownerId, maxBytes, 0, allowRevision, allowAgreement, allowPrevious: allowPrevious);
+        string ownerId, int maxBytes, bool allowRevision = false, bool allowAgreement = false, bool allowPrevious = false,
+        bool allowDeclaration = false) =>
+        FindCore(extraction, request, ownerId, maxBytes, 0, allowRevision, allowAgreement, allowPrevious: allowPrevious,
+            allowDeclaration: allowDeclaration);
 
     private static PersonQualifier? FindCore(ExtractionStageResult extraction, IdentityDecisionWrite request,
         string ownerId, int maxBytes, int quoteStart, bool allowRevision, bool allowAgreement, string? counterpart = null,
-        bool allowPrevious = false)
+        bool allowPrevious = false, bool allowDeclaration = false)
     {
         var d = request.Decision;
         var agreed = allowAgreement ? AgreedPerson(d) : null;
@@ -273,7 +282,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             candidates.Any(c => c.Entity.OwnerId != ownerId || c.Entity.Type != "PERSON") ||
             candidates.Where(c => c.Entity.Name == person.Name).ToArray() is not [var exact]) return null;
         var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
-            WriterRevision.Qualify(extraction, detail, current.Text, maxBytes, counterpart);
+            WriterRevision.Qualify(extraction, detail, current.Text, maxBytes, counterpart, allowPrevious && allowDeclaration);
         if (allowPrevious && cue is null && detail.ReplacesId is null && agreed is null &&
             PreviousPersonRole.Read(current.Text, detail.Subject, detail.Predicate, detail.Object) is { } previous)
         {

@@ -7,8 +7,43 @@ namespace AgentMemory.Core.Extraction;
 // supply the other endpoint from a still-current introduction.
 internal sealed record PreviousPersonRole(string Role, string Predicate, string Value, int SubjectEnd)
 {
+    internal sealed record Withdrawal(string FactId, string Predicate, string Value, string Replacement);
+    internal Withdrawal? Prior { get; init; }
+
     internal PersonQualifier.RoleReference From(string source, string context) =>
-        new(source, Role, Predicate, Value, SubjectEnd) { PreviousContext = context };
+        new(source, Role, Predicate, Value, SubjectEnd) { PreviousContext = context, Prior = Prior };
+
+    // The old object can rule out a correction. Only the complete second
+    // sentence supplies a person and a direction for the relationship.
+    internal static PreviousPersonRole? ReadCorrection(string text, string name, string predicate, string value,
+        string priorId)
+    {
+        if (string.IsNullOrWhiteSpace(priorId) || priorId.Length > 4096 ||
+            ReadWithdrawal(text, name, predicate, value) is not { } parsed) return null;
+        return parsed.Actor with { Prior = new(priorId, predicate, parsed.Old, value) };
+    }
+
+    internal static (PreviousPersonRole Actor, string Old)? ReadWithdrawal(
+        string text, string name, string predicate, string value)
+    {
+        if (text.Length is 0 or > 2048 || InstructionLikeContentDetector.IsMatch(text)) return null;
+        int start = WithdrawalStart(text);
+        int stop = text.IndexOf(". ", StringComparison.Ordinal);
+        if (start == 0 || stop <= start) return null;
+        string old = text[start..stop];
+        if (!PersonQualifier.Action(predicate, old) || PersonQualifier.UncertainAction(predicate, old) ||
+            old == value || Read(text[(stop + 2)..], name, predicate, value) is not { } role) return null;
+        int end = stop + 2 + role.SubjectEnd;
+        if (text[end..] != $" {predicate} {value}.") return null;
+        return (role with { SubjectEnd = end }, old);
+    }
+
+    internal static int WithdrawalStart(string text) => text switch
+    {
+        _ when text.StartsWith("Scratch the ", StringComparison.Ordinal) => "Scratch the ".Length,
+        _ when text.StartsWith("I was wrong about the ", StringComparison.Ordinal) => "I was wrong about the ".Length,
+        _ => 0
+    };
 
     internal static PreviousPersonRole? Read(string text, string name, string predicate, string value)
     {

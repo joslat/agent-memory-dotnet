@@ -111,6 +111,40 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "declaration-before")]
     [InlineData(false, "declaration-retired-before")]
     [InlineData(false, "declaration-retired-source")]
+    [InlineData(false, "declaration-amend-plain")]
+    [InlineData(false, "declaration-amend-front")]
+    [InlineData(false, "declaration-amend-declined")]
+    [InlineData(false, "declaration-amend-wrong-value")]
+    [InlineData(false, "declaration-amend-wrong-role")]
+    [InlineData(false, "declaration-amend-different")]
+    [InlineData(false, "declaration-amend-extra")]
+    [InlineData(false, "declaration-amend-session")]
+    [InlineData(false, "declaration-amend-qualified")]
+    [InlineData(false, "declaration-amend-uncertain")]
+    [InlineData(false, "declaration-amend-change")]
+    [InlineData(false, "declaration-amend-off")]
+    [InlineData(false, "declaration-amend-disabled")]
+    [InlineData(false, "declaration-amend-eager-on")]
+    [InlineData(false, "declaration-amend-eager-off")]
+    [InlineData(false, "declaration-amend-eager-partial")]
+    [InlineData(false, "declaration-amend-topic")]
+    [InlineData(false, "declaration-amend-addition")]
+    [InlineData(false, "declaration-amend-tie")]
+    [InlineData(false, "declaration-amend-after-offset")]
+    [InlineData(false, "declaration-amend-after-actor")]
+    [InlineData(false, "declaration-amend-after-role")]
+    [InlineData(false, "declaration-amend-after-edge")]
+    [InlineData(false, "declaration-amend-altered")]
+    [InlineData(false, "declaration-amend-revoked")]
+    [InlineData(false, "declaration-amend-foreign")]
+    [InlineData(false, "declaration-amend-after-edit")]
+    [InlineData(false, "declaration-amend-after-revoke")]
+    [InlineData(false, "declaration-amend-after-extra")]
+    [InlineData(false, "declaration-amend-after-session")]
+    [InlineData(false, "declaration-amend-after-move")]
+    [InlineData(false, "declaration-amend-after-rival")]
+    [InlineData(false, "declaration-amend-after-delete")]
+    [InlineData(false, "declaration-amend-second-revoked")]
     public async Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
@@ -118,6 +152,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         string role = missing ? "nephew" : "brother";
         bool activity = mode.StartsWith("activity", StringComparison.Ordinal);
         bool declaration = mode.StartsWith("declaration", StringComparison.Ordinal);
+        bool amend = mode.StartsWith("declaration-amend-", StringComparison.Ordinal);
+        var amendment = amend ? mode["declaration-amend-".Length..] : "";
         string first = missing ? $"{actor}, the {role} of {source}, draws portraits." :
             $"{source}'s {role} {actor} draws portraits.";
         if (missing && activity) first = $"The {role} of {source} is {actor}, who draws portraits.";
@@ -135,6 +171,15 @@ public sealed partial class IdentityIngestionIntegrationTests
         string identification = missing ? $"{source}'s {role} {actor}" : $"{actor}, the {role} of {source},";
         string correction = mode switch
         {
+            "declaration-amend-front" => $"I was wrong about the radios. That same {role}, {actor}, repairs lamps.",
+            "declaration-amend-topic" => $"Scratch the radios. About that {role}: {actor} repairs lamps.",
+            "declaration-amend-addition" => $"Keep the radios. {actor}, the {role} I mentioned, repairs lamps.",
+            "declaration-amend-wrong-value" => $"Scratch the boats. {actor}, the {role} I mentioned, repairs lamps.",
+            "declaration-amend-wrong-role" => $"Scratch the radios. {actor}, the cousin I mentioned, repairs lamps.",
+            "declaration-amend-uncertain" => $"Maybe scratch the radios. {actor}, the {role} I mentioned, repairs lamps.",
+            "declaration-amend-qualified" => $"Scratch the radios. {actor}, the {role} I mentioned, also repairs lamps.",
+            "declaration-amend-different" => $"Scratch the radios. Another {actor}, the {role} I mentioned, repairs lamps.",
+            _ when amend => $"Scratch the radios. {actor}, the {role} I mentioned, repairs lamps.",
             "scope-live-ordinary" => $"Correction: {identification} repairs lamps.",
             _ when declaration => $"One correction. {identification} repairs lamps.",
             _ when mode.StartsWith("scope-live-", StringComparison.Ordinal) => $"One correction. {identification} repairs lamps.",
@@ -168,15 +213,17 @@ public sealed partial class IdentityIngestionIntegrationTests
             "change" or "change-as-correction" => $"{identification} now repairs lamps.",
             _ => $"{identification} repairs lamps."
         };
-        bool isCorrection = mode is not ("change" or "correction-as-change" or "activity-change" or "scope-change");
-        bool shouldJoin = declaration || mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
+        bool isCorrection = amendment != "change" && mode is not ("change" or "correction-as-change" or "activity-change" or "scope-change");
+        bool shouldJoin = amend ? amendment is "plain" or "front" or "declined" or "altered" or "foreign" ||
+            amendment.StartsWith("after-", StringComparison.Ordinal) :
+            declaration || mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
             "reverse" or "both-reverse" or "reverse-revoked" or "reverse-declined" or "reminder" or
             "activity" or "activity-front" or "activity-both" or "activity-declined" or "activity-withdrawn" or
             "activity-live-company" or "activity-live-rival" or "activity-live-role" or
             "activity-delayed" or "activity-same-time" or "prefix-delayed" or
             "scope-label" or "scope-intent" or "scope-detail" or "scope-error" or "scope-intervening" or "scope-other-session" or
             "scope-live-role" or "scope-live-rival" or "scope-live-company" or "scope-live-ordinary";
-        bool shouldClose = shouldJoin && mode is not ("declaration-declined" or "declined" or "judge-failed" or "reverse-declined" or "activity-declined" or
+        bool shouldClose = shouldJoin && amendment != "declined" && mode is not ("declaration-declined" or "declined" or "judge-failed" or "reverse-declined" or "activity-declined" or
             "activity-delayed" or "activity-same-time" or "prefix-delayed" or "scope-intervening" or "scope-other-session");
         await SaveInitialMessages(first, later);
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
@@ -185,21 +232,21 @@ public sealed partial class IdentityIngestionIntegrationTests
             CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', role:'user', content:$text,
                 conversation_id:c.id, session_id:c.session_id, timestamp:datetime(), embedding:[1.0,0.0,0.0,0.0]})
             """, new { text = correction }));
-        if (mode == "scope-intervening")
+        if (mode == "scope-intervening" || amendment == "extra")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (c:Conversation {id:'conversation'}), (b:Message {id:'turn-2'})
                 CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'other', role:'user', content:'One more point.',
                     conversation_id:c.id, session_id:c.session_id, timestamp:b.timestamp+duration('PT5S')})
                 """));
-        if (mode == "scope-other-session")
+        if (mode == "scope-other-session" || amendment == "session")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (b:Message {id:'turn-2'}) SET b.session_id='another-session'
                 """));
-        if (mode is "activity-delayed" or "activity-same-time" or "prefix-delayed")
+        if (mode is "activity-delayed" or "activity-same-time" or "prefix-delayed" || amendment == "tie")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (b:Message {id:'turn-2'}), (c:Message {id:'turn-3'})
                 SET c.timestamp=b.timestamp-duration({seconds:$seconds})
-                """, new { seconds = mode == "activity-same-time" ? 0 : 20 }));
+                """, new { seconds = mode == "activity-same-time" || amendment == "tie" ? 0 : 20 }));
         List<object> intro = [];
         if (!missing) intro.AddRange([ObserveName(source), ObserveName(actor)]);
         intro.Add(ObserveFact($"{source} | {role} | {actor}", first));
@@ -222,7 +269,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     op = offered ? (isCorrection ? "correct" : "replace") : "add",
                     id = offered ? match.Groups[1].Value : null,
-                    kind = "fact", text = $"{actor} | repairs | lamps", quote = correction
+                    kind = "fact", text = $"{actor} | repairs | lamps",
+                    quote = amendment == "eager-partial" ? correction["Scratch the radios. ".Length..] : correction
                 }]);
             });
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
@@ -244,6 +292,11 @@ public sealed partial class IdentityIngestionIntegrationTests
                     "stale-prior-quote" => "MATCH (f:Fact {object:'radios'}) SET f.metadata='{}'",
                     "stale-role" or "activity-edit" or "declaration-edit" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
                     "activity-offset" => "MATCH (f:Fact {object:'portraits'}) SET f.metadata='{}'",
+                    "declaration-amend-altered" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+                    "declaration-amend-foreign" => """
+                        MATCH (m:Message {id:'turn-2'})
+                        CREATE (:Conversation {id:'foreign',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
+                        """,
                     "reverse-edit" => "MATCH (m:Message {id:'turn-3'}) SET m.content='Withdrawn.'",
                     "foreign-source" or "reverse-foreign" or "activity-foreign" => """
                         MATCH (m:Message {id:'turn-3'})
@@ -257,28 +310,31 @@ public sealed partial class IdentityIngestionIntegrationTests
                     interposed = true;
                 }
                 return (IReadOnlyDictionary<string, double>)call.Arg<MemoryUpdateRequest>().Pairs
-                    .ToDictionary(p => p.Key, _ => mode is "declined" or "reverse-declined" or "activity-declined" or "declaration-declined" ? 0d : 1d);
+                    .ToDictionary(p => p.Key, _ => amendment == "declined" || mode is "declined" or "reverse-declined" or "activity-declined" or "declaration-declined" ? 0d : 1d);
             });
-        await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true,
-            vectors: vectors, configure: services =>
+        ServiceProvider Start(IIdentityAdjudicator? model = null) =>
+            Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true,
+                vectors: vectors, adjudicator: model, configure: services =>
             {
                 services.AddSingleton(judge);
                 services.Configure<MemoryOptions>(o =>
                 {
                     o.Extraction.RequireSameSubjectForWriterReplacements = mode != "legacy-closure";
-                    o.Extraction.QualifyWriterReplacementsByRole = mode is not ("disabled" or "activity-disabled" or "scope-disabled");
+                    o.Extraction.QualifyWriterReplacementsByRole = amendment is not ("disabled" or "eager-off") &&
+                        mode is not ("disabled" or "activity-disabled" or "scope-disabled");
                     o.Extraction.BitemporalChanges = mode != "undated-policy";
                 });
                 services.Configure<IdentityResolutionOptions>(o =>
                 {
                     o.ConfirmPeopleByPriorFact = true;
                     o.ConfirmPeopleByFamilyDeclaration = declaration;
-                    o.ConfirmPeopleByPreviousRole = mode == "declaration-previous";
+                    o.ConfirmPeopleByPreviousRole = mode == "declaration-previous" || amend && amendment != "off";
                     o.ConfirmPeopleByReciprocalRole = mode.Contains("reverse", StringComparison.Ordinal) && mode != "reverse-off";
                     o.ObserveQuotedFamilyIntroductions = true;
                 });
             });
 #pragma warning restore AMGATE001
+        await using var host = Start();
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
         var store = services.GetRequiredService<IFactRepository>();
@@ -297,6 +353,32 @@ public sealed partial class IdentityIngestionIntegrationTests
         await save.PersistAsync(second, Scope.OwnerId);
         var prior = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
         (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Should().Contain(f => f.FactId == prior.FactId);
+        if (amendment.StartsWith("eager-", StringComparison.Ordinal))
+        {
+            // A partial writer quote cannot qualify for the three-statement
+            // check. Leave the existing adjudication path available.
+            int requests = 0;
+            var model = Substitute.For<IIdentityAdjudicator>();
+            model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                requests++;
+                return "{\"decision\":\"uncertain\",\"evidence\":[]}";
+            });
+            await using var contextual = Start(model);
+            await using var run = contextual.CreateAsyncScope();
+            stage = run.ServiceProvider.GetRequiredService<IExtractionStage>();
+            var planned = await Read(3, correction);
+            var operation = planned.FilteredFacts.Should().ContainSingle().Which;
+            operation.ReplacesId.Should().Be(prior.FactId);
+            (operation.SourceQuoteStart, requests).Should().Be((
+                amendment == "eager-partial" ? "Scratch the radios. ".Length : 0, amendment == "eager-on" ? 0 : 1));
+            if (amendment != "eager-on")
+            {
+                await run.ServiceProvider.GetRequiredService<IPersistenceStage>().PersistAsync(planned, Scope.OwnerId);
+                (await store.GetByIdAsync(prior.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            }
+            return;
+        }
         var third = await Read(3, correction);
         third.WriterFallbackReason.Should().BeNull();
         var proposal = third.FilteredFacts.Should().ContainSingle().Which;
@@ -338,9 +420,10 @@ public sealed partial class IdentityIngestionIntegrationTests
                 DecisionId = reference.DecisionId, OperationId = "withdraw-later-source", ExpectedVersion = reference.Version,
                 Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "A later reference changed."
             }, Scope.OwnerId);
-            if (mode != "declaration-before") await RetireReferenceObservation(reference);
+            if (mode != "declaration-before" && amendment != "revoked") await RetireReferenceObservation(reference);
         }
-        if (mode is "declaration-before" or "declaration-retired-before") await RevokeSource(second);
+        if (mode is "declaration-before" or "declaration-retired-before" || amendment is "revoked" or "second-revoked")
+            await RevokeSource(second);
         var saved = await save.PersistAsync(third, Scope.OwnerId);
         judgements.Should().Be(1);
         var current = (await store.FindByTripleAsync(actor, "repairs", "lamps", Scope))!;
@@ -354,7 +437,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             return;
         }
         if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote" or "reverse-foreign" or "reverse-edit" or
-            "activity-edit" or "activity-offset" or "activity-foreign" or "declaration-edit")
+            "activity-edit" or "activity-offset" or "activity-foreign" or "declaration-edit" ||
+            amendment is "altered" or "foreign")
         {
             interposed.Should().BeTrue();
             written.ConfirmedEntityId.Should().Be(id);
@@ -400,7 +484,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         var prompt = MemoryContextFormatter.FormatRecallResult(chatResult);
         var result = (offered, proposal.ReplacesId == prior.FactId, written.ConfirmedEntityId == id,
             filed, old.InvalidatedAtUtc is not null, Present(direct), Present(related),
-            prompt.Contains("lamps") && prompt.Contains("radios") == (mode == "change"));
+            prompt.Contains("lamps") && prompt.Contains(amend ? "repairs radios" : "radios") == (mode == "change"));
         (await store.GetByIdAsync(relationship.FactId))!.SourceMessageIds.Should().Equal("turn-1");
         (await store.GetByIdAsync(original.FactId))!.SourceMessageIds.Should().Equal("turn-1");
         old.SourceMessageIds.Should().Equal("turn-2");
@@ -441,7 +525,9 @@ public sealed partial class IdentityIngestionIntegrationTests
                     answer.Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == prior.FactId);
                     var formatted = MemoryContextFormatter.FormatRecallResult(answer);
                     formatted.Should().Contain("lamps");
-                    formatted.Contains("radios").Should().Be(mode == "change" && ReferenceEquals(answer, withChat));
+                    // Retain the literal withdrawal in chat, never the old assertion.
+                    formatted.Contains("radios").Should().Be((mode == "change" || amend) && ReferenceEquals(answer, withChat));
+                    if (amend) formatted.Should().NotContain("repairs radios");
                 }
             }
             (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-2"))!.Content.Should().Be(later);
@@ -484,6 +570,55 @@ public sealed partial class IdentityIngestionIntegrationTests
                 await RevokeSource(second);
                 foreach (var through in new[] { false, true })
                     Present(await Ask(through, true)).Should().BeTrue();
+                return;
+            }
+            if (amendment.StartsWith("after-", StringComparison.Ordinal))
+            {
+                if (amendment == "after-revoke") await RevokeSource(second);
+                else if (amendment == "after-role") (await store.InvalidateAsync(relationship.FactId, Scope)).Should().BeTrue();
+                else if (amendment == "after-actor")
+                {
+                    var observed = second.IdentityPlans.Single(p => p.Decision.Observation.Name == actor).Decision;
+                    await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
+                    {
+                        DecisionId = observed.DecisionId, OperationId = "withdraw-actor", ExpectedVersion = observed.Version,
+                        Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "The actor changed."
+                    }, Scope.OwnerId);
+                    await RetireReferenceObservation(observed);
+                }
+                else if (amendment == "after-delete") (await store.DeleteAsync(prior.FactId, Scope)).Should().BeTrue();
+                else await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(amendment switch
+                {
+                    "after-edit" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+                    "after-offset" => "MATCH (f:Fact)-[:EXTRACTED_FROM]->(:Message {id:'turn-2'}) SET f.metadata='{}'",
+                    "after-edge" => """
+                        MATCH (f:Fact)-[e:SUPERSEDED_BY]->(n:Fact)-[:EXTRACTED_FROM]->(m:Message {id:'turn-3'})
+                        DELETE e
+                        CREATE (f)-[:SUPERSEDED_BY]->(:Fact {id:'wrong',owner_id:f.owner_id,subject:f.subject,
+                            predicate:f.predicate,object:'boats',source_message_ids:[m.id]})-[:EXTRACTED_FROM]->(m)
+                        """,
+                    "after-extra" => """
+                        MATCH (c:Conversation {id:'conversation'})-[:HAS_MESSAGE]->(m:Message {id:'turn-2'})
+                        CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'between',role:'assistant',content:'What?',
+                            timestamp:m.timestamp+duration('PT1S'),session_id:c.session_id,conversation_id:c.id})
+                        """,
+                    "after-session" => """
+                        MATCH (c:Conversation {id:'conversation'})-[:HAS_MESSAGE]->(m:Message)
+                        SET c.session_id='another', m.session_id='another'
+                        """,
+                    "after-move" => "MATCH (m:Message {id:'turn-2'}) SET m.timestamp=datetime()",
+                    "after-rival" => """
+                        CREATE (:Entity {id:'rival',owner_id:$owner,type:'PERSON',name:'Another Person',aliases:[$source],
+                            canonical_name:'another person',created_at:datetime(),confidence:1.0})
+                        """,
+                    _ => throw new InvalidOperationException()
+                }, new { owner = Scope.OwnerId, source }));
+                foreach (var through in new[] { false, true })
+                foreach (var ranked in new[] { false, true })
+                    Present(await Ask(through, ranked)).Should().BeFalse();
+                Present(await Ask(true, broad: true)).Should().BeFalse();
+                Func<Task> replay = () => save.PersistAsync(third, Scope.OwnerId);
+                await replay.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
                 return;
             }
             if (mode == "declaration-retired-source")

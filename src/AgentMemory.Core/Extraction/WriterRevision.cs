@@ -35,7 +35,7 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
         options.RequireSameSubjectForWriterReplacements && options.BitemporalChanges;
 
     internal static PersonQualifier? Qualify(ExtractionStageResult input, ExtractedFact item, string text, int maxBytes,
-        string? counterpart = null)
+        string? counterpart = null, bool allowPreviousCorrection = false)
     {
         if (input.SourceText != text || input.ConfirmedFactIds.Count != 0 || input.ConfirmedPreferenceIds.Count != 0 ||
             item is not { SourceRole: "user", SourceTurn: null or 1, AlsoReplacesIds.Count: 0,
@@ -46,8 +46,11 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
         if (remaining <= 0) return null;
         if (revision.Read(text, item.Subject, item.Predicate, item.Object, counterpart) is { } role)
             return new(role.Role, role.Source, remaining) { ByRole = role, Revision = revision };
-        if (!revision.Correction || counterpart is not null ||
-            ReadActivity(text, item.Subject, item.Predicate, item.Object) is not { } earlier) return null;
+        if (!revision.Correction || counterpart is not null) return null;
+        if (allowPreviousCorrection &&
+            PreviousPersonRole.ReadCorrection(text, item.Subject, item.Predicate, item.Object, prior) is { } previous)
+            return new(item.Predicate, item.Object, remaining) { Previous = previous, Revision = revision };
+        if (ReadActivity(text, item.Subject, item.Predicate, item.Object) is not { } earlier) return null;
         return new(earlier.Verb, earlier.Value, remaining)
         {
             Revision = revision with { Activity = new(item.Predicate, item.Object, earlier.SubjectEnd) }

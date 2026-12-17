@@ -34,7 +34,9 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
             if (_checkRevisions)
             {
                 var leads = messages.Where(m => !m.Content.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
-                    WriterRevision.CorrectionStart(m.Content) > 0).Select(m => m.MessageId).ToArray();
+                    (WriterRevision.CorrectionStart(m.Content) > 0 ||
+                     _checkWithdrawals && PreviousPersonRole.WithdrawalStart(m.Content) > 0))
+                    .Select(m => m.MessageId).ToArray();
                 if (leads.Length > 0)
                 {
                     statement = MessageQueries.WithCorrectionLeads(_checkRepeatedRoles);
@@ -147,6 +149,7 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
     private readonly bool _useOptimizedMessageBatchWrites;
     private readonly bool _checkRepeatedRoles;
     private readonly bool _checkRevisions;
+    private readonly bool _checkWithdrawals;
     /// <summary>RVW-ERASE-CONVERSATIONS: the ambient owner a message is saved for (the Agent Framework providers and the
     /// MCP store tool set it). Absent or empty, a save stamps no owner, as before.</summary>
     private readonly IMemoryOwnerContext? _ownerContext;
@@ -168,6 +171,8 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
         _checkRevisions = options?.Value.Extensions.Contains("identity-evidence") == true &&
             identity?.Value.ConfirmPeopleByPriorFact == true &&
             memoryOptions?.Value.Extraction is { } extraction && WriterRevision.Enabled(extraction);
+        _checkWithdrawals = _checkRevisions && identity?.Value is
+            { ConfirmPeopleByFamilyDeclaration: true, ConfirmPeopleByPreviousRole: true };
         _clock = clock ?? TimeProvider.System;
         _ownerContext = ownerContext;
     }

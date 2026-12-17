@@ -1456,6 +1456,22 @@ then identify Dana. Even a single assistant reply between the two
 messages blocks this match. Use a separate, independently verified
 reference for a correction.
 
+For a correction in a third consecutive user message, combine those
+identity options with `MemoryWriterFullNameMentions` and the extraction
+options `QualifyWriterReplacementsByRole`,
+`RequireSameSubjectForWriterReplacements` and `BitemporalChanges`.
+The writer must quote each statement in full. An eligible sequence is
+
+1. “Dana Page is Joan Heath’s daughter.”
+2. “Dana Page, Joan Heath’s daughter, repairs radios.”
+3. “Scratch the radios. Dana Page, the daughter I mentioned, repairs lamps.”
+
+The second statement must independently identify both people. The third
+must be a correction of the exact old fact. The update judge still
+decides whether to close it. Use the strict current action checks
+and withdrawn-statement filtering to keep the correction in context
+and omit the withdrawn assertion from recalled chat.
+
 For a family role described from the other person's perspective, enable
 `IdentityResolutionOptions.ConfirmPeopleByReciprocalRole` alongside
 `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.

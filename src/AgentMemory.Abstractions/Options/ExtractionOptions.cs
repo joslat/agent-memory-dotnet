@@ -351,6 +351,9 @@ public sealed class ExtractionOptions
     /// <see cref="RequireSameSubjectForWriterReplacements"/> and <see cref="BitemporalChanges"/>.
     /// With a conversational correction announcement before a full role assertion, verify
     /// the immediately preceding message and its conversation in one extra read at closure.
+    /// With standalone declarations and previous-role confirmation, an explicit withdrawal
+    /// can use the two preceding user statements. This adds checks of the intervening
+    /// activity, its source and their original decisions at write, retry and strict recall.
     /// The update judge still has to approve closing the prior fact. Reject conflicting writes
     /// and stale retries. Off by default. Off adds no reads, writes or prompt changes.
     /// </summary>

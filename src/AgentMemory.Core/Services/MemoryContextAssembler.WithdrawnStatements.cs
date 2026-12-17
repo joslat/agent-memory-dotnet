@@ -53,7 +53,7 @@ internal sealed partial class MemoryContextAssembler
         {
             var claims = evidence.Where(e => e.MessageId == m.MessageId).ToArray();
             if (claims is [var claim] && StatementExcerpt(m.Content, claim, WriterRevision.Enabled(_options.Extraction),
-                    _identity?.CheckPreviousRole == true) is { } text)
+                    _identity?.CheckPreviousRole == true, _identity?.CheckFamilyDeclarations == true) is { } text)
                 excerpts.Add(m.MessageId, text);
         }
         if (excerpts.Count == 0) return (recent, relevant);
@@ -64,7 +64,7 @@ internal sealed partial class MemoryContextAssembler
 
     // Only elide one literal, self-contained assertion. Never reconstruct a quote from fact fields.
     internal static string? StatementExcerpt(string text, WithdrawnStatement claim, bool revisions = false,
-        bool previousRole = false)
+        bool previousRole = false, bool declarations = false)
     {
         static bool Plain(string part) => !string.IsNullOrWhiteSpace(part) && part.Trim() == part &&
             part.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-');
@@ -98,6 +98,9 @@ internal sealed partial class MemoryContextAssembler
         {
             if (previousRole && PreviousPersonRole.Read(text, claim.Subject, claim.Predicate, claim.Object) is { } earlier)
                 return text[..earlier.SubjectEnd] + " […]";
+            if (previousRole && declarations && revisions &&
+                PreviousPersonRole.ReadWithdrawal(text, claim.Subject, claim.Predicate, claim.Object) is { } withdrawal)
+                return text[..withdrawal.Actor.SubjectEnd] + " […]";
             if (revisions && WriterRevision.ReadActivity(text, claim.Subject, claim.Predicate, claim.Object) is { } activity)
                 return text[..activity.SubjectEnd] + " […]";
             if (revisions && text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&

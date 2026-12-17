@@ -97,9 +97,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 decision.Observation.Name, target, cancellationToken).ConfigureAwait(false)) return null;
         if (cue.Previous is { } previous)
         {
-            if (agreement || cue.Reassertion is not null || cue.Revision is not null || cue.ByRole is not null) return null;
+            if (agreement || cue.Reassertion is not null || cue.ByRole is not null ||
+                (previous.Prior is null ? cue.Revision is not null : !cue.AllowFamilyDeclaration ||
+                    cue.Revision?.MatchesOperation(previous.Prior.FactId, true) != true)) return null;
             var matches = await PreviousRolesAsync(runner, ownerId,
-                [new(decision.Observation.Name, previous.Role, current.SourceId)],
+                [new(decision.Observation.Name, previous.Role, current.SourceId, previous.Prior)],
                 (clock ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false);
             if (!matches.TryGetValue(0, out var endpoint)) return null;
             cue = cue with { ByRole = previous.From(endpoint.Source, endpoint.Context) };
@@ -283,7 +285,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
     private static async Task<bool> MatchesPreviousAsync(IAsyncQueryRunner runner, string owner, string name,
         string currentId, PersonQualifier.RoleReference cue, string roleId, string originalId, DateTimeOffset nowUtc,
         CancellationToken cancellationToken) =>
-        (await PreviousRolesAsync(runner, owner, [new(name, cue.Role, currentId)], nowUtc, cancellationToken)
+        (await PreviousRolesAsync(runner, owner, [new(name, cue.Role, currentId, cue.Prior)], nowUtc, cancellationToken)
             .ConfigureAwait(false)).TryGetValue(0, out var endpoint) &&
         endpoint == new PreviousEndpoint(cue.Source, roleId, originalId, cue.PreviousContext!);
 
@@ -321,7 +323,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             IdentityRelationCue.IsFamilyRole(cue.Role))
             return await ReadDeclarationAsync(runner, ownerId, target, name, current, cue,
                 (time ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false);
-        if (matches is not [var anchor]) return null;
+        if (cue.Prior is not null || matches is not [var anchor]) return null;
         cancellationToken.ThrowIfCancellationRequested();
         string verb = anchor["verb"].As<string>(), value = anchor["value"].As<string>();
         if (verb == cue.Predicate || !PersonQualifier.Action(verb, value)) return null;

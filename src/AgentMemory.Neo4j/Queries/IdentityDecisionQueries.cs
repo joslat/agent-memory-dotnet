@@ -235,7 +235,7 @@ internal static class IdentityDecisionQueries
     // Include unbound alternatives. Reject a single intervening turn,
     // duplicate ownership, tied timestamps or moved messages. History
     // outside this interval cannot change the reference.
-    internal const string PreviousRoles = $$"""
+    private const string PreviousRoleRoots = $$"""
         UNWIND $items AS item
         CALL (item) {
           MATCH (r:Fact {owner_id:$ownerId, object_key:item.key})
@@ -259,6 +259,9 @@ internal static class IdentityDecisionQueries
           AND m.invalidated_at IS NULL AND p.invalidated_at IS NULL
           AND COUNT { (r)-[:EXTRACTED_FROM]->() }=1
           AND COUNT { ()-[:HAS_MESSAGE]->(p) }=1 AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
+        """;
+
+    internal const string PreviousRoles = PreviousRoleRoots + "\n" + """
           AND NOT EXISTS {
             MATCH (c)-[:HAS_MESSAGE]->(t:Message)
             WHERE t<>p AND t<>m AND
@@ -266,6 +269,67 @@ internal static class IdentityDecisionQueries
           }
         RETURN item.index AS position, r.subject AS source, r.id AS roleId, p.id AS earlier,
                c.id AS conversation, c.session_id AS session
+        LIMIT 65
+        """;
+
+    // Select the role before the intervening statement. Neither its object
+    // nor the supplied update target can disambiguate a person. Keep the
+    // old statement as evidence after this correction closes its fact.
+    internal const string PreviousRoleCorrections = PreviousRoleRoots + "\n" + """
+        CALL (c,p,m) {
+          MATCH (c)-[:HAS_MESSAGE]->(t:Message)
+          WHERE t<>p AND t<>m AND
+            (t.timestamp IS NULL OR (t.timestamp>=p.timestamp AND t.timestamp<=m.timestamp))
+          WITH t LIMIT 2
+          WITH collect(t) AS turns WHERE size(turns)=1
+          RETURN head(turns) AS a
+        }
+        WITH item,r,c,p,m,a
+        WHERE a.timestamp>p.timestamp AND a.timestamp<m.timestamp AND a.role='user'
+          AND a.invalidated_at IS NULL AND a.session_id=c.session_id AND a.conversation_id=c.id
+          AND COUNT { ()-[:HAS_MESSAGE]->(a) }=1 AND size(a.content)<=2048
+          AND size(p.content)<=2048 AND size(m.content)<=2048
+          AND COUNT { (a)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId}) }=1
+        MATCH (a)<-[:EXTRACTED_FROM]-(f:Fact {owner_id:$ownerId,subject:item.name})
+              -[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Subject'})
+              -[:DECIDED_BY]->(d:IdentityDecision)
+              -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {identity_revision:1}),
+              (b)-[:RESOLVES_TO]->(h:Entity {owner_id:$ownerId}),
+              (r)-[:HAS_IDENTITY_BINDING]->(o:IdentityFactBinding {identity_fact_role:'Object'})-[:RESOLVES_TO]->(h),
+              (r)-[:HAS_IDENTITY_BINDING]->(s:IdentityFactBinding {identity_fact_role:'Subject'})
+                -[:RESOLVES_TO]->(u:Entity {owner_id:$ownerId})
+        WHERE f.predicate=item.verb AND f.object=item.old AND f.source_message_ids=[a.id]
+          AND f.derivation_key IS NULL AND f.created_at<=datetime($now) AND size(f.metadata)<=4096
+          AND f.valid_from IS NULL AND f.valid_until IS NULL AND f.occurred_on IS NULL
+          AND ((f.invalidated_at IS NULL AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() })
+            OR (f.invalidated_reason='correction' AND f.invalidated_at<=datetime($now)
+              AND COUNT { (f)-[:SUPERSEDED_BY]->() }=1
+              AND COUNT { (m)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId}) }=1
+              AND EXISTS {
+                MATCH (f)-[:SUPERSEDED_BY]->(next:Fact {owner_id:$ownerId})-[:EXTRACTED_FROM]->(m)
+                WHERE next.subject=item.name AND next.predicate=item.verb AND next.source_message_ids=[m.id]
+                  AND next.object=item.replacement AND next.invalidated_at IS NULL AND next.derivation_key IS NULL
+                  AND COUNT { (next)-[:EXTRACTED_FROM]->() }=1 AND COUNT { (next)-[:HAS_IDENTITY_BINDING]->() }=1
+                  AND EXISTS {
+                    MATCH (next)-[:HAS_IDENTITY_BINDING]->(link:IdentityFactBinding {identity_fact_role:'Subject'})
+                          -[:RESOLVES_TO]->(h)
+                    WHERE link.owner_id=$ownerId AND link.owner_scope=$ownerScope AND link.identity_source_ids=[m.id]
+                  }
+              }))
+          AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1 AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() }=1
+          AND COUNT { (b)-[:DECIDED_BY]->() }=1 AND COUNT { (b)-[:RESOLVES_TO]->() }=1
+          AND COUNT { ()-[:HAS_IDENTITY_BINDING]->(b) }=1
+          AND b.identity_source_ids=[a.id] AND b.identity_observed_surface=item.name
+          AND b.identity_decision_id=d.id AND d.identity_revision=1
+          AND COUNT { (d)-[:HAS_IDENTITY_REVISION]->() }=1 AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+          AND all(n IN [b,d,v,s,o] WHERE n.owner_id=$ownerId AND n.owner_scope=$ownerScope)
+          AND size(d.identity_record_json)<=65536 AND d.identity_record_json=v.identity_record_json
+        RETURN item.index AS position, r.subject AS source, r.id AS roleId, p.id AS earlier,
+               c.id AS conversation, c.session_id AS session, a.id AS middle, f.id AS factId,
+               d.id AS decision, b.id AS binding, h.id AS actor, u.id AS origin, f.metadata AS citation,
+               o.identity_decision_id AS holderDecision, s.identity_decision_id AS sourceDecision,
+               d.identity_record_json AS payload, a.content AS statement, p.content AS declaration,
+               m.content AS correction, [toString(p.timestamp),toString(a.timestamp),toString(m.timestamp)] AS times
         LIMIT 65
         """;
 

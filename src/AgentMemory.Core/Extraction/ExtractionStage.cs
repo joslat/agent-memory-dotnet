@@ -396,7 +396,12 @@ internal sealed class ExtractionStage : IExtractionStage
                 {
                     if (identityPlans.Count >= _identity.MaxMentions)
                         throw new InvalidOperationException("Identity ingestion exceeds MaxMentionsPerIngestion.");
-                    var plan = await _identity.PlanAsync(extracted, window, scope, cancellationToken, identityBudget, validFacts)
+                    var plan = await _identity.PlanAsync(extracted, window, scope, cancellationToken, identityBudget, validFacts,
+                        revisions: _identity.CheckRevisions(_options) && _identity.CheckDeclarations &&
+                            scope is { OwnerId.Length: > 0, IncludeShared: false } &&
+                            written is { Outcomes.Count: 0, Result: { ConfirmedFactIds.Count: 0,
+                                ConfirmedPreferenceIds.Count: 0, Relationships.Count: 0, Preferences.Count: 0 } } &&
+                            rawFacts.Count == 1 && rawEntities.Count == 1 && toResolve.Count == 1)
                         .ConfigureAwait(false);
                     // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
                     // mention of its own: no decision and no proposal, and the turn's facts stay as they were.

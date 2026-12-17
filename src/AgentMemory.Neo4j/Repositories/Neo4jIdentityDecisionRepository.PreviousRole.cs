@@ -1,4 +1,7 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Neo4j.Queries;
@@ -9,8 +12,16 @@ namespace AgentMemory.Neo4j.Repositories;
 internal sealed partial class Neo4jIdentityDecisionRepository
 {
     internal const string QualifiedByPrevious = "person_qualified_by_previous_role";
-    internal sealed record PreviousRequest(string Name, string Role, string Later);
+    internal sealed record PreviousRequest(string Name, string Role, string Later, PreviousPersonRole.Withdrawal? Prior = null);
     internal sealed record PreviousEndpoint(string Source, string RoleId, string Earlier, string Context);
+
+    internal static async Task<bool> CheckLockedWithdrawalAsync(IAsyncQueryRunner runner, string ownerId,
+        IdentityDecision decision, string priorId, DateTimeOffset nowUtc, CancellationToken cancellationToken) =>
+        decision.Context.Sources is [var current, var original] &&
+        ReadContextualSnapshots(decision, out var proof) is not null &&
+        proof is { Declaration: true, ByRole: { Previous: true, Prior: { } prior } role, Revision.Correction: true } &&
+        prior.FactId == priorId && await MatchesPreviousAsync(runner, ownerId, decision.Observation.Name,
+            current.SourceId, role, proof.FactId, original.SourceId, nowUtc, cancellationToken).ConfigureAwait(false);
 
     // Return only candidate endpoints. The role and the activity still need
     // independent live proof from that exact earlier statement.
@@ -19,16 +30,19 @@ internal sealed partial class Neo4jIdentityDecisionRepository
     {
         if (requests.Count is 0 or > 64) return [];
         cancellationToken.ThrowIfCancellationRequested();
-        var cursor = await runner.RunAsync(IdentityDecisionQueries.PreviousRoles, new
-        {
-            ownerId, now = nowUtc.ToString("O"),
-            items = requests.Select((r, index) => new
+        var result = new Dictionary<int, PreviousEndpoint>();
+        var direct = requests.Select((r, index) => new
             {
                 index, name = r.Name, role = r.Role, later = r.Later,
                 key = MemoryTripleCanonicalizer.CanonicalValue(r.Name), roles = IdentityRelationCue.RoleSpellings(r.Role)
-            }).ToArray()
+            }).Where(item => requests[item.index].Prior is null).ToArray();
+        if (direct.Length != requests.Count)
+            await CheckWithdrawalsAsync(runner, ownerId, requests, nowUtc, result, cancellationToken).ConfigureAwait(false);
+        if (direct.Length == 0) return result;
+        var cursor = await runner.RunAsync(IdentityDecisionQueries.PreviousRoles, new
+        {
+            ownerId, now = nowUtc.ToString("O"), items = direct
         }).ConfigureAwait(false);
-        var result = new Dictionary<int, PreviousEndpoint>();
         while (await cursor.FetchAsync().ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -44,5 +58,68 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                 return [];
         }
         return result;
+    }
+
+    // The correction omits a name. The intervening assertion had to name
+    // both people and confirm each independently, before the correction.
+    private static async Task CheckWithdrawalsAsync(IAsyncQueryRunner runner, string ownerId,
+        IReadOnlyList<PreviousRequest> requests, DateTimeOffset nowUtc, Dictionary<int, PreviousEndpoint> result,
+        CancellationToken cancellationToken)
+    {
+        var items = requests.Select((r, index) => new { r, index }).Where(i => i.r.Prior is not null)
+            .Select(i => new
+            {
+                i.index, name = i.r.Name, role = i.r.Role, later = i.r.Later,
+                key = MemoryTripleCanonicalizer.CanonicalValue(i.r.Name), roles = IdentityRelationCue.RoleSpellings(i.r.Role),
+                verb = i.r.Prior!.Predicate, old = i.r.Prior.Value, replacement = i.r.Prior.Replacement
+            }).ToArray();
+        var cursor = await runner.RunAsync(IdentityDecisionQueries.PreviousRoleCorrections, new
+        {
+            ownerId, ownerScope = Scope(ownerId), now = nowUtc.ToString("O"), items
+        }).ConfigureAwait(false);
+        var rows = await cursor.ToListAsync().ConfigureAwait(false);
+        if (rows.Count > items.Length) return;
+        var references = new List<NamedReference>();
+        var validated = new List<(int Position, PreviousEndpoint Endpoint)>();
+        foreach (var group in rows.GroupBy(r => r["position"].As<int>()))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (group.Key < 0 || group.Key >= requests.Count || group.ToArray() is not [var row]) continue;
+            var request = requests[group.Key];
+            if (request.Prior is not { } prior || row["factId"] as string != prior.FactId ||
+                row["citation"] is not string json || row["payload"] is not string payload) continue;
+            try
+            {
+                var d = IdentityDecisionPayload.Decode(payload);
+                if (d is not { Status: IdentityDecisionKind.Confirmed, Version: 1, LatestReview: null,
+                        Observation: { Type: "PERSON", SourceMessageIds: [var root] },
+                        Context.Sources: [var statement, var original] } ||
+                    d.Observation.OwnerId != ownerId || d.Observation.Name != request.Name ||
+                    d.DecisionId != row["decision"] as string || d.ConfirmedEntityId != row["actor"] as string ||
+                    root != row["middle"] as string || root != statement.SourceId || statement.Text != row["statement"] as string ||
+                    original.SourceId != row["earlier"] as string || original.Text != row["declaration"] as string ||
+                    row["binding"] as string != BindingId(d.DecisionId, prior.FactId, "Subject") ||
+                    !SourceQuoteMetadata.MatchesRange(Neo4jRecordMapper.DeserializeMetadata(json), 0, statement.Text.Length) ||
+                    ReadContextualSnapshots(d, out var proof) is null ||
+                    proof is not { Declaration: true, Revision: null, Introduction: { } link,
+                        ByRole: { Previous: false, Reciprocal: false } named } ||
+                    named.Source != row["source"] as string || named.Role != request.Role ||
+                    named.Predicate != prior.Predicate || named.Value != prior.Value ||
+                    link.FactId != row["roleId"] as string || link.SourceEntityId != row["origin"] as string ||
+                    link.SourceDecisionId != row["sourceDecision"] as string || proof.DecisionId != row["holderDecision"] as string)
+                    continue;
+                string context = Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
+                {
+                    conversation = row["conversation"].As<string>(), session = row["session"].As<string>(),
+                    times = row["times"].As<List<string>>(), root, statement.Text, d.DecisionId,
+                    correction = row["correction"].As<string>()
+                })));
+                references.Add(new(named.Source, link.SourceEntityId, statement));
+                validated.Add((group.Key, new(named.Source, link.FactId, original.SourceId, context)));
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException) { continue; }
+        }
+        var current = await CurrentDeclarationReferencesAsync(runner, ownerId, references, cancellationToken).ConfigureAwait(false);
+        foreach (int i in current) result.Add(validated[i].Position, validated[i].Endpoint);
     }
 }

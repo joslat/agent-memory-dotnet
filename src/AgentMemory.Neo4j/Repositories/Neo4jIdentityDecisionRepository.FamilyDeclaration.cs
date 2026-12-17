@@ -26,7 +26,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                 string.IsNullOrEmpty(HolderDecisionId) || HolderDecisionId == Role.SourceDecisionId ||
                 Reference is not { Reciprocal: false, Source.Length: > 0, Role.Length: > 0,
                     Predicate.Length: > 0, Value.Length: > 0 } ||
-                Reference.Previous && Revision is not null ||
+                Reference.Previous && (Reference.Prior is null) != (Revision is null) ||
                 Revision?.Activity is not null || !PersonQualifier.CitesBothStatements(decision) ||
                 decision.Context.Sources is not [var current, var prior] ||
                 !PersonQualifier.DeclaresFamily(prior.Text, Reference.Source, Reference.Role, decision.Observation.Name) ||

@@ -3415,6 +3415,36 @@ does not become another observation. A subsequent correction still needs
 its own independently supported reference. Either option off disables
 only this combination while retaining the other option’s normal behavior.
 
+**Correcting a value in three consecutive user messages.** Enable
+both options above with `QualifyWriterReplacementsByRole`,
+`RequireSameSubjectForWriterReplacements` and `BitemporalChanges`.
+Start with a standalone declaration and a fully named activity. The
+third message must withdraw the exact prior object and assert a
+different one for the same verb. Require a full name in apposition
+to a reference back to the same role. The writer must supply a single
+correction with the whole quote. A topic, a pronoun or an addition
+cannot identify the subject this way.
+
+Find one original relationship before inspecting the activity. Require
+one intervening user message in the same conversation and session.
+Check the activity’s sole binding, whole quote, both unreviewed name
+confirmations and their connection to the declaration. The proposed
+target and old value can each veto this match. The existing declaration
+receipt also records the withdrawal and a digest covering the original
+order, timestamps, middle statement and correction. The subject check
+revalidates the evidence after the update judge. An identity match
+alone never closes the fact. A declined update can leave two open facts.
+
+On retry and strict recall, the old activity can still provide historical
+evidence if this correction closed it. It stays closed. Deleting the
+old activity, editing a statement or revoking a required confirmation
+invalidates the proof. A mixed page uses a separate conversation batch
+for these corrections plus one batch for their source confirmations.
+No new model call is required. With withdrawn-statement filtering,
+keep the user’s complete correction, including the retraction. Elide
+the old assertion in recalled chat. A later invalidation can also
+remove the corrected assertion from the excerpt. Stored chat is unchanged.
+
 Verify both bindings, any earlier action, both full quotes and the
 relationship again under the write lock. The option adds no inferred
 relationship or model call. Grouped recall and strict current selection

@@ -66,7 +66,7 @@ internal sealed partial class IdentityIngestion
 
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
         MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
-        IReadOnlyList<ExtractedFact>? facts = null, bool firstMention = false)
+        IReadOnlyList<ExtractedFact>? facts = null, bool firstMention = false, bool revisions = false)
     {
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -138,7 +138,12 @@ internal sealed partial class IdentityIngestion
         else if (_configuration.ConfirmPeopleByPreviousRole && _configuration.ConfirmPeopleByPriorFact &&
             plan.Result.Decision == IdentityDecisionKind.Pending && mention.Type == "PERSON" &&
             window.Targets is [{ Role: "user", Content: { } referenceText }] && facts is [var activity] &&
-            PreviousPersonRole.Read(referenceText, mention.Name, activity.Predicate, activity.Object) is not null)
+            (PreviousPersonRole.Read(referenceText, mention.Name, activity.Predicate, activity.Object) is not null ||
+             revisions && mention is { Reference: null, Attributes.Count: 0, Aliases.Count: 0 } &&
+             activity is { SourceRole: "user", SourceTurn: null or 1, ReplacementIsCorrection: true, ReplacesId: { } prior,
+                 Replaces: null, AlsoReplacesIds.Count: 0, ValidFrom: null, ValidUntil: null, OccurredOn: null, SourceQuoteStart: 0 } &&
+             activity.Subject == mention.Name && activity.SourceQuoteEnd == referenceText.Length &&
+             PreviousPersonRole.ReadCorrection(referenceText, mention.Name, activity.Predicate, activity.Object, prior) is not null))
         {
             // Only the store can establish the antecedent in this conversation.
             plan = plan with { Result = plan.Result with { CanAdjudicate = false } };
@@ -358,14 +363,17 @@ internal sealed partial class IdentityIngestion
                 _repository is IQualifiedPersonStore store && ownerId is not null &&
                 prepared.Facts is [var detail] && extraction.FilteredFacts is [var fact] && fact == detail.Item &&
                 (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes,
-                    allowRevision, allowAgreement, _configuration.ConfirmPeopleByPreviousRole)) is { } cue)
+                    allowRevision, allowAgreement, _configuration.ConfirmPeopleByPreviousRole, CheckDeclarations)) is { } cue)
             {
                 // A reference to the preceding turn supplies only the actor.
                 // Resolve the missing endpoint from the live declaration in
                 // the store. A correction still needs independent evidence.
                 if (cue.Previous is not null && CheckDeclarations &&
                     SingleWriterOperation(extraction, prepared) is { SourceRole: "user", SourceTurn: null or 1,
-                        Replaces: null, ReplacesId: null, AlsoReplacesIds.Count: 0, ReplacementIsCorrection: false } &&
+                        Replaces: null, AlsoReplacesIds.Count: 0 } operation &&
+                    (cue.Previous.Prior is { } withdrawal
+                        ? allowRevision && operation.ReplacementIsCorrection && operation.ReplacesId == withdrawal.FactId
+                        : operation.ReplacesId is null && !operation.ReplacementIsCorrection) &&
                     PersonQualifier.CurrentStatement(request.Decision.Context)?.Text == extraction.SourceText)
                     cue = cue with { AllowFamilyDeclaration = true };
                 decision = await store.SaveQualifiedPersonAsync(request, cue, ownerId, cancellationToken).ConfigureAwait(false);

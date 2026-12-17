@@ -109,7 +109,8 @@ internal sealed partial class Neo4jFactRepository
             if (previous.Length > 0)
             {
                 var requests = previous.Select(item => new Neo4jIdentityDecisionRepository.PreviousRequest(
-                    item.Decision.Observation.Name, item.Support!.ByRole!.Role, item.Decision.Context.Sources[0].SourceId)).ToArray();
+                    item.Decision.Observation.Name, item.Support!.ByRole!.Role, item.Decision.Context.Sources[0].SourceId,
+                    item.Support.ByRole.Prior)).ToArray();
                 var matches = await Neo4jIdentityDecisionRepository.PreviousRolesAsync(runner, ownerId, requests,
                     now < nowUtc ? nowUtc : now, cancellationToken).ConfigureAwait(false);
                 for (int i = 0; i < previous.Length; i++)

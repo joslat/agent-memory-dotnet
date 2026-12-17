@@ -85,6 +85,12 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     a["seconds"] is not long start || b["seconds"] is not long end ||
                     a["nanos"] is not long first || b["nanos"] is not long last ||
                     (start, first).CompareTo((end, last)) >= 0) return false;
+                // The two subject decisions may have been checked in either
+                // order. Recheck the interval after locking all three turns.
+                if (currentSubject.Diagnostics.Contains(Neo4jIdentityDecisionRepository.QualifiedByPrevious) &&
+                    !await Neo4jIdentityDecisionRepository.CheckLockedWithdrawalAsync(runner, ownerId,
+                        currentSubject, pair.Prior.FactId, _clock.GetUtcNow(), cancellationToken).ConfigureAwait(false))
+                    return false;
                 // A new conversational lead identifies the preceding claim.
                 // Its scope limits withdrawal, independently of who spoke.
                 if (pair.IsCorrection && currentSubject.Context.Sources is [var assertion, _] &&
