@@ -3427,7 +3427,12 @@ apply on replay and verified recall.
 
 **Explicitly returning to a named relationship.** When both options
 are enabled, “Back to Joan Heath's aunt. Dana Page repairs radios” can
-resume the preceding declaration. This is a contextual inference. A
+resume the preceding declaration. The speaker may also explicitly
+identify the person they mentioned, as in “That was Joan Heath's aunt
+I just mentioned. Dana Page repairs radios.” Require the named source,
+family role and first-person reference, followed by a full assertion.
+The reference cannot grant authority to retire an older fact.
+This is a contextual inference. A
 speaker who silently switches to an unknown namesake could be misread.
 Require the preceding standalone declaration and the exact full name of
 its sole known holder in the action. The repeated source must have a

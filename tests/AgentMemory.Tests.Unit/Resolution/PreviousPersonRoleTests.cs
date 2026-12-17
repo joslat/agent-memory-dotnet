@@ -29,6 +29,39 @@ public sealed class PreviousPersonRoleTests
     }
 
     [Theory]
+    [InlineData("That was Sarah Hunt’s niece I mentioned earlier.", true)]
+    [InlineData("That is Sarah Hunt's niece I just mentioned.", true)]
+    [InlineData("That’s Sarah Hunt's niece I mentioned.", true)]
+    [InlineData("That was Sarah Hunt's niece.", false)]
+    [InlineData("That was not Sarah Hunt's niece I mentioned.", false)]
+    [InlineData("That was Sarah Hunt's niece he mentioned.", false)]
+    [InlineData("That was Sarah Hunt's niece I mentioned last year.", false)]
+    [InlineData("That was Sarah Hunt's other niece I mentioned.", false)]
+    [InlineData("That might be Sarah Hunt's niece I mentioned.", false)]
+    [InlineData("That was Sarah Hunt's colleague I mentioned.", false)]
+    [InlineData("I mentioned Sarah Hunt's niece earlier.", false)]
+    [InlineData("That was Lucy Lowe's niece I mentioned earlier.", false)]
+    [InlineData("That was Sarah Hunt's niece I mentioned earlier?", false)]
+    public void Recalling_a_named_relative_needs_an_explicit_reference_by_the_speaker(string lead, bool qualifies)
+    {
+        string text = lead + " Lucy Lowe repairs bicycles.";
+        PreviousPersonRole.Read(text, "Lucy Lowe", "repairs", "bicycles").Should().BeNull();
+        var parsed = PreviousPersonRole.Read(text, "Lucy Lowe", "repairs", "bicycles", allowResumption: true);
+        if (!qualifies)
+        {
+            parsed.Should().BeNull();
+            return;
+        }
+        parsed.Should().NotBeNull();
+        parsed!.RepeatedSource.Should().Be("Sarah Hunt");
+        parsed.Role.Should().Be("niece");
+        text[parsed.SubjectEnd..].Should().Be(" repairs bicycles.");
+        var evidence = parsed.From("Sarah Hunt", new string('A', 64));
+        evidence.Matches(text, "Lucy Lowe", "repairs", "bicycles").Should().BeTrue();
+        evidence.Matches(text, "Lucy Lowe", "repairs", "bicycles", new("earlier", true)).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("The same niece, Lucy Lowe, repairs bicycles.")]
     [InlineData("That same niece, Lucy Lowe, repairs bicycles.")]
     [InlineData("The niece I mentioned, Lucy Lowe, repairs bicycles.")]

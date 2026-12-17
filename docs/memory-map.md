@@ -204,7 +204,9 @@ The return must still identify the actor. For example, “the aunt I just
 mentioned” next to her full name can refer back to the preceding message.
 Competing live relatives block this path.
 An explicit return to the same named relationship in the next message
-can also qualify a fully named actor. This inference requires both
+can also qualify a fully named actor. This includes a speaker explicitly
+identifying the named relative they just mentioned before giving the
+actor's full name and activity. This inference requires both
 confirmations to remain live. It cannot detect an unannounced switch
 to an unknown namesake. An ordinary topic change is insufficient.
 When role-based writer corrections are enabled as well,

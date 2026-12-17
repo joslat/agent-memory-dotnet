@@ -156,6 +156,29 @@ public sealed partial class IdentityIngestionIntegrationTests
     }
 
     [Theory]
+    [InlineData("That was Joan Heath's niece I just mentioned.", "right")]
+    [InlineData("That is Joan Heath’s niece I mentioned earlier.", "right")]
+    [InlineData("That's Joan Heath's niece I mentioned.", "right")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "late-revoke-source")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "late-insert")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "late-rival")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "second-by-alias")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "same-time")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "same-name")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "other-conversation")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "other-actor")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "correction-flag")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "off")]
+    [InlineData("That was Joan Heath's niece I mentioned.", "foreign")]
+    [InlineData("That was Joan Heath's aunt I mentioned.", "wrong-role")]
+    [InlineData("That was Lily Winter's niece I mentioned.", "wrong-source")]
+    [InlineData("That was Joan Heath's niece you mentioned.", "topic")]
+    [InlineData("That was Joan Heath's niece I mentioned before lunch.", "topic")]
+    [InlineData("That was not Joan Heath's niece I mentioned.", "topic")]
+    public Task Recalling_a_named_relative_requires_the_same_live_declaration(string lead, string mode)
+        => CheckReturningRole("niece", "", mode, previous: true, declaration: true, lead: lead);
+
+    [Theory]
     [InlineData("Back to Joan Heath's niece.", "right")]
     [InlineData("Returning to Joan Heath’s niece.", "replay")]
     [InlineData("Back to Joan Heath's niece for a moment.", "right")]

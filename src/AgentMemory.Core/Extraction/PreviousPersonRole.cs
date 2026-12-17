@@ -85,18 +85,26 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
     private static PreviousPersonRole? ReadResumption(string subject, string name, string predicate, string value)
     {
         string lead = subject[..^(name.Length + 2)].Replace('’', '\'');
-        int start = lead switch
+        // A speaker can explicitly identify the relative they mentioned.
+        // A bare identification, someone else's reference or a more distant
+        // time qualifier cannot supply the preceding declaration.
+        var (start, reference) = lead switch
         {
-            _ when lead.StartsWith("Back to ", StringComparison.Ordinal) => "Back to ".Length,
-            _ when lead.StartsWith("Returning to ", StringComparison.Ordinal) => "Returning to ".Length,
-            _ => 0
+            _ when lead.StartsWith("Back to ", StringComparison.Ordinal) => ("Back to ".Length, false),
+            _ when lead.StartsWith("Returning to ", StringComparison.Ordinal) => ("Returning to ".Length, false),
+            _ when lead.StartsWith("That is ", StringComparison.Ordinal) => ("That is ".Length, true),
+            _ when lead.StartsWith("That was ", StringComparison.Ordinal) => ("That was ".Length, true),
+            _ when lead.StartsWith("That's ", StringComparison.Ordinal) => ("That's ".Length, true),
+            _ => (0, false)
         };
         if (start == 0 || lead[start..].Split("'s ", StringSplitOptions.None) is not [var source, var phrase] ||
             !PersonQualifier.FullName(source) || source == name) return null;
         var role = phrase.Split(' ') switch
         {
-            [var relation] => relation,
-            [var relation, "for", "a", "moment" or "second" or "minute"] => relation,
+            [var relation] when !reference => relation,
+            [var relation, "for", "a", "moment" or "second" or "minute"] when !reference => relation,
+            [var relation, "I", .. var words] when reference &&
+                words is ["mentioned"] or ["just", "mentioned"] or ["mentioned", "earlier"] => relation,
             _ => null
         };
         return role is not null && role.All(char.IsLower) && IdentityRelationCue.IsFamilyRole(role)

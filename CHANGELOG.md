@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   statements and an approved update.
 - **Names in consecutive messages.** With family declarations and
   previous-role confirmation enabled together, an explicit return to
-  the named relationship can qualify a full-name action. Both endpoint
+  the named relationship can qualify a full-name action. This includes
+  a speaker identifying the relative they just mentioned. Both endpoint
   confirmations must remain valid. A directory match no longer bypasses
   the scope of a verb-specific correction under the same writer checks.
 
