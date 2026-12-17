@@ -1,17 +1,51 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Neo4j.Infrastructure;
+using AgentMemory.Neo4j.Queries;
 using AgentMemory.Neo4j.Repositories;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Neo4j.Driver;
 
 namespace AgentMemory.Tests.Unit.Repositories;
 
 /// <summary>ILC-33: the person reads are bounded and refuse a store without identity storage before any query.</summary>
 public sealed class PersonDetailBoundaryTests
 {
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task Correction_announcement_needs_the_entire_writer_configuration(bool extension, bool prior, bool enabled)
+    {
+        var runner = Substitute.For<INeo4jTransactionRunner>();
+        var db = Substitute.For<IAsyncQueryRunner>();
+        db.RunAsync(Arg.Any<string>(), Arg.Any<object>()).Returns(Task.FromException<IResultCursor>(new OperationCanceledException()));
+        runner.ReadAsync(Arg.Any<Func<IAsyncQueryRunner, Task<IReadOnlyList<WithdrawnStatement>>>>(), Arg.Any<CancellationToken>())
+            .Returns(c => c.Arg<Func<IAsyncQueryRunner, Task<IReadOnlyList<WithdrawnStatement>>>>()(db));
+        var options = new Neo4jOptions();
+        if (extension) options.Extensions.Add("identity-evidence");
+        var memory = new MemoryOptions();
+        memory.Extraction.BitemporalChanges = memory.Extraction.RequireSameSubjectForWriterReplacements = true;
+        memory.Extraction.QualifyWriterReplacementsByRole = enabled;
+        var messages = new Neo4jMessageRepository(runner, NullLogger<Neo4jMessageRepository>.Instance, Options.Create(options),
+            identity: Options.Create(new IdentityResolutionOptions { ConfirmPeopleByPriorFact = prior }),
+            memoryOptions: Options.Create(memory));
+        var now = DateTimeOffset.UtcNow;
+        var turn = new Message { MessageId = "one", ConversationId = "conversation", SessionId = "session",
+            Role = "user", Content = "A correction. Mia Vale's daughter Tess Rowe paints roses.", TimestampUtc = now };
+        Func<Task> read = () => messages.ReadWithdrawnStatementsAsync([turn], "owner", now, null);
+        await read.Should().ThrowAsync<OperationCanceledException>();
+        var args = db.ReceivedCalls().Single().GetArguments();
+        var active = extension && prior && enabled;
+        args[0].Should().Be(active ? MessageQueries.WithCorrectionLeads(false) : MessageQueries.WithdrawnStatements);
+        (args[1]!.GetType().GetProperty("leads") is not null).Should().Be(active);
+    }
+
     [Fact]
     public async Task Identity_storage_alone_keeps_the_single_statement_withdrawal_read()
     {

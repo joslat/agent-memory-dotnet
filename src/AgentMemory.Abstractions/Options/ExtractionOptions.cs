@@ -349,6 +349,8 @@ public sealed class ExtractionOptions
     /// Allow a single, fully quoted writer replacement to identify its subject by a separately
     /// verified role and earlier activity. Requires evidence-based identity, prior-fact confirmation,
     /// <see cref="RequireSameSubjectForWriterReplacements"/> and <see cref="BitemporalChanges"/>.
+    /// With a conversational correction announcement before a full role assertion, verify
+    /// the immediately preceding message and its conversation in one extra read at closure.
     /// The update judge still has to approve closing the prior fact. Reject conflicting writes
     /// and stale retries. Off by default. Off adds no reads, writes or prompt changes.
     /// </summary>

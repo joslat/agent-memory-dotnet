@@ -81,6 +81,26 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "activity-delayed")]
     [InlineData(false, "activity-same-time")]
     [InlineData(false, "prefix-delayed")]
+    [InlineData(false, "scope-label")]
+    [InlineData(true, "scope-intent")]
+    [InlineData(false, "scope-detail")]
+    [InlineData(true, "scope-error")]
+    [InlineData(false, "scope-uncertain")]
+    [InlineData(true, "scope-denied")]
+    [InlineData(false, "scope-new")]
+    [InlineData(false, "scope-other")]
+    [InlineData(true, "scope-quoted")]
+    [InlineData(true, "scope-change")]
+    [InlineData(false, "scope-pronoun")]
+    [InlineData(false, "scope-report")]
+    [InlineData(false, "scope-disabled")]
+    [InlineData(true, "scope-relative")]
+    [InlineData(false, "scope-intervening")]
+    [InlineData(true, "scope-other-session")]
+    [InlineData(false, "scope-live-rival")]
+    [InlineData(false, "scope-live-company")]
+    [InlineData(false, "scope-live-role")]
+    [InlineData(true, "scope-live-ordinary")]
     public async Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
@@ -102,6 +122,21 @@ public sealed partial class IdentityIngestionIntegrationTests
         string identification = missing ? $"{source}'s {role} {actor}" : $"{actor}, the {role} of {source},";
         string correction = mode switch
         {
+            "scope-live-ordinary" => $"Correction: {identification} repairs lamps.",
+            _ when mode.StartsWith("scope-live-", StringComparison.Ordinal) => $"One correction. {identification} repairs lamps.",
+            "scope-label" => $"A small correction. {identification} repairs lamps.",
+            "scope-intent" => $"To correct my previous statement, {identification} repairs lamps.",
+            "scope-detail" => $"My previous statement needs a correction. {identification} repairs lamps.",
+            "scope-error" or "scope-intervening" or "scope-other-session" => $"I got the last detail wrong. {identification} repairs lamps.",
+            "scope-uncertain" => $"Maybe a correction. {identification} repairs lamps.",
+            "scope-denied" => $"No correction. {identification} repairs lamps.",
+            "scope-new" => $"Small correction. Another {actor}, the {role} of {source}, repairs lamps.",
+            "scope-other" => $"Small correction. {actor}, Ivy Hart's {role}, repairs lamps.",
+            "scope-quoted" => $"A correction. “{identification} repairs lamps.”",
+            "scope-change" or "scope-disabled" => $"A correction. {identification} repairs lamps.",
+            "scope-pronoun" => $"A correction about {source}'s {role} {actor}. He repairs lamps.",
+            "scope-report" => $"A correction. Sara Lane said {identification} repairs lamps.",
+            "scope-relative" => $"A correction. {source}'s {role} {actor} also repairs lamps.",
             "activity-front" => $"Correction: The person who draws portraits, {actor}, repairs lamps.",
             "activity-other" => $"Correction: {actor}, who draws landscapes, repairs lamps.",
             "activity-uncertain" => $"Correction: {actor}, who draws portraits, also repairs lamps.",
@@ -119,14 +154,16 @@ public sealed partial class IdentityIngestionIntegrationTests
             "change" or "change-as-correction" => $"{identification} now repairs lamps.",
             _ => $"{identification} repairs lamps."
         };
-        bool isCorrection = mode is not ("change" or "correction-as-change" or "activity-change");
+        bool isCorrection = mode is not ("change" or "correction-as-change" or "activity-change" or "scope-change");
         bool shouldJoin = mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
             "reverse" or "both-reverse" or "reverse-revoked" or "reverse-declined" or "reminder" or
             "activity" or "activity-front" or "activity-both" or "activity-declined" or "activity-withdrawn" or
             "activity-live-company" or "activity-live-rival" or "activity-live-role" or
-            "activity-delayed" or "activity-same-time" or "prefix-delayed";
+            "activity-delayed" or "activity-same-time" or "prefix-delayed" or
+            "scope-label" or "scope-intent" or "scope-detail" or "scope-error" or "scope-intervening" or "scope-other-session" or
+            "scope-live-role" or "scope-live-rival" or "scope-live-company" or "scope-live-ordinary";
         bool shouldClose = shouldJoin && mode is not ("declined" or "judge-failed" or "reverse-declined" or "activity-declined" or
-            "activity-delayed" or "activity-same-time" or "prefix-delayed");
+            "activity-delayed" or "activity-same-time" or "prefix-delayed" or "scope-intervening" or "scope-other-session");
         await SaveInitialMessages(first, later);
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
             MATCH (c:Conversation {id:'conversation'}), (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
@@ -134,6 +171,16 @@ public sealed partial class IdentityIngestionIntegrationTests
             CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', role:'user', content:$text,
                 conversation_id:c.id, session_id:c.session_id, timestamp:datetime(), embedding:[1.0,0.0,0.0,0.0]})
             """, new { text = correction }));
+        if (mode == "scope-intervening")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (c:Conversation {id:'conversation'}), (b:Message {id:'turn-2'})
+                CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'other', role:'user', content:'One more point.',
+                    conversation_id:c.id, session_id:c.session_id, timestamp:b.timestamp+duration('PT5S')})
+                """));
+        if (mode == "scope-other-session")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (b:Message {id:'turn-2'}) SET b.session_id='another-session'
+                """));
         if (mode is "activity-delayed" or "activity-same-time" or "prefix-delayed")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (b:Message {id:'turn-2'}), (c:Message {id:'turn-3'})
@@ -205,7 +252,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 services.Configure<MemoryOptions>(o =>
                 {
                     o.Extraction.RequireSameSubjectForWriterReplacements = mode != "legacy-closure";
-                    o.Extraction.QualifyWriterReplacementsByRole = mode is not ("disabled" or "activity-disabled");
+                    o.Extraction.QualifyWriterReplacementsByRole = mode is not ("disabled" or "activity-disabled" or "scope-disabled");
                     o.Extraction.BitemporalChanges = mode != "undated-policy";
                 });
                 services.Configure<IdentityResolutionOptions>(o =>
@@ -304,7 +351,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
-                    VerifyPersonActionSources = activity || mode.Contains("reverse", StringComparison.Ordinal),
+                    VerifyPersonActionSources = activity || mode.Contains("reverse", StringComparison.Ordinal) ||
+                        mode.StartsWith("scope-", StringComparison.Ordinal),
                     MaxFacts = 3, MaxRelatedPersonFacts = 2, MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
                     MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
                     MinSimilarityScore = 0
@@ -411,9 +459,9 @@ public sealed partial class IdentityIngestionIntegrationTests
                     MemoryContextFormatter.FormatRecallResult(await Ask(through, true)).Should().NotContain("lamps");
                 return;
             }
-            if (mode.StartsWith("activity-live-", StringComparison.Ordinal))
+            if (mode.StartsWith("activity-live-", StringComparison.Ordinal) || mode.StartsWith("scope-live-", StringComparison.Ordinal))
             {
-                if (mode == "activity-live-role")
+                if (mode is "activity-live-role" or "scope-live-role")
                     await store.UpsertAsync(new Fact
                     {
                         FactId = "other", OwnerId = Scope.OwnerId, Subject = source, Predicate = role,
@@ -423,10 +471,20 @@ public sealed partial class IdentityIngestionIntegrationTests
                     await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                         CREATE (:Entity {id:'rival',owner_id:$owner,type:$type,name:'Other Name', aliases:[$source],
                             canonical_name:'other name', created_at:datetime(),confidence:1.0})
-                        """, new { owner = Scope.OwnerId, source, type = mode == "activity-live-rival" ? "PERSON" : "ORGANIZATION" }));
+                        """, new { owner = Scope.OwnerId, source, type = mode.EndsWith("-rival", StringComparison.Ordinal) ? "PERSON" : "ORGANIZATION" }));
                 Func<Task> disputed = () => save.PersistAsync(third, Scope.OwnerId);
                 await disputed.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
                 foreach (var through in new[] { false, true }) Present(await Ask(through, true)).Should().BeFalse();
+                if (mode == "scope-live-ordinary")
+                {
+                    // Reopen a pre-existing, canonical correction without the optional writer feature.
+                    await using var earlier = Host(conversationalPolicies: true, fullNameMentions: true,
+                        configure: s => s.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true));
+                    await using var scope = earlier.CreateAsyncScope();
+                    var reader = (IRelatedPersonRepository)scope.ServiceProvider.GetRequiredService<IFactRepository>();
+                    var live = await reader.ReadLivePersonHitsAsync([], [current.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow);
+                    live.Should().ContainSingle(f => f.FactId == current.FactId);
+                }
                 return;
             }
             if (mode == "activity-withdrawn")

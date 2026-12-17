@@ -41,6 +41,39 @@ public sealed class WithdrawnStatementTests
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 
     [Theory]
+    [InlineData("Bea Wells's nephew Arlo Dean")]
+    [InlineData("Arlo Dean, the nephew of Bea Wells,")]
+    public void Keep_the_literal_modifier_when_withdrawing_the_main_action(string subject)
+    {
+        string text = $"{subject} also collects maps.";
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var action = Claim with { Metadata = offsets, IsSoleClaim = true, OriginalSubjectText = true };
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().Be(subject + " […]");
+        MemoryContextAssembler.StatementExcerpt(text, action, revisions: true).Should().Be(subject + " also […]");
+        MemoryContextAssembler.StatementExcerpt(text, action with { OriginalSubjectText = false }, revisions: true)
+            .Should().Be(subject + " […]");
+        MemoryContextAssembler.StatementExcerpt(text.Replace(" also ", " never ", StringComparison.Ordinal), action,
+            revisions: true).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("One quick correction. Arlo Dean, the nephew of Bea Wells,")]
+    [InlineData("I had my previous statement wrong. Bea Wells’s nephew Arlo Dean")]
+    [InlineData("To correct that last point, Arlo Dean, Bea Wells's nephew,")]
+    public void Correction_lead_and_named_subject_survive_withdrawal(string subject)
+    {
+        string text = $"{subject} collects maps.";
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var action = Claim with { Metadata = offsets, IsSoleClaim = true, OriginalSubjectText = true };
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, action, revisions: true).Should().Be(subject + " […]");
+        MemoryContextAssembler.StatementExcerpt(text, action with { IsSoleClaim = false }, revisions: true).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, action with { OriginalSubjectText = false }, revisions: true).Should().BeNull();
+        offsets["source_quote_end"] = text.Length - 1;
+        MemoryContextAssembler.StatementExcerpt(text, action, revisions: true).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("That same nephew, Arlo Dean,")]
     [InlineData("The nephew we discussed, Arlo Dean,")]
     public void Previous_role_keeps_the_qualified_name_in_both_sections(string subject)

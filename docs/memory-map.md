@@ -241,6 +241,11 @@ storage. Real changes preserve the earlier conversation as history. These
 checks supply the writer operations and judge decisions. The rate at which
 a live writer supplies a correct operation and quote is unknown.
 
+A separate correction announcement can precede the full name,
+relationship and action. This form can withdraw only a fact from the
+immediately preceding message in the same conversation and session.
+An independent pronoun or bare name cannot establish the link.
+
 A marked correction can repeat the original activity to identify a person
 by full name. The original statement must still establish the activity
 and relationship together. An alternative activity, the fact being

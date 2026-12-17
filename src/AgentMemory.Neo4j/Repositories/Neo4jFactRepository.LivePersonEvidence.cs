@@ -109,13 +109,16 @@ internal sealed partial class Neo4jFactRepository
                         expected.Remove(item.Decision.DecisionId);
                 }
             }
-            var indirect = expected.Values.Where(item => item.Support?.Revision?.Activity is not null ||
+            // A correction naming the relationship explicitly can lose
+            // its authority to a later competitor just like an indirect one.
+            var needsRoleCheck = expected.Values.Where(item => item.Support?.Revision?.Activity is not null ||
+                _checkDirectCorrections && item.Support is { Revision.Correction: true, ByRole.Reciprocal: false } ||
                 item.Support?.ByRole?.Previous == true).ToArray();
-            if (indirect.Length > 0)
+            if (needsRoleCheck.Length > 0)
             {
                 var checks = new List<Neo4jIdentityDecisionRepository.RoleNameCheck>();
                 var decisions = new List<string>();
-                foreach (var item in indirect)
+                foreach (var item in needsRoleCheck)
                 {
                     var link = item.Support!.Introduction!;
                     if (!hits.TryGetValue(link.FactId, out var intro)) continue;
@@ -175,7 +178,7 @@ internal sealed partial class Neo4jFactRepository
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static bool LivePriorAction(Neo4jIdentityDecisionRepository.Support support, IdentityDecision decision,
+    private bool LivePriorAction(Neo4jIdentityDecisionRepository.Support support, IdentityDecision decision,
         Fact current, string person, Dictionary<string, LiveHit> hits)
     {
         if (decision.Context.Sources is not [var later, var prior] || later.SourceId == prior.SourceId ||
@@ -211,7 +214,8 @@ internal sealed partial class Neo4jFactRepository
                 SourceQuoteMetadata.MatchesRange(role.Fact.Metadata, 0, prior.Text.Length) &&
                 SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length) &&
                 role.Fact.Subject == named.Source && named.Supports(role.Fact.Predicate) &&
-                (!named.Reciprocal && !named.Previous || SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) &&
+                (!named.Reciprocal && !named.Previous && (!_checkDirectCorrections || support.Revision?.Correction != true) ||
+                    SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) &&
                     named.Matches(later.Text, current.Subject, current.Predicate, current.Object, support.Revision)) &&
                 current.Predicate == named.Predicate && current.Object == named.Value);
     }

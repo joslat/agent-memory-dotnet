@@ -88,7 +88,8 @@ internal sealed partial class MemoryContextAssembler
             return text[..^suffix.Length] + " […]";
         }
         if (revisions && claim is { IsSoleClaim: true, Retained: null, VerifiedRepeat: false } &&
-            text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
+            (text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) ||
+                claim.OriginalSubjectText && WriterRevision.CorrectionStart(text) > 0) &&
             MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true) &&
             WriterRevision.ReadRole(text, claim.Subject, claim.Predicate, claim.Object, correction: true) is { } corrected)
             return text[..corrected.SubjectEnd] + " […]";
@@ -143,7 +144,15 @@ internal sealed partial class MemoryContextAssembler
             PersonQualifier.NamedRole(text, claim.Subject, claim.Predicate, claim.Object,
                 allowDescription: MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true)) is { } named &&
             (IdentityRelationCue.IsPersonalRole(named.Role) || MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true)))
-            return text[..named.SubjectEnd] + " […]";
+        {
+            // The actor proof ends before an additive modifier. For a
+            // verified whole quote preserve every word up to the verb.
+            int boundary = named.SubjectEnd;
+            if (revisions && claim is { OriginalSubjectText: true, IsSoleClaim: true, VerifiedRepeat: false } &&
+                MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true) &&
+                text[boundary..] == $" also {claim.Predicate} {claim.Object}.") boundary += " also".Length;
+            return text[..boundary] + " […]";
+        }
         if (start < 0 && claim.Retained is null && text.EndsWith('.') &&
             MatchesSourceOffsets(claim.Metadata, 0, text.Length - 1) &&
             PersonQualifier.Statement(text, claim.Subject, claim.Predicate, claim.Object) is { } qualified &&

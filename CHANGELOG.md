@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person corrections.** With role-based writer replacements enabled,
+  a separate correction announcement can precede a fully named action.
+  For this wording, only the immediately preceding message in the same
+  owned conversation and session can supply the fact to withdraw.
+
 - **Person recall.** With live source verification enabled, current
   action questions can include an embedded request or ask what kinds
   of things a named person or relative works on. The reader still

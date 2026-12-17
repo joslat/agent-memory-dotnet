@@ -85,18 +85,48 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
         return role is null ? null : role with { SubjectEnd = Prefix.Length + role.SubjectEnd };
     }
 
+    // A lead can describe what the speaker is doing, but cannot supply
+    // either endpoint or modify the following assertion. Consume it in
+    // full and preserve the boundary in the original UTF-16 string.
+    internal static int CorrectionStart(string text)
+    {
+        if (text.Length is 0 or > 2048) return 0;
+        if (text.StartsWith(Prefix, StringComparison.Ordinal)) return Prefix.Length;
+        int split = text.IndexOfAny(['.', ':', ',']);
+        if (split is < 1 or > 96 || split + 2 >= text.Length ||
+            text[split + 1] != ' ' || !text.EndsWith('.')) return 0;
+        var lead = text[..split].ToLowerInvariant().Split(' ');
+        bool complete = lead.AsSpan() switch
+        {
+            ["to", "correct", .. var target] => PreviousStatement(target),
+            ["i", "got" or "had", .. var target, "wrong"] => PreviousStatement(target),
+            [.. var target, "needs", "a", "correction"] => PreviousStatement(target),
+            _ => CorrectionLabel(lead)
+        };
+        return complete ? split + 2 : 0;
+
+        static bool PreviousStatement(ReadOnlySpan<string> words) =>
+            words is ["my" or "the" or "that", "last" or "previous", "point" or "statement" or "detail" or "message"];
+
+        static bool CorrectionLabel(ReadOnlySpan<string> words)
+        {
+            if (words is ["a" or "one", ..]) words = words[1..];
+            return words is ["correction"] or ["small" or "minor" or "quick", "correction"];
+        }
+    }
+
     internal static PersonQualifier.RoleReference? ReadRole(string text, string name, string verb, string value,
         bool correction)
     {
         if (text.Length is 0 or > 2048) return null;
-        bool marked = text.StartsWith(Prefix, StringComparison.Ordinal);
+        int start = CorrectionStart(text);
+        bool marked = start != 0;
         string body = text.EndsWith('.') ? text[..^1] : text;
         bool change = body.EndsWith($" now {verb} {value}", StringComparison.Ordinal);
         if (marked && !correction || change == correction ||
             body.EndsWith($" also {verb} {value}", StringComparison.Ordinal) ||
             body.EndsWith($" still {verb} {value}", StringComparison.Ordinal) ||
             body.EndsWith($" currently {verb} {value}", StringComparison.Ordinal)) return null;
-        int start = marked ? Prefix.Length : 0;
         var role = PersonQualifier.NamedRole(text[start..], name, verb, value);
         return role is null ? null : role with { SubjectEnd = start + role.SubjectEnd };
     }

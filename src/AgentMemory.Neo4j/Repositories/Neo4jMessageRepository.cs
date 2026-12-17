@@ -30,8 +30,18 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
         async Task<IReadOnlyList<WithdrawnStatement>> ReadAsync(IAsyncQueryRunner runner)
         {
             var statement = _checkRepeatedRoles ? MessageQueries.WithdrawnWithIds : MessageQueries.WithdrawnStatements;
-            var cursor = await runner.RunAsync(statement,
-                new { turns, ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
+            object parameters = new { turns, ownerId, now = nowUtc.ToString("O") };
+            if (_checkRevisions)
+            {
+                var leads = messages.Where(m => !m.Content.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
+                    WriterRevision.CorrectionStart(m.Content) > 0).Select(m => m.MessageId).ToArray();
+                if (leads.Length > 0)
+                {
+                    statement = MessageQueries.WithCorrectionLeads(_checkRepeatedRoles);
+                    parameters = new { turns, ownerId, now = nowUtc.ToString("O"), leads };
+                }
+            }
+            var cursor = await runner.RunAsync(statement, parameters).ConfigureAwait(false);
             var records = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var statements = records.Select(r =>
@@ -136,6 +146,7 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
     private readonly ILogger<Neo4jMessageRepository> _logger;
     private readonly bool _useOptimizedMessageBatchWrites;
     private readonly bool _checkRepeatedRoles;
+    private readonly bool _checkRevisions;
     /// <summary>RVW-ERASE-CONVERSATIONS: the ambient owner a message is saved for (the Agent Framework providers and the
     /// MCP store tool set it). Absent or empty, a save stamps no owner, as before.</summary>
     private readonly IMemoryOwnerContext? _ownerContext;
@@ -146,13 +157,17 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
         IOptions<Neo4jOptions>? options = null,
         TimeProvider? clock = null,
         IMemoryOwnerContext? ownerContext = null,
-        IOptions<IdentityResolutionOptions>? identity = null)
+        IOptions<IdentityResolutionOptions>? identity = null,
+        IOptions<MemoryOptions>? memoryOptions = null)
     {
         _tx = tx;
         _logger = logger;
         _useOptimizedMessageBatchWrites = options?.Value.UseOptimizedMessageBatchWrites ?? true;
         _checkRepeatedRoles = identity?.Value is { ConfirmPeopleByPriorFact: true, PreserveRepeatedRoles: true } &&
             options?.Value.Extensions.Contains("identity-evidence") == true;
+        _checkRevisions = options?.Value.Extensions.Contains("identity-evidence") == true &&
+            identity?.Value.ConfirmPeopleByPriorFact == true &&
+            memoryOptions?.Value.Extraction is { } extraction && WriterRevision.Enabled(extraction);
         _clock = clock ?? TimeProvider.System;
         _ownerContext = ownerContext;
     }

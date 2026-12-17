@@ -35,6 +35,12 @@ internal static class MessageQueries
     // conversation and the sole current source. A historic change and a decayed fact remain quotable.
     internal const string WithdrawnStatements = WithdrawalCheck + " " + WithdrawalColumns;
     internal const string WithdrawnWithIds = WithdrawalCheck + " f.id AS factId, " + WithdrawalColumns;
+
+    // Let the same application parser nominate an announcement. Still
+    // require original text, binding and quote checks for every excerpt.
+    internal static string WithCorrectionLeads(bool includeIds) =>
+        (includeIds ? WithdrawnWithIds : WithdrawnStatements).Replace("m.content STARTS WITH 'Correction: '",
+            "m.id IN $leads OR m.content STARTS WITH 'Correction: '", StringComparison.Ordinal);
     private const string WithdrawalCheck = """
         UNWIND $turns AS turn
         MATCH (m:Message {id:turn.id})<-[:HAS_MESSAGE]-(c:Conversation {id:turn.conversation, user_id:$ownerId})

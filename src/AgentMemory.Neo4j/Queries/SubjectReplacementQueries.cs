@@ -84,4 +84,22 @@ internal static class SubjectReplacementQueries
     internal const string OrderedSources = Sources + """
         , collect({fact:proof.factId, seconds:m.timestamp.epochSeconds, nanos:m.timestamp.nanosecond}) AS times
         """;
+
+    // Sources has already locked both user statements and their parents.
+    // A reference to the preceding statement cannot target a fact from
+    // another session, an earlier topic or a tie in the message order.
+    internal const string AdjacentSources = """
+        MATCH (p:Message {id:$priorId})<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
+              -[:HAS_MESSAGE]->(m:Message {id:$currentId})
+        WHERE p.conversation_id=c.id AND m.conversation_id=c.id AND size(c.id)>0
+          AND p.session_id=c.session_id AND m.session_id=c.session_id AND size(c.session_id)>0
+          AND p.timestamp < m.timestamp
+          AND COUNT { ()-[:HAS_MESSAGE]->(p) }=1 AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
+          AND NOT EXISTS {
+            MATCH (c)-[:HAS_MESSAGE]->(t:Message)
+            WHERE t<>p AND t<>m AND
+              (t.timestamp IS NULL OR (t.timestamp>=p.timestamp AND t.timestamp<=m.timestamp))
+          }
+        RETURN count(*)=1 AS adjacent
+        """;
 }

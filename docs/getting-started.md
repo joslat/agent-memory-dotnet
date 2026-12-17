@@ -1195,6 +1195,12 @@ Check the write outcome's `Closed` list separately from the new fact ID.
 If the write fails because the same fact already exists, review its
 provenance before trying to consolidate the two sources.
 
+For example, “A small correction. Dana Page, Joan Heath’s daughter,
+repairs lamps.” can correct a previously filed repair activity. Keep
+the whole message in the quote. For this wording the target must be
+the preceding message in the same conversation and session. A later
+name or relationship conflict can prevent a verified answer.
+
 The correction can also identify the person by the earlier activity.
 For example, after “Joan Heath’s daughter Dana Page draws portraits.”
 and “Dana Page, Joan Heath’s daughter, repairs radios.” the user could

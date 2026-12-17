@@ -85,6 +85,18 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     a["seconds"] is not long start || b["seconds"] is not long end ||
                     a["nanos"] is not long first || b["nanos"] is not long last ||
                     (start, first).CompareTo((end, last)) >= 0) return false;
+                // A new conversational lead identifies the preceding claim.
+                // Its scope limits withdrawal, independently of who spoke.
+                if (pair.IsCorrection && currentSubject.Context.Sources is [var assertion, _] &&
+                    !assertion.Text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
+                    WriterRevision.CorrectionStart(assertion.Text) > 0)
+                {
+                    if (pair.Prior.SourceMessageIds is not [var priorId] ||
+                        pair.Current.SourceMessageIds is not [var currentId] || currentId != assertion.SourceId) return false;
+                    var adjacent = await runner.RunAsync(SubjectReplacementQueries.AdjacentSources,
+                        new { ownerId, priorId, currentId }).ConfigureAwait(false);
+                    if (!(await adjacent.SingleAsync().ConfigureAwait(false))["adjacent"].As<bool>()) return false;
+                }
             }
             cancellationToken.ThrowIfCancellationRequested();
             var statement = reason is null ? FactQueries.Supersede(true) : FactQueries.SupersedeWithReason(true);

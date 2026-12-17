@@ -3004,6 +3004,27 @@ single correction can carry the literal prefix `Correction: `. A change
 must mark its action with `now`. All offsets refer to the unmodified
 message. Reject a partial quote, multiple closing targets or explicit dates.
 
+The user can also introduce a correction before stating the whole
+relationship and the new action. Recognize a brief correction label,
+an intent to correct the previous statement, an admission of error or a
+statement that the last detail needs correction. Consume that introduction
+completely and keep the original position of the following assertion.
+The introduction supplies no identity. A pronoun on its own cannot point
+to either endpoint. The original source must still contain the full
+directed relationship and the action must have the verified holder as
+its subject. A reference to a prior activity or the reciprocal role
+still requires the existing literal correction prefix.
+
+For these conversational introductions, withdrawal needs one further
+check under the source locks. The transaction verifies that the target
+statement immediately precedes the correction, with one common owned
+conversation and matching session. An intervening message, time tie,
+missing timestamp or a second parent blocks the closure. A supported
+new claim can remain on the confirmed person even if the earlier fact
+cannot be withdrawn. A later withdrawal of this new action can omit its
+exact clause from both chat sections while preserving the original words
+identifying the correction and actor.
+
 In a marked correction the subject can cite the original activity in a
 relative clause. Require one literal subject, a distinct verb and an
 exact, unmodified terminal assertion. The original owner-scoped activity
@@ -3032,11 +3053,19 @@ be strictly earlier than the replacement. Equal or missing timestamps
 and delayed older corrections leave the target open.
 
 With `VerifyPersonActionSources`, strict current recall of corrections
-identified by an activity also checks both people, other entity types
+identified by a direct role or activity also checks both people, other entity types
 and competing roles. Three additional bounded reads serve the whole
 selected batch. Incomplete name pages or more than 64 live role claims
 across the requested predicates prevent verification. This affects
 selected facts. A user message can remain visible as conversation.
+For direct role corrections these extra checks require identity storage,
+prior fact confirmation and writer role qualification on the reading
+host as well. Keep them enabled when reading previously qualified facts.
+
+On a sole, fully cited role assertion with the original subject binding,
+the correction filter preserves an additive “also” before the omitted
+action. The actor proof ends before this word. The displayed excerpt
+keeps it, and the archive retains the complete original message.
 
 The persisted decision records the proposed target and operation in its
 existing evidence. The normal judge runs after the transaction. An approving

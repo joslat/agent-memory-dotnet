@@ -415,6 +415,9 @@ public sealed record RecallOptions
     /// Also recognize complete current object requests inside an English
     /// question and generic requests for kinds of things. These can trigger
     /// the same lookup and pair selection as a direct question.
+    /// Direct role and activity corrections can add three bounded reads for
+    /// competing people, types and roles across the selected batch. Direct
+    /// corrections need writer role qualification enabled on the reader.
     /// Uses two bounded store reads and, for reciprocal references, up to two
     /// additional batch reads of names and decisions. Off by default with no extra matching,
     /// queries, calls or prompt changes. Does not filter conversation text.
