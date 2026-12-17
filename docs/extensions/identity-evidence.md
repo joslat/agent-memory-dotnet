@@ -176,6 +176,13 @@ The same owner-scoped `identity_reassertion_root_id` on revision one
 protects the source from recreation after deletion. Import reconstructs
 it from validated evidence. No new property or index is required.
 
+A later strict writer correction must independently identify the same
+role and cite the exact earlier activity. Replacement rechecks both
+complete sources and their order. Chat omission reads the two durable
+receipts, the supersession and the original role bindings. A missing
+withdrawal row alone cannot establish that the original source is safe
+to display.
+
 With `PreserveRepeatedRoles` enabled, a fully supported second statement of
 an existing role can be recorded inside the actor decision's backend-owned
 `priorAction` receipt. The optional `Reassertion` record identifies its version,

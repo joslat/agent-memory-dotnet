@@ -10,21 +10,38 @@ namespace AgentMemory.Core.Services;
 
 internal sealed partial class MemoryContextAssembler
 {
+    private bool CheckEmbeddedWithdrawals => _identity?.CheckRelativeClauses == true &&
+        _options.Extraction.RequireExplicitSubjectCorrections && WriterRevision.Enabled(_options.Extraction);
+
     private async Task<(IReadOnlyList<Message> Recent, IReadOnlyList<Message> Relevant)> OmitWithdrawnAsync(
         IReadOnlyList<Message> recent, IReadOnlyList<Message> relevant, string ownerId, DateTimeOffset nowUtc,
-        TimeSpan? remaining, CancellationToken cancellationToken)
+        TimeSpan? remaining, bool requiresOriginalMessages, CancellationToken cancellationToken)
     {
+        bool embedded = CheckEmbeddedWithdrawals;
+        var withheld = new HashSet<string>(StringComparer.Ordinal);
+        if (embedded)
+            foreach (var message in recent.Concat(relevant))
+                if (message.Role == "user" && PersonQualifier.MayHaveRelativeClause(message.Content))
+                    withheld.Add(message.MessageId);
+
+        // If either copy disagrees or the lookup cannot finish, there is
+        // no safe boundary at which to show a possibly retired activity.
+        (IReadOnlyList<Message>, IReadOnlyList<Message>) Filter() => withheld.Count == 0 ? (recent, relevant) :
+            (recent.Where(m => !withheld.Contains(m.MessageId)).ToArray(),
+                relevant.Where(m => !withheld.Contains(m.MessageId)).ToArray());
+
+        if (requiresOriginalMessages && withheld.Count == 0) return (recent, relevant);
         if (_messages is not IWithdrawnStatementRepository repository || remaining <= TimeSpan.Zero)
-            return (recent, relevant);
+            return Filter();
 
         var groups = recent.Concat(relevant).GroupBy(m => m.MessageId, StringComparer.Ordinal).Take(33).ToArray();
-        if (groups.Length is 0 or > 32) return (recent, relevant);
+        if (groups.Length is 0 or > 32) return Filter();
         var page = groups.Where(g => g.All(m => m.Role == "user" && m.InvalidatedAtUtc is null &&
                 m.ToolCallIds.Count == 0 && m.Content.Length is > 0 and <= 4096 &&
                 m.Content == g.First().Content && m.ConversationId == g.First().ConversationId &&
                 m.SessionId == g.First().SessionId && m.TimestampUtc == g.First().TimestampUtc))
             .Select(g => g.First()).ToArray();
-        if (page.Length == 0) return (recent, relevant);
+        if (page.Length == 0) return Filter();
 
         using var deadline = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (remaining is { } time) deadline!.CancelAfter(time);
@@ -39,27 +56,41 @@ internal sealed partial class MemoryContextAssembler
         }
         catch (OperationCanceledException) when (deadline?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
         {
-            return (recent, relevant);
+            return Filter();
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            _logger.LogWarning("Withdrawal check failed ({ErrorType}). Keeping original messages.", error.GetType().Name);
-            return (recent, relevant);
+            _logger.LogWarning("Withdrawal check failed ({ErrorType}).", error.GetType().Name);
+            return Filter();
         }
 
-        if (evidence.Count is 0 or > 32) return (recent, relevant);
+        if (evidence.Count > 32) return Filter();
+        if (evidence.Count == 0 && withheld.Count == 0) return (recent, relevant);
         var excerpts = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var m in page)
         {
             var claims = evidence.Where(e => e.MessageId == m.MessageId).ToArray();
-            if (claims is [var claim] && StatementExcerpt(m.Content, claim, WriterRevision.Enabled(_options.Extraction),
+            if (withheld.Contains(m.MessageId))
+            {
+                if (claims.Length == 0 && evidence is CheckedWithdrawalPage checkedPage &&
+                    checkedPage.ClearSources.Contains(m.MessageId)) withheld.Remove(m.MessageId);
+                else if (!requiresOriginalMessages && claims is [{ VerifiedRelativeClause: true } verified] &&
+                    StatementExcerpt(m.Content, verified, revisions: true) is { } excerpt)
+                {
+                    withheld.Remove(m.MessageId);
+                    excerpts.Add(m.MessageId, excerpt);
+                }
+                continue;
+            }
+            if (!requiresOriginalMessages && claims is [var claim] && StatementExcerpt(m.Content, claim, WriterRevision.Enabled(_options.Extraction),
                     _identity?.CheckPreviousRole == true, _identity?.CheckFamilyDeclarations == true) is { } text)
                 excerpts.Add(m.MessageId, text);
         }
-        if (excerpts.Count == 0) return (recent, relevant);
+        if (excerpts.Count == 0) return Filter();
         Message Copy(Message m) => excerpts.TryGetValue(m.MessageId, out var text)
             ? m with { Content = text, Embedding = null } : m;
-        return (recent.Select(Copy).ToArray(), relevant.Select(Copy).ToArray());
+        var (left, right) = Filter();
+        return (left.Select(Copy).ToArray(), right.Select(Copy).ToArray());
     }
 
     // Only elide one literal, self-contained assertion. Never reconstruct a quote from fact fields.
@@ -72,6 +103,15 @@ internal sealed partial class MemoryContextAssembler
             !Plain(claim.Subject) || !Plain(claim.Predicate) || !Plain(claim.Object) ||
             InstructionLikeContentDetector.IsMatch(text))
             return null;
+        if (claim.VerifiedRelativeClause)
+        {
+            if (!revisions || claim is not { IsSoleClaim: true, OriginalSubjectText: true, Retained: null,
+                    VerifiedRepeat: false, Contested: null } ||
+                !MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true) ||
+                PersonQualifier.RelativeClause(text, claim.Subject, claim.Predicate, claim.Object) is not { } clause)
+                return null;
+            return text[..(clause.SubjectEnd + 2)] + "[…]" + text[clause.ClauseEnd..];
+        }
         var sentence = $"{claim.Subject} {claim.Predicate} {claim.Object}";
         var start = text.IndexOf(sentence, StringComparison.Ordinal);
         if (claim.Contested is { } disputed)

@@ -87,6 +87,8 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             // does not establish that the speaker withdrew an earlier activity.
             // Use only the new fact's own source, which LockSources checks again.
             bool explicitOnly = _requireExplicitSubjectCorrections && pair.IsCorrection;
+            bool embedded = priorSubject.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause);
+            if (embedded && (!_checkRelativeCorrections || !explicitOnly || !revision)) return false;
             if (explicitOnly)
             {
                 if (reason != FactClosureReason.Correction || pair.Current.SourceMessageIds is not [var root] ||
@@ -122,7 +124,7 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                 }
             }
             if (explicitOnly && !revision && !directCorrection) return false;
-            var statementCheck = scoped ? SubjectReplacementQueries.SingleClaimSources :
+            var statementCheck = scoped || embedded ? SubjectReplacementQueries.SingleClaimSources :
                 revision || directCorrection ? SubjectReplacementQueries.OrderedSources : SubjectReplacementQueries.Sources;
             var verified = await runner.RunAsync(statementCheck, new { ownerId, sources }).ConfigureAwait(false);
             var result = await verified.SingleAsync().ConfigureAwait(false);
@@ -141,10 +143,25 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     !await Neo4jIdentityDecisionRepository.CheckLockedWithdrawalAsync(runner, ownerId,
                         currentSubject, pair.Prior.FactId, _clock.GetUtcNow(), cancellationToken).ConfigureAwait(false))
                     return false;
+                if (embedded)
+                {
+                    if (Neo4jIdentityDecisionRepository.ReadContextualSnapshots(priorSubject, out var support) is null ||
+                        support is not { Introduction: { } role, ByRole: { } named } ||
+                        priorSubject.Context.Sources is not [var old, var intro] ||
+                        currentSubject.Context.Sources is not [var update, _]) return false;
+                    var names = await Neo4jIdentityDecisionRepository.CurrentDeclarationReferencesAsync(runner, ownerId,
+                        [new(named.Source, role.SourceEntityId, old), new(named.Source, role.SourceEntityId, update)],
+                        cancellationToken).ConfigureAwait(false);
+                    if (names.Count != 2) return false;
+                    var order = await runner.RunAsync(SubjectReplacementQueries.ConsecutiveActivities,
+                        new { ownerId, introId = intro.SourceId, priorId = old.SourceId, currentId = update.SourceId, now })
+                        .ConfigureAwait(false);
+                    if (!(await order.SingleAsync().ConfigureAwait(false))["adjacent"].As<bool>()) return false;
+                }
                 // A generic correction identifies the preceding claim. A
                 // confirmed subject does not distinguish an older activity
                 // with the same verb, possibly in a different conversation.
-                if (explicitOnly || directCorrection || pair.IsCorrection && currentSubject.Context.Sources is [var assertion, _] &&
+                else if (explicitOnly || directCorrection || pair.IsCorrection && currentSubject.Context.Sources is [var assertion, _] &&
                     !assertion.Text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
                     WriterRevision.CorrectionStart(assertion.Text) > 0)
                 {

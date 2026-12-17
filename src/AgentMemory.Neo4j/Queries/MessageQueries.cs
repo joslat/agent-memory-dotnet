@@ -76,6 +76,38 @@ internal static class MessageQueries
           AND size(kept.object) <= 256 AND size(coalesce(kept.metadata,'')) <= 4096)
         RETURN m.id AS id,
         """;
+    // The withdrawal lookup can reject a malformed citation without
+    // returning a row. Require positive evidence before releasing raw chat.
+    internal const string IntactClauseSources = """
+        UNWIND $items AS item
+        MATCH (c:Conversation {id:item.conversation, user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message {id:item.id})
+        WHERE m.content=item.content AND m.role='user' AND m.invalidated_at IS NULL
+          AND m.conversation_id=c.id AND m.session_id=item.session AND c.session_id=item.session
+          AND size(coalesce(m.tool_call_ids,[]))=0 AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
+          AND NOT EXISTS {
+              MATCH (m)<-[:EXTRACTED_FROM]-(f:Fact {owner_id:$ownerId})
+              WHERE f.invalidated_at IS NOT NULL OR EXISTS { (f)-[:SUPERSEDED_BY]->() }
+          }
+          AND NOT EXISTS {
+              MATCH (rev:IdentityDecisionRevision {owner_id:$ownerId, identity_reassertion_root_id:item.id})
+              USING INDEX rev:IdentityDecisionRevision(owner_id, identity_reassertion_root_id)
+              WHERE rev.identity_record_json CONTAINS $marker AND NOT EXISTS {
+                  MATCH (rev)<-[:HAS_IDENTITY_REVISION]-(d:IdentityDecision {owner_id:$ownerId})
+                    <-[:DECIDED_BY]-(b:IdentityFactBinding {owner_id:$ownerId,identity_fact_role:'Subject'})
+                    <-[:HAS_IDENTITY_BINDING]-(a:Fact {owner_id:$ownerId})-[:EXTRACTED_FROM]->(m)
+                  WHERE a.source_message_ids=[m.id] AND b.identity_source_ids=[m.id] AND a.invalidated_at IS NULL
+                    AND d.identity_record_json=rev.identity_record_json
+              }
+          }
+        RETURN m.id AS id LIMIT 33
+        """;
+
+    private const string TerminalActivity = "m.content ENDS WITH (' ' + f.predicate + ' ' + f.object + '.')";
+    internal static string WithEmbeddedActivities(string statement) =>
+        statement.Replace(TerminalActivity,
+            $"({TerminalActivity} OR (f.invalidated_reason='correction' AND m.content STARTS WITH (f.subject + ', who ')))",
+            StringComparison.Ordinal);
+
     private const string WithdrawalColumns = """
         f.subject AS subject, f.predicate AS predicate, f.object AS object, f.metadata AS metadata,
                kept {.subject, .predicate, .object, .metadata} AS retained, total = 1 AS sole,

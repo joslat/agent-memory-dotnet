@@ -440,6 +440,9 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             Replaces: null, ReplacesId: null, AlsoReplacesIds.Count: 0, ValidFrom: null, ValidUntil: null, OccurredOn: null } &&
         detail.SourceQuoteEnd == text.Length;
 
+    internal static bool MayHaveRelativeClause(string text) =>
+        text.Contains(", who ", StringComparison.Ordinal) && text.Contains(", is ", StringComparison.Ordinal);
+
     // Only an affirmative relative clause attached to the literal actor.
     // Keep this separate from terminal actions, introductions and corrections.
     internal static RoleReference? RelativeClause(string text, string name, string predicate, string value)

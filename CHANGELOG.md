@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Correct a previously verified embedded activity.** A separate strict
+  writer correction can replace a single adjacent claim after both
+  messages, the role and the target pass verification. With withdrawal
+  omission enabled, recalled chat can keep the surrounding relationship
+  and omit the retired activity. Incomplete proof withholds the message.
+
 - **Link an activity in a relative clause.** Enable
   `ConfirmPeopleByRelativeClause` with prior-fact confirmation and
   full-name references to use a previously filed family relationship

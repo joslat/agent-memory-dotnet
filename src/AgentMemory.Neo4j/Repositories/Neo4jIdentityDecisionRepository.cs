@@ -371,9 +371,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 // persistence. A missing activity or binding cannot re-create it.
                 if (HasActiveWriteTransaction && frozen.Bindings.Count == 0 &&
                     (current.Diagnostics.Contains(QualifiedByDeclaration) &&
-                     !current.Diagnostics.Contains(IdentityIngestion.PreservedActivity) || IsAddition(current) ||
+                     !current.Diagnostics.Contains(IdentityIngestion.PreservedActivity) ||
+                     current.Diagnostics.Contains(WriterRevision.Receipt) ||
                      current.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause)))
-                    throw new InvalidOperationException("The original declaration-based activity is unavailable.");
+                    throw new InvalidOperationException("The original activity is unavailable for verified replay.");
                 if (current.ObservationKey != proposed.ObservationKey || current.Observation.Name != proposed.Observation.Name ||
                     current.Observation.Type != proposed.Observation.Type || current.Observation.OwnerId != ownerId ||
                     !Roots(current).SequenceEqual(Roots(proposed), StringComparer.Ordinal))

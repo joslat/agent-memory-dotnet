@@ -12,8 +12,17 @@ internal sealed record WithdrawnStatement(string MessageId, string Subject, stri
     // about the current identity or the outcome of a later review.
     internal bool OriginalSubjectText { get; init; }
     internal bool VerifiedRepeat { get; init; }
+    internal bool VerifiedRelativeClause { get; init; }
     // Two quotes can describe one occurrence while its identity is still disputed.
     internal ContestedStatement? Contested { get; init; }
+}
+
+// An empty withdrawal list is inconclusive. Only an intact source
+// inspected by the backend can release an unchecked embedded activity.
+internal sealed class CheckedWithdrawalPage(WithdrawnStatement[] statements, IReadOnlySet<string> clear)
+    : System.Collections.ObjectModel.ReadOnlyCollection<WithdrawnStatement>(statements)
+{
+    internal IReadOnlySet<string> ClearSources { get; } = clear;
 }
 
 internal sealed record ContestedStatement(string Source, string Role, CompetingRoleClaim Claim);

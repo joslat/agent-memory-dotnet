@@ -41,6 +41,29 @@ public sealed class WithdrawnStatementTests
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 
     [Theory]
+    [InlineData("the cousin of Bea Wells")]
+    [InlineData("Bea Wells’s cousin")]
+    public void A_retired_embedded_activity_keeps_only_the_two_proven_slices(string description)
+    {
+        string text = $"Arlo Dean, who collects maps, is {description}.";
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var claim = Claim with
+        {
+            IsSoleClaim = true, Metadata = offsets, OriginalSubjectText = true, VerifiedRelativeClause = true
+        };
+        string? Excerpt(WithdrawnStatement item) => MemoryContextAssembler.StatementExcerpt(text, item, revisions: true);
+        Excerpt(claim).Should().Be($"Arlo Dean, […], is {description}.");
+        MemoryContextAssembler.StatementExcerpt(text, claim).Should().BeNull();
+        Excerpt(claim with { VerifiedRelativeClause = false }).Should().BeNull();
+        Excerpt(claim with { OriginalSubjectText = false }).Should().BeNull();
+        Excerpt(claim with { IsSoleClaim = false }).Should().BeNull();
+        Excerpt(claim with { Object = "books" }).Should().BeNull();
+        Excerpt(claim with { VerifiedRepeat = true }).Should().BeNull();
+        offsets["source_quote_end"] = text.Length - 1;
+        Excerpt(claim).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("Bea Wells's nephew Arlo Dean")]
     [InlineData("Arlo Dean, the nephew of Bea Wells,")]
     public void Keep_the_literal_modifier_when_withdrawing_the_main_action(string subject)

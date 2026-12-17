@@ -15,7 +15,7 @@ using static AgentMemory.Neo4j.Repositories.Neo4jRecordMapper;
 
 namespace AgentMemory.Neo4j.Repositories;
 
-internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnStatementRepository, IOwnedMessageReader
+internal sealed partial class Neo4jMessageRepository : IMessageRepository, IWithdrawnStatementRepository, IOwnedMessageReader
 {
     public async Task<IReadOnlyList<WithdrawnStatement>> ReadWithdrawnStatementsAsync(
         IReadOnlyList<Message> messages, string ownerId, DateTimeOffset nowUtc, TimeSpan? timeout,
@@ -44,6 +44,8 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                     parameters = new { turns, ownerId, now = nowUtc.ToString("O"), leads };
                 }
             }
+            bool embedded = _checkEmbedded && messages.Any(m => PersonQualifier.MayHaveRelativeClause(m.Content));
+            if (embedded) statement = MessageQueries.WithEmbeddedActivities(statement);
             var cursor = await runner.RunAsync(statement, parameters).ConfigureAwait(false);
             var records = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -61,7 +63,33 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                             OriginalSubject(origin, message, ownerId, r["subject"].As<string>())
                     };
             }).ToArray();
-            if (!_checkRepeatedRoles || statements.Length is 0 or > 32) return statements;
+            if (statements.Length > 32) return statements;
+            IReadOnlyList<WithdrawnStatement> result = statements;
+            if (embedded)
+            {
+                var itemsToCheck = turns.Where(t => PersonQualifier.MayHaveRelativeClause(t.content) &&
+                    !statements.Any(s => s.MessageId == t.id)).ToArray();
+                var intact = new HashSet<string>(StringComparer.Ordinal);
+                if (itemsToCheck.Length > 0)
+                {
+                    var check = await runner.RunAsync(MessageQueries.IntactClauseSources,
+                        new { ownerId, items = itemsToCheck, marker = IdentityIngestion.QualifiedByRelativeClause })
+                        .ConfigureAwait(false);
+                    intact.UnionWith(await check.ToListAsync(r => r["id"].As<string>()).ConfigureAwait(false));
+                }
+                result = new CheckedWithdrawalPage(statements, intact);
+                for (int n = 0; n < statements.Length; n++)
+                {
+                    var claim = statements[n];
+                    if (claim is not { OriginalSubjectText: true, IsSoleClaim: true, Retained: null } ||
+                        messages.FirstOrDefault(m => m.MessageId == claim.MessageId) is not { } message ||
+                        !PersonQualifier.MayHaveRelativeClause(message.Content)) continue;
+                    if (await CheckEmbeddedWithdrawalAsync(runner, ownerId, nowUtc, message, claim, records[n],
+                            cancellationToken).ConfigureAwait(false))
+                        statements[n] = claim with { VerifiedRelativeClause = true };
+                }
+            }
+            if (!_checkRepeatedRoles || statements.Length == 0) return result;
             var items = new List<object>();
             for (int i = 0; i < statements.Length; i++)
             {
@@ -87,12 +115,12 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                     roleKey = named is null ? null : MemoryTripleCanonicalizer.Canonical(named.Role)
                 });
             }
-            if (items.Count == 0) return statements;
+            if (items.Count == 0) return result;
             var proof = await runner.RunAsync(MessageQueries.WithdrawnRoleEvidence,
                 new { items, ownerId, scope = "owned:" + ownerId, now = nowUtc.ToString("O") }).ConfigureAwait(false);
             var rows = await proof.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (rows.Count > items.Count) return statements;
+            if (rows.Count > items.Count) return result;
             for (int i = 0; i < statements.Length; i++)
             {
                 var action = statements[i];
@@ -107,11 +135,12 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
                 else if (Neo4jIdentityDecisionRepository.ConfirmsWithdrawnRole(matched, ownerId, text, action))
                     statements[i] = action with { VerifiedRepeat = true };
             }
-            return statements;
+            return result;
         }
         return timeout is { } time
             ? await _tx.ReadAsync(ReadAsync, time, cancellationToken).ConfigureAwait(false)
-            : _checkRepeatedRoles ? await _tx.ReadAsync(ReadAsync, cancellationToken).ConfigureAwait(false)
+            : _checkRepeatedRoles || _checkEmbedded && messages.Any(m => PersonQualifier.MayHaveRelativeClause(m.Content))
+                ? await _tx.ReadAsync(ReadAsync, cancellationToken).ConfigureAwait(false)
                 : await _tx.ReadSingleAsync(ReadAsync, cancellationToken).ConfigureAwait(false);
     }
 
@@ -150,6 +179,7 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
     private readonly bool _useOptimizedMessageBatchWrites;
     private readonly bool _checkRepeatedRoles;
     private readonly bool _checkRevisions;
+    private readonly bool _checkEmbedded;
     private readonly bool _checkWithdrawals;
     /// <summary>RVW-ERASE-CONVERSATIONS: the ambient owner a message is saved for (the Agent Framework providers and the
     /// MCP store tool set it). Absent or empty, a save stamps no owner, as before.</summary>
@@ -174,6 +204,8 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
             memoryOptions?.Value.Extraction is { } extraction && WriterRevision.Enabled(extraction);
         _checkWithdrawals = _checkRevisions && identity?.Value is
             { ConfirmPeopleByFamilyDeclaration: true, ConfirmPeopleByPreviousRole: true };
+        _checkEmbedded = _checkRevisions && identity?.Value.ConfirmPeopleByRelativeClause == true &&
+            memoryOptions?.Value.Extraction.RequireExplicitSubjectCorrections == true;
         _clock = clock ?? TimeProvider.System;
         _ownerContext = ownerContext;
     }

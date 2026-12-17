@@ -3845,6 +3845,29 @@ pair and rejection excerpts are enabled, both citations must match.
 For the embedded activity the excerpt preserves the original name and
 the relationship after the clause. Stored messages remain whole.
 
+**Replacing a previously verified embedded activity.** In the strict
+writer path, a separate, literal “Correction: ” statement may correct
+one such fact. The old actor receipt alone never grants permission.
+Require an approved correction of the precise prior ID and the same
+actor, verb, independently named anchor and original relationship.
+The new value must differ. Both sole claims must have intact quotes,
+bindings and owner-only consecutive user messages ordered after the
+introduction in one session. Recheck these conditions under the write
+locks. A stale reference, changed target or refused vote leaves the
+earlier activity active. Successful replacement keeps the history
+and a single directed supersession. Missing bindings on replay cannot
+turn an existing writer revision into a new proposal.
+
+With current owner-only recall and withdrawal omission enabled, only a
+matching original decision, live replacement, exact quote boundaries and
+current relationship allow the two slices surrounding the withdrawn
+activity to remain in both chat sections. A bounded lookup checks
+intact messages independently of the withdrawal rows. Missing evidence
+or a failed lookup withholds affected messages. Where other consumers
+require the original text, the reader can withhold a withdrawn message
+but cannot supply a shortened copy. Opting out of omission retains raw
+historical chat. No stored message is edited.
+
 **Referring to the same relative.** With `ConfirmPeopleByPreviousRole`
 and `ConfirmPeopleByPriorFact`, a writer can supply a single activity
 whose subject gives a full name and explicitly refers back to a family

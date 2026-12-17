@@ -25,8 +25,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
     internal static async Task<bool> MatchesRevisionAsync(IAsyncQueryRunner runner, IdentityDecision previous,
         IdentityDecision decision, Fact prior, Fact current, bool correction, CancellationToken cancellationToken)
     {
-        if (previous.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause) ||
-            decision.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause)) return false;
+        if (decision.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause)) return false;
+        if (previous.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause) &&
+            (!correction || !EmbeddedPredecessor(previous, decision, prior.FactId))) return false;
         if (!decision.Diagnostics.Contains(WriterRevision.Receipt)) return true;
         return decision is { Version: 1, LatestReview: null, Status: IdentityDecisionKind.Confirmed } &&
             previous is { Version: 1, LatestReview: null, Status: IdentityDecisionKind.Confirmed } &&
@@ -37,6 +38,35 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
             !prior.SourceMessageIds.Intersect(current.SourceMessageIds, StringComparer.Ordinal).Any() &&
             await MatchesQualifiedBindingAsync(runner, previous, prior.FactId, BindingCheck.Replacement, cancellationToken).ConfigureAwait(false) &&
             await MatchesQualifiedBindingAsync(runner, decision, current.FactId, BindingCheck.Replacement, cancellationToken).ConfigureAwait(false);
+    }
+
+    // These receipts identify a particular transition. They cannot
+    // establish that its sources are still live or consecutive.
+    internal static bool EmbeddedPredecessor(IdentityDecision previous, IdentityDecision decision, string priorId)
+    {
+        if (!previous.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause) ||
+            !decision.Diagnostics.Contains(WriterRevision.Receipt) ||
+            previous is not { Version: 1, LatestReview: null, Status: IdentityDecisionKind.Confirmed,
+                ConfirmedEntityId: { } actor, Observation.OwnerId: { } owner, Context.Sources: [var old, var first] } ||
+            decision is not { Version: 1, LatestReview: null, Status: IdentityDecisionKind.Confirmed,
+                Context.Sources: [var current, var intro] } ||
+            decision.ConfirmedEntityId != actor || decision.Observation.OwnerId != owner ||
+            decision.Observation.Name != previous.Observation.Name || old.SourceId == current.SourceId ||
+            first.SourceId != intro.SourceId || first.Text != intro.Text ||
+            ReadContextualSnapshots(previous, out var before) is null ||
+            before is not { Introduction: { } role, ByRole: { ClauseEnd: > 0 } earlier } ||
+            ReadContextualSnapshots(decision, out var after) is null ||
+            after is not { Revision: { Correction: true, IdentityOnlyAddition: false, Activity: null } edit,
+                Reassertion: null, ByRole: { ClauseEnd: 0, Previous: false, Reciprocal: false, Prior: null } next } ||
+            edit.PriorId != priorId || after.Introduction != role || after.Declaration != before.Declaration ||
+            after.FactId != before.FactId || before.DecisionId != after.DecisionId ||
+            earlier.Role != next.Role || earlier.Source != next.Source || earlier.Predicate != next.Predicate ||
+            MemoryTripleCanonicalizer.CanonicalValue(earlier.Value) == MemoryTripleCanonicalizer.CanonicalValue(next.Value) ||
+            PersonQualifier.UncertainAction(next.Predicate, next.Value) || PersonQualifier.IncludesModifier(next.Value))
+            return false;
+        return current.Text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
+            next.SubjectEnd > WriterRevision.Prefix.Length && next.SubjectEnd < current.Text.Length &&
+            current.Text[next.SubjectEnd..] == $" {next.Predicate} {next.Value}.";
     }
 
     public async Task<RevisionReplay?> ReadRevisionAsync(string owner, IReadOnlyList<string> roots,

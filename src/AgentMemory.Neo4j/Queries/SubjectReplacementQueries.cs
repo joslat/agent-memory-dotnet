@@ -156,6 +156,56 @@ internal static class SubjectReplacementQueries
               AND size(coalesce(t.tool_call_ids,[]))=0 AND COUNT { ()-[:HAS_MESSAGE]->(t) }=1)
         """;
 
+    // A confirmed withdrawal can justify keeping the role text only
+    // while the two subjects still share the same original endpoints.
+    internal const string EmbeddedWithdrawal = """
+        MATCH (old:Fact {id:$oldId, owner_id:$ownerId})-[:SUPERSEDED_BY]->(f:Fact {owner_id:$ownerId}),
+              (old)-[:EXTRACTED_FROM]->(p:Message {id:$priorId})<-[:HAS_MESSAGE]-
+              (c:Conversation {id:$conversation, user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message)<-[:EXTRACTED_FROM]-(f),
+              (c)-[:HAS_MESSAGE]->(i:Message {id:$introId})<-[:EXTRACTED_FROM]-
+              (role:Fact {id:$roleId, owner_id:$ownerId})
+        """ + "\n" + ActivityOrder + "\n" + """
+          AND c.session_id=$session AND p.content=$before AND i.content=$intro AND size(m.content)<=2048
+          AND old.invalidated_at<=datetime($now) AND old.invalidated_reason='correction'
+          AND f.invalidated_at IS NULL AND f.valid_until IS NULL AND f.created_at<=datetime($now)
+          AND f.derivation_key IS NULL AND coalesce(f.valid_from,f.occurred_on,f.created_at)<=datetime($now)
+          AND old.subject=$actor AND old.predicate=$verb AND old.object=$value AND old.metadata=$metadata
+          AND f.subject=$actor AND f.predicate=$verb AND f.object<>$value AND size(f.metadata)<=4096
+          AND COUNT { (old)-[:SUPERSEDED_BY]->() }=1 AND COUNT { ()-[:SUPERSEDED_BY]->(f) }=1
+          AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() }
+          AND role.subject=$source AND role.predicate=$label AND role.object=$actor
+          AND role.invalidated_at IS NULL AND role.valid_until IS NULL AND size(role.metadata)<=4096
+          AND role.derivation_key IS NULL AND coalesce(role.valid_from,role.occurred_on,role.created_at)<=datetime($now)
+          AND NOT EXISTS { (role)-[:SUPERSEDED_BY]->() }
+          AND role.source_message_ids=[i.id] AND old.source_message_ids=[p.id] AND f.source_message_ids=[m.id]
+          AND all(t IN [old,f,role] WHERE COUNT { (t)-[:EXTRACTED_FROM]->() }=1)
+          AND all(t IN [old,f] WHERE COUNT { (t)-[:HAS_IDENTITY_BINDING]->() }=1)
+          AND all(t IN [p,m] WHERE COUNT { (t)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId}) }=1)
+        MATCH (role)-[:HAS_IDENTITY_BINDING]->(left:IdentityFactBinding {id:$left,identity_fact_role:'Subject'})
+              -[:RESOLVES_TO]->(s:Entity {id:$sourceId,owner_id:$ownerId}),
+              (role)-[:HAS_IDENTITY_BINDING]->(right:IdentityFactBinding {id:$right,identity_fact_role:'Object'})
+              -[:RESOLVES_TO]->(a:Entity {id:$target,owner_id:$ownerId}),
+              (old)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {id:$binding,identity_fact_role:'Subject'})-[:RESOLVES_TO]->(a),
+              (f)-[:HAS_IDENTITY_BINDING]->(next:IdentityFactBinding {identity_fact_role:'Subject'})-[:RESOLVES_TO]->(a)
+        WHERE left.identity_source_ids=[i.id] AND right.identity_source_ids=[i.id]
+          AND b.identity_source_ids=[p.id] AND next.identity_source_ids=[m.id]
+          AND left.identity_decision_id=$leftDecision AND right.identity_decision_id=$rightDecision
+          AND b.identity_decision_id=$priorDecision AND COUNT { (role)-[:HAS_IDENTITY_BINDING]->() }=2
+          AND all(edge IN [left,right,b,next] WHERE edge.owner_scope=$scope AND edge.owner_id=$ownerId
+              AND COUNT { (edge)-[:RESOLVES_TO]->() }=1 AND COUNT { (edge)-[:DECIDED_BY]->() }=1
+              AND EXISTS {
+                  MATCH (edge)-[:DECIDED_BY]->(d:IdentityDecision)-[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision)
+                  WHERE all(node IN [d,v] WHERE node.owner_id=$ownerId AND node.owner_scope=$scope AND node.identity_revision=1)
+                    AND d.id=edge.identity_decision_id AND d.identity_record_json=v.identity_record_json
+                    AND size(d.identity_record_json)<=65536 AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+              })
+        MATCH (next)-[:DECIDED_BY]->(update:IdentityDecision),(b)-[:DECIDED_BY]->(earlier:IdentityDecision)
+        WHERE earlier.identity_record_json=$original
+        RETURN m.id AS root,m.content AS text,f.id AS fact,f.object AS value,f.metadata AS metadata,
+               role.metadata AS introduction, next.id AS binding,update.id AS decision,update.identity_record_json AS payload
+        LIMIT 2
+        """;
+
     // A direct correction can supply a single activity only while the
     // actual supersession, its actor and both source statements still agree.
     internal const string KeyedCorrections = """

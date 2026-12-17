@@ -220,8 +220,11 @@ relationship must already have independent support. The writer must
 supply the literal activity. With additive recall, an immediately
 following explicit addition can bring both activities into the same
 answer. If the gate declines that pair, optional chat excerpts preserve
-the relationship. Pronoun resolution and corrections remain outside
-this path. General coverage and accuracy are unmeasured.
+the relationship. With strict writer corrections an explicit, separate
+correction can replace a single previous activity. Current owner-only
+recall needs withdrawal omission enabled to hide the retired clause.
+Pronoun resolution remains outside this path. General coverage and
+accuracy are unmeasured.
 
 **An explicit reference to the same relative — BUILT and WIRED, opt-in.**
 `ConfirmPeopleByPreviousRole` can verify an explicit return such as

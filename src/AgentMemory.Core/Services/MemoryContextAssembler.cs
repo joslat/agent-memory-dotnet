@@ -1443,13 +1443,15 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         // Use the final page. Shortening a quotation must never free room to introduce another
         // fact or change a disambiguation decision. Other source readers need the original text.
+        bool requiresOriginalMessages = projectionOpts.AttachSourceQuotes || recallOpts.NamesakeLineJudge;
         if (recallOpts.OmitWithdrawnStatements && currentAt is { } instant &&
             scope is { HasOwnerFilter: true, IncludeShared: false } &&
-            !projectionOpts.AttachSourceQuotes && !recallOpts.NamesakeLineJudge)
+            (!requiresOriginalMessages || CheckEmbeddedWithdrawals))
         {
             var charsBefore = ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages);
             (recentMessages, relevantMessages) = await OmitWithdrawnAsync(recentMessages, relevantMessages,
-                scope.OwnerId!, instant, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+                scope.OwnerId!, instant, Remaining(recallOpts.LatencyBudget, budgetClock), requiresOriginalMessages,
+                cancellationToken).ConfigureAwait(false);
             estimatedChars += ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages) - charsBefore;
         }
 

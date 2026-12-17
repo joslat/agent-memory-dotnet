@@ -1794,6 +1794,14 @@ facts for the relationship and both activities. With
 `OmitRejectedPersonActivity`, a gate rejection of that verified pair
 can hide both activities in recalled chat. The stored text stays intact.
 
+To correct a single embedded activity, enable
+`QualifyWriterReplacementsByRole` and `RequireExplicitSubjectCorrections`
+in the extraction options and configure an update judge. Have the writer
+target the exact previous fact when the next user turn says, for example,
+“Correction: Mina Ward, the cousin of Joel Frost, paints portraits.”
+For current owner-only recall also enable `OmitWithdrawnStatements`.
+Otherwise historical chat can still include the earlier activity.
+
 For a later reference to this person, use the stored relationship.
 Enable `IdentityResolutionOptions.ConfirmPeopleByFamilyDeclaration`
 with `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.
