@@ -513,7 +513,10 @@ return both objects when a user explicitly adds a second activity using
 “also” on the next turn. Both actions must independently repeat the same
 person and role and be confirmed against the original introduction. The
 relationship and both activities must fit together. A broad question also
-requires room for the original activity. This does not resolve implicit
+requires room for the original activity. With `CompleteRankedPersonPair`
+also enabled, a two-slot role question about a specific object type can
+withhold two competing activities even when the role did not rank.
+This does not resolve implicit
 changes, modify filing or remove messages from the chat. General gains
 are unmeasured.
 

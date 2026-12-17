@@ -495,6 +495,9 @@ public sealed record RecallOptions
     /// With <see cref="IncludeRelatedActivities"/> and strict ranked source verification, allow
     /// two activities with the same verb when the same user explicitly adds the second one
     /// in the next message. The relationship and both answers must fit together.
+    /// With <see cref="CompleteRankedPersonPair"/>, a two-slot role question restricted
+    /// by an object noun can trigger the bounded holder lookup. Two competing hits for
+    /// that holder and verb are withheld when there is no room for their relationship.
     /// Off by default. Off adds no reads and leaves ranking and prompt bytes unchanged.
     /// </summary>
     public bool IncludeAdditivePersonActions { get; init; }

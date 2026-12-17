@@ -584,12 +584,20 @@ internal sealed partial class MemoryContextAssembler
             PersonQualifier.Action(second.Predicate, second.Object);
         var literal = proof is { VerifySources: true } && (canAdd && ranked.Count == 0 || pair)
             ? LiteralObject.Read(question) : null;
-        if (pair && literal is not null && (!literal.Related ||
+        // Two answers can fill the page before the relationship ranks.
+        // Keep the question for a holder check even when its noun cannot
+        // pick a unique hit. It cannot grant permission to add a fact.
+        bool competing = pair && literal is { Related: true } && options.IncludeAdditivePersonActions &&
+            options.IncludeRelatedActivities && ranked[0].Predicate == ranked[1].Predicate &&
+            PersonActionEvidence.MayAnswer(ranked[0].Predicate, literal.Verb);
+        if (pair && !competing && literal is not null && (!literal.Related ||
             ranked.Where(f => PersonActionEvidence.MayAnswer(f.Predicate, literal.Verb)).ToArray() is not [var hit] ||
             !literal.Matches(hit))) literal = null;
         var result = await ReadActivityAsync(question, ranked, lookAhead, due, options, scope, space, budgetClock, literal,
             canAdd, check, direct, proof, strict && proof is not null ? Track : direct ? capture : null,
             cancellationToken).ConfigureAwait(false);
+        // A two-slot page cannot hold the role and both of its answers.
+        if (competing && proof is { RoleId: not null, HolderHits.Count: 2 }) return ([], [.. ranked]);
         if (proof is not null)
             result = await CheckRankedRolesAsync(proof, question, ranked, result, scope.OwnerId!,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);

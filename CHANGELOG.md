@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Competing activities on a full page.** With strict additive recall
+  and `CompleteRankedPersonPair` enabled, a role question restricted by
+  an object noun can withhold two competing answers when their
+  relationship cannot fit alongside them.
+
 - **Rejected activities in chat.** With additive recall, joint judgments
   and `OmitRejectedPersonActivity` enabled, an explicit refusal can
   shorten both cited activities in recalled chat. Both statements must

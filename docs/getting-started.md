@@ -1167,6 +1167,10 @@ with `PersonDetails`, `PersonActionOnly`, `VerifyRankedPersonActions`,
 and three fact slots for both activities and the relationship. A broad
 question also needs room for the first activity. This opt-in can add
 database reads. A second statement alone does not establish coexistence.
+If you also enable `CompleteRankedPersonPair`, a question such as
+“Which clocks does Jo Patel's sister repair?” can trigger a lookup
+of the role holder. With only two slots, two competing repair facts
+for that holder are withheld because their relationship cannot fit.
 
 For “What does Jo Patel's sister do?”, use an owner-only scope with
 `ValidTime = ValidTimeMode.Current`, `PersonDetails = true`,

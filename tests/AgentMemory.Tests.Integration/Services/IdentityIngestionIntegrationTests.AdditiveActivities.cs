@@ -26,6 +26,11 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("small-plain")]
     [InlineData("small-edited")]
     [InlineData("small-change")]
+    [InlineData("small-category")]
+    [InlineData("small-category-plain")]
+    [InlineData("small-category-off")]
+    [InlineData("small-category-other-verb")]
+    [InlineData("small-category-other-person")]
     [InlineData("three")]
     [InlineData("limited")]
     [InlineData("tool")]
@@ -62,7 +67,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         string later = $"{actor}, {source}'s sister, repairs clocks.";
         string final = mode switch
         {
-            "plain" or "small-plain" => "Dana Moore, the sister of Alma Reed, repairs bicycles.",
+            "plain" or "small-plain" or "small-category-plain" => "Dana Moore, the sister of Alma Reed, repairs bicycles.",
             "change" or "small-change" => "Dana Moore, the sister of Alma Reed, now repairs bicycles.",
             "gate-chat-second" => $"{source}'s sister {actor} also repairs bicycles.",
             _ => "Dana Moore, the sister of Alma Reed, also repairs bicycles."
@@ -134,7 +139,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         if (edit is not null)
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(edit, new { owner = Scope.OwnerId, actor }));
         bool broadRanked = mode is "broad-ranked-intervening" or "broad-ranked-off";
-        if (broadRanked)
+        if (broadRanked || mode.StartsWith("small-category", StringComparison.Ordinal))
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
                 "MATCH (f:Fact {id:$id}) SET f.embedding=[1.0,0.0,0.0,0.0]", new { id = original.FactId }));
         if (mode == "revoked") (await store.InvalidateAsync(a.FactId, Scope)).Should().BeTrue();
@@ -165,6 +170,9 @@ public sealed partial class IdentityIngestionIntegrationTests
         string question = mode switch
         {
             "direct" => "What does Dana Moore repair?",
+            "small-category-other-verb" => "Which clocks does Alma Reed's sister collect?",
+            "small-category-other-person" => "Which clocks does Lana Vale's sister repair?",
+            "small-category" or "small-category-plain" or "small-category-off" => "Which clocks does Alma Reed's sister repair?",
             "broad" or "broad-ranked-intervening" or "broad-ranked-off" or "gate-chat-broad" => "What does Alma Reed's sister do?",
             _ => $"What does {source}'s sister repair?"
         };
@@ -175,7 +183,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
             VerifyRankedPersonActions = true, VerifyPersonActionSources = true, VerifyReviewedPersonActions = true,
             CompleteRankedPersonPair = true, PrioritizeVerifiedPersonAction = true,
-            IncludeAdditivePersonActions = mode is not ("off" or "off-ranked" or "broad-ranked-off"),
+            IncludeAdditivePersonActions = mode is not ("off" or "off-ranked" or "broad-ranked-off" or "small-category-off"),
             MaxFacts = small ? 2 : mode == "three" ? 3 : 4,
             MaxRelatedPersonFacts = mode == "limited" ? 1 : 3,
             MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
@@ -227,8 +235,10 @@ public sealed partial class IdentityIngestionIntegrationTests
             if (mode == "broad") ids.Should().Contain(original.FactId);
             MemoryContextFormatter.FormatRecallResult(result).Should().Contain("clocks").And.Contain("bicycles");
         }
-        else if (mode == "broad-ranked-off")
+        else if (mode is "broad-ranked-off" or "small-category-off" or "small-category-other-verb" or "small-category-other-person")
             ids.Should().BeEquivalentTo([a.FactId, b.FactId]);
+        else if (mode is "small-category" or "small-category-plain")
+            ids.Should().NotContain(id => id == a.FactId || id == b.FactId);
         else if (mode == "revoked")
             ids.Should().NotContain(a.FactId);
         else

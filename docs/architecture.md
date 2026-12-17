@@ -3049,6 +3049,13 @@ budget is insufficient, the group is withheld. For a focused role question
 without a ranked link, a matching ranked action must qualify as the unique
 answer or join a verified group. For broad role questions, repeated
 ranked activities with the same verb also require the group proof.
+With `CompleteRankedPersonPair` enabled, a two-slot question restricted
+by an object noun retains the requested role and verb even if both hits
+match the verb. The bounded person and role lookup can then identify
+both as activities of the requested holder. Withhold both in that case.
+The relationship cannot fit with them, and matching a noun cannot
+authorize a choice between conflicting accounts. A different verb or
+unrelated holder does not trigger this refusal.
 This option does not filter chat history.
 
 **Complete activities for one relationship.** When `PersonDetails`,
