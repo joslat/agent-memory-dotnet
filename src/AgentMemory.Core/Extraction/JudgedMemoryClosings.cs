@@ -162,7 +162,7 @@ internal sealed class JudgedMemoryClosings
     public async Task CloseNamedAsync(
         ExtractionStageResult extraction, string? ownerId, IReadOnlyList<ExtractedFact> facts, IReadOnlyList<ExtractedPreference> preferences,
         IReadOnlyDictionary<string, Fact> factsByKey, IReadOnlyDictionary<string, Preference> preferencesByKey,
-        IReadOnlyDictionary<string, string> relationshipsByKey, CancellationToken cancellationToken = default)
+        IReadOnlyDictionary<string, string> relationshipsByKey, bool scoped, CancellationToken cancellationToken = default)
     {
         // The items as written: after the within-extraction merge, which carries a merged item's named memory to the one kept.
         // One question per stored memory: the first item that names it asks.
@@ -172,6 +172,8 @@ internal sealed class JudgedMemoryClosings
         var namedRelationships = extraction.FilteredRelationships
             .Where(r => !string.IsNullOrWhiteSpace(r.ReplacesId) && asked.Add(r.ReplacesId!)).ToList();
         if (namedFacts.Count == 0 && namedPreferences.Count == 0 && namedRelationships.Count == 0) return;
+        if (scoped && (ownerId is null || namedFacts is not [{ ReplacementIsCorrection: true }] ||
+            namedPreferences.Count != 0 || namedRelationships.Count != 0)) return;
         if (!_policy.CanJudgeNamed)
         {
             if (Interlocked.Exchange(ref s_warnedNamedWithoutJudge, 1) == 0)
@@ -205,6 +207,9 @@ internal sealed class JudgedMemoryClosings
                     continue;
                 }
                 var stored = await _factRepository.GetByIdAsync(item.ReplacesId!, cancellationToken).ConfigureAwait(false);
+                if (scoped && (stored is null || _factRepository is not ISubjectReplacementRepository guard ||
+                    !await guard.CanCorrectNamedRoleAsync(new(stored, written, true), ownerId!, cancellationToken)
+                        .ConfigureAwait(false))) return;
                 if (stored is null && await LiveEdgeAsync(item.ReplacesId!).ConfigureAwait(false) is { } edge)
                 {
                     // A fact that ends a stored connection: "Owen and Simone | got married on | 18 August" ends "engaged to".

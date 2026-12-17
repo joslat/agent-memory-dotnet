@@ -298,11 +298,14 @@ internal static class IdentityDecisionQueries
               (r)-[:HAS_IDENTITY_BINDING]->(o:IdentityFactBinding {identity_fact_role:'Object'})-[:RESOLVES_TO]->(h),
               (r)-[:HAS_IDENTITY_BINDING]->(s:IdentityFactBinding {identity_fact_role:'Subject'})
                 -[:RESOLVES_TO]->(u:Entity {owner_id:$ownerId})
-        WHERE f.predicate=item.verb AND f.object=item.old AND f.source_message_ids=[a.id]
+        WHERE f.predicate=item.verb AND f.source_message_ids=[a.id]
+          AND (f.object=item.old OR (item.old IS NULL AND f.object<>item.replacement
+            AND coalesce(f.valid_from_inferred,f.created_at)<=datetime($now)
+            AND all(turn IN [p,a,m] WHERE size(coalesce(turn.tool_call_ids,[]))=0)))
           AND f.derivation_key IS NULL AND f.created_at<=datetime($now) AND size(f.metadata)<=4096
           AND f.valid_from IS NULL AND f.valid_until IS NULL AND f.occurred_on IS NULL
           AND ((f.invalidated_at IS NULL AND NOT EXISTS { (f)-[:SUPERSEDED_BY]->() })
-            OR (f.invalidated_reason='correction' AND f.invalidated_at<=datetime($now)
+            OR (NOT item.requireLive AND f.invalidated_reason='correction' AND f.invalidated_at<=datetime($now)
               AND COUNT { (f)-[:SUPERSEDED_BY]->() }=1
               AND COUNT { (m)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId}) }=1
               AND EXISTS {
@@ -328,7 +331,8 @@ internal static class IdentityDecisionQueries
                c.id AS conversation, c.session_id AS session, a.id AS middle, f.id AS factId,
                d.id AS decision, b.id AS binding, h.id AS actor, u.id AS origin, f.metadata AS citation,
                o.identity_decision_id AS holderDecision, s.identity_decision_id AS sourceDecision,
-               d.identity_record_json AS payload, a.content AS statement, p.content AS declaration,
+               d.identity_record_json AS payload, d.identity_target_snapshot AS snapshot, f.object AS oldValue,
+               a.content AS statement, p.content AS declaration,
                m.content AS correction, [toString(p.timestamp),toString(a.timestamp),toString(m.timestamp)] AS times
         LIMIT 65
         """;

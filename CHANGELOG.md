@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Correcting the last statement about a named relative.** With
+  full-name mentions, family declarations, previous-role confirmation
+  and role-based writer corrections enabled, a speaker can correct
+  an activity without repeating the old value. Verify both people and
+  the preceding claim before judging and again before closure.
 - **Corrections to a relative's activity.** With role-based writer
   corrections enabled, an admission about a specific activity can
   precede a fully named family assertion. The two verbs must agree.

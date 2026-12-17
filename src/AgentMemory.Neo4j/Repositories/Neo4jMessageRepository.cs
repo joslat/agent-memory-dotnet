@@ -35,7 +35,8 @@ internal sealed class Neo4jMessageRepository : IMessageRepository, IWithdrawnSta
             {
                 var leads = messages.Where(m => !m.Content.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
                     (WriterRevision.CorrectionStart(m.Content) > 0 ||
-                     _checkWithdrawals && PreviousPersonRole.WithdrawalStart(m.Content) > 0))
+                     _checkWithdrawals && (PreviousPersonRole.WithdrawalStart(m.Content) > 0 ||
+                         PreviousPersonRole.NamedLead(m.Content) > 0)))
                     .Select(m => m.MessageId).ToArray();
                 if (leads.Length > 0)
                 {

@@ -102,6 +102,9 @@ internal sealed partial class MemoryContextAssembler
             if (previousRole && declarations && revisions &&
                 PreviousPersonRole.ReadWithdrawal(text, claim.Subject, claim.Predicate, claim.Object) is { } withdrawal)
                 return text[..withdrawal.Actor.SubjectEnd] + " […]";
+            if (previousRole && declarations && revisions &&
+                PreviousPersonRole.ReadNamedStatement(text, claim.Subject, claim.Predicate, claim.Object) is { } directed)
+                return text[..directed.SubjectEnd] + " […]";
             if (revisions && WriterRevision.ReadActivity(text, claim.Subject, claim.Predicate, claim.Object) is { } activity)
                 return text[..activity.SubjectEnd] + " […]";
             if (revisions && text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&

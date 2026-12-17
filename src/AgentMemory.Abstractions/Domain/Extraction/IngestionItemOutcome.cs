@@ -23,6 +23,11 @@ public sealed record IngestionItemOutcome
     /// </summary>
     public string? SourceKey { get; init; }
 
+    // The writer kept the observed name and declined to identify it by
+    // reference. This is a notice on a surviving operation, not a second
+    // operation. Only the identity store can establish the actual person.
+    internal bool RetainedRepeatedName { get; init; }
+
     /// <summary>The persisted node/edge id, when the item reached persistence successfully.</summary>
     public string? PersistedId { get; init; }
 

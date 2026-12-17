@@ -7,7 +7,9 @@ namespace AgentMemory.Core.Extraction;
 // If the user repeats it, both the original and the repeat must agree.
 internal sealed record PreviousPersonRole(string Role, string Predicate, string Value, int SubjectEnd)
 {
-    internal sealed record Withdrawal(string FactId, string Predicate, string Value, string Replacement);
+    // A named correction can omit the old value. In that case the store
+    // must find the sole earlier claim before comparing its fact ID.
+    internal sealed record Withdrawal(string FactId, string Predicate, string? Value, string Replacement);
     internal Withdrawal? Prior { get; init; }
     internal string? RepeatedSource { get; init; }
 
@@ -20,9 +22,44 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
     internal static PreviousPersonRole? ReadCorrection(string text, string name, string predicate, string value,
         string priorId)
     {
-        if (string.IsNullOrWhiteSpace(priorId) || priorId.Length > 4096 ||
-            ReadWithdrawal(text, name, predicate, value) is not { } parsed) return null;
+        if (string.IsNullOrWhiteSpace(priorId) || priorId.Length > 4096) return null;
+        if (ReadNamedStatement(text, name, predicate, value) is { } named)
+            return named with { Prior = new(priorId, predicate, null, value) };
+        if (ReadWithdrawal(text, name, predicate, value) is not { } parsed) return null;
         return parsed.Actor with { Prior = new(priorId, predicate, parsed.Old, value) };
+    }
+
+    // Both admission and excerpt removal must recognize the exact same quotation.
+    internal static PreviousPersonRole? ReadNamedStatement(string text, string name, string predicate, string value)
+    {
+        int start = NamedLead(text);
+        if (start == 0 || text.Length > 2048 || !PersonQualifier.FullName(name) ||
+            !PersonQualifier.Action(predicate, value) || PersonQualifier.UncertainAction(predicate, value) ||
+            PersonQualifier.IncludesModifier(value) || InstructionLikeContentDetector.IsMatch(text)) return null;
+        string action = $" {predicate} {value}.";
+        string tail = ". " + name + action;
+        if (text.Length <= start + tail.Length || !text.EndsWith(tail, StringComparison.Ordinal) ||
+            text[start..^tail.Length].Replace('’', '\'').Split("'s ", StringSplitOptions.None) is not [var source, var role] ||
+            !PersonQualifier.FullName(source) || source == name || !role.All(char.IsLower) ||
+            !IdentityRelationCue.IsFamilyRole(role)) return null;
+        return new(role, predicate, value, text.Length - action.Length) { RepeatedSource = source };
+    }
+
+    // Recognizing the lead alone can withhold an update. It grants no
+    // identity evidence until both complete sentences have been checked.
+    internal static int NamedLead(string? text)
+    {
+        if (text is null) return 0;
+        const string shortForm = "Correction about ";
+        const string self = "Let me correct what I said about ";
+        int start = text.StartsWith(shortForm, StringComparison.Ordinal) ? shortForm.Length :
+            text.StartsWith(self, StringComparison.Ordinal) ? self.Length : 0;
+        if (start == 0) return 0;
+        // A correction about an unrelated topic follows its normal policy.
+        // A family topic still needs proof even if the assertion is malformed.
+        int end = text.IndexOfAny(['.', '?', '!'], start);
+        if (end < 0) end = text.Length;
+        return end - start <= 256 && text[start..end].Split(' ').Any(IdentityRelationCue.IsFamilyRole) ? start : 0;
     }
 
     internal static (PreviousPersonRole Actor, string Old)? ReadWithdrawal(

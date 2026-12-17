@@ -35,8 +35,17 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
     internal static bool Enabled(ExtractionOptions options) => options.QualifyWriterReplacementsByRole &&
         options.RequireSameSubjectForWriterReplacements && options.BitemporalChanges;
 
+    internal static bool IsNamedCorrection(string text, IReadOnlyList<ExtractedEntity> mentions, ExtractedFact op) =>
+        mentions is [{ Type: "PERSON", Reference: null, Attributes.Count: 0, Aliases.Count: 0 } actor,
+            { Type: "PERSON", Attributes.Count: 0, Aliases.Count: 0,
+                Reference: { FullName: true, Implied: true, Offered: false, Gated: false, FactEnd: false } implied } other] &&
+        op is { SourceRole: "user", SourceTurn: null or 1, ReplacementIsCorrection: true, ReplacesId: { } target,
+            Replaces: null, AlsoReplacesIds.Count: 0, ValidFrom: null, ValidUntil: null, OccurredOn: null, SourceQuoteStart: 0 } &&
+        op.SourceQuoteEnd == text.Length && op.Subject == actor.Name && implied.Quote == other.Name &&
+        PreviousPersonRole.ReadCorrection(text, actor.Name, op.Predicate, op.Object, target)?.RepeatedSource == other.Name;
+
     internal static PersonQualifier? Qualify(ExtractionStageResult input, ExtractedFact item, string text, int maxBytes,
-        string? counterpart = null, bool allowPreviousCorrection = false)
+        string? counterpart = null, bool allowPreviousCorrection = false, bool allowNamedCorrection = false)
     {
         if (input.SourceText != text || input.ConfirmedFactIds.Count != 0 || input.ConfirmedPreferenceIds.Count != 0 ||
             item is not { SourceRole: "user", SourceTurn: null or 1, AlsoReplacesIds.Count: 0,
@@ -48,10 +57,12 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
         if (remaining <= 0) return null;
         if (revision.Read(text, item.Subject, item.Predicate, item.Object, counterpart) is { } role)
             return new(role.Role, role.Source, remaining) { ByRole = role, Revision = revision };
-        if (!revision.Correction || counterpart is not null) return null;
-        if (allowPreviousCorrection &&
-            PreviousPersonRole.ReadCorrection(text, item.Subject, item.Predicate, item.Object, prior) is { } previous)
+        if (!revision.Correction) return null;
+        if ((allowPreviousCorrection || allowNamedCorrection) &&
+            PreviousPersonRole.ReadCorrection(text, item.Subject, item.Predicate, item.Object, prior) is { } previous &&
+            (previous.RepeatedSource is null ? allowPreviousCorrection && counterpart is null : allowNamedCorrection))
             return new(item.Predicate, item.Object, remaining) { Previous = previous, Revision = revision };
+        if (counterpart is not null) return null;
         if (ReadActivity(text, item.Subject, item.Predicate, item.Object) is not { } earlier) return null;
         return new(earlier.Verb, earlier.Value, remaining)
         {
@@ -188,6 +199,8 @@ internal sealed partial class IdentityIngestion
         WriterRevision.Enabled(options) && _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
         _repository is IWriterRevisionStore and IQualifiedPersonStore;
 
+    internal bool CheckNamedCorrections => CheckDeclarations && _configuration.ConfirmPeopleByPreviousRole;
+
     private static ExtractedFact? SingleWriterOperation(ExtractionStageResult input, PreparedEmbeddings prepared) =>
         input is { Path: ExtractionPath.Writer, WrittenByWriter: true, SourceMessageIds.Count: 1,
             RawFacts: [var raw], FilteredFacts: [var kept], RawRelationships.Count: 0, RawPreferences.Count: 0,
@@ -208,7 +221,9 @@ internal sealed partial class IdentityIngestion
             replay = await store.ReadRevisionAsync(owner, input.SourceMessageIds, input.SourceText, candidate,
                 false, cancellationToken).ConfigureAwait(false);
         if (replay is null) return null;
-        if (candidate is null || input.RawEntities.Any(e => e.Type != "PERSON" ||
+        if (candidate is null || PreviousPersonRole.NamedLead(input.SourceText) > 0 && CheckNamedCorrections && revisions &&
+            (!input.NamedRoleCorrection || !WriterRevision.IsNamedCorrection(input.SourceText, input.RawEntities, candidate)) ||
+            input.RawEntities.Any(e => e.Type != "PERSON" ||
             e.Name != candidate.Subject && e.Name != replay.SourceName))
             throw new InvalidOperationException("The writer revision changed.");
         foreach (var e in input.RawEntities)

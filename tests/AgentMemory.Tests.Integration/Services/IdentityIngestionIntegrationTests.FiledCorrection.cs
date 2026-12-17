@@ -170,6 +170,43 @@ public sealed partial class IdentityIngestionIntegrationTests
     public Task Self_correction_separates_the_person_from_the_previous_claim(string mode, string lead)
         => CheckWriterCorrection(false, mode, lead);
 
+    [Theory]
+    [InlineData("short")]
+    [InlineData("long")]
+    [InlineData("future")]
+    [InlineData("tool")]
+    [InlineData("redirect")]
+    [InlineData("stacked")]
+    [InlineData("after-snapshot")]
+    [InlineData("after-shape")]
+    [InlineData("fact-only")]
+    [InlineData("actor-ref")]
+    [InlineData("partial-quote")]
+    [InlineData("extra-op")]
+    [InlineData("resumed")]
+    [InlineData("declined")]
+    [InlineData("after-revoke")]
+    [InlineData("after-role")]
+    [InlineData("after-actor")]
+    [InlineData("after-session")]
+    [InlineData("after-rival")]
+    [InlineData("altered")]
+    [InlineData("foreign")]
+    [InlineData("revoked")]
+    [InlineData("session")]
+    [InlineData("tie")]
+    [InlineData("extra")]
+    [InlineData("wrong-role")]
+    [InlineData("wrong-source")]
+    [InlineData("change")]
+    [InlineData("different")]
+    [InlineData("denial")]
+    [InlineData("addition")]
+    [InlineData("disabled")]
+    [InlineData("off")]
+    public Task A_correction_about_a_named_relative_needs_the_source_and_earlier_action(string scenario) =>
+        CheckWriterCorrection(false, "declaration-directed-" + scenario);
+
     private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
@@ -178,7 +215,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         bool activity = mode.StartsWith("activity", StringComparison.Ordinal);
         bool declaration = mode.StartsWith("declaration", StringComparison.Ordinal);
         bool amend = mode.StartsWith("declaration-amend-", StringComparison.Ordinal);
-        var amendment = amend ? mode["declaration-amend-".Length..] : "";
+        bool directed = mode.StartsWith("declaration-directed-", StringComparison.Ordinal);
+        var amendment = amend ? mode["declaration-amend-".Length..] : directed ? mode["declaration-directed-".Length..] : "";
         string first = missing ? $"{actor}, the {role} of {source}, draws portraits." :
             $"{source}'s {role} {actor} draws portraits.";
         if (missing && activity) first = $"The {role} of {source} is {actor}, who draws portraits.";
@@ -188,6 +226,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         {
             "declaration-previous" => $"That same {role}, {actor},",
             "declaration-resumed" => $"Returning to {source}'s {role}. {actor}",
+            "declaration-directed-resumed" => $"That was {source}'s {role} I just mentioned. {actor}",
             "both-reverse" => inverse,
             "activity-both" => $"{actor}, who draws portraits,",
             "reminder" => $"Remember {actor}, who draws portraits? {actor}",
@@ -253,8 +292,28 @@ public sealed partial class IdentityIngestionIntegrationTests
                 "scope-other" => $"{lead} {actor}, Ivy Hart's {role}, repairs lamps.",
                 _ => $"{lead} {identification} repairs {replacement}."
             };
+        if (directed)
+        {
+            string description = amendment switch
+            {
+                "wrong-role" => $"{source}'s cousin",
+                "wrong-source" => $"Ivy Hart's {role}",
+                _ => $"{source}’s {role}"
+            };
+            string assertion = amendment switch
+            {
+                "addition" => $"{actor} also repairs lamps.",
+                "denial" => $"{actor} never repairs lamps.",
+                "different" => $"A different {actor} repairs lamps.",
+                _ => $"{actor} repairs lamps."
+            };
+            correction = amendment == "short" ? $"Correction about {description}. {assertion}" :
+                $"Let me correct what I said about {description}. {assertion}";
+        }
         bool isCorrection = amendment != "change" && mode is not ("change" or "correction-as-change" or "activity-change" or "scope-change");
-        bool shouldJoin = amend ? amendment is "plain" or "front" or "declined" or "altered" or "foreign" ||
+        bool shouldJoin = directed ? amendment is "short" or "long" or "resumed" or "declined" or "altered" or "foreign" or "stacked" ||
+            amendment.StartsWith("after-", StringComparison.Ordinal) :
+            amend ? amendment is "plain" or "front" or "declined" or "altered" or "foreign" ||
             amendment.StartsWith("after-", StringComparison.Ordinal) :
             declaration || mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
             "reverse" or "both-reverse" or "reverse-revoked" or "reverse-declined" or "reminder" or
@@ -305,13 +364,29 @@ public sealed partial class IdentityIngestionIntegrationTests
                 if (calls == 2) return Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | radios", later)]);
                 var match = Regex.Match(context, @"(?m)^(F[0-9]+): " + Regex.Escape($"{actor} | repairs | radios"));
                 offered = match.Success;
-                return Reply([ObserveName(actor), new
+                var operation = new
                 {
                     op = offered ? (isCorrection ? "correct" : "replace") : "add",
                     id = offered ? match.Groups[1].Value : null,
                     kind = "fact", text = $"{actor} | repairs | {replacement}",
-                    quote = amendment == "eager-partial" ? correction["Scratch the radios. ".Length..] : correction
-                }]);
+                    quote = amendment switch
+                    {
+                        "partial-quote" => $"{actor} repairs lamps.",
+                        "eager-partial" => correction["Scratch the radios. ".Length..],
+                        _ => correction
+                    }
+                };
+                return amendment switch
+                {
+                    "fact-only" => Reply([operation]),
+                    "actor-ref" => Reply([new
+                    {
+                        op = "add", kind = "entity", text = actor + " (PERSON)", quote = actor,
+                        @ref = Regex.Match(context, @"(?m)^(E[0-9]+): " + Regex.Escape(actor) + @"\b").Groups[1].Value
+                    }, operation]),
+                    "extra-op" => Reply([ObserveName(actor), operation, ObserveName("Absent Person")]),
+                    _ => Reply([ObserveName(actor), operation])
+                };
             });
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
         vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
@@ -319,12 +394,14 @@ public sealed partial class IdentityIngestionIntegrationTests
 #pragma warning disable AMGATE001
         var judge = Substitute.For<IMemoryUpdateJudge>();
         int judgements = 0;
+        var proposedPairs = new List<MemoryUpdatePair>();
         bool interposed = false;
         judge.IsEnabled.Returns(true);
         judge.JudgeAsync(Arg.Any<MemoryUpdateRequest>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
                 judgements++;
+                proposedPairs.AddRange(call.Arg<MemoryUpdateRequest>().Pairs);
                 if (mode == "judge-failed") throw new InvalidOperationException("Judge unavailable.");
                 string? edit = mode switch
                 {
@@ -332,8 +409,13 @@ public sealed partial class IdentityIngestionIntegrationTests
                     "stale-prior-quote" => "MATCH (f:Fact {object:'radios'}) SET f.metadata='{}'",
                     "stale-role" or "activity-edit" or "declaration-edit" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
                     "activity-offset" => "MATCH (f:Fact {object:'portraits'}) SET f.metadata='{}'",
-                    "declaration-amend-altered" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
-                    "declaration-amend-foreign" => """
+                    "declaration-amend-altered" or "declaration-directed-altered" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+                    "declaration-directed-stacked" => """
+                        MATCH (m:Message {id:'turn-3'})<-[:EXTRACTED_FROM]-(f:Fact)
+                        CREATE (:Fact {id:'extra',owner_id:f.owner_id,subject:'unrelated',predicate:'plays',
+                            object:'tennis',source_message_ids:[m.id]})-[:EXTRACTED_FROM]->(m)
+                        """,
+                    "declaration-amend-foreign" or "declaration-directed-foreign" => """
                         MATCH (m:Message {id:'turn-2'})
                         CREATE (:Conversation {id:'foreign',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
                         """,
@@ -369,7 +451,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                     o.ConfirmPeopleByPriorFact = true;
                     o.ConfirmPeopleByFamilyDeclaration = declaration;
                     o.ConfirmPeopleByPreviousRole = mode is "declaration-previous" or "declaration-resumed" ||
-                        amend && amendment != "off";
+                    (amend || directed) && amendment != "off";
+                    if (directed) o.DeferUncertainPersonReferences = true;
                     o.ConfirmPeopleByReciprocalRole = mode.Contains("reverse", StringComparison.Ordinal) && mode != "reverse-off";
                     o.ObserveQuotedFamilyIntroductions = true;
                 });
@@ -427,6 +510,16 @@ public sealed partial class IdentityIngestionIntegrationTests
         offered.Should().BeTrue();
         proposal.ReplacesId.Should().Be(prior.FactId);
         proposal.ReplacementIsCorrection.Should().Be(isCorrection);
+        if (amendment is "fact-only" or "actor-ref" or "partial-quote" or "extra-op")
+        {
+            if (amendment == "actor-ref")
+                third.RawEntities.Should().Contain(e => e.Name == actor && e.Reference != null && !e.Reference.Implied);
+            var refused = await save.PersistAsync(third, Scope.OwnerId);
+            judgements.Should().Be(0);
+            refused.Outcomes.SelectMany(o => o.Closed).Should().BeEmpty();
+            (await store.GetByIdAsync(prior.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            return;
+        }
         var person = third.IdentityPlans.Single(p => p.Decision.Observation.Name == actor).Decision;
         if (mode == "collision")
         {
@@ -465,8 +558,35 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
         if (mode is "declaration-before" or "declaration-retired-before" || amendment is "revoked" or "second-revoked")
             await RevokeSource(second);
+        if (amendment == "future")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (f:Fact {object:'radios'}) SET f.valid_from_inferred=datetime()+duration('P1D')
+                """));
+        if (amendment == "tool")
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (m:Message {id:'turn-2'}) SET m.tool_call_ids=['assistant']
+                """));
+        if (amendment == "redirect")
+        {
+            var rival = await store.UpsertAsync(new Fact
+            {
+                FactId = "rival", OwnerId = Scope.OwnerId, Subject = "Ivy Hart", Predicate = "repairs",
+                Object = "radios", Confidence = 1, SourceMessageIds = ["source"], CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            var changed = proposal with { ReplacesId = rival.FactId };
+            third = third with { RawFacts = [changed], FilteredFacts = [changed] };
+        }
         var saved = await save.PersistAsync(third, Scope.OwnerId);
-        judgements.Should().Be(1);
+        if (amendment == "redirect")
+            (await store.GetByIdAsync("rival"))!.InvalidatedAtUtc.Should().BeNull();
+        bool skipJudge = directed && !shouldJoin && amendment is not ("disabled" or "off");
+        judgements.Should().Be(skipJudge ? 0 : 1);
+        if (directed && shouldJoin)
+        {
+            proposedPairs.Should().ContainSingle();
+            proposedPairs[0].StoredMemory.Should().Contain(actor).And.Contain("radios");
+            proposedPairs[0].NewMemory.Should().Contain(actor).And.Contain("lamps");
+        }
         var current = (await store.FindByTripleAsync(actor, "repairs", replacement, Scope))!;
         var written = (await StoredDecisions()).Single(d => d.DecisionId == person.DecisionId);
         var old = (await store.GetByIdAsync(prior.FactId))!;
@@ -479,7 +599,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
         if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote" or "reverse-foreign" or "reverse-edit" or
             "activity-edit" or "activity-offset" or "activity-foreign" or "declaration-edit" ||
-            amendment is "altered" or "foreign")
+            amendment is "altered" or "foreign" or "stacked")
         {
             interposed.Should().BeTrue();
             written.ConfirmedEntityId.Should().Be(id);
@@ -613,6 +733,15 @@ public sealed partial class IdentityIngestionIntegrationTests
                     Present(await Ask(through, true)).Should().BeTrue();
                 return;
             }
+            if (amendment == "after-shape")
+            {
+                Func<Task> absent = () => save.PersistAsync(third with
+                {
+                    RawEntities = third.RawEntities.Where(e => e.Name == actor).ToArray()
+                }, Scope.OwnerId);
+                await absent.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                return;
+            }
             if (amendment.StartsWith("after-", StringComparison.Ordinal))
             {
                 if (amendment == "after-revoke") await RevokeSource(second);
@@ -631,6 +760,11 @@ public sealed partial class IdentityIngestionIntegrationTests
                 else await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(amendment switch
                 {
                     "after-edit" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+                    "after-snapshot" => """
+                        MATCH (:Message {id:'turn-2'})<-[:EXTRACTED_FROM]-(:Fact)-[:HAS_IDENTITY_BINDING]->()
+                              -[:DECIDED_BY]->(d:IdentityDecision)
+                        SET d.identity_target_snapshot='changed'
+                        """,
                     "after-offset" => "MATCH (f:Fact)-[:EXTRACTED_FROM]->(:Message {id:'turn-2'}) SET f.metadata='{}'",
                     "after-edge" => """
                         MATCH (f:Fact)-[e:SUPERSEDED_BY]->(n:Fact)-[:EXTRACTED_FROM]->(m:Message {id:'turn-3'})

@@ -101,7 +101,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 (previous.Prior is null ? cue.Revision is not null : !cue.AllowFamilyDeclaration ||
                     cue.Revision?.MatchesOperation(previous.Prior.FactId, true) != true)) return null;
             var matches = await PreviousRolesAsync(runner, ownerId,
-                [new(decision.Observation.Name, previous.Role, current.SourceId, previous.Prior)],
+                [new(decision.Observation.Name, previous.Role, current.SourceId, previous.Prior,
+                    RequireLive: previous is { RepeatedSource: not null, Prior.Value: null })],
                 (clock ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false);
             if (!matches.TryGetValue(0, out var endpoint) ||
                 previous.RepeatedSource is { } repeated && (!cue.AllowFamilyDeclaration || repeated != endpoint.Source))

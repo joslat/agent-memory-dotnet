@@ -106,7 +106,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         if (FindCore(onlyActor, actor, ownerId, maxBytes, assertion?.ActionQuoteStart ?? 0,
             allowRevision && !repeated, allowAgreement && !repeated,
             allowReciprocal && !repeated ? confirmed.DecisionId : null, allowPrevious: allowResumption,
-            allowDeclaration: allowResumption) is not { } cue ||
+            allowDeclaration: allowResumption, allowNamedCorrection: allowResumption && allowRevision) is not { } cue ||
             (cue.ByRole?.Source ?? cue.Previous?.RepeatedSource) != other.Name ||
             cue.RequiredSourceId is { } required && required != id) return null;
         return (source, actor, cue with { RequiredSourceId = id });
@@ -267,7 +267,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
 
     private static PersonQualifier? FindCore(ExtractionStageResult extraction, IdentityDecisionWrite request,
         string ownerId, int maxBytes, int quoteStart, bool allowRevision, bool allowAgreement, string? counterpart = null,
-        bool allowPrevious = false, bool allowDeclaration = false)
+        bool allowPrevious = false, bool allowDeclaration = false, bool allowNamedCorrection = false)
     {
         var d = request.Decision;
         var agreed = allowAgreement ? AgreedPerson(d) : null;
@@ -292,7 +292,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             candidates.Any(c => c.Entity.OwnerId != ownerId || c.Entity.Type != "PERSON") ||
             candidates.Where(c => c.Entity.Name == person.Name).ToArray() is not [var exact]) return null;
         var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
-            WriterRevision.Qualify(extraction, detail, current.Text, maxBytes, counterpart, allowPrevious && allowDeclaration);
+            WriterRevision.Qualify(extraction, detail, current.Text, maxBytes, counterpart, allowPrevious && allowDeclaration,
+                allowNamedCorrection);
         if (allowPrevious && cue is null && detail.ReplacesId is null && agreed is null &&
             PreviousPersonRole.Read(current.Text, detail.Subject, detail.Predicate, detail.Object,
                 allowResumption: allowDeclaration) is { } previous)

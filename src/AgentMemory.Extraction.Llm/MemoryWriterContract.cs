@@ -408,6 +408,7 @@ internal static class MemoryWriterContract
     /// <summary>A rejection the caller sees in its ingestion outcomes, not only at Debug level.</summary>
     internal static IngestionItemOutcome Outcome(Issue issue) => issue.Kept is not null ? Base(issue) with
     {
+        RetainedRepeatedName = issue.Reason == MemoryWriterOps.DropReason.StoredNameRepeated,
         SourceKey = $"writer:#{issue.Index.ToString(CultureInfo.InvariantCulture)}:ref",
         ErrorMessage = Truncate($"{issue.Reason}: {issue.Text ?? "(no text)"}; {issue.Problem}; " +
             (issue.RepeatedName is null && issue.Reason != MemoryWriterOps.DropReason.StoredPersonShortForm

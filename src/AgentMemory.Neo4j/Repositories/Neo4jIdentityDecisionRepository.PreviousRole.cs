@@ -12,7 +12,8 @@ namespace AgentMemory.Neo4j.Repositories;
 internal sealed partial class Neo4jIdentityDecisionRepository
 {
     internal const string QualifiedByPrevious = "person_qualified_by_previous_role";
-    internal sealed record PreviousRequest(string Name, string Role, string Later, PreviousPersonRole.Withdrawal? Prior = null);
+    internal sealed record PreviousRequest(string Name, string Role, string Later,
+        PreviousPersonRole.Withdrawal? Prior = null, bool RequireLive = false);
     internal sealed record PreviousEndpoint(string Source, string RoleId, string Earlier, string Context);
 
     internal static async Task<bool> CheckLockedWithdrawalAsync(IAsyncQueryRunner runner, string ownerId,
@@ -60,8 +61,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         return result;
     }
 
-    // The correction omits a name. The intervening assertion had to name
-    // both people and confirm each independently, before the correction.
+    // The correction omits the source name or the old object. Require the
+    // intervening assertion to have confirmed both people independently.
     private static async Task CheckWithdrawalsAsync(IAsyncQueryRunner runner, string ownerId,
         IReadOnlyList<PreviousRequest> requests, DateTimeOffset nowUtc, Dictionary<int, PreviousEndpoint> result,
         CancellationToken cancellationToken)
@@ -71,7 +72,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             {
                 i.index, name = i.r.Name, role = i.r.Role, later = i.r.Later,
                 key = MemoryTripleCanonicalizer.CanonicalValue(i.r.Name), roles = IdentityRelationCue.RoleSpellings(i.r.Role),
-                verb = i.r.Prior!.Predicate, old = i.r.Prior.Value, replacement = i.r.Prior.Replacement
+                verb = i.r.Prior!.Predicate, old = i.r.Prior.Value, replacement = i.r.Prior.Replacement,
+                requireLive = i.r.RequireLive
             }).ToArray();
         var cursor = await runner.RunAsync(IdentityDecisionQueries.PreviousRoleCorrections, new
         {
@@ -100,14 +102,35 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                     original.SourceId != row["earlier"] as string || original.Text != row["declaration"] as string ||
                     row["binding"] as string != BindingId(d.DecisionId, prior.FactId, "Subject") ||
                     !SourceQuoteMetadata.MatchesRange(Neo4jRecordMapper.DeserializeMetadata(json), 0, statement.Text.Length) ||
-                    ReadContextualSnapshots(d, out var proof) is null ||
+                    ReadContextualSnapshots(d, out var proof) is not { } snapshots ||
                     proof is not { Declaration: true, Revision: null, Introduction: { } link,
-                        ByRole: { Previous: false, Reciprocal: false } named } ||
+                        ByRole: { Reciprocal: false, Prior: null } named } ||
                     named.Source != row["source"] as string || named.Role != request.Role ||
-                    named.Predicate != prior.Predicate || named.Value != prior.Value ||
+                    named.Predicate != prior.Predicate || named.Value != row["oldValue"] as string ||
+                    prior.Value is not null && (named.Previous || named.Value != prior.Value) ||
                     link.FactId != row["roleId"] as string || link.SourceEntityId != row["origin"] as string ||
                     link.SourceDecisionId != row["sourceDecision"] as string || proof.DecisionId != row["holderDecision"] as string)
                     continue;
+                if (prior.Value is null)
+                {
+                    // The middle decision must still attest to the same target
+                    // as its immutable, first-revision candidate evidence.
+                    if (d.ConfirmedEntityId is not { } holder || snapshots[holder] != row["snapshot"] as string ||
+                        named.Value == prior.Replacement || PersonQualifier.IncludesModifier(named.Value) ||
+                        !PersonQualifier.Action(named.Predicate, named.Value) ||
+                        PersonQualifier.UncertainAction(named.Predicate, named.Value)) continue;
+                    if (named.Previous)
+                    {
+                        // Only an explicit resumption names both endpoints.
+                        // A coincidentally adjacent role without its owner
+                        // cannot supply a missing old object as well.
+                        string previous = Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
+                        {
+                            conversation = row["conversation"].As<string>(), session = row["session"].As<string>()
+                        })));
+                        if (!named.Resumed || named.PreviousContext != previous) continue;
+                    }
+                }
                 string context = Convert.ToHexString(SHA256.HashData(IdentityDecisionPayload.Serialize(new
                 {
                     conversation = row["conversation"].As<string>(), session = row["session"].As<string>(),

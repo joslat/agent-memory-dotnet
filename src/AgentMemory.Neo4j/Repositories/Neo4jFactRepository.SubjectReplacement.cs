@@ -10,8 +10,16 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepository
 {
-    public async Task<bool> TryReplaceForSameSubjectAsync(SubjectReplacement pair, string ownerId, FactClosureReason? reason,
-        DateTimeOffset? changedAtUtc, CancellationToken cancellationToken = default)
+    public Task<bool> CanCorrectNamedRoleAsync(SubjectReplacement pair, string ownerId,
+        CancellationToken cancellationToken = default) =>
+        CheckReplacementAsync(pair, ownerId, FactClosureReason.Correction, null, true, cancellationToken);
+
+    public Task<bool> TryReplaceForSameSubjectAsync(SubjectReplacement pair, string ownerId, FactClosureReason? reason,
+        DateTimeOffset? changedAtUtc, CancellationToken cancellationToken = default) =>
+        CheckReplacementAsync(pair, ownerId, reason, changedAtUtc, false, cancellationToken);
+
+    private async Task<bool> CheckReplacementAsync(SubjectReplacement pair, string ownerId, FactClosureReason? reason,
+        DateTimeOffset? changedAtUtc, bool verifyOnly, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!_identityEventDetailsEnabled || string.IsNullOrWhiteSpace(ownerId) ||
@@ -73,6 +81,11 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                 !await Neo4jIdentityDecisionRepository.MatchesRevisionAsync(runner, priorSubject, currentSubject,
                     pair.Prior, pair.Current, pair.IsCorrection, cancellationToken).ConfigureAwait(false)) return false;
             bool revision = currentSubject.Diagnostics.Contains(WriterRevision.Receipt);
+            bool scoped = _checkNamedCorrections && currentSubject.Context.Sources.Any(s =>
+                pair.Current.SourceMessageIds.Contains(s.SourceId) && PreviousPersonRole.NamedLead(s.Text) > 0);
+            if (verifyOnly && !scoped || scoped && (!pair.IsCorrection || reason != FactClosureReason.Correction ||
+                !revision || !currentSubject.Diagnostics.Contains(Neo4jIdentityDecisionRepository.QualifiedByPrevious)))
+                return false;
             bool directCorrection = false;
             if (_checkDirectCorrections && !revision)
             {
@@ -92,8 +105,9 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     directCorrection = true;
                 }
             }
-            var verified = await runner.RunAsync(revision || directCorrection ? SubjectReplacementQueries.OrderedSources : SubjectReplacementQueries.Sources,
-                new { ownerId, sources }).ConfigureAwait(false);
+            var statementCheck = scoped ? SubjectReplacementQueries.SingleClaimSources :
+                revision || directCorrection ? SubjectReplacementQueries.OrderedSources : SubjectReplacementQueries.Sources;
+            var verified = await runner.RunAsync(statementCheck, new { ownerId, sources }).ConfigureAwait(false);
             var result = await verified.SingleAsync().ConfigureAwait(false);
             if (result["verified"].As<long>() != sources.Count) return false;
             if (revision || directCorrection)
@@ -125,6 +139,7 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
+            if (verifyOnly) return true;
             var statement = reason is null ? FactQueries.Supersede(true) : FactQueries.SupersedeWithReason(true);
             var cursor = await runner.RunAsync(statement, new
             {

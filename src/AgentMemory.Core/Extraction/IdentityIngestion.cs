@@ -66,7 +66,8 @@ internal sealed partial class IdentityIngestion
 
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
         MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
-        IReadOnlyList<ExtractedFact>? facts = null, bool firstMention = false, bool revisions = false)
+        IReadOnlyList<ExtractedFact>? facts = null, bool firstMention = false, bool revisions = false,
+        bool namedCorrection = false)
     {
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -142,11 +143,12 @@ internal sealed partial class IdentityIngestion
                 allowResumption: _configuration.ConfirmPeopleByFamilyDeclaration && activity.Subject == mention.Name &&
                     activity.SourceQuoteStart == 0 && activity.SourceQuoteEnd == referenceText.Length &&
                     activity.ReplacesId is null && activity.Replaces is null) is not null ||
-             revisions && mention is { Reference: null, Attributes.Count: 0, Aliases.Count: 0 } &&
+             (revisions || namedCorrection) && mention is { Reference: null, Attributes.Count: 0, Aliases.Count: 0 } &&
              activity is { SourceRole: "user", SourceTurn: null or 1, ReplacementIsCorrection: true, ReplacesId: { } prior,
                  Replaces: null, AlsoReplacesIds.Count: 0, ValidFrom: null, ValidUntil: null, OccurredOn: null, SourceQuoteStart: 0 } &&
              activity.Subject == mention.Name && activity.SourceQuoteEnd == referenceText.Length &&
-             PreviousPersonRole.ReadCorrection(referenceText, mention.Name, activity.Predicate, activity.Object, prior) is not null))
+             PreviousPersonRole.ReadCorrection(referenceText, mention.Name, activity.Predicate, activity.Object, prior) is { } correction &&
+             (correction.RepeatedSource is null ? revisions : namedCorrection)))
         {
             // Only the store can establish the antecedent in this conversation.
             plan = plan with { Result = plan.Result with { CanAdjudicate = false } };
@@ -157,7 +159,11 @@ internal sealed partial class IdentityIngestion
                 (budget is null || budget.HasRemaining(_configuration.MaxAdjudicationsPerIngestion))) &&
             string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
             plan.Context.Sources.Any(s => roots.Contains(s.SourceId, StringComparer.Ordinal) &&
-                (PersonMentions.UncertainReference(s.Text, mention.Name) ||
+                (PersonMentions.UncertainReference(s.Text, mention.Name) &&
+                 !(namedCorrection && mention.Reference is { FullName: true, Implied: true } &&
+                   window.Targets is [{ Content: { } exactTurn }] && exactTurn == s.Text &&
+                   PreviousPersonRole.NamedLead(s.Text) is > 0 and var start &&
+                   !PersonMentions.UncertainReference(s.Text[start..], mention.Name)) ||
                  facts is { Count: > 0 } && window.Targets is [{ Role: "user" }] &&
                  PersonQualifier.ConflictingAction(s.Text, mention.Name, facts))))
         {
@@ -402,7 +408,8 @@ internal sealed partial class IdentityIngestion
                 allowReciprocal: _configuration.ConfirmPeopleByReciprocalRole &&
                     preparedAction.AdditionalClosings.Count == 0,
                 allowResumption: CheckDeclarations && _configuration.ConfirmPeopleByPreviousRole &&
-                    selected.ReplacesId is null && selected.Replaces is null && preparedAction.AdditionalClosings.Count == 0)
+                    (selected.ReplacesId is null || allowRevision && extraction.NamedRoleCorrection) &&
+                    selected.Replaces is null && preparedAction.AdditionalClosings.Count == 0)
                 is { } pair)
         {
             // A proposed source may be downgraded during the write. Only its

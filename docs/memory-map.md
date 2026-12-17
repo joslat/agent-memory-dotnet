@@ -212,10 +212,12 @@ to an unknown namesake. An ordinary topic change is insufficient.
 When role-based writer corrections are enabled as well,
 an intervening activity naming both people can support an explicit
 withdrawal of the old value followed by the same named relative and
-role. The update still needs its own approval. Scripted inputs exercise
+role. A correction can instead name the full relationship and then
+state the actor and replacement activity. The store must find the
+sole preceding action independently before accepting the target.
+The update still needs its own approval. Scripted inputs exercise
 these paths. Live writer accuracy remains unknown. These are narrow
-English constructions for adjacent
-messages. It cannot resolve a pronoun, a bare role or a
+English constructions for adjacent messages. They cannot resolve a pronoun, a bare role or a
 reference across conversations. Ordinary search and raw chat can still
 surface unverified wording.
 

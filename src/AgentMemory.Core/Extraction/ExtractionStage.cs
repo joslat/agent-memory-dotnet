@@ -357,6 +357,16 @@ internal sealed class ExtractionStage : IExtractionStage
         var identityPlans = new List<IdentityDecisionWrite>();
         var identityBudget = _identity?.Enabled == true ? _identity.CreateAdjudicationBudget() : null;
         var identityOccurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        // Only the writer's exact implied full-name reference can use the
+        // speaker's own correction lead. An arbitrary report stays uncertain.
+        bool namedCorrection = _identity is { Enabled: true, CheckNamedCorrections: true } &&
+            _identity.CheckRevisions(_options) && scope is { OwnerId.Length: > 0, IncludeShared: false } &&
+            written is { Outcomes.Count: 0, Result: { ConfirmedFactIds.Count: 0, ConfirmedPreferenceIds.Count: 0,
+                Relationships.Count: 0, Preferences.Count: 0,
+                Outcomes: [] or [{ Kind: MemoryItemKind.Entity, RetainedRepeatedName: true }] } } &&
+            window.Targets is [{ Role: "user", Content: { } namedText, ToolCallIds.Count: 0 }] &&
+            toResolve.Count == 2 && rawFacts is [var op] && validFacts is [var keptAction] && keptAction == op &&
+            WriterRevision.IsNamedCorrection(namedText, rawEntities, op);
         var resolvedEntityMap = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
         foreach (var extracted in toResolve)
         {
@@ -401,7 +411,8 @@ internal sealed class ExtractionStage : IExtractionStage
                             scope is { OwnerId.Length: > 0, IncludeShared: false } &&
                             written is { Outcomes.Count: 0, Result: { ConfirmedFactIds.Count: 0,
                                 ConfirmedPreferenceIds.Count: 0, Relationships.Count: 0, Preferences.Count: 0 } } &&
-                            rawFacts.Count == 1 && rawEntities.Count == 1 && toResolve.Count == 1)
+                            rawFacts.Count == 1 && rawEntities.Count == 1 && toResolve.Count == 1,
+                        namedCorrection: namedCorrection)
                         .ConfigureAwait(false);
                     // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
                     // mention of its own: no decision and no proposal, and the turn's facts stay as they were.
@@ -666,6 +677,7 @@ internal sealed class ExtractionStage : IExtractionStage
             RawRelationships = rawRelationships,
             ResolvedEntityMap = resolvedEntityMap,
             IdentityPlans = identityPlans,
+            NamedRoleCorrection = namedCorrection,
             QuotedHolder = quotedHolder,
             FamilyIntroduction = introduction,
             DistinctPerson = distinctPerson,

@@ -49,6 +49,7 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
     private readonly bool _exactVectorScores;
     private readonly bool _identityEventDetailsEnabled;
     private readonly bool _checkDirectCorrections;
+    private readonly bool _checkNamedCorrections;
 
     /// <summary>37.1b: a shared (owner-less) fact is being written, so recall's shared search must not be skipped.</summary>
     private void NoteShared(IEnumerable<Fact> facts)
@@ -74,6 +75,8 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
         _identityEventDetailsEnabled = neo4jOptions?.Value.Extensions.Contains("identity-evidence") ?? false;
         _checkDirectCorrections = _identityEventDetailsEnabled && identity?.Value.ConfirmPeopleByPriorFact == true &&
             memoryOptions?.Value.Extraction is { } extraction && WriterRevision.Enabled(extraction);
+        _checkNamedCorrections = _checkDirectCorrections &&
+            identity?.Value is { ConfirmPeopleByFamilyDeclaration: true, ConfirmPeopleByPreviousRole: true };
         _ownerFirstThreshold = memoryOptions?.Value.OwnerFirstVectorThreshold ?? 0;
         _ownerRowCounts = ownerRowCounts;
         _sharedCorpus = sharedCorpus;

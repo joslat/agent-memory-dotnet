@@ -506,17 +506,22 @@ internal sealed class PersistenceStage : IPersistenceStage
             {
                 deferredNamedClosings = async ct =>
                 {
+                    // This lead reserves the correction for a proven three-turn
+                    // claim. Do not send a generic same-name or edge proposal.
+                    bool scoped = revisions && _identity.CheckNamedCorrections &&
+                        PreviousPersonRole.NamedLead(extraction.SourceText) > 0;
+                    if (scoped && (!extraction.NamedRoleCorrection || !qualifiedRevision)) return [];
                     var followupClosings = new List<(string Winner, string Loser)>();
                     PersistenceClosingJournal.Begin(followupClosings);
                     await _judgedClosings.CloseNamedAsync(extraction, ownerId,
                         [.. prepared.Facts.SelectMany(fact => fact.WithClosingProposals())], [.. prepared.Preferences.Select(preference => preference.Item)],
-                        factsByKey, preferencesByKey, relationshipIds, ct).ConfigureAwait(false);
+                        factsByKey, preferencesByKey, relationshipIds, scoped, ct).ConfigureAwait(false);
                     return followupClosings;
                 };
             }
             else await _judgedClosings.CloseNamedAsync(extraction, ownerId,
                 [.. prepared.Facts.SelectMany(fact => fact.WithClosingProposals())], [.. prepared.Preferences.Select(preference => preference.Item)],
-                factsByKey, preferencesByKey, relationshipIds, cancellationToken).ConfigureAwait(false);
+                factsByKey, preferencesByKey, relationshipIds, false, cancellationToken).ConfigureAwait(false);
         }
         // 41.06. A change said in other words closes what it replaces, when a judge is registered.
         else if (_identity?.Enabled != true && _judgedClosings.IsEnabled)

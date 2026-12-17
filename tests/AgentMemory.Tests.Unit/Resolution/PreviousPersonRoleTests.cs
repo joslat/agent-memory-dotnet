@@ -7,6 +7,58 @@ namespace AgentMemory.Tests.Unit.Resolution;
 
 public sealed class PreviousPersonRoleTests
 {
+    [Theory]
+    [InlineData("Let me correct what I said about Omar Dale’s aunt. Leah Fox plays guitar.", true)]
+    [InlineData("Correction about Omar Dale's aunt. Leah Fox plays guitar.", true)]
+    [InlineData("Let me correct what he said about Omar Dale's aunt. Leah Fox plays guitar.", false)]
+    [InlineData("I heard about Omar Dale's aunt. Leah Fox plays guitar.", false)]
+    [InlineData("Correction about Omar Dale's other aunt. Leah Fox plays guitar.", false)]
+    [InlineData("Correction about Omar Dale's aunt. She plays guitar.", false)]
+    [InlineData("Correction about Omar Dale's aunt. Leah Fox plays guitar too.", false)]
+    [InlineData("Correction about Omar Dale's aunt. Leah Fox also plays guitar.", false)]
+    [InlineData("Correction about Omar Dale's aunt. Another Leah Fox plays guitar.", false)]
+    [InlineData("Correction about Omar Dale's aunt. Leah Fox plays guitar. Keep both.", false)]
+    [InlineData("Correction about Omar Dale's aunt? Leah Fox plays guitar.", false)]
+    [InlineData("Correction about Omar Dale's aunt. Leah Fox plays guitar?", false)]
+    [InlineData("Correction about Omar Dale's aunt. Leah Fox, Omar Dale's aunt, plays guitar.", false)]
+    [InlineData("Correction about Leah Fox's aunt. Leah Fox plays guitar.", false)]
+    public void Named_correction_must_identify_the_speaker_scope_and_single_actor(string text, bool accept)
+    {
+        var cue = PreviousPersonRole.ReadCorrection(text, "Leah Fox", "plays", "guitar", "earlier");
+        if (!accept)
+        {
+            cue.Should().BeNull();
+            return;
+        }
+        cue.Should().NotBeNull();
+        cue!.RepeatedSource.Should().Be("Omar Dale");
+        cue.Role.Should().Be("aunt");
+        text[cue.SubjectEnd..].Should().Be(" plays guitar.");
+        var proof = cue.From("Omar Dale", new string('1', 64));
+        proof.Matches(text, "Leah Fox", "plays", "guitar", new("earlier", true)).Should().BeTrue();
+        proof.Matches(text, "Leah Fox", "plays", "guitar", new("redirect", true)).Should().BeFalse();
+        proof.Matches(text, "Leah Fox", "plays", "guitar", new("earlier", false)).Should().BeFalse();
+        proof.Matches(text, "Leah Fox", "plays", "guitar").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Let me correct what I said about our plans. Leah Fox plays guitar.")]
+    [InlineData("Correction about Omar Dale's address. Leah Fox plays guitar.")]
+    [InlineData("Correction about tonight. Omar Dale's aunt plays guitar.")]
+    public void An_unrelated_correction_keeps_its_own_policy(string text) =>
+        PreviousPersonRole.NamedLead(text).Should().Be(0);
+
+    [Theory]
+    [InlineData("guitar too")]
+    [InlineData("guitar and piano")]
+    [InlineData("guitar perhaps")]
+    [InlineData("guitar now")]
+    [InlineData("no guitar")]
+    [InlineData("guitar or piano")]
+    public void The_writer_cannot_hide_a_qualification_in_the_object(string value) =>
+        PreviousPersonRole.ReadCorrection($"Correction about Omar Dale's aunt. Leah Fox plays {value}.",
+            "Leah Fox", "plays", value, "earlier").Should().BeNull();
+
     [Fact]
     public void The_previous_role_option_defaults_off() =>
         new IdentityResolutionOptions().ConfirmPeopleByPreviousRole.Should().BeFalse();

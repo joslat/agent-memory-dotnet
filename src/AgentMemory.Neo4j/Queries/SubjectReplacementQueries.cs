@@ -64,7 +64,7 @@ internal static class SubjectReplacementQueries
         LIMIT 3
         """;
 
-    internal const string Sources = """
+    private const string LockSources = """
         UNWIND $sources AS proof
         MATCH (f:Fact {id:proof.factId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(m:Message {id:proof.id})
               <-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
@@ -76,14 +76,25 @@ internal static class SubjectReplacementQueries
           AND m.content = proof.text AND m.invalidated_at IS NULL
           AND EXISTS { (c)-[:HAS_MESSAGE]->(m)<-[:EXTRACTED_FROM]-(f) }
           AND NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(m) WHERE other <> c }
-        RETURN count(DISTINCT [proof.factId, m.id]) AS verified
         """;
+
+    internal const string Sources = LockSources + "\n" + SourceCount;
+    private const string SourceCount = "RETURN count(DISTINCT [proof.factId, m.id]) AS verified";
 
     // Both statements are locked by Sources. Compare their original
     // instants, including fractions of a second, even on delayed ingestion.
-    internal const string OrderedSources = Sources + """
+    internal const string OrderedSources = Sources + SourceTimes;
+    private const string SourceTimes = """
         , collect({fact:proof.factId, seconds:m.timestamp.epochSeconds, nanos:m.timestamp.nanosecond}) AS times
         """;
+
+    // Keep the proof usable after closure. A competing claim or binding
+    // on either message invalidates this exact three-turn correction.
+    internal const string SingleClaimSources = LockSources + "\n" + """
+          AND COUNT { (m)<-[:EXTRACTED_FROM]-(:Fact {owner_id:$ownerId}) }=1
+          AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1
+          AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() }=1
+        """ + "\n" + SourceCount + SourceTimes;
 
     // Sources has already locked both user statements and their parents.
     // A reference to the preceding statement cannot target a fact from

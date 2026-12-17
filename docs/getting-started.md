@@ -1475,6 +1475,13 @@ The writer must quote each statement in full. An eligible sequence is
 2. “Dana Page, Joan Heath’s daughter, repairs radios.”
 3. “Scratch the radios. Dana Page, the daughter I mentioned, repairs lamps.”
 
+The third message can also be “Correction about Joan Heath’s daughter.
+Dana Page repairs lamps.” It can begin “Let me correct what I said about
+Joan Heath’s daughter.” This requires the full quote, an observation of
+Dana Page, the writer’s checked full-name reference to Joan Heath, and
+a single correction targeting the preceding claim. A fact alone or a
+quote of just the final sentence is insufficient.
+
 The second statement must independently identify both people. The third
 must be a correction of the exact old fact. The update judge still
 decides whether to close it. Use the strict current action checks

@@ -58,6 +58,10 @@ internal sealed record ExtractionStageResult
     /// <summary>Preserves explicit source visibility even when no entity mention was extracted.</summary>
     public bool IdentityIncludeSharedSources { get; init; }
 
+    // Both names and the whole writer operation were present in one user turn.
+    // The store independently verifies the prior statement and source bindings.
+    internal bool NamedRoleCorrection { get; init; }
+
     public IReadOnlyList<string> SourceMessageIds { get; init; } = Array.Empty<string>();
 
     /// <summary>What the extracted turns said, for a judge on the write path (41.06); empty when nothing was extracted.</summary>

@@ -3440,8 +3440,8 @@ separate, current full-name confirmation. Retain the conversation and
 session check alongside that confirmation on the receipt. Replay,
 strict direct recall and related recall recheck both. A different
 source, an intervening turn, a conflicting relative or a general topic
-such as “Speaking of …” blocks this path. This form cannot replace the
-independently named middle action in a three-message withdrawal.
+such as “Speaking of …” blocks this path. A later withdrawal that names
+only the old object still needs a fully stated middle relationship.
 
 The original activity check runs first. With no such activity, the store
 locks the unique live relationship and original and later user messages,
@@ -3528,6 +3528,28 @@ No new model call is required. With withdrawn-statement filtering,
 keep the user’s complete correction, including the retraction. Elide
 the old assertion in recalled chat. A later invalidation can also
 remove the corrected assertion from the excerpt. Stored chat is unchanged.
+
+**Correcting a named relative’s activity without repeating the old value.**
+With those same options and full-name mentions, the third turn can open
+with “Correction about …” or “Let me correct what I said about …” and
+identify the source by full name and possessive family role. A separate
+sentence must name the actor and state one new value for the same verb.
+Only that exact speaker correction can qualify the implied full-name
+reference despite the reporting verb. Require the whole quote, one
+ordinary actor observation, a separately confirmed source and one writer
+correction. Neither two raw names nor a fact alone provide this proof.
+
+The intervening action may itself explicitly resume the same named
+relationship. Find its sole current claim independently of the writer’s
+target ID, then compare the ID. Require three consecutive user messages
+without tool calls. Reject a future-effective activity or a changed
+middle decision. Under the owner and fact locks, verify the sources,
+unique bindings and exact proposed pair before asking the update judge.
+Release those locks for the verdict, then repeat the checks before
+closing. This adds a verification transaction for eligible pairs. A
+failed check blocks the generic same-subject fallback for that family
+correction. Recheck the historical edge on strict recall and retry.
+Stored messages and superseded facts remain available for audit.
 
 Verify both bindings, any earlier action, both full quotes and the
 relationship again under the write lock. The option adds no inferred
