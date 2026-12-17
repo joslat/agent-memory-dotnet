@@ -114,7 +114,11 @@ internal sealed partial class MemoryContextAssembler
             // veto an action. No spelling can authorize the relationship.
             var holderKeys = known.Where(p => p.Id == holder).SelectMany(p => p.Surfaces)
                 .Select(MemoryTripleCanonicalizer.CanonicalValue).Distinct(StringComparer.Ordinal).ToArray();
-            var check = new PersonActionScope(route.Action, subjects.Keys.ToArray(), holderKeys);
+            var check = new PersonActionScope(route.Action, subjects.Keys.ToArray(), holderKeys)
+            {
+                VerifyReviewedActions = options.VerifyReviewedPersonActions && options.VerifyPersonActionSources &&
+                    options.VerifyRankedPersonActions && options.ValidTime == ValidTimeMode.Current
+            };
             if (check.SubjectKeys.Count > 64 || check.SubjectKeys.Any(key => key.Length == 0)) return none;
             route = route with { ActionScope = check };
         }

@@ -52,7 +52,7 @@ public sealed class PersonDetailBoundaryTests
         (await on.ReadLivePersonHitsAsync([], ["a"], " ", now)).Should().BeEmpty();
         (await on.ReadLivePersonHitsAsync(["role"], Enumerable.Range(0, 64).Select(i => "a" + i).ToArray(), "owner", now))
             .Should().BeEmpty();
-        await on.Invoking(r => r.ReadLivePersonHitsAsync([], ["a"], "owner", now, new CancellationToken(true)))
+        await on.Invoking(r => r.ReadLivePersonHitsAsync([], ["a"], "owner", now, cancellationToken: new CancellationToken(true)))
             .Should().ThrowAsync<OperationCanceledException>();
         (await on.ReadIntroducedActivitiesAsync(link, "person", [], "owner", now)).Should().BeEmpty();
         (await on.ReadIntroducedActivitiesAsync(link, "person", ["a"], "other", now)).Should().BeEmpty();

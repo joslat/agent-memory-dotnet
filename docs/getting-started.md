@@ -1042,6 +1042,15 @@ cousin. With the live source checks above, set
 replace one other verified activity by the same person. This requires
 room for both facts. It defaults off and can add a graph lookup.
 
+For applications that review person matches, set
+`VerifyReviewedPersonActions = true` with the same live source checks.
+For example, after a reviewer identifies the musician in “Anne Brown,
+a local musician, repairs radios.” the action can be used in a related
+answer if the reader also verifies the introduction and activity set.
+A review by itself cannot establish what Anne repairs. This option
+defaults off. It can add a group read on a full page and can omit
+valid actions with more complex wording.
+
 If search returns only activities for a role question, the reader can
 check names and person details even when the fact section is full.
 When the matching relationship points to a name shared by two people,

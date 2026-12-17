@@ -422,6 +422,15 @@ public sealed record RecallOptions
     public bool CompleteRankedPersonPair { get; init; }
 
     /// <summary>
+    /// In live-source person action recall, verify the main action separately
+    /// from a human confirmation of the actor. A short descriptive aside can
+    /// accompany the name. Unverified reviewed activities can be withheld.
+    /// Requires <see cref="VerifyPersonActionSources"/>. Off by default.
+    /// Off adds no matching, reads, calls or prompt changes.
+    /// </summary>
+    public bool VerifyReviewedPersonActions { get; init; }
+
+    /// <summary>
     /// In current owner-only <see cref="PersonActionOnly"/> recall with
     /// <see cref="VerifyRankedPersonActions"/>, prefer a requested activity over
     /// another activity by the same person when the store can prove both and

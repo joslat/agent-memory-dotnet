@@ -2685,6 +2685,21 @@ the graph, verify a model's interpretation, remove chat text or certify
 other search results. The option defaults off. Disabled adds no matching,
 queries, model calls or prompt changes.
 
+**Actions after an identity review.** In current owner-only
+`PersonActionOnly` recall with `VerifyRankedPersonActions` and
+`VerifyPersonActionSources`, enable `VerifyReviewedPersonActions` to
+check an explicitly confirmed actor's action against the live statement.
+Confirming the actor leaves the action to be proved. The review version,
+chosen identity, source text and whole quote must agree. A simple English
+action must follow the full name, optionally separated by a short
+description in paired delimiters. A narrow question can also retain an
+answer after a separate reference to the person. The grouped reader
+requires the original introduction, a later statement and a complete
+set of supported activities, even when search already filled the page.
+This can add a bounded group read or withhold a ranked activity. There
+is no new model call or identity write. Off by default, with no additional
+matching, reads or prompt changes when disabled.
+
 **Completing a ranked pair.** In the same live-source configuration,
 `CompleteRankedPersonPair` lets the reader use a full fact page for a
 question about a related person's action. If search supplies two actions
@@ -3110,6 +3125,7 @@ It contains no source text or identifiers and requires no additional query.
 | `read_timeout`, `read_error` | The optional read expired or failed. |
 | `no_verified_details` | The store returned nothing. An unsupported route and an empty result are indistinguishable here. |
 | `none_selected`, `added` | The read returned details. Current-value, spelling, duplicate and space checks left zero or at least one addition. |
+| `verified` | With reviewed action checks enabled the ranked page already contained the verified activity group. |
 
 An addition reports context assembly only. Check the rendered result separately.
 

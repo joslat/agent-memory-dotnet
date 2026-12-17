@@ -503,7 +503,8 @@ internal sealed partial class MemoryContextAssembler
         var token = expiry?.Token ?? cancellationToken;
         try
         {
-            var read = Observed(proof.Repository.ReadLivePersonHitsAsync([.. roles], [.. actions], owner, _clock.GetUtcNow(), token));
+            var read = Observed(proof.Repository.ReadLivePersonHitsAsync([.. roles], [.. actions], owner,
+                _clock.GetUtcNow(), proof.ReviewCheck, token));
             var live = (await read.WaitAsync(token).ConfigureAwait(false)).ToDictionary(f => f.FactId, StringComparer.Ordinal);
             token.ThrowIfCancellationRequested();
             var now = _clock.GetUtcNow();
@@ -541,6 +542,9 @@ internal sealed partial class MemoryContextAssembler
     {
         bool includeActivities = options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current;
         var parsed = PersonAction(question, includeActivities, direct);
+        if (options.VerifyReviewedPersonActions && proof is { VerifySources: true })
+            proof.ReviewCheck = includeActivities && parsed is { Verb: "do" or "does" }
+                ? ReviewedActionCheck.GroupRequired : ReviewedActionCheck.Single;
         var directHits = direct && parsed is { } request ? RankedDirectActions(request, ranked) : [];
         bool verifyOnly = false;
         var mentioned = new Dictionary<string, string[]>(StringComparer.Ordinal);
@@ -619,8 +623,14 @@ internal sealed partial class MemoryContextAssembler
                 string.Equals(match.Subject, ask.Subject, StringComparison.OrdinalIgnoreCase)))
         {
             var change = await PreferDirectAsync(ask, ranked, details, subjects, names, lookAhead, due, scope, space,
+                proof?.ReviewCheck == ReviewedActionCheck.Single,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
-            if (change.Removed.Length > 0) return change;
+            if (change.Removed.Length > 0)
+            {
+                if (proof is { ReviewCheck: ReviewedActionCheck.Single } && directHits is [var requested])
+                    proof.DirectActivityId = requested.FactId;
+                return change;
+            }
         }
         if (directHits.Length != 0 && route is null)
         {
@@ -652,8 +662,10 @@ internal sealed partial class MemoryContextAssembler
         {
             // Revalidate the entire set, including any hits already charged
             // to the prompt. A ranked hit alone cannot establish a relationship.
-            if (!canAdd || options.MaxRelatedPersonFacts < 2 || options.MaxFacts < 3 ||
-                ranked.Count > options.MaxRelatedPersonFacts ||
+            bool rankedLink = proof?.ReviewCheck == ReviewedActionCheck.GroupRequired &&
+                ranked.Any(f => f.FactId == route.FactId);
+            if (!canAdd && !rankedLink || options.MaxRelatedPersonFacts < 2 || options.MaxFacts < 3 ||
+                ranked.Count - (rankedLink ? 1 : 0) > options.MaxRelatedPersonFacts ||
                 details.Count >= options.MaxPersonDetailFacts || subjects.Values.Distinct().Count() != 1)
                 return ([], []);
             var role = details.Single(f => f.FactId == route.FactId);
@@ -672,9 +684,18 @@ internal sealed partial class MemoryContextAssembler
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (verified.Count == 0) return ([], []);
             var group = MissingActivities(role, verified, ranked, scope.OwnerId!, _clock.GetUtcNow(), space);
-            if (group.Count != 0) capture?.Invoke(role, verified);
-            if (proof is not null && group.Count != 0) proof.Activities = verified;
-            RelatedOutcome(group.Count == 0 ? "none_selected" : "added");
+            // A complete ranked answer has no missing facts. Require the
+            // same live set and ranges before retaining reviewed actions.
+            bool complete = rankedLink && ranked.Count == verified.Count + 1 &&
+                SelectedPersonAnswer([role, .. verified], ranked, scope.OwnerId!, _clock.GetUtcNow()) is not null;
+            if (group.Count != 0 || complete)
+            {
+                capture?.Invoke(role, verified);
+                if (proof is not null) proof.Activities = verified;
+                if (proof is { ReviewCheck: ReviewedActionCheck.GroupRequired })
+                    proof.ReviewCheck = ReviewedActionCheck.GroupVerified;
+            }
+            RelatedOutcome(complete ? "verified" : group.Count == 0 ? "none_selected" : "added");
             return (group, []);
         }
 

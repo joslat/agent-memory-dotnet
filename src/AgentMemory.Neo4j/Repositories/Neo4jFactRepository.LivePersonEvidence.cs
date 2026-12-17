@@ -12,7 +12,7 @@ internal sealed partial class Neo4jFactRepository
     private sealed record LiveHit(Fact Fact, List<Dictionary<string, object>> Evidence);
 
     public async Task<IReadOnlyList<Fact>> ReadLivePersonHitsAsync(IReadOnlyList<string> roleIds,
-        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc,
+        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, ReviewedActionCheck reviewCheck = ReviewedActionCheck.Off,
         CancellationToken cancellationToken = default)
     {
         const int max = IRelatedPersonRepository.MaxRankedPersonHits;
@@ -89,7 +89,14 @@ internal sealed partial class Neo4jFactRepository
                     d.PendingEntityIds.Count != 0) return false;
                 if (d.LatestReview is { } review)
                     return review.Action == IdentityReviewAction.Confirm && review.CandidateEntityId == person &&
-                        d.Status == IdentityDecisionKind.Confirmed && d.ConfirmedEntityId == person;
+                        d.Status == IdentityDecisionKind.Confirmed && d.ConfirmedEntityId == person &&
+                        (reviewCheck == ReviewedActionCheck.Off || !actions.Contains(fact.FactId) ||
+                            reviewCheck is ReviewedActionCheck.Single or ReviewedActionCheck.GroupVerified &&
+                            binding["slot"].As<string>() == "Subject" &&
+                            binding["roots"].As<List<Dictionary<string, object>>>() is [var rootMessage] &&
+                            fact.SourceMessageIds is [var origin] && origin == rootMessage["id"].As<string>() &&
+                            ReviewedPersonAction.Supports(d, fact, rootMessage["text"].As<string>(),
+                                reviewCheck == ReviewedActionCheck.GroupVerified));
                 if (d.Version != 1 || item.Payload != binding["observation"].As<string>()) return false;
                 if (d.Status == IdentityDecisionKind.New) return d.Observation.EntityId == person;
                 if (d.Status != IdentityDecisionKind.Confirmed || d.ConfirmedEntityId != person) return false;

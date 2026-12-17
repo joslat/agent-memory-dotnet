@@ -3,11 +3,16 @@ using AgentMemory.Abstractions.Domain;
 
 namespace AgentMemory.Abstractions.Repositories;
 
+// A ranked hit can fill the last slot before expansion. A group request
+// must never fall back to the less restrictive single-action check.
+internal enum ReviewedActionCheck { Off, Single, GroupRequired, GroupVerified }
+
 /// <summary>Known spellings can veto a related action, never establish it.</summary>
 internal sealed record PersonActionScope(string Verb, IReadOnlyList<string> SourceKeys, IReadOnlyList<string> HolderKeys)
 {
     internal IReadOnlyList<string> SubjectKeys { get; } = [.. SourceKeys, .. HolderKeys];
     internal bool CompleteActivities { get; init; }
+    internal bool VerifyReviewedActions { get; init; }
 }
 
 /// <summary>One visible directed fact. A contested target is a set of possible IDs, never a preferred one.</summary>
@@ -71,7 +76,8 @@ internal interface IRelatedPersonRepository
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<Fact>> ReadLivePersonHitsAsync(IReadOnlyList<string> roleIds,
-        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
+        IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, ReviewedActionCheck reviewCheck = ReviewedActionCheck.Off,
+        CancellationToken cancellationToken = default);
 
     // Both endpoints and the activity must still belong to one explicit introduction.
     Task<IReadOnlyList<Fact>> ReadIntroducedActivitiesAsync(Fact role, string sourceId,

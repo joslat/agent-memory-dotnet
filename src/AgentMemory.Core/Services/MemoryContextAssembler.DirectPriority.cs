@@ -14,11 +14,14 @@ internal sealed partial class MemoryContextAssembler
     // either actor, rule out unbound claims or verify the source messages.
     // Use the introduction only to locate a complete independent proof.
     private static RelatedRequest? DirectProof(Fact role, string verb, string actorId,
-        IReadOnlyList<PersonMentions.Person> people)
+        IReadOnlyList<PersonMentions.Person> people, bool verifyReviewed)
     {
         if (Unique(role.Object) != actorId || Unique(role.Subject) is not { } sourceId || sourceId == actorId)
             return null;
-        var scope = new PersonActionScope(verb, Keys(sourceId), Keys(actorId)) { CompleteActivities = true };
+        var scope = new PersonActionScope(verb, Keys(sourceId), Keys(actorId))
+        {
+            CompleteActivities = true, VerifyReviewedActions = verifyReviewed
+        };
         if (scope.SubjectKeys.Count > 64 || scope.SubjectKeys.Any(string.IsNullOrEmpty)) return null;
         return new RelatedRequest(role.FactId, sourceId, actorId, verb, ActionScope: scope) { ForNamedActor = true };
 
@@ -96,7 +99,7 @@ internal sealed partial class MemoryContextAssembler
         (string Subject, string Verb) ask, IReadOnlyList<Fact> ranked, IReadOnlyList<Fact> details,
         IReadOnlyDictionary<string, string> subjects, IReadOnlyList<PersonMentions.Person> names,
         LookAheadResult lookAhead, ProspectiveDueResult due, MemoryScope scope, int space,
-        TimeSpan? remaining, CancellationToken cancellationToken)
+        bool verifyReviewed, TimeSpan? remaining, CancellationToken cancellationToken)
     {
         var owner = scope.OwnerId!;
         var now = _clock.GetUtcNow();
@@ -118,7 +121,7 @@ internal sealed partial class MemoryContextAssembler
         bool add = removed.Length == samePerson.Length;
         if (removed.Length == 0 || add && (long)space + ContextBudgetEstimator.EstimateChars(removed) <
                 ContextBudgetEstimator.EstimateItemChars(answer) ||
-            DirectProof(role, ask.Verb, actorId, names) is not { } proof) return ([], []);
+            DirectProof(role, ask.Verb, actorId, names, verifyReviewed) is not { } proof) return ([], []);
 
         // The entire set is evidence only. Charge only the requested item
         // against the final prompt, with credit for the verified removals.

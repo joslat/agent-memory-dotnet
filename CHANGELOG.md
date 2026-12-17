@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Reviewed identities.** `RecallOptions.VerifyReviewedPersonActions`
+  can check the action separately from a confirmed person match and
+  retain supported descriptions in related answers. It defaults off.
+
 - **Connected recall.** `RecallOptions.CompleteRankedPersonPair` can
   exchange another verified activity by the same person for a missing
   relationship on a full result page. It defaults off.

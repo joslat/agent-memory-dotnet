@@ -14,6 +14,7 @@ internal sealed partial class MemoryContextAssembler
     {
         internal IRelatedPersonRepository Repository { get; } = repository;
         internal bool VerifySources { get; } = verifySources;
+        internal ReviewedActionCheck ReviewCheck { get; set; }
         internal IReadOnlyList<Fact> RankedRoles { get; set; } = [];
         internal IReadOnlyList<Fact> RankedActions { get; set; } = [];
         internal IReadOnlyList<Fact> HolderHits { get; set; } = [];

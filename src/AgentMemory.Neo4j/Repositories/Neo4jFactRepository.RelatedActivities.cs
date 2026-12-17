@@ -53,7 +53,9 @@ internal sealed partial class Neo4jFactRepository
                 qualified.Add((actor, named, fact));
             }
             else if (actor.LatestReview?.Action != IdentityReviewAction.Confirm ||
-                message != $"{fact.Subject} {fact.Predicate} {fact.Object}.") return false;
+                (route.ActionScope?.VerifyReviewedActions == true
+                    ? !ReviewedPersonAction.Supports(actor, fact, message, true)
+                    : message != $"{fact.Subject} {fact.Predicate} {fact.Object}.")) return false;
         }
         if (qualified.Count == 0 && !personal) return false;
         if (together.Count == 2)
@@ -132,6 +134,7 @@ internal sealed partial class Neo4jFactRepository
                 // the typed receipt. All other cases require a whole quote.
                 return snapshots.TryAdd(decision.DecisionId, hash);
             }
+            if (route.ActionScope?.VerifyReviewedActions == true && id != initial && proof["later"] is not true) return false;
             return whole && decision.Status == IdentityDecisionKind.Confirmed && decision.ConfirmedEntityId == entity &&
                 decision.LatestReview is { Action: IdentityReviewAction.Confirm } review &&
                 review.Version == decision.Version && review.CandidateEntityId == entity;
