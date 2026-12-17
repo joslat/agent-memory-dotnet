@@ -27,12 +27,14 @@ internal sealed partial class MemoryContextAssembler
         internal Fact? DisplacedActivity { get; set; }
     }
 
-    private static bool HasKnownRole(string subject) => subject.Split(' ') switch
+    private static bool HasKnownRole(string subject) => RequestedRole(subject) is not null;
+
+    private static string? RequestedRole(string subject) => subject.Split(' ') switch
     {
-        ["the", var role, "of", _, ..] => IdentityRelationCue.CanDescribeKnownPerson(role),
-        [.., var owner, var role] when owner.EndsWith("'s", StringComparison.Ordinal) =>
-            IdentityRelationCue.CanDescribeKnownPerson(role),
-        _ => false
+        ["the", var role, "of", _, ..] => IdentityRelationCue.CanDescribeKnownPerson(role) ? role : null,
+        [.., var owner, var role] when owner.EndsWith("'s", StringComparison.Ordinal) &&
+            IdentityRelationCue.CanDescribeKnownPerson(role) => role,
+        _ => null
     };
 
     // An individually supported action can remain after an unbound

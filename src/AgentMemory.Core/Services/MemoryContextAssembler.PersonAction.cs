@@ -8,6 +8,7 @@ using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Services.Budgeting;
+using Microsoft.Extensions.Logging;
 
 namespace AgentMemory.Core.Services;
 
@@ -1018,9 +1019,35 @@ internal sealed partial class MemoryContextAssembler
         {
             var now = _clock.GetUtcNow();
             var owner = scope.OwnerId!;
-            if (details.Count == 0 || details.Count >= options.MaxPersonDetailFacts ||
+            if (details.Count == 0 ||
                 subjects.Values.Distinct(StringComparer.Ordinal).Count() != 1 ||
                 details.Any(f => !CurrentOwnedDetail(f, owner, now) || PersonActionEvidence.PossibleWithdrawal(f.Predicate))) return [];
+            IReadOnlyList<Fact> evidence = details;
+            if (details.Count >= options.MaxPersonDetailFacts)
+            {
+                // A full page is not proof of uniqueness. Only the single-action
+                // route checks all competing claims at both endpoints again.
+                if (ranked.Count != 0 || !canAdd || roleCheckOnly || verifyOnly || proof is not { VerifySources: true } ||
+                    options.MaxPersonDetailFacts < 2 || options.MaxFacts < 2 || options.IncludeAdditivePersonActions ||
+                    ask.Verb is "do" or "does" || literal is not null || names is null ||
+                    RequestedRole(ask.Subject) is not { } requested) return [];
+                var source = subjects.Values.First();
+                if (!PersonMentions.Candidates(canonical, names).SequenceEqual([source])) return [];
+                if (route is null)
+                {
+                    var link = await FindBoundRoleAsync(proof.Repository, source, requested, owner,
+                        Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+                    if (link is null || details.Any(f => f.FactId == link.FactId) ||
+                        !CurrentOwnedDetail(link, owner, _clock.GetUtcNow())) return [];
+                    evidence = [.. details, link];
+                    var found = FindRelatedPerson(canonical, source, names, evidence, allowOf: true);
+                    if (found?.TargetId is null || found.FactId != link.FactId) return [];
+                    route = WithActionScope(found, subjects.Keys, names, options);
+                }
+                if (route?.ActionScope is null) return [];
+                route = route with { RecheckNames = true };
+                proof.RoleId = route.FactId;
+            }
             bool IsSource(Fact f) => subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject));
             if (route is null)
             {
@@ -1035,7 +1062,7 @@ internal sealed partial class MemoryContextAssembler
                     original.All(f => f.FactId != direct.FactId) ? [direct] : [];
             }
 
-            var role = details.Single(f => f.FactId == route.FactId);
+            var role = evidence.Single(f => f.FactId == route.FactId);
             if (route.ActionScope?.SubjectKeys is not { Count: > 0 } keys ||
                 RequiredActionSlots(original, role, keys, route.Action, owner, now, out var rankedAction) is not { } slots ||
                 slots > options.MaxFacts - original.Count) return [];
@@ -1046,7 +1073,7 @@ internal sealed partial class MemoryContextAssembler
             // The ranked action is already charged. Limit the verification read
             // to that item's cost. Only the missing role can be added in this case.
             if (rankedAction is not null) remaining = ContextBudgetEstimator.EstimateItemChars(rankedAction);
-            var answer = await ReadRelatedAsync(route, details, lookAhead, due, scope,
+            var answer = await ReadRelatedAsync(route, evidence, lookAhead, due, scope,
                 canonical, 1, remaining, true,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (answer is not [var detail]) return [];
@@ -1062,6 +1089,32 @@ internal sealed partial class MemoryContextAssembler
             if (original.Any(f => f.FactId == detail.FactId)) return [];
             capture?.Invoke(role, [detail]);
             return roleShown ? [detail] : [role, detail];
+        }
+    }
+
+    private async Task<Fact?> FindBoundRoleAsync(IRelatedPersonRepository repository, string source, string requested,
+        string owner, TimeSpan? remaining, CancellationToken cancellationToken)
+    {
+        if (remaining <= TimeSpan.Zero) return null;
+        using var expiry = remaining is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (remaining is { } time) expiry!.CancelAfter(time);
+        var token = expiry?.Token ?? cancellationToken;
+        try
+        {
+            var link = await TimedAsync("memory.recall.bound-role", () =>
+                repository.FindBoundRoleAsync(source, requested, owner, _clock.GetUtcNow(), token)).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return link;
+        }
+        catch (OperationCanceledException) when (expiry is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _logger.LogWarning(error, "Reading a relationship outside the person detail page failed.");
+            return null;
         }
     }
 }

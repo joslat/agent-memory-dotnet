@@ -108,21 +108,28 @@ internal sealed partial class MemoryContextAssembler
         }
         var route = options.MaxRelatedPersonFacts > 0 && named.Count == 1 && resolved is null
             ? FindRelatedPerson(question, named[0], known, widened, resolveByBinding, options.PersonActionOnly) : null;
-        if (options.PersonActionOnly && route?.TargetId is { } holder)
+        if (options.PersonActionOnly && route?.TargetId is not null)
         {
-            // A retraction under any known spelling of either endpoint can
-            // veto an action. No spelling can authorize the relationship.
-            var holderKeys = known.Where(p => p.Id == holder).SelectMany(p => p.Surfaces)
-                .Select(MemoryTripleCanonicalizer.CanonicalValue).Distinct(StringComparer.Ordinal).ToArray();
-            var check = new PersonActionScope(route.Action, subjects.Keys.ToArray(), holderKeys)
-            {
-                VerifyReviewedActions = options.VerifyReviewedPersonActions && options.VerifyPersonActionSources &&
-                    options.VerifyRankedPersonActions && options.ValidTime == ValidTimeMode.Current
-            };
-            if (check.SubjectKeys.Count > 64 || check.SubjectKeys.Any(key => key.Length == 0)) return none;
-            route = route with { ActionScope = check };
+            route = WithActionScope(route, subjects.Keys, known, options);
+            if (route is null) return none;
         }
         return (widened, subjects, resolved, route, known);
+    }
+
+    // A retraction under any known spelling of either endpoint can
+    // veto an action. No spelling can authorize the relationship.
+    private static RelatedRequest? WithActionScope(RelatedRequest route, IEnumerable<string> sources,
+        IReadOnlyList<PersonMentions.Person> known, RecallOptions options)
+    {
+        var holderKeys = known.Where(p => p.Id == route.TargetId).SelectMany(p => p.Surfaces)
+            .Select(MemoryTripleCanonicalizer.CanonicalValue).Distinct(StringComparer.Ordinal).ToArray();
+        var check = new PersonActionScope(route.Action, sources.ToArray(), holderKeys)
+        {
+            VerifyReviewedActions = options.VerifyReviewedPersonActions && options.VerifyPersonActionSources &&
+                options.VerifyRankedPersonActions && options.ValidTime == ValidTimeMode.Current
+        };
+        if (check.SubjectKeys.Count > 64 || check.SubjectKeys.Any(key => key.Length == 0)) return null;
+        return route with { ActionScope = check };
     }
 
     // Narrow only the extra, unscored subject facts. With an unsupported

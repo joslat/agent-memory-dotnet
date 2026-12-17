@@ -1074,6 +1074,13 @@ was edited or a supporting fact was withdrawn. It uses up to two bounded
 database reads for the selected evidence, plus up to two batch reads for
 reciprocal family references. It leaves chat unchanged.
 
+For a question such as “What does Dana Page's sister repair?” allow
+at least two slots in both `MaxFacts` and `MaxPersonDetailFacts`, and
+set `MaxRelatedPersonFacts` to at least one. With no ranked facts and
+additive mode off, a full person page can still yield a verified pair.
+Finding an older link can add one lookup. A successful full-page read
+also checks the names again. Both facts must fit the character budget.
+
 This mode also supports questions like “Could you tell me what it is
 that Drew Wyatt’s sister repairs?” and “What kinds of things does Alma
 Park repair?” Use a full name. Allow at least two fact slots when the

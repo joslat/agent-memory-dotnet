@@ -7,6 +7,32 @@ namespace AgentMemory.Neo4j.Queries;
 /// </summary>
 internal static class PersonDetailQueries
 {
+    // Start from the confirmed source. Bound raw adjacency before filtering,
+    // just as the subsequent related-action proof does. A second possible
+    // role or a truncated search cannot identify a unique candidate.
+    internal const string BoundRole = $$"""
+        MATCH (p:Entity {id:$sourceId, owner_id:$ownerId})
+        WHERE toUpper(p.type)='PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS NULL
+        CALL (p) {
+            MATCH (p)<-[:RESOLVES_TO]-(b:IdentityFactBinding {identity_fact_role:'Subject'})
+                  <-[:HAS_IDENTITY_BINDING]-(f:Fact)
+            WITH b, f LIMIT 65
+            RETURN collect({binding:b, fact:f}) AS claims
+        }
+        WITH claims WHERE size(claims) <= 64
+        UNWIND claims AS item
+        WITH item.binding AS b, item.fact AS f
+        MATCH (b)-[:DECIDED_BY]->(d:IdentityDecision)
+        WHERE f.predicate_key=$role AND f.owner_id=$ownerId AND f.invalidated_at IS NULL
+          AND f.created_at <= datetime($now) AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
+          AND coalesce(f.valid_from, f.occurred_on, f.created_at) <= datetime($now)
+          AND b.identity_decision_id=d.id AND b.owner_scope=$ownerScope AND d.owner_scope=$ownerScope
+          AND b.owner_id=$ownerId AND d.owner_id=$ownerId AND {{IdentityDecisionQueries.CurrentBinding}}
+          AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+        WITH DISTINCT f LIMIT 2
+        RETURN f {.*,embedding:null} AS f
+        """;
+
     // A role can fall outside the ranked page and outside both people's
     // details. Match only the requested direction and the actual ranked
     // subjects. Never use an unresolved role as positive evidence.

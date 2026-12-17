@@ -424,6 +424,10 @@ public sealed record RecallOptions
     /// With <see cref="CompleteRankedPersonPair"/> the same literal check can enable
     /// the pair exchange on a full page of two activities by the same person.
     /// This does not classify or suppress unrelated ranked results.
+    /// With no ranked facts, an explicit single-action role question can
+    /// recover a link behind a full detail page. Requires two fact slots,
+    /// a detail cap of at least two and additive mode off. Can add one
+    /// bounded subject lookup and a name check on a successful traversal.
     /// Direct role and activity corrections can add three bounded reads for
     /// competing people, types and roles across the selected batch. Direct
     /// corrections need writer role qualification enabled on the reader.

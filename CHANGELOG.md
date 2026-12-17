@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Connected recall on a full person page.** With strict source checks
+  enabled, a current single-action question can still reach an older
+  relationship when newer details fill the page and no facts ranked.
+  The relationship and activity must pass the live checks and fit together.
 - **Strict writer corrections.** Skip the update vote when a single new
   fact has a directory-confirmed subject and its verified source lacks
   a correction lead. The store still checks any proposed retirement.

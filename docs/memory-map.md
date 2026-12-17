@@ -418,6 +418,11 @@ In current person action recall it can also recognize an embedded
 object question and a request for the kinds of things a person acts
 on. This requires the full subject and a matching current activity.
 It cannot infer a missing link from the question.
+With no ranked facts and a full person page, a specific action question
+can recover an older bound role. Both the role and activity must still
+be verified and fit together. A crowded page cannot justify a choice
+between relatives. More than 64 outgoing subject bindings blocks the
+lookup of a hidden role.
 With an empty ranked page the same opt-in checks can restrict a new
 graph answer to a literal noun. “Which clocks” can find “wall clocks”.
 Matching a whole final word is limited to simple objects. It does not

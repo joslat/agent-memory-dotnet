@@ -2783,6 +2783,23 @@ includes graph additions, the directly verified hit and activities
 selected through a relationship. A role can be missing from the ranked
 page even when an activity on that page belongs to its holder.
 
+When no facts rank, the named person's newest details can fill the page
+before the requested relationship appears. For an explicit single-action
+question about one known role, require one uniquely named and confirmed
+source, a person page of at least two, and room for both facts. Keep
+the ordinary page and its negative evidence. If it contains no usable
+route, one additional read follows the source's subject bindings. Reject
+overflow before filtering, at the 65th binding. Require a single live
+candidate for the exact canonical role and reapply the whole question
+and name checks. The lookup cannot authorize an answer by itself.
+
+On either full-page path the related action read still checks competitors
+and withdrawals across both endpoints, including claims with no binding.
+Recheck names after a successful read, then verify the selected sources.
+An approved group still needs its post-vote proof. This fallback leaves
+ranked hits, direct requests, literal object constraints, broad requests
+and additive mode alone. An exhausted latency budget withholds the pair.
+
 On a recognized family question with a specific activity verb, a full
 ranked page can hide an unfiled role. For example, the reader may know
 what Lee Chen repairs without knowing whether Lee is Dana Page's sister.

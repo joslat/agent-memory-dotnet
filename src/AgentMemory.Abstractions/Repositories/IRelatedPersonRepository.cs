@@ -75,6 +75,11 @@ internal interface IRelatedPersonRepository
     // Recheck both ends of a role and the subject of each activity in one batch.
     const int MaxRankedPersonHits = 64;
 
+    // Discover one directed link behind a full detail page. The caller must
+    // still prove the relationship and its activity together before use.
+    Task<Fact?> FindBoundRoleAsync(string sourceId, string role, string ownerId, DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default);
+
     // Unknown predicates are never proof of a relationship. A stored
     // competing observation can still veto the exact ranked fact.
     Task<IReadOnlyList<string>> ReadContestedRoleIdsAsync(IReadOnlyList<string> ids, string ownerId,
