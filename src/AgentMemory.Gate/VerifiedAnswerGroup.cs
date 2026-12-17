@@ -60,6 +60,29 @@ internal sealed class VerifiedAnswerGroup
 
     internal string QuestionKey => _question.Key;
 
+    // A vote can arrive after a withdrawal. The gate can veto only its
+    // own semantic members, even when another section shares a fact ID.
+    internal async Task RecheckAsync(HashSet<string> kept, CancellationToken deadline,
+        CancellationToken cancellationToken = default)
+    {
+        if (_members is not LivePersonAnswer live || !_members.All(f => kept.Contains(f.FactId))) return;
+        bool current = false;
+        try
+        {
+            if (!deadline.IsCancellationRequested)
+                current = await live.IsCurrentAsync(deadline).WaitAsync(deadline).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Failed verification vetoes this group. Treating it as a
+            // failed judge would discard other votes and rerun recall.
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!current || deadline.IsCancellationRequested)
+            foreach (var member in _members) kept.Remove(member.FactId);
+    }
+
     // Apply the semantic refusal only to literal copies of cited activities.
     // Inspect both original sections, even if an episodic score
     // discarded a conflicting copy. The judge and store see the full turns.

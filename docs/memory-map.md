@@ -386,6 +386,10 @@ relevance question about a verified relationship and its activities.
 Each fact keeps its own slot. A direct question still asks about the
 individual activity. Scripted decisions with Neo4j demonstrated both
 the split under individual selection and the joint selection behaviour.
+Live source verification also rechecks the approved facts after the vote.
+A stored invalidation of either member during judgment removes both from
+selected facts. This check alone does not remove chat copies or find a
+separate contradictory claim while both original facts remain live.
 Live model quality and latency remain unmeasured. Projected recall
 and downstream formatting policies stay separate.
 

@@ -17,11 +17,13 @@ public sealed partial class IdentityIngestionIntegrationTests
     private sealed class AnswerGate(string policy) : IMemoryGate
     {
         public List<MemoryGateRequest> Calls { get; } = [];
+        public Func<Task>? BeforeVote { get; set; }
 
-        public Task<MemoryGateDecision> DecideAsync(MemoryGateRequest request, CancellationToken cancellationToken = default)
+        public async Task<MemoryGateDecision> DecideAsync(MemoryGateRequest request, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Calls.Add(request);
+            if (BeforeVote is not null) await BeforeVote();
             if (policy == "unavailable") throw new TimeoutException("Test deadline");
             var decisions = new Dictionary<string, double>();
             foreach (var item in request.Candidates)
@@ -41,7 +43,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 };
                 decisions[item.Key] = keep ? 0.9 : 0.05;
             }
-            return Task.FromResult(new MemoryGateDecision(decisions, "test"));
+            return new MemoryGateDecision(decisions, "test");
         }
     }
 
@@ -216,6 +218,8 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("together")]
     [InlineData("together", true)]
     [InlineData("neither", true)]
+    [InlineData("withdraw-role", true)]
+    [InlineData("withdraw-action", true)]
     public async Task Connected_answer_at_the_gate_requires_the_relationship_and_the_activity(string policy, bool literal = false)
     {
         const string first = "Robin Grey's cousin is Lara Nash. Lara Nash builds boats.";
@@ -240,7 +244,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             services.AddSingleton<IMemoryGate>(reader);
             services.AddAgentMemoryGate(o => { o.WideLimit = 3; o.JudgeVerifiedPersonAnswers = enabled; });
         });
-        var judge = new AnswerGate(policy);
+        bool withdraw = policy is "withdraw-role" or "withdraw-action";
+        var judge = new AnswerGate(withdraw ? "together" : policy);
         await using var gated = Gated(judge, true);
         async Task<RecallResult> Ask(IServiceProvider provider, string question, int slots = 2, string? otherOwner = null)
         {
@@ -265,6 +270,27 @@ public sealed partial class IdentityIngestionIntegrationTests
         Facts(await Ask(host, direct)).Should().Equal(action.FactId);
         Facts(await Ask(host, related)).Should().Equal(role.FactId, action.FactId);
         Facts(await Ask(host, related, 1)).Should().BeEmpty();
+
+        if (withdraw)
+        {
+            bool changed = false;
+            judge.BeforeVote = async () =>
+            {
+                var member = policy == "withdraw-role" ? role : action;
+                changed = await store.InvalidateAsync(member.FactId, Scope);
+            };
+            var answer = await Ask(gated, related);
+            changed.Should().BeTrue();
+            judge.Calls.Should().ContainSingle().Which.Candidates.Single(c => c.MemoryType == "semantic")
+                .Text.Should().Contain("cousin | Lara Nash").And.Contain("builds | boats");
+            Facts(answer).Should().BeEmpty();
+            answer.Context.RelevantFacts.RankedItems.Should().BeEmpty();
+            MemoryContextFormatter.FormatRecallResult(answer).Should().NotContain("boats").And.NotContain("cousin");
+            var audit = (MemoryGateTrace)answer.Context.Metadata[MemoryGateTrace.MetadataKey];
+            audit.Items.Where(i => i.MemoryType == "semantic").Should().HaveCount(2)
+                .And.OnlyContain(i => !i.Kept && i.Probability == 0.9);
+            return;
+        }
 
         var directResult = await Ask(gated, direct);
         bool directKeep = policy is "all" or "activity" or "partial" or "unavailable" or "silent";

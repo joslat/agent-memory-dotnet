@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Current evidence after joint relevance decisions.** With joint judging
+  and strict source verification enabled, the gate rechecks approved facts
+  before returning them. A relationship or activity withdrawn during the
+  vote can no longer survive in the selected group.
+
 - **Named corrections after a verified return.** With previous-role
   confirmation and family declarations enabled, a writer correction
   naming both people can follow a verified activity that identifies

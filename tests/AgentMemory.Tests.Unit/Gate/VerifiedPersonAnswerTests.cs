@@ -80,6 +80,78 @@ public sealed class VerifiedPersonAnswerTests
             { JudgeVerifiedPersonAnswers = enable, Mode = mode }), NullLogger<GatedMemoryContextAssembler>.Instance);
 
     [Theory]
+    [InlineData("provider-timeout")]
+    [InlineData("provider-cancelled")]
+    [InlineData("caller-cancelled")]
+    [InlineData("stalled")]
+    public async Task A_failed_source_check_cannot_turn_into_a_new_recall(string failure)
+    {
+        using var caller = new CancellationTokenSource();
+        var context = Context() with
+        {
+            VerifiedPersonAnswer = new LivePersonAnswer([Role, Activity], ct =>
+            {
+                if (failure is "caller-cancelled" or "stalled") caller.Cancel();
+                if (failure == "stalled") return new TaskCompletionSource<bool>().Task;
+                return failure == "provider-timeout" ? Task.FromException<bool>(new TimeoutException()) :
+                    Task.FromException<bool>(new OperationCanceledException(ct));
+            })
+        };
+        var inner = new Inner(context, Context());
+        var judge = new Judge(.98, .98, .98);
+        var request = Request();
+        var pending = Wrap(inner, judge).AssembleContextAsync(request with
+        {
+            Options = request.Options! with { VerifyPersonActionSources = true }
+        }, caller.Token);
+        if (failure is "caller-cancelled" or "stalled")
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(3)));
+        else
+        {
+            var answer = await pending;
+            answer.RelevantFacts.Items.Should().Equal(Other);
+            answer.DueFacts.Items.Should().Equal(Due);
+        }
+        inner.Reads.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task The_selected_evidence_is_checked_only_after_a_positive_group_vote(bool accepted, bool current)
+    {
+        int checks = 0;
+        var judge = new Judge(accepted ? .98 : .01, .98, .98);
+        var wide = Context() with
+        {
+            VerifiedPersonAnswer = new LivePersonAnswer([Role, Activity], ct =>
+            {
+                ct.ThrowIfCancellationRequested();
+                judge.Last.Should().NotBeNull();
+                checks++;
+                return Task.FromResult(current);
+            })
+        };
+        var inner = new Inner(wide, Context());
+        var request = Request();
+        var result = await Wrap(inner, judge).AssembleContextAsync(request with
+        {
+            Options = request.Options! with { VerifyPersonActionSources = true }
+        });
+        checks.Should().Be(accepted ? 1 : 0);
+        inner.Reads.Should().ContainSingle();
+        result.VerifiedPersonAnswer.Should().BeNull();
+        var kept = accepted && current;
+        result.RelevantFacts.Items.Should().Equal(kept ? new[] { Activity, Other, Role } : [Other]);
+        result.RelevantFacts.RankedItems.Select(x => x.ItemId).Should().Equal(result.RelevantFacts.Items.Select(x => x.FactId));
+        result.DueFacts.Items.Should().Equal(Due);
+        var trace = (MemoryGateTrace)result.Metadata[MemoryGateTrace.MetadataKey];
+        trace.Items.Where(x => x.MemoryType == "semantic" && x.ItemId != Other.FactId)
+            .Should().HaveCount(2).And.OnlyContain(x => x.Kept == kept);
+    }
+
+    [Theory]
     [InlineData("both", true)]
     [InlineData("off", false)]
     [InlineData("wrong-owner", false)]

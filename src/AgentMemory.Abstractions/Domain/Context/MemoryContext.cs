@@ -306,3 +306,11 @@ public sealed record MemoryContext
     // Only the in-process gate consumes this transient evidence.
     internal IReadOnlyList<Fact>? VerifiedPersonAnswer { get; init; }
 }
+
+// Keep the one-shot gate's source check attached to the exact selected
+// members. No service or delegate is part of the serialized context.
+internal sealed class LivePersonAnswer(Fact[] members, Func<CancellationToken, Task<bool>> verify)
+    : System.Collections.ObjectModel.ReadOnlyCollection<Fact>(members)
+{
+    internal Task<bool> IsCurrentAsync(CancellationToken cancellationToken = default) => verify(cancellationToken);
+}

@@ -86,7 +86,9 @@ public sealed class MemoryGateOptions
     /// In Judge mode, ask one relevance question for a verified current person
     /// relationship and the activities it supports. Requires owner-only
     /// PersonActionOnly recall with ranked verification and no projection.
-    /// Each fact still consumes its own slot. Off by default with no extra
+    /// With strict source verification an accepted group needs a final
+    /// store check after the vote. Each fact still consumes its own slot.
+    /// Off by default with no extra
     /// evidence collection, queries, calls or changes to judge input or output.
     /// </summary>
     public bool JudgeVerifiedPersonAnswers { get; set; }

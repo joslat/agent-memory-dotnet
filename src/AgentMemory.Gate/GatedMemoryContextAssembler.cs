@@ -192,6 +192,9 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
                             (c.Candidate.MemoryType == "semantic" ? floorFacts : floorKept).Contains(c.ItemId));
                 if (include) Selection(c).Add(c.ItemId);
             }
+            // A type-wide fallback already checked the group on a fresh page.
+            if (group is not null && decision.Probabilities.ContainsKey(group.QuestionKey))
+                await group.RecheckAsync(keptFacts, timeout.Token, cancellationToken).ConfigureAwait(false);
             List<MemoryGateTraceItem> items = [.. candidates.Select(c => Item(c,
                 decision.Probabilities.TryGetValue(c.Candidate.Key, out var p) ? p : null, Selection(c).Contains(c.ItemId)))];
             _logger.LogInformation("Memory gate: kept {Kept} of {Offered} memories at P >= {Threshold} (judged by {Judges} in {Ms} ms).",

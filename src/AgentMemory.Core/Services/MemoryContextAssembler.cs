@@ -1356,6 +1356,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         }
 
         Fact[]? verifiedAnswer = null;
+        RankedRoleCheck? answerCheck = null;
         (IReadOnlyList<Fact> Ranked, Fact[] Removed)? excludedActivities = null;
         if (recallOpts.PersonActionOnly && period is null && includeMemory && PersonDetailsOn(recallOpts) &&
             (!truncated || recallOpts.VerifyRankedPersonActions) && fanOutReport is null)
@@ -1363,7 +1364,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             var (additions, removed) = await ReadPersonActionAsync(request.Question ?? request.Query, facts,
                 lookAhead, prospective, recallOpts, scope,
                 truncated ? 0 : ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead),
-                budgetClock, request.CapturePersonAnswer ? (role, actions) => verifiedAnswer = [role, .. actions] : null,
+                budgetClock, request.CapturePersonAnswer ? (role, actions, proof) =>
+                {
+                    verifiedAnswer = [role, .. actions];
+                    answerCheck = proof;
+                } : null,
                 cancellationToken).ConfigureAwait(false);
             if (removed.Length > 0)
             {
@@ -1490,7 +1495,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             Projection = projection,
             VerifiedPersonAnswer = verifiedAnswer is not null && projection is null &&
                 scope is { HasOwnerFilter: true, IncludeShared: false }
-                ? SelectedPersonAnswer(verifiedAnswer, facts, scope.OwnerId!, _clock.GetUtcNow()) : null,
+                ? AnswerForGate(verifiedAnswer, facts, scope.OwnerId!, answerCheck, recallOpts.LatencyBudget, budgetClock) : null,
             SeparatesSharedKnowledge = SharedBudgetFor(scope, _options.SharedRecallBudget) is not null,
             RelevantRelationships = new MemoryContextSection<RecalledRelationship> { Items = relationships },
             WorkingMemoryBlock = workingMemory?.Text,

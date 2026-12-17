@@ -560,10 +560,31 @@ internal sealed partial class MemoryContextAssembler
         return evidence;
     }
 
+    private IReadOnlyList<Fact>? AnswerForGate(Fact[] evidence, IReadOnlyList<Fact> facts, string owner,
+        RankedRoleCheck? proof, TimeSpan? budget, Stopwatch? clock)
+    {
+        var members = SelectedPersonAnswer(evidence, facts, owner, _clock.GetUtcNow());
+        if (members is null || proof is not { VerifySources: true }) return members;
+
+        // The gate can spend time waiting on an external decision. Recheck
+        // only the approved facts without resubmitting the question or
+        // repeating extraction, ranking or any model call.
+        var check = new RankedRoleCheck(proof.Repository, true)
+        {
+            RoleId = members[0].FactId, Activities = members[1..], ReviewCheck = proof.ReviewCheck
+        };
+        return new LivePersonAnswer(members, async token =>
+        {
+            var result = await CheckSelectedSourcesAsync(check, members, ([], []), owner,
+                Remaining(budget, clock), token).ConfigureAwait(false);
+            return result.Removed.Length == 0;
+        });
+    }
+
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadPersonActionAsync(
         string question, IReadOnlyList<Fact> ranked, LookAheadResult lookAhead, ProspectiveDueResult due,
         RecallOptions options, MemoryScope scope, int space, Stopwatch? budgetClock,
-        Action<Fact, IReadOnlyList<Fact>>? capture, CancellationToken cancellationToken = default)
+        Action<Fact, IReadOnlyList<Fact>, RankedRoleCheck?>? capture, CancellationToken cancellationToken = default)
     {
         bool canAdd = space > 0 && ranked.Count < options.MaxFacts;
         bool check = options.VerifyRankedPersonActions && options.MaxRelatedPersonFacts > 0;
@@ -594,7 +615,7 @@ internal sealed partial class MemoryContextAssembler
             ranked.Where(f => PersonActionEvidence.MayAnswer(f.Predicate, literal.Verb)).ToArray() is not [var hit] ||
             !literal.Matches(hit))) literal = null;
         var result = await ReadActivityAsync(question, ranked, lookAhead, due, options, scope, space, budgetClock, literal,
-            canAdd, check, direct, proof, strict && proof is not null ? Track : direct ? capture : null,
+            canAdd, check, direct, proof, strict && proof is not null ? Track : direct && capture is not null ? Forward : null,
             cancellationToken).ConfigureAwait(false);
         // A two-slot page cannot hold the role and both of its answers.
         if (competing && proof is { RoleId: not null, HolderHits.Count: 2 }) return ([], [.. ranked]);
@@ -652,23 +673,25 @@ internal sealed partial class MemoryContextAssembler
                 result.Removed is not [var displaced] || displaced.FactId == live.FactId ||
                 ranked.SingleOrDefault(f => f.FactId == live.FactId) is not { } kept)
                 return ([], result.Removed);
-            capture?.Invoke(link, [kept]);
+            Forward(link, [kept]);
         }
         else if (literal.Related)
         {
             if (result.Added is not [var role, var activity] || proof.RoleId != role.FactId ||
                 proof.Activities is not [var verified] || verified.FactId != activity.FactId ||
                 !literal.Matches(activity)) return ([], []);
-            capture?.Invoke(role, [activity]);
+            Forward(role, [activity]);
         }
         else if (result.Added is not [var action] || !literal.Matches(action)) return ([], []);
         return result;
+
+        void Forward(Fact role, IReadOnlyList<Fact> activities) => capture?.Invoke(role, activities, proof);
 
         void Track(Fact role, IReadOnlyList<Fact> activities)
         {
             proof!.RoleId = role.FactId;
             proof.Activities = activities;
-            if (literal is null) capture?.Invoke(role, activities);
+            if (literal is null) Forward(role, activities);
         }
     }
 
