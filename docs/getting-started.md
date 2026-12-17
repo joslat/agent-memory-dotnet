@@ -1033,7 +1033,8 @@ To check the cited introduction even for a narrow question, set
 `VerifyRankedPersonActions` in current owner-only person action recall.
 This optional check can hide a selected activity if an earlier message
 was edited or a supporting fact was withdrawn. It uses up to two bounded
-database reads for the selected evidence. It leaves chat unchanged.
+database reads for the selected evidence, plus up to two batch reads for
+reciprocal family references. It leaves chat unchanged.
 
 If search fills two slots with a person's activities, the question
 “What does Nina's cousin repair?” can still need the fact naming the
@@ -1396,6 +1397,16 @@ the new fact. Both people, their relationship and the earlier activity
 must still be unambiguous and current. You can leave
 `MemoryWriterFullNameMentions` on. If the scan picks up Nina, her
 reference must also be confirmed. This route cannot use a role alone.
+
+For a family role described from the other person's perspective, enable
+`IdentityResolutionOptions.ConfirmPeopleByReciprocalRole` alongside
+`ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.
+For example, “Joan Heath's daughter Dana Page draws portraits.” followed by
+“Dana Page, whose mother is Joan Heath, repairs radios.” can connect the
+repair activity to Dana. Joan's second mention must independently resolve
+to the same person. A competing child can prevent this match. The option
+defaults off, adds database checks and needs no additional model call.
+Use the live source checks above for ranked person action questions.
 
 If you also use a contextual adjudicator, set
 `IdentityResolutionOptions.PreservePriorFactOnAgreement = true` together

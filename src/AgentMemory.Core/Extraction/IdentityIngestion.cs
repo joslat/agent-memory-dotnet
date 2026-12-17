@@ -358,7 +358,9 @@ internal sealed partial class IdentityIngestion
             _repository is IQualifiedPersonStore && prepared.Facts is [var preparedAction] &&
             extraction.FilteredFacts is [var selected] && selected == preparedAction.Item &&
             PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes,
-                allowRevision: allowRevision, allowAgreement: allowAgreement) is { } pair)
+                allowRevision: allowRevision, allowAgreement: allowAgreement,
+                allowReciprocal: _configuration.ConfirmPeopleByReciprocalRole &&
+                    preparedAction.AdditionalClosings.Count == 0) is { } pair)
         {
             // A proposed source may be downgraded during the write. Only its
             // committed identity can be checked against the prior relationship.
@@ -366,7 +368,8 @@ internal sealed partial class IdentityIngestion
             var source = saved[0].Decision;
             await SaveAsync(pair.Actor, source.Status == IdentityDecisionKind.Confirmed &&
                 source.ConfirmedEntityId == pair.Cue.RequiredSourceId &&
-                (pair.Cue.AgreementTarget is null || source is { Version: 1, LatestReview: null }) ? pair.Cue : null).ConfigureAwait(false);
+                (pair.Cue.AgreementTarget is null && pair.Cue.ByRole?.Reciprocal != true ||
+                    source is { Version: 1, LatestReview: null }) ? pair.Cue : null).ConfigureAwait(false);
         }
         else
         {

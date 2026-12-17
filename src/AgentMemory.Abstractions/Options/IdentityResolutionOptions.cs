@@ -143,6 +143,15 @@ public sealed class IdentityResolutionOptions
     public bool ConfirmPeopleByPriorFact { get; set; }
 
     /// <summary>
+    /// With <see cref="ConfirmPeopleByPriorFact"/>, allow a reference to
+    /// both people from the other side of a family relationship. Require
+    /// an independently verified earlier relationship and activity and a
+    /// single supported actor. Never add an inferred relationship.
+    /// Off by default. Off adds no matching, reads, calls or prompt changes.
+    /// </summary>
+    public bool ConfirmPeopleByReciprocalRole { get; set; }
+
+    /// <summary>
     /// With <see cref="ConfirmPeopleByPriorFact"/> and <see cref="DeferUncertainPersonReferences"/>,
     /// also verify the earlier introduction and activity when a contextual decision
     /// cites both complete messages and selects the same person for a named role.

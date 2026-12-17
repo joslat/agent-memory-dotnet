@@ -101,6 +101,16 @@ qualification. Some ordinary nouns can also be declined. A prior-fact
 confirmation cannot authorize an additional fact on replay. The activity
 measurements below cover a different way of identifying the actor.
 
+**Recognizing the opposite side of a family role — WIRED, opt-in.**
+With prior-fact confirmation and the full-name scan,
+`ConfirmPeopleByReciprocalRole` can link a new activity when the actor
+names the other person in a short English family description. The earlier
+role and activity, both identities and the second reference must still be
+supported. A competing holder or conflicting reverse fact blocks the match.
+The reader can recheck that evidence with `VerifyPersonActionSources`.
+Integration tests cover this path. Its effect on general identity recall
+and final answer quality remains unmeasured.
+
 **Repeating a role while adding an activity — WIRED, opt-in.**
 With `PreserveRepeatedRoles` and `ConfirmPeopleByPriorFact`, a writer can
 repeat the exact relationship and report the holder's new activity from

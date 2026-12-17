@@ -2679,6 +2679,10 @@ statement. The lookup is limited to 128 source fragments and 192 facts
 including support. Explicit human confirmations retain their own authority.
 
 The two reads replace the final ranked binding lookup for this path.
+If a selected activity cites a reciprocal family reference, two additional
+bounded reads check both names and the second person's decision in batches.
+With reciprocal confirmation enabled, losing the role route still triggers
+a source check for ranked full-name activities matching the requested verb.
 Missing or changed support can remove an action, including a ranked copy.
 An incomplete graph answer loses its additions. The check does not repair
 the graph, verify a model's interpretation, remove chat text or certify
@@ -3250,6 +3254,25 @@ The withdrawal filter uses the same subject boundary when making excerpts.
 Bare repetitions, host identity contexts,
 namesake introductions, distinct aliases for the same spelling, multiple
 eligible candidates, reduced evidence and shared scopes cannot qualify.
+
+**Reciprocal family references.** With prior-fact confirmation and
+`ConfirmPeopleByReciprocalRole`, one new action can refer to an earlier
+relationship from the holder's point of view. A relative clause must name
+the other person. The full-name scan must independently resolve that
+reference to the original source. Both original people, the directed role
+and an earlier activity by its holder must share a verified introduction.
+The later description limits which stored roles can qualify. For instance,
+“mother” permits either “daughter” or “son” in the earlier statement.
+Only that statement supplies the stored predicate. No reverse edge is added.
+
+The receipt keeps the later reference decision ID alongside the spoken
+role. Recheck the two full statements, message order, name uniqueness,
+competing roles in both directions and the second decision when binding
+and when verifying the selected answer. A second possible holder, even
+one without an activity, prevents confirmation. This path adds bounded
+Neo4j checks and no model call. It defaults off. With the option off,
+the writer does no extra matching or lookups and existing receipts keep
+their serialized shape. Strict recall still checks stored receipts.
 
 **Agreement with a contextual decision.** A contextual confirmation normally
 finishes identity selection before the prior fact check. To keep independent

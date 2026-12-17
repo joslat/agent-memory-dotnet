@@ -62,6 +62,22 @@ internal sealed partial class Neo4jFactRepository
             if (roles.Overlaps(actions) || roles.Count + actions.Count > 3 * max) return [];
             cancellationToken.ThrowIfCancellationRequested();
             var now = _clock.GetUtcNow();
+            var reciprocal = expected.Values.Where(item => item.Support?.ByRole?.Reciprocal == true).ToArray();
+            if (reciprocal.Length > 0)
+            {
+                var checks = reciprocal.Select(item =>
+                {
+                    var link = item.Support!.Introduction!;
+                    var context = item.Decision.Context.Sources;
+                    return new Neo4jIdentityDecisionRepository.ReciprocalReference(item.Support.ByRole!, link.FactId,
+                        link.SourceEntityId, item.Decision.Observation.Name, item.Decision.ConfirmedEntityId!,
+                        context[0], context[1].SourceId);
+                }).ToArray();
+                var valid = await Neo4jIdentityDecisionRepository.CurrentReferencesAsync(runner, ownerId,
+                    now < nowUtc ? nowUtc : now, checks, cancellationToken).ConfigureAwait(false);
+                for (int i = 0; i < reciprocal.Length; i++)
+                    if (!valid.Contains(i)) expected.Remove(reciprocal[i].Decision.DecisionId);
+            }
             var cursor = await runner.RunAsync(PersonDetailQueries.LivePersonHits, new
             {
                 ownerId, ownerScope, now = (now < nowUtc ? nowUtc : now).ToString("O"),
@@ -124,13 +140,24 @@ internal sealed partial class Neo4jFactRepository
             action.Fact.Predicate != support.Predicate || action.Fact.Object != support.Value ||
             !OriginalBinding(action, "Subject", support.DecisionId, person, prior.SourceId)) return false;
         if (support.Introduction is not { } link) return support.ByRole is null;
+        if (support.ByRole is { Reciprocal: true })
+        {
+            if (!PersonQualifier.TryPriorAssertion(prior.Text, current.Subject, action.Fact.Predicate,
+                    action.Fact.Object, out var introduction))
+                introduction = PersonQualifier.DescribedIntroduction(prior.Text, current.Subject,
+                    action.Fact.Predicate, action.Fact.Object);
+            if (!hits.TryGetValue(link.FactId, out var initial) ||
+                introduction != (initial.Fact.Subject, initial.Fact.Predicate)) return false;
+        }
         return hits.TryGetValue(link.FactId, out var role) && role.Fact.Object == current.Subject &&
             OriginalBinding(role, "Subject", link.SourceDecisionId, link.SourceEntityId, prior.SourceId) &&
             OriginalBinding(role, "Object", support.DecisionId, person, prior.SourceId) &&
             (support.ByRole is not { } named || PersonQualifier.CitesBothStatements(decision) &&
                 SourceQuoteMetadata.MatchesRange(role.Fact.Metadata, 0, prior.Text.Length) &&
                 SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length) &&
-                role.Fact.Subject == named.Source && role.Fact.Predicate == named.Role &&
+                role.Fact.Subject == named.Source && named.Supports(role.Fact.Predicate) &&
+                (!named.Reciprocal || SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) &&
+                    named.Matches(later.Text, current.Subject, current.Predicate, current.Object)) &&
                 current.Predicate == named.Predicate && current.Object == named.Value);
     }
 

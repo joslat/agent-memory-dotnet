@@ -16,7 +16,24 @@ internal interface IQualifiedPersonStore
 /// <summary>A proposed earlier fact. Only the store can establish that it belongs to the candidate.</summary>
 internal sealed record PersonQualifier(string Predicate, string Value, int RemainingBytes)
 {
-    internal sealed record RoleReference(string Source, string Role, string Predicate, string Value, int SubjectEnd);
+    internal sealed record RoleReference(string Source, string Role, string Predicate, string Value, int SubjectEnd)
+    {
+        // Keep the relationship as spoken. The actual directed predicate
+        // and both endpoints come only from the independently filed fact.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? CounterpartDecisionId { get; init; }
+        internal bool Reciprocal => CounterpartDecisionId is not null;
+
+        internal bool Supports(string prior) => Reciprocal
+            ? ReciprocalPersonRole.Compatible(Role, prior) : Role == prior;
+
+        internal string[] PriorSpellings() => Reciprocal
+            ? ReciprocalPersonRole.PriorSpellings(Role) : IdentityRelationCue.RoleSpellings(Role);
+
+        internal bool Matches(string text, string name, string predicate, string value) =>
+            this == (CounterpartDecisionId is { } id ? ReciprocalPersonRole.Read(text, name, predicate, value, id) :
+                NamedRole(text, name, predicate, value));
+    }
     internal RoleReference? ByRole { get; init; }
     internal string? AgreementTarget { get; init; }
     internal string? RequiredSourceId { get; init; }
@@ -46,7 +63,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     // The store still has to revalidate it and prove both original bindings.
     internal static (IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue)?
         WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, RoleAssertion? assertion = null,
-            bool allowRevision = false, bool allowAgreement = false)
+            bool allowRevision = false, bool allowAgreement = false, bool allowReciprocal = false)
     {
         bool repeated = assertion is not null;
         if (extraction is not { IdentityPlans: [var actor, var source],
@@ -68,7 +85,8 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             CurrentStatement(actor.Decision.Context) is not { } subject || subject.Text != current.Text) return null;
         var onlyActor = extraction with { RawEntities = [person], IdentityPlans = [actor] };
         if (FindCore(onlyActor, actor, ownerId, maxBytes, assertion?.ActionQuoteStart ?? 0,
-            allowRevision && !repeated, allowAgreement && !repeated) is not { ByRole: { } named } cue ||
+            allowRevision && !repeated, allowAgreement && !repeated,
+            allowReciprocal && !repeated ? confirmed.DecisionId : null) is not { ByRole: { } named } cue ||
             named.Source != other.Name || cue.RequiredSourceId is { } required && required != id) return null;
         return (source, actor, cue with { RequiredSourceId = id });
     }
@@ -199,7 +217,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         FindCore(extraction, request, ownerId, maxBytes, 0, allowRevision, allowAgreement);
 
     private static PersonQualifier? FindCore(ExtractionStageResult extraction, IdentityDecisionWrite request,
-        string ownerId, int maxBytes, int quoteStart, bool allowRevision, bool allowAgreement)
+        string ownerId, int maxBytes, int quoteStart, bool allowRevision, bool allowAgreement, string? counterpart = null)
     {
         var d = request.Decision;
         var agreed = allowAgreement ? AgreedPerson(d) : null;
@@ -225,6 +243,13 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             candidates.Where(c => c.Entity.Name == person.Name).ToArray() is not [var exact]) return null;
         var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
             WriterRevision.Qualify(extraction, detail, current.Text, maxBytes);
+        if (counterpart is not null && cue is null && detail.ReplacesId is null &&
+            ReciprocalPersonRole.Read(current.Text, detail.Subject, detail.Predicate, detail.Object, counterpart) is { } inverse)
+        {
+            int remaining = maxBytes - Encoding.UTF8.GetByteCount(current.Text);
+            if (remaining <= 0) return null;
+            cue = new(inverse.Role, inverse.Source, remaining) { ByRole = inverse };
+        }
         if (agreed is not null)
         {
             if (cue is not { ByRole: { } named }) return null;

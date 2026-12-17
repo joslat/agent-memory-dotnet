@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Returning people.** With prior-fact confirmation enabled, the new
+  `IdentityResolutionOptions.ConfirmPeopleByReciprocalRole` option can
+  use a verified family relationship described from the other person's
+  perspective. It defaults off and creates no inverse fact.
+
 - **Corrected chat.** With `OmitWithdrawnStatements` enabled, a verified
   description can stay in recent and relevant messages when the action
   following it was corrected. Stored history remains unchanged.

@@ -12,6 +12,7 @@ namespace AgentMemory.Neo4j.Repositories;
 internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPersonStore
 {
     private const string QualifiedByFact = "person_qualified_by_fact";
+    private const string QualifiedByReciprocal = "person_qualified_by_reciprocal_role";
     internal sealed record IntroductionProof(string FactId, string SourceEntityId, string SourceDecisionId);
     internal sealed record Support(string FactId, string DecisionId, string Predicate, string Value,
         IntroductionProof? Introduction)
@@ -57,7 +58,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (proof.Revision is { } revision)
             return revision.Read(source.Text, fact.Subject, fact.Predicate, fact.Object) == proof.ByRole;
         if (proof.ByRole is { } named)
-            return PersonQualifier.NamedRole(source.Text, fact.Subject, fact.Predicate, fact.Object) == named;
+            return named.Matches(source.Text, fact.Subject, fact.Predicate, fact.Object);
         return PersonQualifier.Statement(source.Text, fact.Subject, fact.Predicate, fact.Object) is { } description &&
             description.Verb == proof.Predicate && description.Value == proof.Value;
     }
@@ -105,7 +106,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             cue.RequiredSourceId is { } sourceId && found.Proof.Introduction?.SourceEntityId != sourceId ||
             decision.PendingEntityIds.Count == 2 && !decision.Context.Sources.Any(s =>
                 s.SourceId == found.Source.SourceId && s.Text == found.Source.Text)) return null;
-        if (agreement && cue.ByRole is { } action)
+        if (cue.ByRole is { } action && (agreement || action.Reciprocal))
         {
             // A present-tense merge can reuse an earlier fact. Its prior sources
             // cannot be treated as the single quoted action in this message.
@@ -135,6 +136,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             }
         };
         var proof = found.Proof with { Reassertion = cue.Reassertion, Revision = cue.Revision };
+        if (cue.ByRole?.Reciprocal == true)
+            joined = joined with { Diagnostics = [.. joined.Diagnostics, QualifiedByReciprocal] };
         if (cue.Revision is not null)
             joined = joined with { Diagnostics = [.. joined.Diagnostics, WriterRevision.Receipt] };
         if (cue.Reassertion is not null && !await CheckReassertionAsync(runner, joined, proof, cancellationToken)
@@ -183,9 +186,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (later.Observation.OwnerId is not string owner ||
             !await NoCompetingTypeAsync(runner, owner, role.Object, role.Subject, cancellationToken).ConfigureAwait(false))
             return false;
-        if (named is not null && (named.Source != role.Subject || named.Role != role.Predicate ||
-            !await UniqueRoleNamesAsync(runner, owner, role.Subject, source.Observation.EntityId, role.Object, target,
-                role.Predicate, role.FactId, nowUtc, cancellationToken).ConfigureAwait(false))) return false;
+        if (named is not null && (named.Source != role.Subject || !named.Supports(role.Predicate) ||
+            !named.Reciprocal && !await UniqueRoleNamesAsync(runner, owner, role.Subject, source.Observation.EntityId, role.Object, target,
+                named, role.FactId, nowUtc, cancellationToken).ConfigureAwait(false))) return false;
+        if (named is { Reciprocal: true } && !(await CurrentReferencesAsync(runner, owner, nowUtc,
+                [new(named, role.FactId, source.Observation.EntityId, role.Object, target, current, initial)],
+                cancellationToken).ConfigureAwait(false)).Contains(0)) return false;
 
         // Rehydrate the same candidates without taking any of the writer's locks.
         var query = Query(later, includeShared: false);
@@ -247,14 +253,27 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         IAsyncQueryRunner runner, string ownerId, string target, string name, IdentitySourceFragment current,
         PersonQualifier.RoleReference cue, WriterRevision? revision, TimeProvider? time, CancellationToken cancellationToken)
     {
-        var description = revision is null ? PersonQualifier.NamedRole(current.Text, name, cue.Predicate, cue.Value) :
-            revision.Read(current.Text, name, cue.Predicate, cue.Value);
-        if (description != cue) return null;
+        if (revision is null ? !cue.Matches(current.Text, name, cue.Predicate, cue.Value) :
+            revision.Read(current.Text, name, cue.Predicate, cue.Value) != cue) return null;
+        var storedRole = cue.Role;
+        if (cue.Reciprocal)
+        {
+            var roles = await runner.RunAsync(IdentityDecisionQueries.PriorFamilyRole, new
+            {
+                ownerId, name, roles = cue.PriorSpellings(),
+                subjectKey = MemoryTripleCanonicalizer.CanonicalValue(cue.Source),
+                now = (time ?? TimeProvider.System).GetUtcNow().ToString("O")
+            }).ConfigureAwait(false);
+            if (await roles.ToListAsync().ConfigureAwait(false) is not [var prior] || prior["holder"] is not true ||
+                prior["role"] is not string label || !cue.Supports(label)) return null;
+            storedRole = label;
+            cancellationToken.ThrowIfCancellationRequested();
+        }
         var anchors = await runner.RunAsync(IdentityDecisionQueries.PriorRoleActivity, new
         {
-            ownerId, source = cue.Source, role = cue.Role, name,
+            ownerId, source = cue.Source, role = storedRole, name,
             subjectKey = MemoryTripleCanonicalizer.CanonicalValue(cue.Source),
-            predicateKey = MemoryTripleCanonicalizer.Canonical(cue.Role),
+            predicateKey = MemoryTripleCanonicalizer.Canonical(storedRole),
             now = (time ?? TimeProvider.System).GetUtcNow().ToString("O")
         }).ConfigureAwait(false);
         if (await anchors.ToListAsync().ConfigureAwait(false) is not [var anchor]) return null;
@@ -283,13 +302,16 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             d.Observation.EntityId != role.SourceEntityId || d.Observation.OwnerId != ownerId ||
             d.Observation.Name != cue.Source || d.DecisionId != role.SourceDecisionId ||
             original != root || source.SourceId != root || source.Text != found.Source.Text ||
-            !await UniqueRoleNamesAsync(runner, ownerId, cue.Source, role.SourceEntityId, name, target,
-                cue.Role, role.FactId, (time ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false)) return null;
+            !cue.Reciprocal && !await UniqueRoleNamesAsync(runner, ownerId, cue.Source, role.SourceEntityId, name, target,
+                cue, role.FactId, (time ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false)) return null;
+        if (cue.Reciprocal && !(await CurrentReferencesAsync(runner, ownerId, (time ?? TimeProvider.System).GetUtcNow(),
+                [new(cue, role.FactId, role.SourceEntityId, name, target, current, root)], cancellationToken)
+                .ConfigureAwait(false)).Contains(0)) return null;
         return (found.Proof with { ByRole = cue }, found.Source);
     }
 
     private static async Task<bool> UniqueRoleNamesAsync(IAsyncQueryRunner runner, string ownerId, string source,
-        string sourceId, string name, string target, string role, string factId, DateTimeOffset nowUtc,
+        string sourceId, string name, string target, PersonQualifier.RoleReference cue, string factId, DateTimeOffset nowUtc,
         CancellationToken cancellationToken)
     {
         if (PersonMentions.Key(source) is not { } sourceKey || PersonMentions.Key(name) is not { } holderKey ||
@@ -324,7 +346,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         if (!left || !right) return false;
         var roles = await runner.RunAsync(IdentityDecisionQueries.ActiveRoleSubjects, new
         {
-            ownerId, roles = IdentityRelationCue.RoleSpellings(role), now = nowUtc.ToString("O")
+            ownerId, roles = cue.PriorSpellings(), now = nowUtc.ToString("O")
         }).ConfigureAwait(false);
         bool seen = false;
         int count = 0;
@@ -359,7 +381,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             if (byRole is null || !WholeCitation(fact, text.Length)) return null;
             introduction = PersonQualifier.DescribedIntroduction(text, name, predicate, value);
         }
-        if (byRole is not null && introduction != (byRole.Source, byRole.Role)) return null;
+        if (byRole is not null && (introduction is not { } link || link.Source != byRole.Source ||
+            !byRole.Supports(link.Role) || byRole.Reciprocal && !WholeCitation(fact, text.Length))) return null;
         cancellationToken.ThrowIfCancellationRequested();
 
         var cursor = await runner.RunAsync(SubjectReplacementQueries.Subjects, new
@@ -392,7 +415,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
                 decision = d.DecisionId, now = (time ?? TimeProvider.System).GetUtcNow().ToString("O")
             }).ConfigureAwait(false);
             if (await roles.ToListAsync().ConfigureAwait(false) is not [var role] ||
-                described && !WholeCitation(role, text.Length)) return null;
+                (described || byRole?.Reciprocal == true) && !WholeCitation(role, text.Length)) return null;
             cancellationToken.ThrowIfCancellationRequested();
             string roleId = role["id"].As<string>(), sourceDecision = role["decision"].As<string>();
             if (role["subjectBinding"].As<string>() != BindingId(sourceDecision, roleId, "Subject") ||

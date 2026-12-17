@@ -23,6 +23,7 @@ internal sealed record IdentityConfiguration
     public bool ObserveRoleHoldersForConfirmedSources { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
     public bool ConfirmPeopleByPriorFact { get; private init; }
+    public bool ConfirmPeopleByReciprocalRole { get; private init; }
     public bool PreservePriorFactOnAgreement { get; private init; }
     public bool PreserveRepeatedRoles { get; private init; }
     public bool DeferUncertainPersonReferences { get; private init; }
@@ -118,6 +119,7 @@ internal sealed record IdentityConfiguration
             ObserveRoleHoldersForConfirmedSources = options.ObserveRoleHoldersForConfirmedSources,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
             ConfirmPeopleByPriorFact = options.ConfirmPeopleByPriorFact,
+            ConfirmPeopleByReciprocalRole = options.ConfirmPeopleByReciprocalRole,
             PreservePriorFactOnAgreement = options.PreservePriorFactOnAgreement,
             PreserveRepeatedRoles = options.PreserveRepeatedRoles,
             DeferUncertainPersonReferences = options.DeferUncertainPersonReferences,

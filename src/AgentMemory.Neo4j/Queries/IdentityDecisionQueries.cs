@@ -187,6 +187,47 @@ internal static class IdentityDecisionQueries
         LIMIT 65
         """;
 
+    // A reverse reference cannot supply a missing predicate. Only one
+    // current fact in the compatible family can nominate the role, even
+    // when another possible holder has no activity or no binding.
+    internal const string PriorFamilyRole = """
+        MATCH (r:Fact {owner_id:$ownerId, subject_key:$subjectKey})
+        WHERE r.predicate_key IN $roles AND r.invalidated_at IS NULL AND r.created_at <= datetime($now)
+          AND coalesce(r.valid_from, r.occurred_on, r.valid_from_inferred, r.created_at) <= datetime($now)
+          AND (r.valid_until IS NULL OR r.valid_until > datetime($now))
+        RETURN r.predicate AS role, r.object=$name AS holder
+        LIMIT 2
+        """;
+
+    // Recheck the second person's decision independently of the holder's.
+    // A revoke, a newly compatible role or a change in message order
+    // invalidates reliance on the later reference without rewriting history.
+    internal const string ReciprocalReferences = """
+        UNWIND $items AS item
+        MATCH (d:IdentityDecision {id:item.reference,owner_id:$ownerId,owner_scope:$ownerScope})
+              -[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {identity_revision:1}),
+              (r:Fact {id:item.role,owner_id:$ownerId})-[:EXTRACTED_FROM]->(prior:Message {id:item.earlier}),
+              (later:Message {id:item.later})
+        WHERE d.identity_revision=1 AND COUNT { (d)-[:HAS_IDENTITY_REVISION]->() }=1
+          AND v.owner_id=$ownerId AND v.owner_scope=$ownerScope
+          AND size(d.identity_record_json)<=65536 AND d.identity_record_json=v.identity_record_json
+          AND prior.timestamp<later.timestamp AND later.timestamp<=datetime($now)
+          AND r.subject=item.source AND r.object=item.actor AND r.predicate_key IN item.roles
+          AND r.source_message_ids=[prior.id] AND r.invalidated_at IS NULL
+          AND NOT EXISTS {
+            MATCH (other:Fact {owner_id:$ownerId})
+            WHERE other<>r AND other.invalidated_at IS NULL
+              AND ((other.subject_key IN item.sources AND other.predicate_key IN item.roles)
+                OR (other.subject_key IN item.actors AND other.predicate_key IN item.spoken
+                  AND (other.object IS NULL OR other.object<>item.source)))
+              AND other.created_at<=datetime($now)
+              AND coalesce(other.valid_from,other.occurred_on,other.valid_from_inferred,other.created_at)<=datetime($now)
+              AND (other.valid_until IS NULL OR other.valid_until>datetime($now))
+          }
+        RETURN item.index AS position, d.identity_record_json AS payload
+        LIMIT 65
+        """;
+
     // A named role can nominate one earlier activity. Confirm both facts,
     // their decisions, the direction and the two messages under lock before use.
     internal const string PriorRoleActivity = $$"""

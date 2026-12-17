@@ -9,6 +9,42 @@ public sealed class PersonQualifierTests
     private static readonly ExtractedFact Detail = new() { Subject = "Lila North", Predicate = "tends", Object = "orchids" };
 
     [Theory]
+    [InlineData("mother", "daughter", true)]
+    [InlineData("mum", "son", true)]
+    [InlineData("mother", "parent", false)]
+    [InlineData("niece", "uncle", true)]
+    [InlineData("niece", "sister", false)]
+    [InlineData("brother", "sister", true)]
+    [InlineData("grandson", "grandmother", true)]
+    [InlineData("grandson", "mother", false)]
+    public void The_prior_role_must_fit_the_direction_of_the_later_description(string said, string stored, bool fits)
+    {
+        string text = $"Lila North, whose {said} is Maya Hall, tends orchids.";
+        var cue = ReciprocalPersonRole.Read(text, Detail.Subject, Detail.Predicate, Detail.Object, "mention")!;
+        cue.Supports(stored).Should().Be(fits);
+        cue.PriorSpellings().Contains(stored).Should().Be(fits);
+        cue.Matches(text, Detail.Subject, Detail.Predicate, "roses").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Lila North, whose parents is Maya Hall, tends orchids.")]
+    [InlineData("Lila North, whose mother is Lila North, tends orchids.")]
+    [InlineData("Lila North, whose mother is Maya Hall or Vera Lane, tends orchids.")]
+    [InlineData("Lila North, whose mother is Maya Hall, may tend orchids.")]
+    [InlineData("Lila North, whose neighbor is Maya Hall, tends orchids.")]
+    [InlineData("If Lila North, whose mother is Maya Hall, tends orchids.")]
+    public void Speculation_and_ambiguous_relationships_cannot_supply_a_reciprocal_reference(string text) =>
+        ReciprocalPersonRole.Read(text, Detail.Subject, Detail.Predicate, Detail.Object, "mention").Should().BeNull();
+
+    [Fact]
+    public void An_existing_role_receipt_keeps_the_same_serialized_shape()
+    {
+        var role = new PersonQualifier.RoleReference("Maya Hall", "sister", "tends", "orchids", 7);
+        System.Text.Json.JsonSerializer.Serialize(role).Should().Be(
+            """{"Source":"Maya Hall","Role":"sister","Predicate":"tends","Value":"orchids","SubjectEnd":7}""");
+    }
+
+    [Theory]
     [InlineData("Lila North (Maya Hall’s coach) tends orchids.")]
     [InlineData("The coach of Maya Hall — Lila North — tends orchids.")]
     [InlineData("As Maya Hall's coach, Lila North tends orchids.")]

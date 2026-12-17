@@ -42,6 +42,9 @@ internal sealed class IdentityActivation : IMemoryTierSource
     internal bool CheckRepeatedRoles => _storage && _options.Value is
         { Enabled: not false, ConfirmPeopleByPriorFact: true, PreserveRepeatedRoles: true };
 
+    internal bool CheckReciprocalRoles => _storage && _options.Value is
+        { Enabled: not false, ConfirmPeopleByPriorFact: true, ConfirmPeopleByReciprocalRole: true };
+
     /// <summary>
     /// The same decision for a writer whose switch is already known, without building the writer: what the extraction
     /// options use while they are being built.
