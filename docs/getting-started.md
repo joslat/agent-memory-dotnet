@@ -1036,6 +1036,11 @@ was edited or a supporting fact was withdrawn. It uses up to two bounded
 database reads for the selected evidence, plus up to two batch reads for
 reciprocal family references. It leaves chat unchanged.
 
+This mode also supports questions like “Could you tell me what it is
+that Drew Wyatt’s sister repairs?” and “What kinds of things does Alma
+Park repair?” Use a full name. Allow at least two fact slots when the
+answer needs both the relationship and the activity.
+
 For example, “Which equipment does Drew Wyatt’s sister repair?” can
 retrieve two activities while omitting the relationship. The same
 source check covers simple activities under shared full names in that

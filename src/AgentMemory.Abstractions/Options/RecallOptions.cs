@@ -412,6 +412,9 @@ public sealed record RecallOptions
     /// An English role reference includes simple activities under shared full
     /// names even when the relationship is absent or the verb is unrecognized.
     /// This can add one bounded name lookup when no directory is available.
+    /// Also recognize complete current object requests inside an English
+    /// question and generic requests for kinds of things. These can trigger
+    /// the same lookup and pair selection as a direct question.
     /// Uses two bounded store reads and, for reciprocal references, up to two
     /// additional batch reads of names and decisions. Off by default with no extra matching,
     /// queries, calls or prompt changes. Does not filter conversation text.

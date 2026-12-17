@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person recall.** With live source verification enabled, current
+  action questions can include an embedded request or ask what kinds
+  of things a named person or relative works on. The reader still
+  requires evidence for the person, the activity and any relationship.
+
 - **Person identity.** `IdentityResolutionOptions.ConfirmPeopleByPreviousRole`
   can verify a full name referring explicitly to the same relative in
   the preceding message. It requires prior-fact confirmation and is off

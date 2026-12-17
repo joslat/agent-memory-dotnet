@@ -2668,6 +2668,16 @@ includes graph additions, the directly verified hit and activities
 selected through a relationship. A role can be missing from the ranked
 page even when an activity on that page belongs to its holder.
 
+On the strict route the reader also recognizes an English object
+question inside a request such as “Do you know what it is that Dana
+Page repairs?” and a generic question such as “What kinds of things
+does Dana Page's sister repair?” Preserve the whole subject and use the
+same owner, name, relationship, verb and source checks. Keep the original
+question for the remaining safety checks. A specific object restriction,
+extra condition or different time cannot be dropped to make a question fit.
+Recognition can trigger the existing graph reads and pair selection.
+With live verification off the original parser runs unchanged.
+
 For an English possessive or “role of” reference, a simple full-name
 activity may enter through ranking alone, even for an unrecognized
 question or a different verb. Reuse the owner's complete directory or

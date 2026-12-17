@@ -286,6 +286,10 @@ chat and downstream formatting policies stay separate.
 **Live evidence for person actions · BUILT and WIRED, opt-in.**
 `VerifyPersonActionSources` rechecks a selected activity's identity
 evidence even when a narrow question retrieves just that action.
+In current person action recall it can also recognize an embedded
+object question and a request for the kinds of things a person acts
+on. This requires the full subject and a matching current activity.
+It cannot infer a missing link from the question.
 On an explicit English role question, the check also covers simple
 activities under shared full names that ranked without the relationship.
 It can withhold an activity with a pending subject even if the verb

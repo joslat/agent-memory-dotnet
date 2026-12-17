@@ -15,12 +15,61 @@ internal sealed partial class MemoryContextAssembler
 {
     // Match a whole question. The name page and the stored role still have
     // to account for the entire subject between the question and its verb.
-    private static (string Subject, string Verb)? PersonAction(string question, bool includeActivities, bool verify)
+    private static (string Subject, string Verb)? PersonAction(string question, bool includeActivities, bool verify, bool strict)
     {
         if (string.IsNullOrWhiteSpace(question) || question.Length > 512) return null;
         var words = question.Trim().TrimEnd('?').Replace('’', '\'').ToLowerInvariant()
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (strict && CurrentObjectRequest(question, words, includeActivities) is { } request) return request;
         return ParseAction(words, includeActivities) ?? (verify ? RoleObjectQuestion(words, includeActivities) : null);
+    }
+
+    // Unwrap a complete object request only for the strict, source-checked
+    // route. Keep the grammatical subject whole. A topic or a fragment of
+    // a longer question cannot authorize an answer.
+    private static (string Subject, string Verb)? CurrentObjectRequest(string question, string[] words, bool includeActivities)
+    {
+        if (words.Length < 6) return null;
+        bool embedded = true;
+        int start = words switch
+        {
+            ["what", "is", "it", ..] => 3,
+            ["what" or "which", "kind" or "kinds" or "type" or "types", "of",
+                "things" or "objects" or "items", "does", ..] => 5,
+            _ => 0
+        };
+        if (start == 0)
+        {
+            // An embedded clause keeps declarative word order.
+            int at = words is ["please", ..] ? 1 : 0;
+            int request = words.AsSpan(at) switch
+            {
+                ["tell" or "remind" or "show", "me", ..] => 2,
+                ["can" or "could" or "would", "you", "tell" or "remind" or "show", "me", ..] => 4,
+                ["can" or "could" or "would", "you", "please", "tell" or "remind" or "show", "me", ..] => 5,
+                ["do", "you", "know", ..] => 3,
+                _ => 0
+            };
+            if (request == 0 || words.AsSpan(at + request) is not ["what", "it", "is", ..]) return null;
+            start = at + request + 3;
+        }
+        else embedded = start == 3;
+        if (embedded && start < words.Length && words[start] == "that") start++;
+        if (words.Length < start + 3) return null;
+        string[] body = words[start..];
+        if (body[^1].EndsWith('.')) body[^1] = body[^1][..^1];
+        if (body[^1].Length < 2 || !body[^1].All(char.IsLetter)) return null;
+        string[] requestWords = embedded ? ["do", "you", "know", "what", .. body] : ["what", "does", .. body];
+        if (body.Contains("of") || body.Any(w => w.EndsWith("'s", StringComparison.Ordinal)))
+            return RoleObjectQuestion(requestWords, includeActivities);
+
+        // Parse the complete time qualifier before checking the original
+        // casing of the name. Never drop an arbitrary word after a name.
+        if (ParseAction(requestWords, includeActivities) is not { } parsed) return null;
+        var original = question.Trim().TrimEnd('?').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        int count = parsed.Subject.Count(c => c == ' ') + 1;
+        return original.Length == words.Length && PersonQualifier.FullName(string.Join(" ", original, start, count))
+            ? parsed : null;
     }
 
     // Keep the entire object question inside a request. Only the framing
@@ -589,7 +638,7 @@ internal sealed partial class MemoryContextAssembler
         RankedRoleCheck? proof, Action<Fact, IReadOnlyList<Fact>>? capture, CancellationToken cancellationToken = default)
     {
         bool includeActivities = options.IncludeRelatedActivities && options.ValidTime == ValidTimeMode.Current;
-        var parsed = PersonAction(question, includeActivities, direct);
+        var parsed = PersonAction(question, includeActivities, direct, proof?.VerifySources == true);
         if (options.VerifyReviewedPersonActions && proof is { VerifySources: true })
             proof.ReviewCheck = includeActivities && parsed is { Verb: "do" or "does" }
                 ? ReviewedActionCheck.GroupRequired : ReviewedActionCheck.Single;
