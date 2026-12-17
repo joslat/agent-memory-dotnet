@@ -461,8 +461,21 @@ internal sealed class PersistenceStage : IPersistenceStage
             ? persistedFacts.WrittenFacts.GroupBy(fact => FactNames.CanonicalTripleKey(fact.Subject, fact.Predicate, fact.Object), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal)
             : persistedFacts.BySourceKey;
+        bool pendingCorrection = false;
         if (_identity?.Enabled == true)
-            await _identity.BindFactsAsync(extraction.IdentityPlans, persistedFacts, ownerId, cancellationToken).ConfigureAwait(false);
+        {
+            string? correctionId = _options.DeferCorrectionsForPendingSubjects && _options.RequireSameSubjectForWriterReplacements
+                ? IdentityIngestion.CorrectionForReview(extraction, prepared, persistedFacts, ownerId) : null;
+            pendingCorrection = await _identity.BindFactsAsync(extraction.IdentityPlans, persistedFacts, ownerId,
+                correctionId, cancellationToken).ConfigureAwait(false);
+            if (pendingCorrection)
+            {
+                for (int i = 0; i < outcomes.Count; i++)
+                    if (outcomes[i] is { Kind: MemoryItemKind.Fact, Stage: IngestionStage.Persistence,
+                        Status: IngestionItemStatus.Succeeded } && outcomes[i].PersistedId == correctionId)
+                        outcomes[i] = outcomes[i] with { CorrectionNeedsIdentityReview = true };
+            }
+        }
         // R9-RECORD (opt-in): the turn's unresolved-mention records, in the same transaction, linked from its facts.
         if (_identity?.Enabled == true && extraction.UnresolvedMentions.Count > 0)
             await _identity.SaveUnresolvedAsync(extraction.UnresolvedMentions, persistedFacts, ownerId, cancellationToken).ConfigureAwait(false);
@@ -506,6 +519,7 @@ internal sealed class PersistenceStage : IPersistenceStage
             {
                 deferredNamedClosings = async ct =>
                 {
+                    if (pendingCorrection) return [];
                     // This lead reserves the correction for a proven three-turn
                     // claim. Do not send a generic same-name or edge proposal.
                     bool scoped = revisions && _identity.CheckNamedCorrections &&

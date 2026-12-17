@@ -1181,6 +1181,26 @@ unsupported store or a fact that also names a relationship to end leaves the
 old memory in place. Check unresolved updates before relying on a single
 current value. After review, reconcile retained facts explicitly.
 
+To skip judging a single writer correction while its subject is still
+pending, enable the second option alongside the same-subject check.
+
+```csharp
+services.Configure<MemoryOptions>(options =>
+{
+    options.Extraction.RequireSameSubjectForWriterReplacements = true;
+    options.Extraction.DeferCorrectionsForPendingSubjects = true;
+});
+```
+
+In the .NET extraction result inspect each fact's persistence outcome.
+`CorrectionNeedsIdentityReview` means the new fact was stored but its
+subject was still pending at write time. Keep the prior statement open
+and review the identity before deciding whether to correct anything.
+There is no automatic retry. Check `Closed` to learn what actually
+changed. This signal is absent from ordinary outcomes serialized with
+System.Text.Json. The MCP extraction tool's failure list omits successful
+writes, including these pending corrections.
+
 To let the writer file a replacement using a separately verified person,
 enable `IdentityResolutionOptions.ConfirmPeopleByPriorFact` and set all
 three options on the same host with the store-aware writer, conversational

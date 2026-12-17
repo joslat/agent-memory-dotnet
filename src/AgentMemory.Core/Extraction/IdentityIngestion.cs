@@ -464,9 +464,10 @@ internal sealed partial class IdentityIngestion
             repeat, recorded, allowRevision && saved.Any(s => s.Decision.Diagnostics.Contains(WriterRevision.Receipt)));
     }
 
-    public async Task BindFactsAsync(IReadOnlyList<IdentityDecisionWrite> plans, FactPersistenceResult persisted,
-        string? ownerId, CancellationToken cancellationToken)
+    public async Task<bool> BindFactsAsync(IReadOnlyList<IdentityDecisionWrite> plans, FactPersistenceResult persisted,
+        string? ownerId, string? correctionId, CancellationToken cancellationToken = default)
     {
+        bool pendingSubject = false;
         foreach (var group in plans.DistinctBy(plan => plan.Decision.ObservationKey)
             .GroupBy(plan => MemoryTripleCanonicalizer.CanonicalValue(plan.Decision.Observation.Name), StringComparer.Ordinal))
         {
@@ -481,7 +482,16 @@ internal sealed partial class IdentityIngestion
                     bindings.Add(new() { FactId = fact.FactId, Role = IdentityFactRole.Object });
             }
             if (bindings.Count > 0)
-                await _repository!.SaveAsync(plan with { Bindings = bindings }, ownerId, cancellationToken).ConfigureAwait(false);
+            {
+                var bound = await _repository!.SaveAsync(plan with { Bindings = bindings }, ownerId, cancellationToken)
+                    .ConfigureAwait(false);
+                // The plan can be confirmed or downgraded during the write.
+                // Only the stored subject of this correction can defer it.
+                if (correctionId is not null && bound is { Status: IdentityDecisionKind.Pending, ConfirmedEntityId: null } &&
+                    bound.DecisionId == plan.Decision.DecisionId &&
+                    bindings.Any(b => b.FactId == correctionId && b.Role == IdentityFactRole.Subject))
+                    pendingSubject = true;
+            }
         }
         // AREAS-P1-FILE: after the bindings, each fact filed under the turn's decision whose name it says; for the store only,
         // read by nothing the writer, the reader or recall asks today. Off by default.
@@ -501,5 +511,6 @@ internal sealed partial class IdentityIngestion
             if (filings.Count > 0)
                 await _repository.SaveNameFilingsAsync(filings, ownerId, cancellationToken).ConfigureAwait(false);
         }
+        return pendingSubject;
     }
 }

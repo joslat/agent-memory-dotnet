@@ -54,4 +54,14 @@ public sealed record IngestionItemOutcome
     /// closed by the update judge (<c>IMemoryUpdateJudge</c>). Empty when it closed nothing.
     /// </summary>
     public IReadOnlyList<string> Closed { get; init; } = [];
+
+    /// <summary>
+    /// At write time this fact's subject still needed identity review, so the
+    /// requested correction was left open without asking the update judge.
+    /// Only reported with the pending-subject deferral option. False alone
+    /// does not establish a replacement. Check <see cref="Closed"/> for that.
+    /// Reviewing an identity does not automatically retry the correction.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CorrectionNeedsIdentityReview { get; init; }
 }

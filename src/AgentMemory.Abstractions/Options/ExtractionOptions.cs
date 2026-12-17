@@ -346,6 +346,16 @@ public sealed class ExtractionOptions
     public bool RequireSameSubjectForWriterReplacements { get; set; }
 
     /// <summary>
+    /// With evidence-based identity and <see cref="RequireSameSubjectForWriterReplacements"/>,
+    /// skip the update judge for a single writer correction when the new fact's
+    /// subject is still pending at binding time. Keep both statements and report
+    /// the need for identity review on the new fact's persistence outcome. No
+    /// automatic retry or extra lookup. Off by default. Off changes no reads,
+    /// outcomes, judge calls or prompt bytes.
+    /// </summary>
+    public bool DeferCorrectionsForPendingSubjects { get; set; }
+
+    /// <summary>
     /// Allow a single, fully quoted writer replacement to identify its subject by a separately
     /// verified role and earlier activity. Requires evidence-based identity, prior-fact confirmation,
     /// <see cref="RequireSameSubjectForWriterReplacements"/> and <see cref="BitemporalChanges"/>.

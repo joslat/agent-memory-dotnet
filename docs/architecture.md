@@ -3079,6 +3079,24 @@ Independently proposed relationships, preferences, manual supersession and
 other update paths retain their existing rules. A decision reviewed later
 does not automatically apply a previously declined replacement.
 
+**Pending correction subjects.** With the same-subject guard and
+evidence-based identity active, `DeferCorrectionsForPendingSubjects`
+can withhold a single writer correction before the update judge. The
+ingestion transaction uses the subject decision returned when saving
+the binding. The initial plan may still change at that point. An
+unresolved object cannot trigger this check. The proposal must name one
+target and the fact must retain the exact triple, owner and single user
+source, including on retry. Additional operations or closing targets
+keep their ordinary path.
+
+On deferral, the new fact succeeds and its .NET outcome carries
+`CorrectionNeedsIdentityReview`. The indicator describes the subject
+when written. It makes no claim about the target's existence, ownership,
+eligibility or a judge's availability. It grants no authority to close
+anything. Other eligible pairs still require approval and the final
+transactional check. No extra graph access. Off by default with no
+change to outcomes, serialized JSON or judge requests when off.
+
 **A returning person in a writer correction.** With
 `ExtractionOptions.QualifyWriterReplacementsByRole`, one wholly quoted
 user statement can qualify a pending subject even if its activity names a

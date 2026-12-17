@@ -487,6 +487,12 @@ approved fact replacement. An uncertain update can leave two competing facts
 available to recall. The check neither identifies an ambiguous speaker nor
 chooses a person for a later question. Broad recall impact is unmeasured.
 
+**Pending correction subjects · BUILT and WIRED, opt-in.** For a single
+owned correction the .NET host can avoid the update judgment when the
+new fact's subject binding remains pending. Both facts can remain visible.
+The persistence outcome tells the host when to review identity. This
+does not improve linking, approve a correction or remove stale context.
+
 **Withdrawn user statements — BUILT.** In owner-only current Neo4j recall,
 `OmitWithdrawnStatements` can replace a single literal withdrawn assertion
 with `[…]` while preserving the other sentences. For a corrected activity

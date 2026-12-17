@@ -207,6 +207,22 @@ internal sealed partial class IdentityIngestion
             ConfirmedFactIds.Count: 0, ConfirmedPreferenceIds.Count: 0, IdentityIncludeSharedSources: false } &&
         prepared.Facts is [{ Item: var item, AdditionalClosings.Count: 0 }] && raw == kept && kept == item ? item : null;
 
+    // Include a retry of the same single-source fact. Never suppress a
+    // different proposal or the judge request for a mixed batch.
+    internal static string? CorrectionForReview(ExtractionStageResult input, PreparedEmbeddings prepared,
+        FactPersistenceResult persisted, string? ownerId)
+    {
+        if (string.IsNullOrWhiteSpace(ownerId) || prepared.Preferences.Count != 0 ||
+            input.FilteredRelationships.Count != 0 || input.FilteredPreferences.Count != 0 ||
+            SingleWriterOperation(input, prepared) is not
+                { SourceRole: "user", SourceTurn: null or 1, ReplacementIsCorrection: true, Replaces: null,
+                    ReplacesId: { } previous, AlsoReplacesIds.Count: 0 } item || string.IsNullOrWhiteSpace(previous) ||
+            persisted.WrittenFacts is not [var written] || written.OwnerId != ownerId || written.FactId == previous ||
+            written.Subject != item.Subject || written.Predicate != item.Predicate || written.Object != item.Object ||
+            !written.SourceMessageIds.SequenceEqual(input.SourceMessageIds)) return null;
+        return written.FactId;
+    }
+
     internal async Task<PersistenceResult?> ReplayRevisionAsync(ExtractionStageResult input, PreparedEmbeddings prepared,
         string owner, List<IngestionItemOutcome> outcomes, bool revisions, CancellationToken cancellationToken = default)
     {

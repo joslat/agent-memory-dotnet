@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Pending corrections.** With same-subject checks enabled, opt into
+  `ExtractionOptions.DeferCorrectionsForPendingSubjects` to skip an
+  update judgment while the new fact's subject is unresolved. The
+  .NET persistence outcome reports `CorrectionNeedsIdentityReview`.
+  The earlier fact remains open.
+
 - **Reviewed activities.** Live source verification can retain an action
   after a reviewer confirms the person, even when the extractor also
   saw earlier messages for context. Only the target statement can prove

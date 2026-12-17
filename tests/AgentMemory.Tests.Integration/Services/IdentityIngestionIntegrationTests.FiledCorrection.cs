@@ -207,7 +207,16 @@ public sealed partial class IdentityIngestionIntegrationTests
     public Task A_correction_about_a_named_relative_needs_the_source_and_earlier_action(string scenario) =>
         CheckWriterCorrection(false, "declaration-directed-" + scenario);
 
-    private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null)
+    [Theory]
+    [InlineData("declaration-amend-uncertain")]
+    [InlineData("declaration-amend-wrong-value")]
+    [InlineData("declaration-amend-plain")]
+    [InlineData("declaration-amend-declined")]
+    [InlineData("declaration-amend-altered")]
+    public Task Only_a_pending_correction_subject_can_defer_the_update_judge(string mode) =>
+        CheckWriterCorrection(false, mode, deferPending: true);
+
+    private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
         string actor = missing ? "Leon Dale" : "Sam Cole";
@@ -442,6 +451,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 services.Configure<MemoryOptions>(o =>
                 {
                     o.Extraction.RequireSameSubjectForWriterReplacements = mode != "legacy-closure";
+                    o.Extraction.DeferCorrectionsForPendingSubjects = deferPending;
                     o.Extraction.QualifyWriterReplacementsByRole = amendment is not ("disabled" or "eager-off") &&
                         mode is not ("disabled" or "activity-disabled" or "scope-disabled");
                     o.Extraction.BitemporalChanges = mode != "undated-policy";
@@ -579,7 +589,21 @@ public sealed partial class IdentityIngestionIntegrationTests
         var saved = await save.PersistAsync(third, Scope.OwnerId);
         if (amendment == "redirect")
             (await store.GetByIdAsync("rival"))!.InvalidatedAtUtc.Should().BeNull();
-        bool skipJudge = directed && !shouldJoin && amendment is not ("disabled" or "off");
+        bool pendingCorrection = deferPending && amendment is "uncertain" or "wrong-value";
+        saved.Outcomes.Count(o => o.CorrectionNeedsIdentityReview).Should().Be(pendingCorrection ? 1 : 0);
+        if (pendingCorrection)
+        {
+            saved.Outcomes.Single(o => o.CorrectionNeedsIdentityReview).Closed.Should().BeEmpty();
+            var actual = (await StoredDecisions()).Single(d => d.DecisionId == person.DecisionId);
+            actual.Status.Should().Be(IdentityDecisionKind.Pending);
+            proposedPairs.Should().BeEmpty("the store still needs the identity of the subject");
+            var repeated = await save.PersistAsync(third, Scope.OwnerId);
+            judgements.Should().Be(0, "an exact retry still lacks subject proof");
+            repeated.Outcomes.Where(o => o.CorrectionNeedsIdentityReview).Select(o => o.PersistedId)
+                .Should().Equal(saved.Outcomes.Single(o => o.CorrectionNeedsIdentityReview).PersistedId);
+            repeated.Outcomes.SelectMany(o => o.Closed).Should().BeEmpty();
+        }
+        bool skipJudge = pendingCorrection || directed && !shouldJoin && amendment is not ("disabled" or "off");
         judgements.Should().Be(skipJudge ? 0 : 1);
         if (directed && shouldJoin)
         {
