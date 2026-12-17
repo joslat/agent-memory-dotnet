@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Selecting a relative's activity.** With family declarations and live source
+  verification enabled, ranked pair completion and activity priority can now
+  use a relationship stated before either activity. Both actions still need
+  their own current evidence.
+
 - **Current activity questions.** Enable `RecallOptions.OmitUnverifiedActivityPair`
   to shorten recalled chat when both ranked activities for the requested
   relative were withheld and a live check verifies only the relationship.

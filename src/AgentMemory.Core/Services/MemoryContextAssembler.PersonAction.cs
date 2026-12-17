@@ -809,12 +809,16 @@ internal sealed partial class MemoryContextAssembler
         if (proof is { VerifySources: true } && route?.ActionScope is { } live)
             proof.HolderHits = ranked.Where(f => live.HolderKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(f.Subject)) &&
                 !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate)).ToArray();
+        // A separate introduction can support a ranked exchange only
+        // under the same live source checks as the complete activity set.
+        bool rankedDeclarations = (priority || rolePriority || options.CompleteRankedPersonPair) &&
+            proof is { VerifySources: true } && _identity?.CheckFamilyDeclarations == true;
         if (priority && route is null && names is not null && details.Count < options.MaxPersonDetailFacts &&
             (directHits.Length == 0 || directHits is [var match] &&
                 string.Equals(match.Subject, ask.Subject, StringComparison.OrdinalIgnoreCase)))
         {
             var change = await PreferDirectAsync(ask, ranked, details, subjects, names, lookAhead, due, scope, space,
-                proof?.ReviewCheck == ReviewedActionCheck.Single,
+                proof?.ReviewCheck == ReviewedActionCheck.Single, rankedDeclarations,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (change.Removed.Length > 0)
             {
@@ -906,7 +910,9 @@ internal sealed partial class MemoryContextAssembler
             route?.ActionScope is { } scopeCheck && subjects.Values.Distinct().Count() == 1 &&
             details.Count < options.MaxPersonDetailFacts)
         {
-            var change = await CheckRoleActivitiesAsync(route, scopeCheck, canonical, details, ranked, verify.SingleOrDefault(),
+            var groupScope = rankedDeclarations && (missingRole || rolePriority)
+                ? scopeCheck with { AllowFamilyDeclaration = true } : scopeCheck;
+            var change = await CheckRoleActivitiesAsync(route, groupScope, canonical, details, ranked, verify.SingleOrDefault(),
                 lookAhead, due, scope, space, Remaining(options.LatencyBudget, budgetClock), capture, missingRole, cancellationToken)
                 .ConfigureAwait(false);
             if (change.Removed.Length > 0)

@@ -447,7 +447,9 @@ public sealed record RecallOptions
     /// to replace one other verified activity by the same person when the ranked
     /// page is full and already includes the requested action. The whole activity
     /// set and relationship must be verified and the pair must fit the caller's
-    /// budget. Off by default. Off adds no read, ranking change or prompt bytes.
+    /// budget. With family declarations enabled, each activity can independently
+    /// prove its link to an earlier introduction. Off by default. Off adds no
+    /// read, ranking change or prompt bytes.
     /// </summary>
     public bool CompleteRankedPersonPair { get; init; }
 
@@ -466,7 +468,8 @@ public sealed record RecallOptions
     /// another activity by the same person when the store can prove both and
     /// the relationship that introduced them. A question naming a person by a
     /// role also requires the relationship in the ranked results and room for
-    /// both facts. Off by default. Off adds no
+    /// both facts. With live source checks and family declarations enabled,
+    /// the relationship can precede both activities. Off by default. Off adds no
     /// reads, changes no ranks and leaves the prompt unchanged.
     /// </summary>
     public bool PrioritizeVerifiedPersonAction { get; init; }

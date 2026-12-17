@@ -408,13 +408,14 @@ public sealed partial class IdentityIngestionIntegrationTests
         new { op = "add", kind = "fact", text = fact, quote };
 
     private ServiceProvider FirstObservationHost(string actor, List<object> first, string later, string mode = "chain",
-        string repaired = "radios")
+        string repaired = "radios", object[]? third = null)
     {
         static AI.ChatResponse Reply(object[] ops) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
         var client = Substitute.For<AI.IChatClient>();
+        var second = Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | {repaired}", later)]);
         client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
-            .Returns(Reply([.. first]), Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | {repaired}", later)]));
+            .Returns(Reply([.. first]), second, third is null ? second : Reply(third));
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
         vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
             call.Arg<string>().StartsWith(actor, StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);

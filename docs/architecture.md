@@ -2815,6 +2815,17 @@ One slot and enough characters must be available after the exchange.
 This option is independent of `PrioritizeVerifiedPersonAction`. It defaults
 off and then adds no queries or changes to ranking or the prompt.
 
+With `VerifyPersonActionSources` and `ConfirmPeopleByFamilyDeclaration`
+active, both ranking options can use a separate family introduction.
+Each later activity must independently identify the person through that
+same declaration. The complete group check covers the activity that
+would leave the prompt as well as the requested one. The second name
+lookup must still resolve both endpoints. For a question naming the
+actor, priority can retain or recover the requested action alone. For
+a question naming the role, the relationship must also fit. A change
+to either source blocks this exchange. Ordinary ranking and existing
+checks of individual hits still apply when the exchange fails.
+
 **Verifying actions already in search.** `VerifyRankedPersonActions` is a
 separate opt-in for the owner-only, live `PersonActionOnly` path with a
 positive related allowance. Historical recall ignores it because present

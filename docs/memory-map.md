@@ -379,6 +379,12 @@ unreviewed names or remove old wording from chat history.
 person for the relationship needed to explain a selected action. It
 requires the complete activity evidence and current source checks. It
 cannot supply missing identity evidence or fit two facts into one slot.
+With family declarations enabled, both this option and
+`PrioritizeVerifiedPersonAction` can verify a pair of separately
+filed activities against an earlier relationship statement. A controlled
+Neo4j test exercises two ranking orders for the same two activities.
+This tests selection given correct filings. It does not measure how
+often a writer recognizes a returning person.
 
 **Checking ranked actions — BUILT and WIRED, opt-in.** With
 `VerifyRankedPersonActions` and the related action path enabled, the reader

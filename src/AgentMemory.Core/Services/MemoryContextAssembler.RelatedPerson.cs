@@ -31,12 +31,14 @@ internal sealed partial class MemoryContextAssembler
         internal bool SameActivityRoute(RelatedRequest? check, Fact role, IReadOnlyList<PersonMentions.Person> people) =>
             check?.TargetId == TargetId && check?.FactId == FactId &&
             (!ForRankedRole || TargetId is not null && check?.SourceId == SourceId &&
-                SameDirectProof(DirectProof(role, Action, TargetId, people, ActionScope?.VerifyReviewedActions == true)));
+                SameDirectProof(DirectProof(role, Action, TargetId, people,
+                    ActionScope?.VerifyReviewedActions == true, ActionScope?.AllowFamilyDeclaration == true)));
 
         internal bool SameDirectProof(RelatedRequest? check) =>
             check?.TargetId == TargetId && check?.FactId == FactId && check?.SourceId == SourceId &&
             check?.ActionScope is { } current && ActionScope is { } original &&
             current.VerifyReviewedActions == original.VerifyReviewedActions &&
+            current.AllowFamilyDeclaration == original.AllowFamilyDeclaration &&
             current.SourceKeys.ToHashSet(StringComparer.Ordinal).SetEquals(original.SourceKeys) &&
             current.HolderKeys.ToHashSet(StringComparer.Ordinal).SetEquals(original.HolderKeys);
     }
@@ -134,7 +136,7 @@ internal sealed partial class MemoryContextAssembler
                 if (page.BoundReached || page.People.Any(p => !p.Complete)) return [];
                 var people = page.People.Select(p => new PersonMentions.Person(p.EntityId, p.Surfaces)).ToArray();
                 var check = route.ForNamedActor ? DirectProof(role, route.Action, route.TargetId!, people,
-                    route.ActionScope?.VerifyReviewedActions == true) :
+                    route.ActionScope?.VerifyReviewedActions == true, route.ActionScope?.AllowFamilyDeclaration == true) :
                     FindRelatedPerson(question, route.SourceId, people, direct, !broad, allowOf: broad);
                 bool same = route.ForNamedActor ? route.SameDirectProof(check) :
                     broad ? route.SameActivityRoute(check, role, people) :
