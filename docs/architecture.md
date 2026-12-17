@@ -3349,6 +3349,38 @@ the entire message as the quote and whole citations for the previous
 action and any role introducing it. A pronoun, a different subject or a
 question about whether the activity happened cannot identify the actor.
 
+**Standalone family declarations.** With `ConfirmPeopleByFamilyDeclaration`
+and `ConfirmPeopleByPriorFact`, an owned user message can establish the
+directed relationship without also naming an activity. The original
+writer must supply both people. Require a complete, affirmative family
+declaration, a matching whole quote on the fact, two distinct full names
+and both original version-one decisions and bindings. The later statement
+must identify both people and the same directed role. The full-name scan
+must independently confirm the source. A single matching spelling, bare
+name, pronoun, indefinite reference or update target cannot establish this.
+
+The original activity check runs first. With no such activity, the store
+locks the unique live relationship and original and later user messages,
+then verifies each endpoint and checks for competing names, types and
+roles. Require the exact source records and a strict chronological order.
+The later observation records the role fact, the two original decision
+references, the later action description and any replacement operation
+under `familyDeclarationV1` in the existing evidence payload. The earlier
+activity format is unchanged. The two forms are mutually exclusive.
+There is no inferred activity or additional relationship. A correction
+must still target a separate verified activity and pass the update judge.
+
+The option adds a source check before owned fact writes, a withdrawal
+check for standalone declarations, and bounded verification reads on a
+match or retry. A verified activity retry returns its original result.
+An altered operation or a withdrawn target cannot be written back as a
+fresh activity by replaying the old extraction. Strict current action
+recall checks the live role and both original bindings, with three
+additional batch reads for names, types and competing roles. A broad
+question can return one verified activity when that is the whole set.
+Use `VerifyRankedPersonActions` and `VerifyPersonActionSources` together.
+Ordinary similarity retrieval does not give this source guarantee.
+
 **Referring to the same relative.** With `ConfirmPeopleByPreviousRole`
 and `ConfirmPeopleByPriorFact`, a writer can supply a single activity
 whose subject gives a full name and explicitly refers back to a family

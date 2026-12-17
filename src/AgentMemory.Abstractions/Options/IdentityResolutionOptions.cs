@@ -161,6 +161,14 @@ public sealed class IdentityResolutionOptions
     public bool ConfirmPeopleByPreviousRole { get; set; }
 
     /// <summary>
+    /// With <see cref="ConfirmPeopleByPriorFact"/>, verify an explicit return
+    /// through both original bindings of a standalone family declaration.
+    /// Adds bounded reads for the declaration, names and conflicting roles.
+    /// Off by default. Off adds no matching, reads, calls or prompt changes.
+    /// </summary>
+    public bool ConfirmPeopleByFamilyDeclaration { get; set; }
+
+    /// <summary>
     /// With <see cref="ConfirmPeopleByPriorFact"/> and <see cref="DeferUncertainPersonReferences"/>,
     /// also verify the earlier introduction and activity when a contextual decision
     /// cites both complete messages and selects the same person for a named role.

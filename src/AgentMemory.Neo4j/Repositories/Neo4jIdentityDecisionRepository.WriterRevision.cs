@@ -1,5 +1,6 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Neo4j.Queries;
 using Neo4j.Driver;
@@ -36,23 +37,37 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
     }
 
     public async Task<RevisionReplay?> ReadRevisionAsync(string owner, IReadOnlyList<string> roots,
-        string text, ExtractedFact? candidate, CancellationToken cancellationToken = default)
+        string text, ExtractedFact? candidate, bool declaration, CancellationToken cancellationToken = default)
     {
         if (!HasActiveWriteTransaction) throw new InvalidOperationException("Writer revision checks require a transaction.");
         return await tx.WriteAsync<RevisionReplay?>(async runner =>
         {
+            if (declaration && roots is [var first] && candidate is not null &&
+                PersonQualifier.DeclaresFamily(text, candidate.Subject, candidate.Predicate, candidate.Object))
+            {
+                var previous = await runner.RunAsync(IdentityDecisionQueries.StaleDeclaration, new
+                {
+                    owner, root = first, subject = MemoryTripleCanonicalizer.CanonicalValue(candidate.Subject),
+                    role = MemoryTripleCanonicalizer.Canonical(candidate.Predicate),
+                    holder = MemoryTripleCanonicalizer.CanonicalValue(candidate.Object)
+                }).ConfigureAwait(false);
+                var existing = await previous.ToListAsync().ConfigureAwait(false);
+                if (existing.Count > 1 || existing.Any(row => row["stale"] is not false))
+                    throw new InvalidOperationException("A withdrawn family declaration cannot be retried.");
+            }
             var cursor = await runner.RunAsync(IdentityDecisionQueries.RevisionSources, new
             {
-                roots, owner, scope = Scope(owner), receipt = WriterRevision.Receipt, qualified = QualifiedByFact
+                roots, owner, scope = Scope(owner), receipt = declaration ? QualifiedByDeclaration : WriterRevision.Receipt,
+                qualified = declaration ? QualifiedByDeclaration : QualifiedByFact
             }).ConfigureAwait(false);
             var records = await cursor.ToListAsync().ConfigureAwait(false);
             if (records.Count == 0) return null;
             // Text mentioning a diagnostic is not itself an identity receipt.
             if (records.Count == 1 && !IdentityDecisionPayload.Decode(records[0]["original"].As<string>())
-                    .Diagnostics.Contains(QualifiedByFact)) return null;
+                    .Diagnostics.Contains(declaration ? QualifiedByDeclaration : QualifiedByFact)) return null;
             if (records is not [var row] || !row["active"].As<bool>() ||
                 row["original"].As<string>() != row["currentRecord"].As<string>() || roots is not [var root] ||
-                candidate is not { ReplacesId: { } prior, Replaces: null, SourceRole: "user", SourceTurn: null or 1,
+                candidate is not { Replaces: null, SourceRole: "user", SourceTurn: null or 1,
                     SourceQuoteStart: 0, ValidUntil: null, ValidFrom: null, OccurredOn: null, AlsoReplacesIds.Count: 0 } ||
                 candidate.SourceQuoteEnd != text.Length)
                 throw new InvalidOperationException("The writer statement changed or was withdrawn.");
@@ -63,10 +78,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
                 turn.SourceId != root || turn.Text != text || row["binding"].As<string>() != BindingId(d.DecisionId, factId, "Subject") ||
                 row["targets"].As<List<string>>() is not [var target] || target != id ||
                 ReadContextualSnapshots(d, out var proof) is null ||
-                proof is not { Introduction: { } introduction, Revision: { } revision } ||
-                (proof.ByRole?.Predicate ?? revision.Activity?.Predicate) != candidate.Predicate ||
-                (proof.ByRole?.Value ?? revision.Activity?.Value) != candidate.Object ||
-                !revision.MatchesOperation(prior, candidate.ReplacementIsCorrection) ||
+                proof is not { Introduction: { } introduction } || declaration && !proof.Declaration ||
+                (proof.ByRole?.Predicate ?? proof.Revision?.Activity?.Predicate) != candidate.Predicate ||
+                (proof.ByRole?.Value ?? proof.Revision?.Activity?.Value) != candidate.Object ||
+                (proof.Revision is { } revision
+                    ? candidate.ReplacesId is not { } prior || !revision.MatchesOperation(prior, candidate.ReplacementIsCorrection)
+                    : !declaration || candidate.ReplacesId is not null || candidate.ReplacementIsCorrection) ||
                 !await StillResolvesAsync(runner, d, id, row["snapshot"] as string, clock ?? TimeProvider.System,
                     cancellationToken).ConfigureAwait(false) ||
                 !await MatchesQualifiedBindingAsync(runner, d, factId, cancellationToken).ConfigureAwait(false))

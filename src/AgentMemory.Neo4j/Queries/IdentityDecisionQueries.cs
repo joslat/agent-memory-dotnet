@@ -292,6 +292,36 @@ internal static class IdentityDecisionQueries
         LIMIT 2
         """;
 
+    // LockPriorAction has locked this exact fact and both user messages.
+    // A standalone declaration must supply both of its own original bindings.
+    internal const string DeclarationEndpoints = $$"""
+        MATCH (r:Fact {id:$id, owner_id:$ownerId})
+        WHERE COUNT { (r)-[:HAS_IDENTITY_BINDING]->() }=2
+          AND NOT {{CompetingRoleGuard.BeforeRole}}r{{CompetingRoleGuard.AfterRole}}
+          AND NOT EXISTS { (r)-[:SUPERSEDED_BY]->() }
+        MATCH (r)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:DECIDED_BY]->(d:IdentityDecision),
+              (b)-[:RESOLVES_TO]->(t:Entity {owner_id:$ownerId})
+        WHERE all(n IN [b,d] WHERE n.owner_id=$ownerId AND n.owner_scope=$ownerScope)
+          AND b.identity_source_ids=[$root] AND b.identity_decision_id=d.id AND d.identity_revision=1
+          AND b.identity_observed_surface=t.name AND t.invalidated_at IS NULL AND t.merged_into IS NULL
+          AND toUpper(t.type)='PERSON' AND size(d.identity_record_json)<=1048576
+          AND COUNT { (b)-[:DECIDED_BY]->() }=1 AND COUNT { (b)-[:RESOLVES_TO]->() }=1
+          AND COUNT { ()-[:HAS_IDENTITY_BINDING]->(b) }=1
+          AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
+          AND EXISTS {
+            MATCH (d)-[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision)
+            WHERE v.owner_scope=$ownerScope AND v.owner_id=$ownerId AND v.identity_revision=1
+              AND v.identity_record_json=d.identity_record_json
+          }
+        WITH b,d,t ORDER BY t.id
+        SET t.name=t.name
+        WITH b,d,t WHERE t.owner_id=$ownerId AND t.invalidated_at IS NULL AND t.merged_into IS NULL
+          AND EXISTS { (b)-[:RESOLVES_TO]->(t) } AND b.identity_observed_surface=t.name
+        RETURN b.id AS binding, b.identity_fact_role AS slot, d.id AS decision, t.id AS target,
+               t.name AS name, d.identity_record_json AS payload
+        LIMIT 3
+        """;
+
     // The person page cannot rule out the same spelling on another type.
     // Check an otherwise supported prior action on confirmation, replay and broad recall.
     internal const string ActivityOtherNames = """
@@ -551,6 +581,15 @@ internal static class IdentityDecisionQueries
         MATCH (f:Fact {id: $factId, owner_id: $ownerId})
         WHERE f.invalidated_at IS NULL AND f.subject = $name AND f.source_message_ids = [$messageId]
         RETURN f
+        """;
+
+    // An ordinary retry of the original role must not revive a withdrawal.
+    internal const string StaleDeclaration = """
+        MATCH (f:Fact {owner_id:$owner,subject_key:$subject,predicate_key:$role,object_key:$holder})
+        WHERE $root IN f.source_message_ids
+        SET f.mention_count=f.mention_count
+        RETURN f.invalidated_at IS NOT NULL OR EXISTS { (f)-[:SUPERSEDED_BY]->() } AS stale
+        LIMIT 2
         """;
 
     internal const string BindingIds = """

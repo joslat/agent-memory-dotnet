@@ -1550,6 +1550,17 @@ murals.” A later reference such as “Ivy Green, Mira Stone’s sister,
 repairs radios.” can use that evidence with `ConfirmPeopleByPriorFact`.
 Repeating “a sister of Mira Stone” cannot establish that it is the same person.
 
+For an introduction containing just “Ivy Green is Mira Stone’s sister.”,
+have the writer supply both names and a whole-message relationship quote.
+Enable `IdentityResolutionOptions.ConfirmPeopleByFamilyDeclaration`
+with `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.
+The next user message can say “Ivy Green, Mira Stone’s sister, repairs
+radios.” Keep both names and the whole action in the quote. The option
+defaults off. It adds verification reads and a retry check to owned fact
+writes. For current answers use owner-only person action recall with
+`VerifyRankedPersonActions` and `VerifyPersonActionSources`. Keep
+`IncludeRelatedActivities` on for questions about the relationship.
+
 For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
 single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when

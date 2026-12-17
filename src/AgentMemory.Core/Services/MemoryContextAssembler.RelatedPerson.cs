@@ -165,7 +165,8 @@ internal sealed partial class MemoryContextAssembler
         if (route.ActionScope is { CompleteActivities: true })
         {
             var finalNow = _clock.GetUtcNow();
-            if (found.Count < 2 || found.Count > limit || !CurrentOwnedDetail(role, scope.OwnerId!, finalNow) ||
+            if (found.Count < (route.ActionScope.AllowFamilyDeclaration ? 1 : 2) ||
+                found.Count > limit || !CurrentOwnedDetail(role, scope.OwnerId!, finalNow) ||
                 found.Any(f => !CurrentOwnedDetail(f, scope.OwnerId!, finalNow) || f.Subject != target ||
                     PersonActionEvidence.PossibleWithdrawal(f.Predicate)) ||
                 found.Select(f => f.Predicate).Distinct(StringComparer.OrdinalIgnoreCase).Count() != found.Count ||

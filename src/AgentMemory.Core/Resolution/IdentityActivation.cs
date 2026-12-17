@@ -46,6 +46,7 @@ internal sealed class IdentityActivation : IMemoryTierSource
         { Enabled: not false, ConfirmPeopleByPriorFact: true };
 
     internal bool CheckPreviousRole => CheckPriorFacts && _options.Value.ConfirmPeopleByPreviousRole;
+    internal bool CheckFamilyDeclarations => CheckPriorFacts && _options.Value.ConfirmPeopleByFamilyDeclaration;
 
     /// <summary>
     /// The same decision for a writer whose switch is already known, without building the writer: what the extraction

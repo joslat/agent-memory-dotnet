@@ -101,15 +101,21 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "scope-live-company")]
     [InlineData(false, "scope-live-role")]
     [InlineData(true, "scope-live-ordinary")]
+    [InlineData(false, "declaration")]
+    [InlineData(false, "declaration-revoke")]
+    [InlineData(false, "declaration-edit")]
+    [InlineData(false, "declaration-declined")]
     public async Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
         string actor = missing ? "Leon Dale" : "Sam Cole";
         string role = missing ? "nephew" : "brother";
         bool activity = mode.StartsWith("activity", StringComparison.Ordinal);
+        bool declaration = mode.StartsWith("declaration", StringComparison.Ordinal);
         string first = missing ? $"{actor}, the {role} of {source}, draws portraits." :
             $"{source}'s {role} {actor} draws portraits.";
         if (missing && activity) first = $"The {role} of {source} is {actor}, who draws portraits.";
+        if (declaration) first = $"{actor} is {source}'s {role}.";
         string inverse = $"{actor}, whose {(missing ? "aunt" : "brother")} is {source},";
         string priorName = mode switch
         {
@@ -123,6 +129,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         string correction = mode switch
         {
             "scope-live-ordinary" => $"Correction: {identification} repairs lamps.",
+            _ when declaration => $"One correction. {identification} repairs lamps.",
             _ when mode.StartsWith("scope-live-", StringComparison.Ordinal) => $"One correction. {identification} repairs lamps.",
             "scope-label" => $"A small correction. {identification} repairs lamps.",
             "scope-intent" => $"To correct my previous statement, {identification} repairs lamps.",
@@ -155,14 +162,14 @@ public sealed partial class IdentityIngestionIntegrationTests
             _ => $"{identification} repairs lamps."
         };
         bool isCorrection = mode is not ("change" or "correction-as-change" or "activity-change" or "scope-change");
-        bool shouldJoin = mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
+        bool shouldJoin = declaration || mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
             "reverse" or "both-reverse" or "reverse-revoked" or "reverse-declined" or "reminder" or
             "activity" or "activity-front" or "activity-both" or "activity-declined" or "activity-withdrawn" or
             "activity-live-company" or "activity-live-rival" or "activity-live-role" or
             "activity-delayed" or "activity-same-time" or "prefix-delayed" or
             "scope-label" or "scope-intent" or "scope-detail" or "scope-error" or "scope-intervening" or "scope-other-session" or
             "scope-live-role" or "scope-live-rival" or "scope-live-company" or "scope-live-ordinary";
-        bool shouldClose = shouldJoin && mode is not ("declined" or "judge-failed" or "reverse-declined" or "activity-declined" or
+        bool shouldClose = shouldJoin && mode is not ("declaration-declined" or "declined" or "judge-failed" or "reverse-declined" or "activity-declined" or
             "activity-delayed" or "activity-same-time" or "prefix-delayed" or "scope-intervening" or "scope-other-session");
         await SaveInitialMessages(first, later);
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
@@ -189,7 +196,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         List<object> intro = [];
         if (!missing) intro.AddRange([ObserveName(source), ObserveName(actor)]);
         intro.Add(ObserveFact($"{source} | {role} | {actor}", first));
-        intro.Add(ObserveFact($"{actor} | draws | portraits", first));
+        if (!declaration) intro.Add(ObserveFact($"{actor} | draws | portraits", first));
         static AI.ChatResponse Reply(object[] ops) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
         bool offered = false;
@@ -228,7 +235,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     "stale-citation" => "MATCH (f:Fact {object:'lamps'}) SET f.metadata='{}'",
                     "stale-prior-quote" => "MATCH (f:Fact {object:'radios'}) SET f.metadata='{}'",
-                    "stale-role" or "activity-edit" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
+                    "stale-role" or "activity-edit" or "declaration-edit" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
                     "activity-offset" => "MATCH (f:Fact {object:'portraits'}) SET f.metadata='{}'",
                     "reverse-edit" => "MATCH (m:Message {id:'turn-3'}) SET m.content='Withdrawn.'",
                     "foreign-source" or "reverse-foreign" or "activity-foreign" => """
@@ -243,7 +250,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                     interposed = true;
                 }
                 return (IReadOnlyDictionary<string, double>)call.Arg<MemoryUpdateRequest>().Pairs
-                    .ToDictionary(p => p.Key, _ => mode is "declined" or "reverse-declined" or "activity-declined" ? 0d : 1d);
+                    .ToDictionary(p => p.Key, _ => mode is "declined" or "reverse-declined" or "activity-declined" or "declaration-declined" ? 0d : 1d);
             });
         await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true,
             vectors: vectors, configure: services =>
@@ -258,6 +265,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 services.Configure<IdentityResolutionOptions>(o =>
                 {
                     o.ConfirmPeopleByPriorFact = true;
+                    o.ConfirmPeopleByFamilyDeclaration = declaration;
                     o.ConfirmPeopleByReciprocalRole = mode.Contains("reverse", StringComparison.Ordinal) && mode != "reverse-off";
                     o.ObserveQuotedFamilyIntroductions = true;
                 });
@@ -275,7 +283,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         await save.PersistAsync(await Read(1, first), Scope.OwnerId);
         var id = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains(actor)).EntityId;
         var relationship = (await store.FindByTripleAsync(source, role, actor, Scope))!;
-        var original = (await store.FindByTripleAsync(actor, "draws", "portraits", Scope))!;
+        // The retry must not redirect a correction to either kind of initial evidence.
+        var original = declaration ? relationship : (await store.FindByTripleAsync(actor, "draws", "portraits", Scope))!;
         var second = await Read(2, later);
         await save.PersistAsync(second, Scope.OwnerId);
         var prior = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
@@ -320,7 +329,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         var old = (await store.GetByIdAsync(prior.FactId))!;
         var closed = saved.Outcomes.SelectMany(o => o.Closed).ToArray();
         if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote" or "reverse-foreign" or "reverse-edit" or
-            "activity-edit" or "activity-offset" or "activity-foreign")
+            "activity-edit" or "activity-offset" or "activity-foreign" or "declaration-edit")
         {
             interposed.Should().BeTrue();
             written.ConfirmedEntityId.Should().Be(id);
@@ -351,7 +360,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
-                    VerifyPersonActionSources = activity || mode.Contains("reverse", StringComparison.Ordinal) ||
+                    VerifyPersonActionSources = declaration || activity || mode.Contains("reverse", StringComparison.Ordinal) ||
                         mode.StartsWith("scope-", StringComparison.Ordinal),
                     MaxFacts = 3, MaxRelatedPersonFacts = 2, MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
                     MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
@@ -487,7 +496,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 }
                 return;
             }
-            if (mode == "activity-withdrawn")
+            if (mode is "activity-withdrawn" or "declaration-revoke")
             {
                 (await store.InvalidateAsync(original.FactId, Scope)).Should().BeTrue();
                 Func<Task> ungrounded = () => save.PersistAsync(third, Scope.OwnerId);

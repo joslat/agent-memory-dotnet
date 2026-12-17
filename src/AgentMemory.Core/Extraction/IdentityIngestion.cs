@@ -374,10 +374,14 @@ internal sealed partial class IdentityIngestion
             // committed identity can be checked against the prior relationship.
             await SaveAsync(pair.Source).ConfigureAwait(false);
             var source = saved[0].Decision;
+            var cue = _configuration.ConfirmPeopleByFamilyDeclaration &&
+                source is { Version: 1, LatestReview: null } &&
+                pair.Cue is { AgreementTarget: null, ByRole: { Reciprocal: false, Previous: false } }
+                    ? pair.Cue with { AllowFamilyDeclaration = true } : pair.Cue;
             await SaveAsync(pair.Actor, source.Status == IdentityDecisionKind.Confirmed &&
                 source.ConfirmedEntityId == pair.Cue.RequiredSourceId &&
                 (pair.Cue.AgreementTarget is null && pair.Cue.ByRole?.Reciprocal != true ||
-                    source is { Version: 1, LatestReview: null }) ? pair.Cue : null).ConfigureAwait(false);
+                    source is { Version: 1, LatestReview: null }) ? cue : null).ConfigureAwait(false);
         }
         else
         {

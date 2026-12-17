@@ -12,6 +12,7 @@ internal sealed record PersonActionScope(string Verb, IReadOnlyList<string> Sour
 {
     internal IReadOnlyList<string> SubjectKeys { get; } = [.. SourceKeys, .. HolderKeys];
     internal bool CompleteActivities { get; init; }
+    internal bool AllowFamilyDeclaration { get; init; }
     internal bool VerifyReviewedActions { get; init; }
 }
 

@@ -328,6 +328,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             if (replay.Count == 1)
             {
                 current = IdentityDecisionPayload.Decode(replay[0]["identity_record_json"].As<string>());
+                // A verified declaration replay returns before ordinary
+                // persistence. A missing activity or binding cannot re-create it.
+                if (HasActiveWriteTransaction && frozen.Bindings.Count == 0 && current.Diagnostics.Contains(QualifiedByDeclaration))
+                    throw new InvalidOperationException("The original declaration-based activity is unavailable.");
                 if (current.ObservationKey != proposed.ObservationKey || current.Observation.Name != proposed.Observation.Name ||
                     current.Observation.Type != proposed.Observation.Type || current.Observation.OwnerId != ownerId ||
                     !Roots(current).SequenceEqual(Roots(proposed), StringComparer.Ordinal))
@@ -619,7 +623,17 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         // Only called for an already committed decision read from storage. Initial caller JSON
         // is wrapped under suppliedReceipt and never read as backend confirmation authority.
         using var receipt = JsonDocument.Parse(decision.EvidenceJson, new() { MaxDepth = 16 });
-        if (receipt.RootElement.TryGetProperty("priorAction", out var evidence))
+        var declaration = receipt.RootElement.TryGetProperty("familyDeclarationV1", out var original);
+        var activity = receipt.RootElement.TryGetProperty("priorAction", out var evidence);
+        if (declaration != decision.Diagnostics.Contains(QualifiedByDeclaration) || declaration && activity) return null;
+        if (declaration)
+        {
+            if (original.ValueKind != JsonValueKind.Object ||
+                original.Deserialize<DeclarationProof>() is not { } entry ||
+                entry.Read(decision) is not { } declared) return null;
+            proof = declared;
+        }
+        else if (activity)
         {
             if (evidence.ValueKind != JsonValueKind.Object ||
                 evidence.Deserialize<Support>() is not { Predicate.Length: > 0, Value.Length: > 0,
@@ -719,7 +733,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         });
         if (proof is null) return decision with { EvidenceJson = Encoding.UTF8.GetString(receipt) };
         var verified = System.Text.Json.Nodes.JsonNode.Parse(receipt)!.AsObject();
-        verified["priorAction"] = JsonSerializer.SerializeToNode(proof);
+        if (proof.Declaration)
+            verified["familyDeclarationV1"] = JsonSerializer.SerializeToNode(DeclarationProof.From(proof));
+        else verified["priorAction"] = JsonSerializer.SerializeToNode(proof);
         if (proof.ByRole is not null) verified["qualifiedByRole"] = true;
         if (proof.Reassertion is not null) verified["repeatedRole"] = true;
         return decision with { EvidenceJson = verified.ToJsonString() };

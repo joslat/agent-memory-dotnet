@@ -8,7 +8,7 @@ namespace AgentMemory.Core.Extraction;
 internal interface IWriterRevisionStore
 {
     Task<RevisionReplay?> ReadRevisionAsync(string owner, IReadOnlyList<string> roots,
-        string text, ExtractedFact? candidate, CancellationToken cancellationToken = default);
+        string text, ExtractedFact? candidate, bool declaration, CancellationToken cancellationToken = default);
 }
 
 internal sealed record RevisionReplay(string ActorId, string SourceId, string? SourceName, string FactId);
@@ -134,12 +134,16 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
 
 internal sealed partial class IdentityIngestion
 {
+    internal bool CheckDeclarations => _configuration.ConfirmPeopleByFamilyDeclaration &&
+        _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
+        _repository is IWriterRevisionStore and IQualifiedPersonStore;
+
     internal bool CheckRevisions(ExtractionOptions options) =>
         WriterRevision.Enabled(options) && _configuration.ConfirmPeopleByPriorFact && _hostContext is null &&
         _repository is IWriterRevisionStore and IQualifiedPersonStore;
 
     internal async Task<PersistenceResult?> ReplayRevisionAsync(ExtractionStageResult input, PreparedEmbeddings prepared,
-        string owner, List<IngestionItemOutcome> outcomes, CancellationToken cancellationToken = default)
+        string owner, List<IngestionItemOutcome> outcomes, bool revisions, CancellationToken cancellationToken = default)
     {
         if (_repository is not IWriterRevisionStore store || input.SourceMessageIds.Count == 0 ||
             prepared.Facts.Count == 0) return null;
@@ -147,8 +151,13 @@ internal sealed partial class IdentityIngestion
             RawFacts: [var raw], FilteredFacts: [var kept], RawRelationships.Count: 0, RawPreferences.Count: 0,
             ConfirmedFactIds.Count: 0, ConfirmedPreferenceIds.Count: 0, IdentityIncludeSharedSources: false } &&
             prepared.Facts is [{ Item: var item, AdditionalClosings.Count: 0 }] && raw == kept && kept == item ? item : null;
-        var replay = await store.ReadRevisionAsync(owner, input.SourceMessageIds, input.SourceText, candidate,
-            cancellationToken).ConfigureAwait(false);
+        RevisionReplay? replay = null;
+        if (CheckDeclarations)
+            replay = await store.ReadRevisionAsync(owner, input.SourceMessageIds, input.SourceText, candidate,
+                true, cancellationToken).ConfigureAwait(false);
+        if (revisions && replay is null)
+            replay = await store.ReadRevisionAsync(owner, input.SourceMessageIds, input.SourceText, candidate,
+                false, cancellationToken).ConfigureAwait(false);
         if (replay is null) return null;
         if (candidate is null || input.RawEntities.Any(e => e.Type != "PERSON" ||
             e.Name != candidate.Subject && e.Name != replay.SourceName))

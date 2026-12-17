@@ -170,6 +170,8 @@ internal static class PersonDetailQueries
     internal static readonly string RelatedByBinding = RelatedQuery(true);
     internal static readonly string RelatedAction = RelatedQuery(false, includeRole: true);
     internal static readonly string RelatedActivities = RelatedQuery(false, includeRole: true, activities: true);
+    internal static readonly string RelatedWithDeclaration = RelatedActivities.Replace(
+        "size(details) >= 2", "size(details) >= 1", StringComparison.Ordinal);
 
     // Follow the object edge once. The caller supplies no preferred person. Refuse an open proposal,
     // an unowned or missing holder, or a detail that merely shares the role's original observation.

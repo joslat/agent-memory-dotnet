@@ -45,6 +45,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     internal PreviousPersonRole? Previous { get; init; }
     internal string? AgreementTarget { get; init; }
     internal string? RequiredSourceId { get; init; }
+    internal bool AllowFamilyDeclaration { get; init; }
     internal RoleAssertion? Reassertion { get; init; }
     internal WriterRevision? Revision { get; init; }
 
@@ -162,6 +163,24 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             return false;
         introduction = (source, role);
         return true;
+    }
+
+    // A standalone declaration names both endpoints of one directed family
+    // relationship. Neither the extracted triple nor an action can supply
+    // missing words or reverse its direction.
+    internal static bool DeclaresFamily(string text, string source, string role, string holder)
+    {
+        if (text.Length is 0 or > 2048 || !FullName(source) || !FullName(holder) ||
+            OverlappingNames(source, holder) || !IdentityRelationCue.IsFamilyRole(role) || !role.All(char.IsLower) ||
+            InstructionLikeContentDetector.IsMatch(text) || QuotedRoleHolder.InstitutionName(source) ||
+            QuotedRoleHolder.InstitutionName(holder) || Hedge(source) || Hedge(holder)) return false;
+        var body = text.Replace('’', '\'');
+        return body == $"{holder} is {source}'s {role}." || body == $"{source}'s {role} is {holder}." ||
+            body == $"{holder} is the {role} of {source}." || body == $"The {role} of {source} is {holder}.";
+
+        static bool Hedge(string name) => name.Split(' ')[0].ToLowerInvariant() is
+            "probably" or "presumably" or "supposedly" or "potentially" or "unlikely" or "likely" or
+            "surely" or "arguably" or "seemingly" or "rumor" or "assuming" or "supposing";
     }
 
     // Both the earlier introduction and the return must explicitly describe

@@ -138,7 +138,9 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
 
         async Task<IReadOnlyList<Fact>> ReadAsync(IAsyncQueryRunner runner)
         {
-            var statement = route.ActionScope?.CompleteActivities == true ? PersonDetailQueries.RelatedActivities :
+            var statement = route.ActionScope is { CompleteActivities: true, AllowFamilyDeclaration: true }
+                ? PersonDetailQueries.RelatedWithDeclaration :
+                route.ActionScope?.CompleteActivities == true ? PersonDetailQueries.RelatedActivities :
                 route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
                 route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
             object ActionParameters(PersonActionScope check, DateTimeOffset instant) => new

@@ -422,6 +422,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             {
                 o.ConfirmPeopleByPriorFact = true;
                 o.ObserveQuotedFamilyIntroductions = mode is not ("disabled" or "baseline");
+                o.ConfirmPeopleByFamilyDeclaration = mode == "declaration";
                 if (mode == "entity-budget") o.MaxMentionsPerIngestion = 1;
             }));
     }

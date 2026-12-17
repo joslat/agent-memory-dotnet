@@ -396,8 +396,9 @@ internal sealed class PersistenceStage : IPersistenceStage
         if (_identity is { Enabled: true, CheckFamilyReplay: true } && await _identity.ReplayIntroductionAsync(
             extraction, prepared, ownerId, outcomes, cancellationToken).ConfigureAwait(false) is { } replay) return replay;
         bool revisions = ownerId is not null && _identity is { Enabled: true } && _identity.CheckRevisions(_options);
-        if (revisions && await _identity!.ReplayRevisionAsync(extraction, prepared, ownerId!, outcomes,
-            cancellationToken).ConfigureAwait(false) is { } retry) return retry;
+        if (ownerId is not null && _identity is { Enabled: true } && (revisions || _identity.CheckDeclarations) &&
+            await _identity.ReplayRevisionAsync(extraction, prepared, ownerId, outcomes,
+                revisions, cancellationToken).ConfigureAwait(false) is { } retry) return retry;
         var closings = new List<(string Winner, string Loser)>();
         PersistenceClosingJournal.Begin(closings);
 

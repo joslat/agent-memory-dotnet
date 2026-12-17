@@ -378,10 +378,10 @@ internal sealed partial class MemoryContextAssembler
     // Search hits retain their positions. Never substitute a graph copy
     // for a changed hit or let an unrelated hit fund part of this group.
     internal static IReadOnlyList<Fact> MissingActivities(Fact role, IReadOnlyList<Fact> verified,
-        IReadOnlyList<Fact> ranked, string owner, DateTimeOffset now, int space)
+        IReadOnlyList<Fact> ranked, string owner, DateTimeOffset now, int space, bool allowSingle = false)
     {
         Fact[] answer = [role, .. verified];
-        if (verified.Count < 2 || ranked.Count >= answer.Length ||
+        if (verified.Count < (allowSingle ? 1 : 2) || ranked.Count >= answer.Length ||
             answer.Any(f => !CurrentOwnedDetail(f, owner, now)) ||
             answer.Select(f => f.FactId).Distinct(StringComparer.Ordinal).Count() != answer.Length) return [];
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -785,11 +785,13 @@ internal sealed partial class MemoryContextAssembler
             int budget = (int)Math.Min(int.MaxValue, (long)space + ContextBudgetEstimator.EstimateChars(ranked)
                 - ContextBudgetEstimator.EstimateItemChars(role));
             int capacity = Math.Min(options.MaxRelatedPersonFacts, options.MaxFacts - 1);
-            var verified = await ReadRelatedAsync(route with { ActionScope = evidence with { CompleteActivities = true } },
+            bool declarations = proof is not null && _identity?.CheckFamilyDeclarations == true;
+            var verified = await ReadRelatedAsync(route with
+                { ActionScope = evidence with { CompleteActivities = true, AllowFamilyDeclaration = declarations } },
                 details, lookAhead, due, scope, canonical, capacity, budget, false,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (verified.Count == 0) return ([], []);
-            var group = MissingActivities(role, verified, ranked, scope.OwnerId!, _clock.GetUtcNow(), space);
+            var group = MissingActivities(role, verified, ranked, scope.OwnerId!, _clock.GetUtcNow(), space, declarations);
             // A complete ranked answer has no missing facts. Require the
             // same live set and ranges before retaining reviewed actions.
             bool complete = rankedLink && ranked.Count == verified.Count + 1 &&

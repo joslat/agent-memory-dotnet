@@ -10,9 +10,9 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jFactRepository
 {
-    // A broad request names no single predicate. Require an initial role and
-    // activity in the same statement. Another message needs a reviewed
-    // literal assertion or a reference to that specific earlier activity.
+    // For a standalone declaration each activity needs its own reference
+    // to both endpoints. Otherwise require an initial role and activity
+    // in the same statement and verify each later action against them.
     private static async Task<bool> SupportedActivitiesAsync(IAsyncQueryRunner runner, RelatedPersonRoute route,
         string owner, Fact role, Fact[] facts, List<Dictionary<string, object>> proofs, DateTimeOffset nowUtc,
         Func<Task<bool>> stillCurrent, CancellationToken cancellationToken)
@@ -23,7 +23,7 @@ internal sealed partial class Neo4jFactRepository
         bool personal = IdentityRelationCue.IsPersonalRole(role.Predicate);
         if (route.TargetId is not string holder || role.SourceMessageIds is not [var initial] ||
             route.ExpectedRole is not { } expected || !SourceQuoteMetadata.SameWholeQuote(expected.Metadata, role.Metadata) ||
-            facts.Length is < 2 or > 8 || facts.Select(f => f.FactId).Distinct().Count() != facts.Length ||
+            facts.Length is < 1 or > 8 || facts.Select(f => f.FactId).Distinct().Count() != facts.Length ||
             !IdentityRelationCue.CanDescribeKnownPerson(role.Predicate) ||
             !Evidence(role, "Subject", route.SourceId, role.Subject, out var sourceDecision, out var text) ||
             !Evidence(role, "Object", holder, role.Object, out var first, out var introduction) ||
@@ -64,6 +64,16 @@ internal sealed partial class Neo4jFactRepository
                     : message != $"{fact.Subject} {fact.Predicate} {fact.Object}.")) return false;
         }
         if (qualified.Count == 0 && !personal) return false;
+        if (together.Count == 1)
+        {
+            if (route.ActionScope?.AllowFamilyDeclaration != true || qualified.Count != facts.Length ||
+                qualified.Any(q => q.Role is null || !q.Decision.Diagnostics.Contains(Neo4jIdentityDecisionRepository.QualifiedByDeclaration)) ||
+                !PersonQualifier.DeclaresFamily(text, role.Subject, role.Predicate, role.Object)) return false;
+            return await AllSupportedAsync(role, declaration: true).ConfigureAwait(false) &&
+                (qualified.Count == 1 || await stillCurrent().ConfigureAwait(false) &&
+                    await AllSupportedAsync(role, declaration: true).ConfigureAwait(false));
+        }
+        if (facts.Length < 2) return false;
         if (together.Count == 2)
         {
             var action = together[1];
@@ -75,27 +85,27 @@ internal sealed partial class Neo4jFactRepository
             if (linked != (role.Subject, role.Predicate)) return false;
             if (qualified.Count == 0) return true;
             if (prior is null || qualified.Count != facts.Length - 1) return false;
-            if (!await AllSupportedAsync().ConfigureAwait(false)) return false;
+            if (!await AllSupportedAsync(prior, declaration: false).ConfigureAwait(false)) return false;
             if (qualified.Count == 1) return true;
             // The final group read also needs the person checks. A competing
             // organization or an edit to a candidate is not a fact revision.
-            return await stillCurrent().ConfigureAwait(false) && await AllSupportedAsync().ConfigureAwait(false);
-
-            async Task<bool> AllSupportedAsync()
-            {
-                foreach (var (decision, named, activity) in qualified)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!await Neo4jIdentityDecisionRepository.SupportsQualifiedActivityAsync(runner, decision,
-                            snapshots[decision.DecisionId], role, sourceDecision, first, prior, text, named, activity, nowUtc,
-                            cancellationToken).ConfigureAwait(false)) return false;
-                }
-                return true;
-            }
+            return await stillCurrent().ConfigureAwait(false) && await AllSupportedAsync(prior, declaration: false).ConfigureAwait(false);
         }
         return qualified.Count == 0 && together.Count > 2 && QuotedRoleHolder.Find(text, together,
             [new ExtractedEntity { Name = role.Subject, Type = "PERSON" }], 0) is { } person &&
             person.Name == role.Object;
+
+        async Task<bool> AllSupportedAsync(Fact evidence, bool declaration)
+        {
+            foreach (var (decision, named, activity) in qualified)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!await Neo4jIdentityDecisionRepository.SupportsQualifiedActivityAsync(runner, decision,
+                        snapshots[decision.DecisionId], role, sourceDecision, first, evidence, text, named, activity, nowUtc,
+                        declaration, cancellationToken).ConfigureAwait(false)) return false;
+            }
+            return true;
+        }
 
         ExtractedFact Quoted(Fact f) => new()
         {

@@ -53,7 +53,7 @@ internal sealed partial class Neo4jFactRepository
                     if (sources.Count > 2 * max) return [];
                     if (support is not null)
                     {
-                        actions.Add(support.FactId);
+                        if (!support.Declaration) actions.Add(support.FactId);
                         if (support.Introduction is { } introduction) roles.Add(introduction.FactId);
                     }
                 }
@@ -112,6 +112,7 @@ internal sealed partial class Neo4jFactRepository
             // A correction naming the relationship explicitly can lose
             // its authority to a later competitor just like an indirect one.
             var needsRoleCheck = expected.Values.Where(item => item.Support?.Revision?.Activity is not null ||
+                item.Support?.Declaration == true ||
                 _checkDirectCorrections && item.Support is { Revision.Correction: true, ByRole.Reciprocal: false } ||
                 item.Support?.ByRole?.Previous == true).ToArray();
             if (needsRoleCheck.Length > 0)
@@ -182,8 +183,18 @@ internal sealed partial class Neo4jFactRepository
         Fact current, string person, Dictionary<string, LiveHit> hits)
     {
         if (decision.Context.Sources is not [var later, var prior] || later.SourceId == prior.SourceId ||
-            current.SourceMessageIds is not [var root] || root != later.SourceId ||
-            !hits.TryGetValue(support.FactId, out var action) || action.Fact.Subject != current.Subject ||
+            current.SourceMessageIds is not [var root] || root != later.SourceId) return false;
+        if (support.Declaration)
+            return support is { Introduction: { } linkOnly, ByRole: { } declared } &&
+                hits.TryGetValue(linkOnly.FactId, out var initialRole) &&
+                initialRole.Fact.Subject == declared.Source && initialRole.Fact.Predicate == declared.Role &&
+                initialRole.Fact.Object == current.Subject && current.Subject == decision.Observation.Name &&
+                OriginalBinding(initialRole, "Subject", linkOnly.SourceDecisionId, linkOnly.SourceEntityId, prior.SourceId) &&
+                OriginalBinding(initialRole, "Object", support.DecisionId, person, prior.SourceId) &&
+                SourceQuoteMetadata.MatchesRange(initialRole.Fact.Metadata, 0, prior.Text.Length) &&
+                SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) &&
+                declared.Matches(later.Text, current.Subject, current.Predicate, current.Object, support.Revision);
+        if (!hits.TryGetValue(support.FactId, out var action) || action.Fact.Subject != current.Subject ||
             action.Fact.Predicate != support.Predicate || action.Fact.Object != support.Value ||
             !OriginalBinding(action, "Subject", support.DecisionId, person, prior.SourceId)) return false;
         bool reminder = support.ByRole is null && later.Text.Contains('?');

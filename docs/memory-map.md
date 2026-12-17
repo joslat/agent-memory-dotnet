@@ -233,6 +233,15 @@ withdrawal of the former activity. The tests supply writer responses and
 an explicit replacement. Live writer omission frequency, automatic correction
 filing frequency and independent end-to-end gains remain unmeasured.
 
+**Standalone family declarations — BUILT and WIRED, opt-in.** With
+`ConfirmPeopleByFamilyDeclaration` and prior-fact confirmation, a
+relationship filed at both original people can support a later named
+action and its correction even if no activity accompanied the introduction.
+The writer must supply both original names, the exact relationship, the
+later activity and whole-message citations. Strict current action recall
+rechecks the evidence. Ordinary ranking, unbound pronouns, live writer
+accuracy and independent generalization are outside these checks.
+
 **Filing a replacement — BUILT and WIRED, opt-in.** With
 `QualifyWriterReplacementsByRole`, independent role evidence can support a
 person even when the writer names a fact to correct or change. Controlled
