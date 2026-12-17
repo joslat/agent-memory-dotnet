@@ -2680,6 +2680,41 @@ including any unrelated or outdated material they already contain. It uses
 the same bounded name and detail reads and at most one related read, with no
 extra model call. No extra reads, filtering or prompt changes occur by default.
 
+**Withheld activity pairs in current chat.** A ranking tie can withhold two
+different activities without proving either one false. With
+`RecallOptions.OmitUnverifiedActivityPair` enabled, strict owner-only
+person action recall can also omit both literal endings from recalled chat.
+It requires the exact named family relationship on the ranked page, the
+requested verb, two excluded objects for its holder, no third answer and
+no graph additions. The question must specify one activity. This is a
+context policy. It never authorizes a link, update or withdrawal.
+
+The check runs on the final message page after withdrawal processing,
+before projection and any downstream gate. Each activity must cite a
+different whole user turn present once in each message section, with the
+same text, timestamp, session and conversation in both copies. Keep the
+originals on a tool turn, a quoted current request, a disagreement,
+an incomplete range or a nonliteral ending. Source quote projection,
+namesake filtering and historical reads exclude this policy. The live
+check resubmits the relationship and both removed activities together.
+Only a successful response with the unchanged relationship alone qualifies.
+A timeout, error or evidence for either action preserves both messages.
+Recheck both unmodified user turns against the most recent 32 messages
+in the owner's session, even on legacy chat paths. Require the exact
+conversation, current text and time, and reject a disputed parent.
+The check compares the recalled copies and literal spans. It cannot
+authenticate a past version of a source that is no longer verifiable.
+
+The output copies replace each trailing verb and object with an ellipsis
+and clear their embeddings. They retain message identifiers, order and
+the preceding words. No freed space admits another fact. Stored messages,
+working memory, independently supplied history and other sections remain
+unchanged. A gate using the resulting page receives the excerpts. This
+can withhold a useful correction as well as an obsolete statement. The
+option defaults off with no additional queries or prompt changes. When
+enabled it can add one bounded live check of three facts and one
+owned message read.
+
 **Verifying the sources of a selected action.** With current, owner-only
 person action recall, `VerifyPersonActionSources` can extend
 `VerifyRankedPersonActions` to the final set of person facts. This

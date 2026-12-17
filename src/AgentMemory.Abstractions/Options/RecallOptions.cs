@@ -432,6 +432,17 @@ public sealed record RecallOptions
     public bool VerifyPersonActionSources { get; init; }
 
     /// <summary>
+    /// With <see cref="VerifyPersonActionSources"/>, omit the two literal activity endings
+    /// from recalled chat when ranked recall withholds both and an independent live check
+    /// verifies the requested relationship but neither activity. Applies to current, owned
+    /// related-person questions only. Both claims can still be true. Never changes the archive.
+    /// Can add one bounded verification of three facts and one read of up to 32 owned
+    /// recent messages for the session. Off by default with no additional
+    /// lookups, filtering or prompt changes.
+    /// </summary>
+    public bool OmitUnverifiedActivityPair { get; init; }
+
+    /// <summary>
     /// With <see cref="VerifyPersonActionSources"/>, allow a missing relationship
     /// to replace one other verified activity by the same person when the ranked
     /// page is full and already includes the requested action. The whole activity

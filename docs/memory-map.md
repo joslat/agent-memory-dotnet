@@ -108,6 +108,15 @@ message must repeat the exact full name and assert a new action. The
 reader still needs the supporting fact and introduction. This covers
 literal references. It does not resolve pronouns or infer occupations.
 
+**Withholding an unverified activity pair from chat — WIRED, opt-in.**
+For a current question about a named person's relative,
+`OmitUnverifiedActivityPair` can omit the two competing activity endings
+from both recalled chat sections. It requires strict source verification,
+matching user citations and a live check that supports only the relationship.
+This can hide useful evidence too. It leaves both stored statements intact
+and does not decide which is correct. The effect on answer quality in an
+independent workload remains unmeasured.
+
 **Recognizing the opposite side of a family role — WIRED, opt-in.**
 With prior-fact confirmation and the full-name scan,
 `ConfirmPeopleByReciprocalRole` can link a new activity when the actor

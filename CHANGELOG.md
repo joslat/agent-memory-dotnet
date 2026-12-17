@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Current activity questions.** Enable `RecallOptions.OmitUnverifiedActivityPair`
+  to shorten recalled chat when both ranked activities for the requested
+  relative were withheld and a live check verifies only the relationship.
+  This hides both unsupported endings, including a possible correction.
+  It leaves stored history unchanged and defaults off.
+
 - **Correcting the last statement about a named relative.** With
   full-name mentions, family declarations, previous-role confirmation
   and role-based writer corrections enabled, a speaker can correct

@@ -5594,11 +5594,18 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("coach", "ranked-role")]
     [InlineData("cousin", "activity-reference")]
     [InlineData("coach", "activity-reference")]
+    [InlineData("cousin", "chat-pending")]
+    [InlineData("cousin", "chat-verified")]
+    [InlineData("cousin", "chat-edited")]
     public async Task Several_returning_activities_need_their_own_current_receipts(string relation, string damage)
     {
+        bool chat = damage.StartsWith("chat-", StringComparison.Ordinal);
+        bool pending = chat && damage != "chat-verified";
         string intro = $"Bea Wells's {relation} is Pat Dale. Pat Dale carves masks.";
-        string first = $"Pat Dale, Bea Wells's {relation}, repairs clocks.";
+        string first = pending ? "A different Pat Dale repairs clocks." : $"Pat Dale, Bea Wells's {relation}, repairs clocks.";
         string second = damage == "activity-reference" ? "Pat Dale, who carves masks, bakes pies." :
+            pending ? "Another Pat Dale repairs boats." :
+            chat ? $"Pat Dale, Bea Wells's {relation}, repairs boats." :
             $"Pat Dale, Bea Wells's {relation}, bakes pies.";
         await StoreTwoTurns(intro, first);
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
@@ -5644,6 +5651,11 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             await services.GetRequiredService<IPersistenceStage>().PersistAsync(stage, Scope.OwnerId);
             var id = stage.IdentityPlans.Single().Decision.DecisionId;
             var decision = (await StoredDecisions()).Single(d => d.DecisionId == id);
+            if (pending)
+            {
+                decision.Status.Should().Be(IdentityDecisionKind.Pending);
+                return decision;
+            }
             decision.ConfirmedEntityId.Should().Be(actor);
             decision.Diagnostics.Should().Contain("person_qualified_by_fact");
             return decision;
@@ -5665,7 +5677,60 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         }
 
         var early = await AddAsync(2, first, "repairs | clocks");
+        if (chat)
+        {
+            await AddAsync(3, second, "repairs | boats");
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (c:Conversation {id:'conversation'})-[:HAS_MESSAGE]->(m:Message)
+                SET c.session_id='scenario', m.embedding=[0.0,1.0,0.0,0.0],
+                    m.role=coalesce(m.role,'user'), m.content=coalesce(m.content,'Earlier conversation.'),
+                    m.timestamp=coalesce(m.timestamp,datetime()-duration('PT4M')),
+                    m.session_id='scenario', m.conversation_id=c.id
+                """));
+            if (damage == "chat-edited")
+            {
+                second = "Another Pat Dale repairs drums.";
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (m:Message {id:'turn-3'}) SET m.content=$second
+                    """, new { second }));
+            }
+            await CheckChat(false);
+            await CheckChat(true);
+            await CheckChat(false);
+            return;
+        }
         (await BroadAsync()).Should().BeEquivalentTo("Pat Dale", "masks", "clocks");
+        async Task CheckChat(bool omit)
+        {
+            await using var read = host.CreateAsyncScope();
+            string question = $"What does Bea Wells's {relation} repair?";
+            var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "scenario", Query = question, Question = question,
+                QueryEmbedding = [0, 1, 0, 0],
+                Options = new RecallOptions
+                {
+                    Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
+                    VerifyRankedPersonActions = true, VerifyPersonActionSources = true, OmitUnverifiedActivityPair = omit,
+                    ValidTime = ValidTimeMode.Current, MaxFacts = 4, MaxRelatedPersonFacts = 2,
+                    MaxRelevantMessages = 4, MaxRecentMessages = 4, MinSimilarityScore = 0,
+                    MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false
+                }
+            });
+            bool excerpt = omit && damage == "chat-pending";
+            foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })
+            {
+                section.Items.Single(m => m.MessageId == "turn-1").Content.Should().Be(intro);
+                var previous = section.Items.Single(m => m.MessageId == "turn-2");
+                var latest = section.Items.Single(m => m.MessageId == "turn-3");
+                previous.Content.Should().Be(excerpt ? "A different Pat Dale […]" : first);
+                latest.Content.Should().Be(excerpt ? "Another Pat Dale […]" : second);
+                if (!excerpt) continue;
+                previous.Embedding.Should().BeNull();
+                latest.Embedding.Should().BeNull();
+            }
+            if (excerpt) AgentMemory.Core.Services.MemoryContextFormatter.FormatRecallResult(result).Should().NotContain("repairs");
+        }
         var late = await AddAsync(3, second, "bakes | pies");
         (await store.GetPersonDetailsAsync([actor], [], 8, Scope)).Select(f => f.Object)
             .Should().Contain(["masks", "clocks", "pies"]);

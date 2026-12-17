@@ -1356,6 +1356,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         }
 
         Fact[]? verifiedAnswer = null;
+        (IReadOnlyList<Fact> Ranked, Fact[] Removed)? excludedActivities = null;
         if (recallOpts.PersonActionOnly && period is null && includeMemory && PersonDetailsOn(recallOpts) &&
             (!truncated || recallOpts.VerifyRankedPersonActions) && fanOutReport is null)
         {
@@ -1366,6 +1367,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 cancellationToken).ConfigureAwait(false);
             if (removed.Length > 0)
             {
+                if (recallOpts.OmitUnverifiedActivityPair && recallOpts.VerifyPersonActionSources &&
+                    recallOpts.VerifyRankedPersonActions && recallOpts.IncludeRelatedActivities &&
+                    removed.Length == 2 && additions.Count == 0 && currentAt is not null &&
+                    !projectionOpts.AttachSourceQuotes && !recallOpts.NamesakeLineJudge && !recallOpts.NamesakeFilter &&
+                    scope is { HasOwnerFilter: true, IncludeShared: false })
+                    excludedActivities = (facts, removed);
                 var ids = removed.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
                 var retained = facts.Where(f => !ids.Contains(f.FactId)).ToArray();
                 estimatedChars -= ContextBudgetEstimator.EstimateChars(facts) - ContextBudgetEstimator.EstimateChars(retained);
@@ -1435,6 +1442,16 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             (recentMessages, relevantMessages) = await OmitWithdrawnAsync(recentMessages, relevantMessages,
                 scope.OwnerId!, instant, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             estimatedChars += ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages) - charsBefore;
+        }
+
+        if (excludedActivities is { } pair && scope?.OwnerId is { } activityOwner && _messages is IOwnedMessageReader reader &&
+            _longTerm is LongTermMemoryService { RelatedPeople: { } sourceCheck })
+        {
+            var before = ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages);
+            (recentMessages, relevantMessages) = await OmitActivityCopiesAsync(request, activityOwner, pair.Ranked, pair.Removed,
+                recentMessages, relevantMessages, sourceCheck, reader, _clock, Remaining(recallOpts.LatencyBudget, budgetClock),
+                cancellationToken).ConfigureAwait(false);
+            estimatedChars += ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages) - before;
         }
 
         // 30.2. After truncation AND after reranking, so projection describes exactly the items that

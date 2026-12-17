@@ -1600,6 +1600,17 @@ writes. For current answers use owner-only person action recall with
 `VerifyRankedPersonActions` and `VerifyPersonActionSources`. Keep
 `IncludeRelatedActivities` on for questions about the relationship.
 
+When you want the agent to abstain on a pair of unverified activities,
+you can also set `RecallOptions.OmitUnverifiedActivityPair = true`.
+Use an explicit owner and session, current person action recall and the
+verification options above. If both competing activities were removed
+from the fact list, the reader can check all three facts again. When
+only the family relationship verifies, it shortens the two cited user
+turns in recent and relevant messages together. Both sections must
+contain matching copies. It leaves the original conversation untouched.
+This option defaults off. Leave it off when your agent needs to reason
+over both unverified claims or the wording of a possible correction.
+
 For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
 single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when
