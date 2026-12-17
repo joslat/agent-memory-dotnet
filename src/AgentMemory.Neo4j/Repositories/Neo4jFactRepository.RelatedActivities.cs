@@ -56,7 +56,6 @@ internal sealed partial class Neo4jFactRepository
                 // Never use a sibling to establish the actor or the occupation.
                 if (!messages.Add(fact.SourceMessageIds[0])) return false;
                 var named = Neo4jIdentityDecisionRepository.ReturnedRole(actor, message, fact);
-                if (additive && named is { ClauseEnd: > 0 }) return false;
                 if (named is null)
                 {
                     var description = actor.Diagnostics.Contains(WriterRevision.Receipt)
@@ -154,6 +153,15 @@ internal sealed partial class Neo4jFactRepository
                     receipt is not { Reassertion: null } ||
                     PersonQualifier.CurrentStatement(decision.Context) is not { } statement ||
                     named.SubjectEnd < 1 || named.SubjectEnd >= statement.Text.Length) return false;
+                // A complete typed citation can establish the earlier
+                // activity. Only a separate explicit "also" can add to it.
+                if (named.ClauseEnd > 0)
+                {
+                    if (receipt.Revision is not null || receipt.ByRole != named ||
+                        !named.Matches(statement.Text, action.Subject, action.Predicate, action.Object)) return false;
+                    priorId = statement.SourceId;
+                    continue;
+                }
                 var suffix = statement.Text[named.SubjectEnd..];
                 var claim = $" {action.Predicate} {action.Object}.";
                 if (suffix == claim && receipt.Revision is null) priorId = statement.SourceId;

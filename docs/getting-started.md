@@ -1788,6 +1788,12 @@ relationship, also enable `ConfirmPeopleByFamilyDeclaration`.
 The new switch defaults off. Keep it on for exact retries. A deleted
 activity cannot be recreated by retrying its original message.
 
+If the user then says “Mina Ward, the cousin of Joel Frost, also paints
+portraits.”, use the additive recall options and allow at least three
+facts for the relationship and both activities. With
+`OmitRejectedPersonActivity`, a gate rejection of that verified pair
+can hide both activities in recalled chat. The stored text stays intact.
+
 For a later reference to this person, use the stored relationship.
 Enable `IdentityResolutionOptions.ConfirmPeopleByFamilyDeclaration`
 with `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.

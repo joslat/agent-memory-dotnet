@@ -96,8 +96,30 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("repeat-missing-person")]
     [InlineData("repeat-entities-first")]
     [InlineData("declaration-repeat-disputed")]
+    [InlineData("embedded-connected")]
+    [InlineData("embedded-direct")]
+    [InlineData("embedded-chat")]
+    [InlineData("embedded-three-ranked")]
+    [InlineData("embedded-declaration")]
+    [InlineData("embedded-declaration-direct")]
+    [InlineData("embedded-declaration-ranked")]
+    [InlineData("embedded-gate-accept")]
+    [InlineData("embedded-gate-chat-reject")]
+    [InlineData("embedded-gate-late-claim")]
+    [InlineData("embedded-gate-refuse")]
+    [InlineData("embedded-small")]
+    [InlineData("embedded-off")]
+    [InlineData("embedded-plain")]
+    [InlineData("embedded-edited")]
+    [InlineData("embedded-change")]
+    [InlineData("embedded-foreign")]
+    [InlineData("embedded-reversed")]
+    [InlineData("embedded-rival")]
+    [InlineData("embedded-declaration-intervening")]
     public async Task Additive_person_activities_need_both_citations_and_their_role(string mode)
     {
+        bool embedded = mode.StartsWith("embedded-", StringComparison.Ordinal);
+        if (embedded) mode = mode["embedded-".Length..];
         bool second = mode == "gate-chat-second";
         string source = second ? "Ravi Hill" : "Alma Reed";
         string actor = second ? "Anita King" : "Dana Moore";
@@ -109,7 +131,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         if (mode == "repeat-uncertain") repetition = "Maybe " + repetition;
         bool limitedPage = mode.StartsWith("three-ranked", StringComparison.Ordinal);
         string first = declaration ? $"{actor} is {source}'s sister." : $"{source}'s sister {actor} paints flowers.";
-        string later = $"{actor}, {source}'s sister, repairs clocks.";
+        string later = embedded ? $"{actor}, who repairs clocks, is {source}'s sister." :
+            $"{actor}, {source}'s sister, repairs clocks.";
         string final = mode switch
         {
             "plain" or "small-plain" or "small-category-plain" or "declaration-plain" =>
@@ -145,6 +168,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 o.ConfirmPeopleByPriorFact = true;
                 o.ObserveQuotedFamilyIntroductions = true;
                 o.ConfirmPeopleByFamilyDeclaration = declaration;
+                o.ConfirmPeopleByRelativeClause = embedded;
                 o.ObserveQuotedFamilyDeclarations = declaration;
                 o.PreserveRepeatedRoles = repeating && mode != "repeat-off";
                 o.DeferUncertainPersonReferences = mode == "repeat-uncertain";
@@ -416,7 +440,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             var messages = services.GetRequiredService<IMessageRepository>();
             (await messages.GetByIdAsync("turn-2"))!.Content.Should().Be(later);
             (await messages.GetByIdAsync("turn-3"))!.Content.Should().Be(final);
-            string expectedA = excerpt ? $"{actor}, {source}'s sister, […]" : later;
+            string expectedA = !excerpt ? later : embedded ? $"{actor} […] is {source}'s sister." :
+                $"{actor}, {source}'s sister, […]";
             string expectedB = !excerpt ? final : second ? $"{source}'s sister {actor} […]" : $"{actor}, the sister of {source}, […]";
             foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })
             {

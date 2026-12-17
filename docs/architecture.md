@@ -3104,7 +3104,9 @@ and a different activity, or a standalone family declaration when
 later decisions must independently cite the same original declaration
 and pass the live checks on both endpoints. Each later activity must have
 its own confirmation against that introduction and repeat the same name
-and role. The first is a plain assertion. The next user message must say
+and role. The first is a plain assertion or a verified activity inside
+a relative clause. Only a typed receipt matching both parts of the
+sentence can establish that earlier activity. The next user message must say
 “also” immediately before the same verb and give a distinct object.
 
 The store checks the live sources in one owned conversation and session,
@@ -3836,8 +3838,12 @@ both ends of the relationship, the embedded activity, the original
 evidence and current ownership. A merge collision rolls back. The
 source index protects verified retries even after a fact is deleted.
 Disabling admission adds no matcher, query or prompt bytes. Previously
-stored receipts still require verification. The evidence grants no
-replacement, additive grouping or partial-message clipping authority.
+stored receipts still require verification. The receipt cannot authorize
+a replacement. With additive recall, a separate statement can explicitly
+add a second object as described above. If the gate rejects the complete
+pair and rejection excerpts are enabled, both citations must match.
+For the embedded activity the excerpt preserves the original name and
+the relationship after the clause. Stored messages remain whole.
 
 **Referring to the same relative.** With `ConfirmPeopleByPreviousRole`
 and `ConfirmPeopleByPriorFact`, a writer can supply a single activity

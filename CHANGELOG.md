@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   full-name references to use a previously filed family relationship
   when the user names both people and describes the actor with “who”.
   The option defaults off. It grants no correction authority.
+  With additive recall, a second explicit addition can return both
+  activities. The optional gate excerpt keeps the relationship if
+  the judge declines the pair.
 
 - **Recover a missing relationship after filtering.** With strict
   source checks, additive activity recall and `CompleteRankedPersonPair`

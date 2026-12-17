@@ -171,13 +171,29 @@ public sealed class VerifiedPersonAnswerTests
     [InlineData("offset", false)]
     [InlineData("absent", false)]
     [InlineData("invalid", false)]
+    [InlineData("embedded", true)]
+    [InlineData("embedded-of", true)]
+    [InlineData("embedded-changed", false)]
+    [InlineData("embedded-wrong", false)]
+    [InlineData("embedded-hedge", false)]
+    [InlineData("embedded-mixed", false)]
     public async Task Rejected_addition_needs_both_original_citations(string mode, bool elide)
     {
         const string prefix = "Rob Vale, Tara Hill's mentor,";
+        bool embedded = mode.StartsWith("embedded", StringComparison.Ordinal);
+        string description = mode switch
+        {
+            "embedded-of" => "the mentor of Tara Hill",
+            "embedded-wrong" => "Dana King's mentor",
+            _ => "Tara Hill's mentor"
+        };
+        string firstText = embedded ? $"Rob Vale, who draws landscapes, is {description}." : prefix + " draws landscapes.";
+        if (mode == "embedded-hedge") firstText = firstText.Replace("who draws", "who perhaps draws");
+        if (mode == "embedded-mixed") firstText += " This is a guess.";
         var a = new Message
         {
             MessageId = "first", Role = "user", ConversationId = "chat", SessionId = "s",
-            Content = prefix + " draws landscapes.", Embedding = [1, 0],
+            Content = firstText, Embedding = [1, 0],
             TimestampUtc = DateTimeOffset.UnixEpoch
         };
         var b = a with
@@ -196,7 +212,7 @@ public sealed class VerifiedPersonAnswerTests
             Predicate = mode == "different-verb" ? "sells" : "draws", Object = "portraits"
         }, b);
         var role = mode == "wrong-role" ? Role with { Subject = "Dana King" } : Role;
-        var copy = mode == "changed" ? b with { Content = b.Content.Replace("draws", "sells") } : b;
+        var copy = mode is "changed" or "embedded-changed" ? b with { Content = b.Content.Replace("draws", "sells") } : b;
         var wide = Context() with
         {
             VerifiedPersonAnswer = [role, second, first],
@@ -229,8 +245,10 @@ public sealed class VerifiedPersonAnswerTests
         if (elide)
         {
             result.Metadata["gate.activityExcerpts"].Should().Be(4);
-            copies.Should().HaveCount(4).And.OnlyContain(m => m.Content == prefix + " […]" && m.Embedding == null);
-            a.Content.Should().EndWith("landscapes.");
+            string firstExcerpt = embedded ? $"Rob Vale […] is {description}." : prefix + " […]";
+            copies.Should().HaveCount(4).And.OnlyContain(m =>
+                m.Content == (m.MessageId == a.MessageId ? firstExcerpt : prefix + " […]") && m.Embedding == null);
+            a.Content.Should().Be(firstText);
             b.Content.Should().EndWith("portraits.");
         }
         else

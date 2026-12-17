@@ -177,6 +177,17 @@ internal sealed class VerifiedAnswerGroup
     {
         if (!Plain(role.Subject) || !Plain(role.Predicate) || !Plain(action.Subject) ||
             !Plain(action.Predicate) || !Plain(action.Object)) return null;
+        if (!addition && text.StartsWith(action.Subject + ", who ", StringComparison.Ordinal))
+        {
+            // Keep the relationship after the action. Only the exact
+            // earlier statement of a verified additive pair qualifies.
+            var start = $"{action.Subject}, who {action.Predicate} {action.Object},";
+            if (!text.StartsWith(start, StringComparison.Ordinal)) return null;
+            var tail = text[start.Length..];
+            return tail == $" is the {role.Predicate} of {role.Subject}." ||
+                tail == $" is {role.Subject}'s {role.Predicate}." || tail == $" is {role.Subject}’s {role.Predicate}."
+                ? text[..action.Subject.Length] + " […]" + tail : null;
+        }
         var ending = (addition ? " also" : "") + $" {action.Predicate} {action.Object}.";
         if (!text.EndsWith(ending, StringComparison.Ordinal)) return null;
         var subject = text[..^ending.Length];
