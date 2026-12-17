@@ -1183,6 +1183,13 @@ Check the write outcome's `Closed` list separately from the new fact ID.
 If the write fails because the same fact already exists, review its
 provenance before trying to consolidate the two sources.
 
+With the full-name scan and `ConfirmPeopleByReciprocalRole` enabled,
+the correction can describe the relationship from the other direction.
+After a parent introduced a daughter by name, a message such as
+“Correction: Dana Page, whose mother is Joan Heath, repairs lamps.”
+can correct the previously filed activity. This requires the explicit
+correction prefix, independently confirmed names and the original evidence.
+
 To keep a withdrawn sentence out of an otherwise useful conversation turn,
 set the following options on the live recall request.
 

@@ -44,6 +44,19 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData(false, "stale-role")]
     [InlineData(true, "foreign-source")]
     [InlineData(true, "judge-failed")]
+    [InlineData(false, "reverse")]
+    [InlineData(true, "reverse")]
+    [InlineData(false, "both-reverse")]
+    [InlineData(true, "both-reverse")]
+    [InlineData(false, "reverse-off")]
+    [InlineData(false, "reverse-unmarked")]
+    [InlineData(true, "reverse-wrong")]
+    [InlineData(false, "reverse-other")]
+    [InlineData(false, "reverse-declined")]
+    [InlineData(false, "reverse-foreign")]
+    [InlineData(false, "reverse-edit")]
+    [InlineData(false, "reverse-revoked")]
+    [InlineData(false, "reminder")]
     public async Task Writer_correction_needs_the_same_person_and_independent_support(bool missing, string mode)
     {
         string source = missing ? "Lena Gray" : "Evan Lee";
@@ -51,19 +64,31 @@ public sealed partial class IdentityIngestionIntegrationTests
         string role = missing ? "nephew" : "brother";
         string first = missing ? $"{actor}, the {role} of {source}, draws portraits." :
             $"{source}'s {role} {actor} draws portraits.";
-        string later = $"{actor}, {source}'s {role}, repairs radios.";
+        string inverse = $"{actor}, whose {(missing ? "aunt" : "brother")} is {source},";
+        string priorName = mode switch
+        {
+            "both-reverse" => inverse,
+            "reminder" => $"Remember {actor}, who draws portraits? {actor}",
+            _ => $"{actor}, {source}'s {role},"
+        };
+        string later = $"{priorName} repairs radios.";
         string identification = missing ? $"{source}'s {role} {actor}" : $"{actor}, the {role} of {source},";
         string correction = mode switch
         {
+            "reverse-wrong" => $"Correction: {actor}, whose daughter is {source}, repairs lamps.",
+            "reverse-other" => $"Correction: {actor}, whose brother is Abel Cross, repairs lamps.",
+            "reverse-unmarked" => $"{inverse} repairs lamps.",
+            _ when mode.Contains("reverse", StringComparison.Ordinal) => $"Correction: {inverse} repairs lamps.",
             "bare" => $"{actor} repairs lamps.",
             "different" => $"{actor}, Ivy Hart's {role}, repairs lamps.",
-            "prefix" or "correction-as-change" => $"Correction: {identification} repairs lamps.",
+            "prefix" or "correction-as-change" or "reminder" => $"Correction: {identification} repairs lamps.",
             "change" or "change-as-correction" => $"{identification} now repairs lamps.",
             _ => $"{identification} repairs lamps."
         };
         bool isCorrection = mode is not ("change" or "correction-as-change");
-        bool shouldJoin = mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed";
-        bool shouldClose = shouldJoin && mode is not ("declined" or "judge-failed");
+        bool shouldJoin = mode is "explicit" or "prefix" or "declined" or "change" or "judge-failed" or
+            "reverse" or "both-reverse" or "reverse-revoked" or "reverse-declined" or "reminder";
+        bool shouldClose = shouldJoin && mode is not ("declined" or "judge-failed" or "reverse-declined");
         await SaveInitialMessages(first, later);
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
             MATCH (c:Conversation {id:'conversation'}), (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
@@ -114,7 +139,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                     "stale-citation" => "MATCH (f:Fact {object:'lamps'}) SET f.metadata='{}'",
                     "stale-prior-quote" => "MATCH (f:Fact {object:'radios'}) SET f.metadata='{}'",
                     "stale-role" => "MATCH (m:Message {id:'turn-1'}) SET m.content='Withdrawn.'",
-                    "foreign-source" => """
+                    "reverse-edit" => "MATCH (m:Message {id:'turn-3'}) SET m.content='Withdrawn.'",
+                    "foreign-source" or "reverse-foreign" => """
                         MATCH (m:Message {id:'turn-3'})
                         CREATE (:Conversation {id:'foreign',user_id:'foreign'})-[:HAS_MESSAGE]->(m)
                         """,
@@ -126,7 +152,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                     interposed = true;
                 }
                 return (IReadOnlyDictionary<string, double>)call.Arg<MemoryUpdateRequest>().Pairs
-                    .ToDictionary(p => p.Key, _ => mode == "declined" ? 0d : 1d);
+                    .ToDictionary(p => p.Key, _ => mode is "declined" or "reverse-declined" ? 0d : 1d);
             });
         await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true,
             vectors: vectors, configure: services =>
@@ -141,6 +167,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 services.Configure<IdentityResolutionOptions>(o =>
                 {
                     o.ConfirmPeopleByPriorFact = true;
+                    o.ConfirmPeopleByReciprocalRole = mode.Contains("reverse", StringComparison.Ordinal) && mode != "reverse-off";
                     o.ObserveQuotedFamilyIntroductions = true;
                 });
             });
@@ -201,7 +228,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         var written = (await StoredDecisions()).Single(d => d.DecisionId == person.DecisionId);
         var old = (await store.GetByIdAsync(prior.FactId))!;
         var closed = saved.Outcomes.SelectMany(o => o.Closed).ToArray();
-        if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote")
+        if (mode is "stale-citation" or "stale-role" or "foreign-source" or "stale-prior-quote" or "reverse-foreign" or "reverse-edit")
         {
             interposed.Should().BeTrue();
             written.ConfirmedEntityId.Should().Be(id);
@@ -232,6 +259,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
+                    VerifyPersonActionSources = mode.Contains("reverse", StringComparison.Ordinal),
                     MaxFacts = 3, MaxRelatedPersonFacts = 2, MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
                     MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
                     MinSimilarityScore = 0
@@ -269,7 +297,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     section.Items.Single(m => m.MessageId == "turn-1").Content.Should().Be(first);
                     section.Items.Single(m => m.MessageId == "turn-2").Content.Should().Be(mode == "change" ? later :
-                        $"{actor}, {source}'s {role}, […]");
+                        $"{priorName} […]");
                     section.Items.Single(m => m.MessageId == "turn-3").Content.Should().Be(correction);
                 }
                 foreach (var answer in new[] { through ? related : direct, await Ask(through, true), withChat })
@@ -317,6 +345,20 @@ public sealed partial class IdentityIngestionIntegrationTests
             await changeToAdd.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
             judgements.Should().Be(1);
             (await store.GetByIdAsync(original.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            if (mode == "reverse-revoked")
+            {
+                var other = third.IdentityPlans.Single(p => p.Decision.Observation.Name == source).Decision;
+                await services.GetRequiredService<IIdentityDecisionRepository>().ReviewAsync(new()
+                {
+                    DecisionId = other.DecisionId, OperationId = "withdraw-reference", ExpectedVersion = other.Version,
+                    Action = IdentityReviewAction.Revoke, Actor = "fixture:owner", Reason = "A different person was named."
+                }, Scope.OwnerId);
+                Func<Task> revoked = () => save.PersistAsync(third, Scope.OwnerId);
+                await revoked.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+                foreach (var through in new[] { false, true })
+                    MemoryContextFormatter.FormatRecallResult(await Ask(through, true)).Should().NotContain("lamps");
+                return;
+            }
             if (shouldClose)
             {
                 Func<Task> stale = () => save.PersistAsync(second, Scope.OwnerId);

@@ -171,7 +171,7 @@ internal sealed partial class Neo4jFactRepository
                 SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length) &&
                 role.Fact.Subject == named.Source && named.Supports(role.Fact.Predicate) &&
                 (!named.Reciprocal || SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) &&
-                    named.Matches(later.Text, current.Subject, current.Predicate, current.Object)) &&
+                    named.Matches(later.Text, current.Subject, current.Predicate, current.Object, support.Revision)) &&
                 current.Predicate == named.Predicate && current.Object == named.Value);
     }
 

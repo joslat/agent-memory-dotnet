@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person corrections.** With both role-based replacement and reciprocal
+  confirmation enabled, an explicitly marked correction can refer to the
+  other side of a family relationship. Withdrawal omission also covers
+  activities following a verified reminder.
+
 - **Activity reminders.** Prior-fact confirmation can use an earlier
   action repeated in a reminder question when the following statement
   names the same person in full. This option remains off by default.

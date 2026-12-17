@@ -55,10 +55,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         var fact = Neo4jFactRepository.MapToFact(row["f"].As<INode>(), null);
         if (proof.Reassertion is { } claim ? !claim.MatchesActivity(fact) :
             !SourceQuoteMetadata.MatchesRange(fact.Metadata, 0, source.Text.Length)) return false;
-        if (proof.Revision is { } revision)
-            return revision.Read(source.Text, fact.Subject, fact.Predicate, fact.Object) == proof.ByRole;
         if (proof.ByRole is { } named)
-            return named.Matches(source.Text, fact.Subject, fact.Predicate, fact.Object);
+            return named.Matches(source.Text, fact.Subject, fact.Predicate, fact.Object, proof.Revision);
         return PersonQualifier.Statement(source.Text, fact.Subject, fact.Predicate, fact.Object) is { } description &&
             description.Verb == proof.Predicate && description.Value == proof.Value;
     }
@@ -253,8 +251,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         IAsyncQueryRunner runner, string ownerId, string target, string name, IdentitySourceFragment current,
         PersonQualifier.RoleReference cue, WriterRevision? revision, TimeProvider? time, CancellationToken cancellationToken)
     {
-        if (revision is null ? !cue.Matches(current.Text, name, cue.Predicate, cue.Value) :
-            revision.Read(current.Text, name, cue.Predicate, cue.Value) != cue) return null;
+        if (!cue.Matches(current.Text, name, cue.Predicate, cue.Value, revision)) return null;
         var storedRole = cue.Role;
         if (cue.Reciprocal)
         {

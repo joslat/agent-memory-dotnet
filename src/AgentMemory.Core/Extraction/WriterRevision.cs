@@ -24,20 +24,30 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
     internal static bool Enabled(ExtractionOptions options) => options.QualifyWriterReplacementsByRole &&
         options.RequireSameSubjectForWriterReplacements && options.BitemporalChanges;
 
-    internal static PersonQualifier? Qualify(ExtractionStageResult input, ExtractedFact item, string text, int maxBytes)
+    internal static PersonQualifier? Qualify(ExtractionStageResult input, ExtractedFact item, string text, int maxBytes,
+        string? counterpart = null)
     {
         if (input.SourceText != text || input.ConfirmedFactIds.Count != 0 || input.ConfirmedPreferenceIds.Count != 0 ||
             item is not { SourceRole: "user", SourceTurn: null or 1, AlsoReplacesIds.Count: 0,
                 ReplacesId: { Length: > 0 and <= 4096 } prior, SourceQuoteStart: 0 } ||
             string.IsNullOrWhiteSpace(prior) || text.Length is 0 or > 2048) return null;
         var revision = new WriterRevision(prior, item.ReplacementIsCorrection);
-        if (revision.Read(text, item.Subject, item.Predicate, item.Object) is not { } role) return null;
+        if (revision.Read(text, item.Subject, item.Predicate, item.Object, counterpart) is not { } role) return null;
         int remaining = maxBytes - Encoding.UTF8.GetByteCount(text);
         return remaining <= 0 ? null : new(role.Role, role.Source, remaining) { ByRole = role, Revision = revision };
     }
 
-    internal PersonQualifier.RoleReference? Read(string text, string name, string verb, string value)
-        => ReadRole(text, name, verb, value, Correction);
+    internal PersonQualifier.RoleReference? Read(string text, string name, string verb, string value,
+        string? counterpart = null)
+    {
+        var direct = ReadRole(text, name, verb, value, Correction);
+        if (direct is not null || counterpart is null || !Correction || text.Length > 2048 ||
+            !text.StartsWith(Prefix, StringComparison.Ordinal)) return direct;
+        // A reciprocal reference can identify a correction only when
+        // explicitly marked. Retain the original whole-message offsets.
+        var role = ReciprocalPersonRole.Read(text[Prefix.Length..], name, verb, value, counterpart);
+        return role is null ? null : role with { SubjectEnd = Prefix.Length + role.SubjectEnd };
+    }
 
     internal static PersonQualifier.RoleReference? ReadRole(string text, string name, string verb, string value,
         bool correction)

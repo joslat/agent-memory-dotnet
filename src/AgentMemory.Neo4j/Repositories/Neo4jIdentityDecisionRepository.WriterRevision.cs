@@ -10,16 +10,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
 {
     internal static PersonQualifier.RoleReference? ReturnedRole(IdentityDecision actor, string text, Fact fact)
     {
-        if (!actor.Diagnostics.Contains(WriterRevision.Receipt))
-        {
-            if (!actor.Diagnostics.Contains(QualifiedByReciprocal))
-                return PersonQualifier.NamedRole(text, fact.Subject, fact.Predicate, fact.Object);
-            return ReadContextualSnapshots(actor, out var saved) is not null &&
-                saved?.ByRole is { Reciprocal: true } inverse &&
-                inverse.Matches(text, fact.Subject, fact.Predicate, fact.Object) ? inverse : null;
-        }
-        return ReadContextualSnapshots(actor, out var proof) is not null
-            ? proof?.Revision?.Read(text, fact.Subject, fact.Predicate, fact.Object) : null;
+        if (!actor.Diagnostics.Contains(WriterRevision.Receipt) && !actor.Diagnostics.Contains(QualifiedByReciprocal))
+            return PersonQualifier.NamedRole(text, fact.Subject, fact.Predicate, fact.Object);
+        return ReadContextualSnapshots(actor, out var proof) is not null && proof?.ByRole is { } role &&
+            role.Matches(text, fact.Subject, fact.Predicate, fact.Object, proof.Revision) ? role : null;
     }
 
     // After the judge returns, the subject check holds the fact locks.

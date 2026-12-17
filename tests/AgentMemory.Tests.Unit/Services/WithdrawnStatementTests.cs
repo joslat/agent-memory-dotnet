@@ -45,6 +45,8 @@ public sealed class WithdrawnStatementTests
     [InlineData("Arlo Dean (the former editor) collects maps.", "Arlo Dean (the former editor) […]")]
     [InlineData("Arlo Dean, who met a pilot, collects maps.", "Arlo Dean, who met a pilot, […]")]
     [InlineData("I mean the same Arlo Dean. Arlo Dean collects maps.", "I mean the same Arlo Dean. Arlo Dean […]")]
+    [InlineData("Remember Arlo Dean, who draws portraits? Arlo Dean collects maps.",
+        "Remember Arlo Dean, who draws portraits? Arlo Dean […]")]
     [InlineData("Arlo Dean, a tour guide, never collects maps.", null)]
     [InlineData("Arlo Dean, a tour guide, collects shells.", null)]
     [InlineData("Arlo Dean, a tour guide, collects maps. He also frames them.", null)]
@@ -83,6 +85,24 @@ public sealed class WithdrawnStatementTests
         MemoryContextAssembler.StatementExcerpt(text, action, true).Should().Be(expected);
         MemoryContextAssembler.StatementExcerpt(text, action with { IsSoleClaim = false }, true).Should().BeNull();
         offsets["source_quote_start"] = 12;
+        MemoryContextAssembler.StatementExcerpt(text, action, true).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Correction: Arlo Dean, whose aunt is Bea Wells, collects maps.",
+        "Correction: Arlo Dean, whose aunt is Bea Wells, […]")]
+    [InlineData("Correction: Arlo Dean, whose aunt is Bea Wells, never collects maps.", null)]
+    [InlineData("Correction: Arlo Dean, whose aunt is Bea Wells, says Lara Smith collects maps.", null)]
+    [InlineData("Correction: Arlo Dean, whose aunt is Bea Wells, collects maps. They are rare.", null)]
+    public void A_correction_from_the_other_direction_needs_the_original_sole_statement(string text, string? expected)
+    {
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var action = Claim with { Metadata = offsets, IsSoleClaim = true, OriginalSubjectText = true };
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, action, true).Should().Be(expected);
+        MemoryContextAssembler.StatementExcerpt(text, action with { OriginalSubjectText = false }, true).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, action with { IsSoleClaim = false }, true).Should().BeNull();
+        offsets["source_quote_start"] = 1;
         MemoryContextAssembler.StatementExcerpt(text, action, true).Should().BeNull();
     }
 

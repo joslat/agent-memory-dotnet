@@ -230,6 +230,12 @@ storage. Real changes preserve the earlier conversation as history. These
 checks supply the writer operations and judge decisions. The rate at which
 a live writer supplies a correct operation and quote is unknown.
 
+When reciprocal confirmation is also enabled, a marked correction can
+identify the returning person through the other end of the family role.
+Both references need independent support. In current recall, withdrawal
+omission can keep the reminder or relationship description while dropping
+the obsolete activity from recent and relevant messages.
+
 **One supported person action — BUILT and WIRED, opt-in.** For narrow
 present-action questions, `PersonActionOnly` can add a single current detail
 or a verified role and detail together. A question can end in a present

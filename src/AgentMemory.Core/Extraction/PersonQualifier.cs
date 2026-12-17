@@ -30,8 +30,9 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         internal string[] PriorSpellings() => Reciprocal
             ? ReciprocalPersonRole.PriorSpellings(Role) : IdentityRelationCue.RoleSpellings(Role);
 
-        internal bool Matches(string text, string name, string predicate, string value) =>
-            this == (CounterpartDecisionId is { } id ? ReciprocalPersonRole.Read(text, name, predicate, value, id) :
+        internal bool Matches(string text, string name, string predicate, string value, WriterRevision? revision = null) =>
+            this == (revision is not null ? revision.Read(text, name, predicate, value, CounterpartDecisionId) :
+                CounterpartDecisionId is { } id ? ReciprocalPersonRole.Read(text, name, predicate, value, id) :
                 NamedRole(text, name, predicate, value));
     }
     internal RoleReference? ByRole { get; init; }
@@ -242,7 +243,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             candidates.Any(c => c.Entity.OwnerId != ownerId || c.Entity.Type != "PERSON") ||
             candidates.Where(c => c.Entity.Name == person.Name).ToArray() is not [var exact]) return null;
         var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
-            WriterRevision.Qualify(extraction, detail, current.Text, maxBytes);
+            WriterRevision.Qualify(extraction, detail, current.Text, maxBytes, counterpart);
         if (counterpart is not null && cue is null && detail.ReplacesId is null &&
             ReciprocalPersonRole.Read(current.Text, detail.Subject, detail.Predicate, detail.Object, counterpart) is { } inverse)
         {

@@ -73,7 +73,10 @@ internal static class MessageQueries
     private const string WithdrawalColumns = """
         f.subject AS subject, f.predicate AS predicate, f.object AS object, f.metadata AS metadata,
                kept {.subject, .predicate, .object, .metadata} AS retained, total = 1 AS sole,
-               CASE WHEN total=1 AND f.invalidated_reason='correction' AND size(m.content)<=2048
+               CASE WHEN total=1 AND size(m.content)<=2048
+                 AND (f.invalidated_reason='correction' OR f.invalidated_reason IS NULL AND
+                      (m.content STARTS WITH 'Correction: ' OR m.content STARTS WITH 'Remember ' OR
+                       m.content STARTS WITH 'Do you remember '))
                  AND m.content ENDS WITH (' ' + f.predicate + ' ' + f.object + '.')
                  AND size(m.content)>size(f.subject)+size(f.predicate)+size(f.object)+3
                  AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1

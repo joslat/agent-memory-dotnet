@@ -90,6 +90,17 @@ internal sealed partial class MemoryContextAssembler
             MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true) &&
             WriterRevision.ReadRole(text, claim.Subject, claim.Predicate, claim.Object, correction: true) is { } corrected)
             return text[..corrected.SubjectEnd] + " […]";
+        if (claim is { IsSoleClaim: true, Retained: null, VerifiedRepeat: false, OriginalSubjectText: true } &&
+            MatchesSourceOffsets(claim.Metadata, 0, text.Length, exact: true))
+        {
+            if (revisions && text.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
+                ReciprocalPersonRole.Description(text[WriterRevision.Prefix.Length..], claim.Subject,
+                    claim.Predicate, claim.Object) is { } inverse)
+                return text[..(WriterRevision.Prefix.Length + inverse.End)] + " […]";
+            if (start >= 0 && text.Contains('?') &&
+                PersonQualifier.Statement(text, claim.Subject, claim.Predicate, claim.Object) is { } reminder)
+                return text[..reminder.SubjectEnd] + " […]";
+        }
         if (claim is { IsSoleClaim: true, Retained: null } &&
             DistinctActorExcerpt(text, claim) is { } distinct) return distinct;
         if (claim is { IsSoleClaim: true, VerifiedRepeat: true, Retained: null } &&

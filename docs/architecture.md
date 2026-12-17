@@ -2983,6 +2983,16 @@ single correction can carry the literal prefix `Correction: `. A change
 must mark its action with `now`. All offsets refer to the unmodified
 message. Reject a partial quote, multiple closing targets or explicit dates.
 
+With `ConfirmPeopleByReciprocalRole` and the full-name scan, the explicit
+correction can describe a family role from the opposite direction. Require
+the correction prefix in this case. The receipt carries the second person's
+decision ID as well as the writer's target and operation. Check both against
+the same whole statement on binding, closure, retry and live recall. Keep
+the prefix in the original offsets. A real change over time still needs the
+original directed description. A withdrawn action following a verified
+reminder or a marked reciprocal correction can be omitted from both message
+sections without modifying the stored text.
+
 The persisted decision records the proposed target and operation in its
 existing evidence. The normal judge runs after the transaction. An approving
 verdict still needs a matching target, operation, subject and predicate,

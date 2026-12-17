@@ -31,7 +31,15 @@ internal static class ReciprocalPersonRole
         string counterpart)
     {
         if (string.IsNullOrWhiteSpace(counterpart) || counterpart.Length > 4096 ||
-            PersonQualifier.UncertainAction(predicate, value) ||
+            Description(text, name, predicate, value) is not { } role) return null;
+        return new(role.Source, role.Role, predicate, value, role.End) { CounterpartDecisionId = counterpart };
+    }
+
+    // Text alone establishes the extent of the claim for an excerpt.
+    // Creating an identity receipt also requires the other decision.
+    internal static (string Source, string Role, int End)? Description(string text, string name, string predicate, string value)
+    {
+        if (PersonQualifier.UncertainAction(predicate, value) ||
             !ReviewedPersonAction.Asserts(text, name, predicate, value, grouped: true)) return null;
         int end = text.Length - predicate.Length - value.Length - 3;
         if (end <= name.Length) return null;
@@ -57,6 +65,6 @@ internal static class ReciprocalPersonRole
             PersonMentions.IntroducesNamesake(text, source) || PersonMentions.Key(name) == PersonMentions.Key(source) ||
             MemoryTripleCanonicalizer.CanonicalValue(value) == MemoryTripleCanonicalizer.CanonicalValue(name) ||
             MemoryTripleCanonicalizer.CanonicalValue(value) == MemoryTripleCanonicalizer.CanonicalValue(source)) return null;
-        return new(source, role, predicate, value, end) { CounterpartDecisionId = counterpart };
+        return (source, role, end);
     }
 }
