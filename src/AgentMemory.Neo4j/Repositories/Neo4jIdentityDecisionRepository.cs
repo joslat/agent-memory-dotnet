@@ -627,6 +627,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             proof = support with { Legacy = !evidence.TryGetProperty(nameof(Support.Introduction), out _) };
         }
         bool role = receipt.RootElement.TryGetProperty("qualifiedByRole", out var marker);
+        if (decision.Diagnostics.Contains(QualifiedByPrevious) != (proof?.ByRole?.Previous == true) ||
+            proof?.ByRole is { Previous: true } previous && (proof.Reassertion is not null || proof.Revision is not null ||
+                decision.Context.Sources is not [var held, _] || !PersonQualifier.CitesBothStatements(decision) ||
+                !previous.Matches(held.Text, decision.Observation.Name, previous.Predicate, previous.Value))) return null;
         if (decision.Diagnostics.Contains(QualifiedByReciprocal) != (proof?.ByRole?.Reciprocal == true) ||
             proof?.ByRole is { Reciprocal: true } inverse && (proof.Reassertion is not null ||
                 decision.Context.Sources is not [var statement, _] || !PersonQualifier.CitesBothStatements(decision) ||

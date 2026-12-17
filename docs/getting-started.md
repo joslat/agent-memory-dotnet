@@ -1429,6 +1429,15 @@ must still be unambiguous and current. You can leave
 `MemoryWriterFullNameMentions` on. If the scan picks up Nina, her
 reference must also be confirmed. This route cannot use a role alone.
 
+For consecutive user statements in one conversation, you can also turn on
+`IdentityResolutionOptions.ConfirmPeopleByPreviousRole` alongside
+`ConfirmPeopleByPriorFact`. After “Joan Heath’s daughter Dana Page draws
+portraits.” a follow-up such as “That same daughter, Dana Page, repairs
+radios.” can identify Dana. Both names and the earlier relationship must
+be unambiguous. The speaker must explicitly refer back to the earlier
+role. A different conversation or an intervening message blocks this
+route. Use strict source verification to recheck the evidence at recall.
+
 For a family role described from the other person's perspective, enable
 `IdentityResolutionOptions.ConfirmPeopleByReciprocalRole` alongside
 `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.

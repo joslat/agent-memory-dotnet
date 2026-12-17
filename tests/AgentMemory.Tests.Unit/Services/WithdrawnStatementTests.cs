@@ -41,6 +41,24 @@ public sealed class WithdrawnStatementTests
     public void Original_text_is_the_default() => RecallOptions.Default.OmitWithdrawnStatements.Should().BeFalse();
 
     [Theory]
+    [InlineData("That same nephew, Arlo Dean,")]
+    [InlineData("The nephew we discussed, Arlo Dean,")]
+    public void Previous_role_keeps_the_qualified_name_in_both_sections(string subject)
+    {
+        string text = $"{subject} collects maps.";
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var action = Claim with { Metadata = offsets, IsSoleClaim = true, OriginalSubjectText = true };
+        MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, action, previousRole: true).Should().Be(subject + " […]");
+        MemoryContextAssembler.StatementExcerpt(text, action with { OriginalSubjectText = false }, previousRole: true)
+            .Should().BeNull();
+        MemoryContextAssembler.StatementExcerpt(text, action with { IsSoleClaim = false }, previousRole: true)
+            .Should().BeNull();
+        offsets["source_quote_end"] = text.Length - 1;
+        MemoryContextAssembler.StatementExcerpt(text, action, previousRole: true).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("Arlo Dean, a tour guide, collects maps.", "Arlo Dean, a tour guide, […]")]
     [InlineData("Arlo Dean (the former editor) collects maps.", "Arlo Dean (the former editor) […]")]
     [InlineData("Arlo Dean, who met a pilot, collects maps.", "Arlo Dean, who met a pilot, […]")]

@@ -22,6 +22,9 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         // and both endpoints come only from the independently filed fact.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? CounterpartDecisionId { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? PreviousContext { get; init; }
+        internal bool Previous => PreviousContext is not null;
         internal bool Reciprocal => CounterpartDecisionId is not null;
 
         internal bool Supports(string prior) => Reciprocal
@@ -31,11 +34,15 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             ? ReciprocalPersonRole.PriorSpellings(Role) : IdentityRelationCue.RoleSpellings(Role);
 
         internal bool Matches(string text, string name, string predicate, string value, WriterRevision? revision = null) =>
+            PreviousContext is { } context ? context.Length == 64 && context.All(Uri.IsHexDigit) &&
+                revision is null && !Reciprocal && FullName(Source) &&
+                PreviousPersonRole.Read(text, name, predicate, value)?.From(Source, context) == this :
             this == (revision is not null ? revision.Read(text, name, predicate, value, CounterpartDecisionId) :
                 CounterpartDecisionId is { } id ? ReciprocalPersonRole.Read(text, name, predicate, value, id) :
                 NamedRole(text, name, predicate, value));
     }
     internal RoleReference? ByRole { get; init; }
+    internal PreviousPersonRole? Previous { get; init; }
     internal string? AgreementTarget { get; init; }
     internal string? RequiredSourceId { get; init; }
     internal RoleAssertion? Reassertion { get; init; }
@@ -217,11 +224,12 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
         CitesBothStatements(d) ? id : null;
 
     internal static PersonQualifier? Find(ExtractionStageResult extraction, IdentityDecisionWrite request,
-        string ownerId, int maxBytes, bool allowRevision = false, bool allowAgreement = false) =>
-        FindCore(extraction, request, ownerId, maxBytes, 0, allowRevision, allowAgreement);
+        string ownerId, int maxBytes, bool allowRevision = false, bool allowAgreement = false, bool allowPrevious = false) =>
+        FindCore(extraction, request, ownerId, maxBytes, 0, allowRevision, allowAgreement, allowPrevious: allowPrevious);
 
     private static PersonQualifier? FindCore(ExtractionStageResult extraction, IdentityDecisionWrite request,
-        string ownerId, int maxBytes, int quoteStart, bool allowRevision, bool allowAgreement, string? counterpart = null)
+        string ownerId, int maxBytes, int quoteStart, bool allowRevision, bool allowAgreement, string? counterpart = null,
+        bool allowPrevious = false)
     {
         var d = request.Decision;
         var agreed = allowAgreement ? AgreedPerson(d) : null;
@@ -247,6 +255,13 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             candidates.Where(c => c.Entity.Name == person.Name).ToArray() is not [var exact]) return null;
         var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
             WriterRevision.Qualify(extraction, detail, current.Text, maxBytes, counterpart);
+        if (allowPrevious && cue is null && detail.ReplacesId is null && agreed is null &&
+            PreviousPersonRole.Read(current.Text, detail.Subject, detail.Predicate, detail.Object) is { } previous)
+        {
+            int remaining = maxBytes - Encoding.UTF8.GetByteCount(current.Text);
+            if (remaining <= 0) return null;
+            cue = new(detail.Predicate, detail.Object, remaining) { Previous = previous };
+        }
         if (counterpart is not null && cue is null && detail.ReplacesId is null &&
             ReciprocalPersonRole.Read(current.Text, detail.Subject, detail.Predicate, detail.Object, counterpart) is { } inverse)
         {

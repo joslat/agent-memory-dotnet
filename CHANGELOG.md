@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Person identity.** `IdentityResolutionOptions.ConfirmPeopleByPreviousRole`
+  can verify a full name referring explicitly to the same relative in
+  the preceding message. It requires prior-fact confirmation and is off
+  by default.
+
 - **Person corrections.** With role-based writer replacements enabled,
   a marked correction can identify the actor through the original
   activity. The store still requires both verified people, the earlier

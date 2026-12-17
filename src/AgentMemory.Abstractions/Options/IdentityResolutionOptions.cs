@@ -152,6 +152,14 @@ public sealed class IdentityResolutionOptions
     public bool ConfirmPeopleByReciprocalRole { get; set; }
 
     /// <summary>
+    /// With <see cref="ConfirmPeopleByPriorFact"/>, verify an explicit reference to the same
+    /// named relative in the immediately preceding user message in one conversation.
+    /// Require both original people, their relationship and a different verified action.
+    /// Off by default. Off adds no matching, reads, calls or prompt changes.
+    /// </summary>
+    public bool ConfirmPeopleByPreviousRole { get; set; }
+
+    /// <summary>
     /// With <see cref="ConfirmPeopleByPriorFact"/> and <see cref="DeferUncertainPersonReferences"/>,
     /// also verify the earlier introduction and activity when a contextual decision
     /// cites both complete messages and selects the same person for a named role.

@@ -10,7 +10,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
 {
     internal static PersonQualifier.RoleReference? ReturnedRole(IdentityDecision actor, string text, Fact fact)
     {
-        if (!actor.Diagnostics.Contains(WriterRevision.Receipt) && !actor.Diagnostics.Contains(QualifiedByReciprocal))
+        if (!actor.Diagnostics.Contains(WriterRevision.Receipt) && !actor.Diagnostics.Contains(QualifiedByReciprocal) &&
+            !actor.Diagnostics.Contains(QualifiedByPrevious))
             return PersonQualifier.NamedRole(text, fact.Subject, fact.Predicate, fact.Object);
         return ReadContextualSnapshots(actor, out var proof) is not null && proof?.ByRole is { } role &&
             role.Matches(text, fact.Subject, fact.Predicate, fact.Object, proof.Revision) ? role : null;

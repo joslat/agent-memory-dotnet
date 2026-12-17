@@ -3310,6 +3310,30 @@ the entire message as the quote and whole citations for the previous
 action and any role introducing it. A pronoun, a different subject or a
 question about whether the activity happened cannot identify the actor.
 
+**Referring to the same relative.** With `ConfirmPeopleByPreviousRole`
+and `ConfirmPeopleByPriorFact`, a writer can supply a single activity
+whose subject gives a full name and explicitly refers back to a family
+role. Keep that decision pending during contextual adjudication. Require
+one current role for the named holder, even when an alternative is
+unbound. The previous user statement must identify the relationship and
+a different activity. Both statements must have unique membership in the
+same owned conversation and session, with strict order and no intervening
+message. Missing, stale or tied evidence blocks the match.
+
+The other endpoint comes solely from the stored introduction. Preserve
+both statements as citations and record a digest of the conversation and
+session on the role receipt. Moving both statements together breaks that
+proof. Check aliases at both ends for competing claims.
+Verify both bindings, the earlier action, both full quotes and the
+relationship again under the write lock. The option adds no inferred
+relationship or model call. Grouped recall and strict current selection
+recheck the earlier statement. Under `VerifyPersonActionSources`, one
+batched conversation lookup and the three checks of names, entity types
+and competing roles cover these indirect references. When an activity is
+withdrawn, omit the exact withdrawn clause from chat only if the binding
+and the complete original statement still match. The option defaults
+off. When disabled it adds no matching, read, prompt or decision change.
+
 **Reciprocal family references.** With prior-fact confirmation and
 `ConfirmPeopleByReciprocalRole`, one new action can refer to an earlier
 relationship from the holder's point of view. A relative clause must name

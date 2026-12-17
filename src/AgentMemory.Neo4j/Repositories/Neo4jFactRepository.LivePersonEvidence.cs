@@ -93,17 +93,35 @@ internal sealed partial class Neo4jFactRepository
                     row["checked"].As<List<Dictionary<string, object>>>()))
                 .Where(h => h.Evidence.All(e => OriginalStatementMatches(e, ownerId, h.Fact)))
                 .ToDictionary(h => h.Fact.FactId, StringComparer.Ordinal);
-            var corrections = expected.Values.Where(item => item.Support?.Revision?.Activity is not null).ToArray();
-            if (corrections.Length > 0)
+            var previous = expected.Values.Where(item => item.Support?.ByRole?.Previous == true).ToArray();
+            if (previous.Length > 0)
+            {
+                var requests = previous.Select(item => new Neo4jIdentityDecisionRepository.PreviousRequest(
+                    item.Decision.Observation.Name, item.Support!.ByRole!.Role, item.Decision.Context.Sources[0].SourceId)).ToArray();
+                var matches = await Neo4jIdentityDecisionRepository.PreviousRolesAsync(runner, ownerId, requests,
+                    now < nowUtc ? nowUtc : now, cancellationToken).ConfigureAwait(false);
+                for (int i = 0; i < previous.Length; i++)
+                {
+                    var item = previous[i];
+                    if (!matches.TryGetValue(i, out var endpoint) || endpoint.Source != item.Support!.ByRole!.Source ||
+                        endpoint.Context != item.Support.ByRole.PreviousContext || endpoint.RoleId != item.Support.Introduction!.FactId ||
+                        endpoint.Earlier != item.Decision.Context.Sources[1].SourceId)
+                        expected.Remove(item.Decision.DecisionId);
+                }
+            }
+            var indirect = expected.Values.Where(item => item.Support?.Revision?.Activity is not null ||
+                item.Support?.ByRole?.Previous == true).ToArray();
+            if (indirect.Length > 0)
             {
                 var checks = new List<Neo4jIdentityDecisionRepository.RoleNameCheck>();
                 var decisions = new List<string>();
-                foreach (var item in corrections)
+                foreach (var item in indirect)
                 {
                     var link = item.Support!.Introduction!;
                     if (!hits.TryGetValue(link.FactId, out var intro)) continue;
                     checks.Add(new(intro.Fact.Subject, link.SourceEntityId, item.Decision.Observation.Name,
-                        item.Decision.ConfirmedEntityId!, IdentityRelationCue.RoleSpellings(intro.Fact.Predicate), link.FactId));
+                        item.Decision.ConfirmedEntityId!, IdentityRelationCue.RoleSpellings(intro.Fact.Predicate), link.FactId,
+                        item.Support.ByRole?.Previous == true));
                     decisions.Add(item.Decision.DecisionId);
                 }
                 var verified = await Neo4jIdentityDecisionRepository.CheckRoleNamesAsync(runner, ownerId, checks,
@@ -193,7 +211,7 @@ internal sealed partial class Neo4jFactRepository
                 SourceQuoteMetadata.MatchesRange(role.Fact.Metadata, 0, prior.Text.Length) &&
                 SourceQuoteMetadata.MatchesRange(action.Fact.Metadata, 0, prior.Text.Length) &&
                 role.Fact.Subject == named.Source && named.Supports(role.Fact.Predicate) &&
-                (!named.Reciprocal || SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) &&
+                (!named.Reciprocal && !named.Previous || SourceQuoteMetadata.MatchesRange(current.Metadata, 0, later.Text.Length) &&
                     named.Matches(later.Text, current.Subject, current.Predicate, current.Object, support.Revision)) &&
                 current.Predicate == named.Predicate && current.Object == named.Value);
     }

@@ -193,6 +193,15 @@ the only previously known person of that name. It cannot infer which person
 the update belongs to. Unrecognized wording can still leave no proposal.
 General impact on linking and recall is unmeasured.
 
+**An explicit reference to the same relative — BUILT and WIRED, opt-in.**
+`ConfirmPeopleByPreviousRole` can verify an explicit return such as
+“that same daughter” with a full name and a literal activity. The
+preceding user message must establish both people, their relationship
+and an independent activity. This is a narrow English construction for
+adjacent messages. It cannot resolve a pronoun, a bare role or a
+reference across conversations. Ordinary search and raw chat can still
+surface unverified wording.
+
 **Filing a new role holder — BUILT and WIRED, opt-in.** With
 `IdentityResolutionOptions.ObserveQuotedRoleHolders`, a single quoted
 statement can supply a missing person for the role object and the subject

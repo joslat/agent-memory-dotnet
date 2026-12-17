@@ -140,6 +140,14 @@ internal sealed partial class IdentityIngestion
                 Diagnostics = [.. plan.Diagnostics, "writer_reference_ambiguous"]
             };
         }
+        else if (_configuration.ConfirmPeopleByPreviousRole && _configuration.ConfirmPeopleByPriorFact &&
+            plan.Result.Decision == IdentityDecisionKind.Pending && mention.Type == "PERSON" &&
+            window.Targets is [{ Role: "user", Content: { } referenceText }] && facts is [var activity] &&
+            PreviousPersonRole.Read(referenceText, mention.Name, activity.Predicate, activity.Object) is not null)
+        {
+            // Only the store can establish the antecedent in this conversation.
+            plan = plan with { Result = plan.Result with { CanAdjudicate = false } };
+        }
         else if (_configuration.DeferUncertainPersonReferences &&
             plan.Result.Decision == IdentityDecisionKind.Pending &&
             (mention.Reference is not null || _contextual is not null && plan.Result.CanAdjudicate &&
@@ -339,7 +347,7 @@ internal sealed partial class IdentityIngestion
                 _repository is IQualifiedPersonStore store && ownerId is not null &&
                 prepared.Facts is [var detail] && extraction.FilteredFacts is [var fact] && fact == detail.Item &&
                 (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes,
-                    allowRevision, allowAgreement)) is { } cue
+                    allowRevision, allowAgreement, _configuration.ConfirmPeopleByPreviousRole)) is { } cue
                     ? await store.SaveQualifiedPersonAsync(request, cue, ownerId, cancellationToken).ConfigureAwait(false)
                     : await _repository!.SaveAsync(request, ownerId, cancellationToken).ConfigureAwait(false);
             var entity = decision.Observation with { EntityId = decision.ConfirmedEntityId ?? decision.Observation.EntityId };

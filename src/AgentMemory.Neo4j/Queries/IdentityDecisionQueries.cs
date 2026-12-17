@@ -187,6 +187,9 @@ internal static class IdentityDecisionQueries
         LIMIT 65
         """;
 
+    internal static readonly string ActiveRoleEndpoints = ActiveRoleSubjects.Replace(" END AS subject",
+        " END AS subject, CASE WHEN size(f.object) <= 256 THEN f.object END AS holder", StringComparison.Ordinal);
+
     // A reverse reference cannot supply a missing predicate. Only one
     // current fact in the compatible family can nominate the role, even
     // when another possible holder has no activity or no binding.
@@ -225,6 +228,44 @@ internal static class IdentityDecisionQueries
               AND (other.valid_until IS NULL OR other.valid_until>datetime($now))
           }
         RETURN item.index AS position, d.identity_record_json AS payload
+        LIMIT 65
+        """;
+
+    // The omitted endpoint must be unique before considering its evidence.
+    // Include unbound alternatives. Reject a single intervening turn,
+    // duplicate ownership, tied timestamps or moved messages. History
+    // outside this interval cannot change the reference.
+    internal const string PreviousRoles = $$"""
+        UNWIND $items AS item
+        CALL (item) {
+          MATCH (r:Fact {owner_id:$ownerId, object_key:item.key})
+          WHERE r.predicate_key IN item.roles AND r.invalidated_at IS NULL
+            AND r.created_at <= datetime($now)
+            AND coalesce(r.valid_from,r.occurred_on,r.valid_from_inferred,r.created_at) <= datetime($now)
+            AND (r.valid_until IS NULL OR r.valid_until > datetime($now))
+          WITH r LIMIT 2
+          WITH collect(r) AS candidates WHERE size(candidates)=1
+          RETURN head(candidates) AS r
+        }
+        MATCH (r)-[:EXTRACTED_FROM]->(p:Message)<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
+              -[:HAS_MESSAGE]->(m:Message {id:item.later})
+        WHERE r.object=item.name AND r.predicate=item.role AND size(r.subject)<=256
+          AND r.source_message_ids=[p.id] AND r.derivation_key IS NULL
+          AND NOT {{CompetingRoleGuard.BeforeRole}}r{{CompetingRoleGuard.AfterRole}}
+          AND m<>p AND c.id=p.conversation_id AND c.id=m.conversation_id
+          AND size(c.id)>0 AND size(c.id)<=4096 AND size(c.session_id)>0 AND size(c.session_id)<=4096
+          AND c.session_id=p.session_id AND c.session_id=m.session_id
+          AND m.role='user' AND p.role='user' AND p.timestamp < m.timestamp AND m.timestamp<=datetime($now)
+          AND m.invalidated_at IS NULL AND p.invalidated_at IS NULL
+          AND COUNT { (r)-[:EXTRACTED_FROM]->() }=1
+          AND COUNT { ()-[:HAS_MESSAGE]->(p) }=1 AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
+          AND NOT EXISTS {
+            MATCH (c)-[:HAS_MESSAGE]->(t:Message)
+            WHERE t<>p AND t<>m AND
+              (t.timestamp IS NULL OR (t.timestamp>=p.timestamp AND t.timestamp<=m.timestamp))
+          }
+        RETURN item.index AS position, r.subject AS source, r.id AS roleId, p.id AS earlier,
+               c.id AS conversation, c.session_id AS session
         LIMIT 65
         """;
 
