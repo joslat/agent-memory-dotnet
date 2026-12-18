@@ -12,6 +12,30 @@ public sealed class WithdrawnStatementTests
         new("one", "Arlo Dean", "collects", "maps", new Dictionary<string, object>());
 
     [Theory]
+    [InlineData("I got that wrong. ")]
+    [InlineData("Correction: ")]
+    public void A_retired_contrast_needs_the_original_whole_source(string lead)
+    {
+        string text = $"{lead}Arlo Dean collects maps instead of medals.";
+        var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
+        var claim = Claim with { Metadata = offsets, IsSoleClaim = true, OriginalSubjectText = true };
+        string? Read(WithdrawnStatement row) =>
+            MemoryContextAssembler.StatementExcerpt(text, row, revisions: true, previousRole: true, declarations: true,
+                contrasts: true);
+
+        MemoryContextAssembler.StatementExcerpt(text, claim, revisions: true, previousRole: true, declarations: true)
+            .Should().BeNull();
+        Read(claim).Should().Be(lead + "Arlo Dean […]");
+        Read(claim with { Object = "medals" }).Should().BeNull();
+        Read(claim with { Subject = "Arlo Dane" }).Should().BeNull();
+        Read(claim with { Predicate = "paints" }).Should().BeNull();
+        Read(claim with { OriginalSubjectText = false }).Should().BeNull();
+        Read(claim with { IsSoleClaim = false }).Should().BeNull();
+        offsets["source_quote_end"] = text.Length - 1;
+        Read(claim).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("Another Arlo Dean (Bea Wells's coach) collects maps.", "Another Arlo Dean (Bea Wells's coach) […]")]
     [InlineData("A different Arlo Dean, the coach of Bea Wells, collects maps.", "A different Arlo Dean, the coach of Bea Wells, […]")]
     [InlineData("A second Arlo Dean — Bea Wells’s coach — collects maps.", "A second Arlo Dean — Bea Wells’s coach — […]")]

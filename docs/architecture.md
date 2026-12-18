@@ -4022,7 +4022,14 @@ messages. An intervening assistant reply also breaks this chain.
 Recording a new assertion and closing the old one remain separate
 steps. A rejected close leaves the earlier fact live and replay of the
 same receipt does not offer another vote. Chat preserves an explicit
-retraction verbatim, including the reference to the old object.
+retraction verbatim, including the reference to the old object, while
+the replacement is current. If it too is withdrawn, the replacement
+precedes “instead of” in the original message. The withdrawal query
+can nominate the source at this interior boundary. The reader still
+requires a single claim, its original owner-scoped subject binding,
+the exact full quote and the same complete parse used for admission.
+Only then does it keep the lead and name and omit the remainder in
+both recent and relevant chat. This changes neither stored message.
 
 On retry and strict recall, the old activity can still provide historical
 evidence if this correction closed it. It stays closed. Deleting the

@@ -10,7 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   role-based corrections enabled, a user can name the actor and correct
   the preceding activity without repeating a verified family role. This
   requires three consecutive user messages and a unique relationship.
-  The old assertion is omitted from filtered chat. The retraction stays intact.
+  The old assertion is omitted from filtered chat. The retraction stays
+  intact while the replacement is current. If the replacement is later
+  withdrawn, filtering can omit the whole contrast from both chat sections.
 
 - **Answer a specific question about two verified activities.** With
   additive person recall enabled and no ranked hits, direct and related

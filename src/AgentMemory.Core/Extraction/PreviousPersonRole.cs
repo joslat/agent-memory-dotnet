@@ -29,7 +29,11 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         if (string.IsNullOrWhiteSpace(priorId) || priorId.Length > 4096) return null;
         if (ReadNamedStatement(text, name, predicate, value) is { } named)
             return named with { Prior = new(priorId, predicate, null, value) };
-        if (allowContrast && ReadContrast(text, name, predicate, value, priorId) is { } contrast) return contrast;
+        if (allowContrast && ReadContrast(text, name, predicate, value) is { } contrast)
+            return new(string.Empty, predicate, value, contrast.SubjectEnd)
+            {
+                Prior = new(priorId, predicate, contrast.Old, value) { UsesEarlierRole = true }
+            };
         if (ReadWithdrawal(text, name, predicate, value) is not { } parsed) return null;
         return parsed.Actor with { Prior = new(priorId, predicate, parsed.Old, value) };
     }
@@ -46,7 +50,7 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
     // A correction of the immediately preceding statement can contrast
     // two exact objects without naming a relationship. Leave the role
     // unresolved. Only the earlier bound statement can supply it.
-    private static PreviousPersonRole? ReadContrast(string text, string name, string predicate, string value, string priorId)
+    internal static (int SubjectEnd, string Old)? ReadContrast(string text, string name, string predicate, string value)
     {
         if (text.Length is 0 or > 2048 || !text.EndsWith('.') || !PersonQualifier.FullName(name) ||
             !Simple(value) || InstructionLikeContentDetector.IsMatch(text)) return null;
@@ -58,10 +62,7 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
             !text.AsSpan(start, name.Length).SequenceEqual(name)) return null;
         string old = text[(split + ContrastMarker.Length)..^1];
         if (old == value || !Simple(old)) return null;
-        return new(string.Empty, predicate, value, start + name.Length)
-        {
-            Prior = new(priorId, predicate, old, value) { UsesEarlierRole = true }
-        };
+        return (start + name.Length, old);
 
         bool Simple(string item) => PersonQualifier.Action(predicate, item) &&
             !PersonQualifier.UncertainAction(predicate, item) && !PersonQualifier.IncludesModifier(item);

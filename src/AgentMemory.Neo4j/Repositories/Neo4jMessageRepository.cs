@@ -36,7 +36,8 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IWith
                 var leads = messages.Where(m => !m.Content.StartsWith(WriterRevision.Prefix, StringComparison.Ordinal) &&
                     (WriterRevision.CorrectionStart(m.Content) > 0 ||
                      _checkWithdrawals && (PreviousPersonRole.WithdrawalStart(m.Content) > 0 ||
-                         PreviousPersonRole.NamedLead(m.Content) > 0)))
+                         PreviousPersonRole.NamedLead(m.Content) > 0 ||
+                         _checkContrasts && PreviousPersonRole.MayContrast(m.Content))))
                     .Select(m => m.MessageId).ToArray();
                 if (leads.Length > 0)
                 {
@@ -48,6 +49,8 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IWith
             if (embedded) statement = MessageQueries.WithEmbeddedActivities(statement);
             if (_checkPreviousRole && messages.Any(m => m.Content.Contains("  ", StringComparison.Ordinal)))
                 statement = MessageQueries.WithSpacedActivities(statement);
+            if (_checkContrasts && messages.Any(m => PreviousPersonRole.MayContrast(m.Content)))
+                statement = MessageQueries.WithContrastedActivities(statement);
             var cursor = await runner.RunAsync(statement, parameters).ConfigureAwait(false);
             var records = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -183,6 +186,7 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IWith
     private readonly bool _checkRevisions;
     private readonly bool _checkEmbedded;
     private readonly bool _checkWithdrawals;
+    private readonly bool _checkContrasts;
     private readonly bool _checkPreviousRole;
     /// <summary>RVW-ERASE-CONVERSATIONS: the ambient owner a message is saved for (the Agent Framework providers and the
     /// MCP store tool set it). Absent or empty, a save stamps no owner, as before.</summary>
@@ -207,6 +211,7 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IWith
             memoryOptions?.Value.Extraction is { } extraction && WriterRevision.Enabled(extraction);
         _checkWithdrawals = _checkRevisions && identity?.Value is
             { ConfirmPeopleByFamilyDeclaration: true, ConfirmPeopleByPreviousRole: true };
+        _checkContrasts = _checkWithdrawals && memoryOptions?.Value.Extraction.RequireExplicitSubjectCorrections == true;
         _checkPreviousRole = options?.Value.Extensions.Contains("identity-evidence") == true &&
             identity?.Value is { Enabled: not false, ConfirmPeopleByPriorFact: true, ConfirmPeopleByPreviousRole: true };
         _checkEmbedded = _checkRevisions && identity?.Value.ConfirmPeopleByRelativeClause == true &&

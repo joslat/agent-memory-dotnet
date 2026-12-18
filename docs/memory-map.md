@@ -264,7 +264,10 @@ contrasts the new object with the old one can omit the relationship
 when the previous activity named both people. This requires one
 eligible relationship and three consecutive user messages. An assistant
 reply in the middle prevents this inference. The user's retraction
-retains the old object's wording in chat.
+retains the old object's wording in chat while the replacement is live.
+After a later withdrawal, filtering can remove the entire contrast
+from both recalled copies. This requires the sole original claim,
+its subject binding and an intact quotation. Raw chat remains intact.
 The update still needs its own approval. Scripted inputs exercise
 these paths. Live writer accuracy remains unknown. These are narrow
 English constructions for adjacent messages. They cannot resolve a pronoun, a bare role or a

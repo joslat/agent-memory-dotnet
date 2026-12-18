@@ -18,6 +18,8 @@ public sealed partial class IdentityIngestionIntegrationTests
 {
     [Theory]
     [InlineData("correction")]
+    [InlineData("withdraw-contrast")]
+    [InlineData("withdraw-label")]
     [InlineData("namesake")]
     [InlineData("addition")]
     [InlineData("uncertain")]
@@ -43,6 +45,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         string amendment = mode switch
         {
             "addition" => "Orin Bellwick also grows yellow peppers.",
+            "withdraw-label" => "Correction: Orin Bellwick grows yellow peppers instead of red peppers.",
             "uncertain" => "I’m not sure whether Orin Bellwick grows yellow peppers.",
             "wrong-object" or "directory-mismatch" => "I got that wrong. Orin Bellwick grows yellow peppers instead of green peppers.",
             "with-role" => "Scratch the red peppers. That same brother, Orin Bellwick, grows yellow peppers.",
@@ -232,7 +235,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         var original = (await store.GetByIdAsync(red.FactId))!;
         original.SourceMessageIds.Should().Equal("turn-2");
         var closed = changes.Outcomes.SelectMany(o => o.Closed).ToArray();
-        if (mode is not ("correction" or "with-role"))
+        if (mode is not ("correction" or "with-role" or "withdraw-contrast" or "withdraw-label"))
         {
             closed.Should().BeEmpty();
             original.InvalidatedAtUtc.Should().BeNull();
@@ -269,6 +272,22 @@ public sealed partial class IdentityIngestionIntegrationTests
         original.ValidUntil.Should().BeNull("a correction is not a real-world change of effective date");
         await CheckAnswer(yellow, "red peppers");
         var messages = write.ServiceProvider.GetRequiredService<IMessageRepository>();
+        if (mode is "withdraw-contrast" or "withdraw-label")
+        {
+            (await store.InvalidateAsync(yellow.FactId, Scope)).Should().BeTrue();
+            var recalled = await Ask(true, chat: true);
+            recalled.Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == yellow.FactId || f.FactId == red.FactId);
+            var prompt = MemoryContextFormatter.FormatRecallResult(recalled);
+            prompt.Should().NotContain("yellow peppers").And.NotContain("red peppers");
+            foreach (var page in new[] { recalled.Context.RecentMessages.Items, recalled.Context.RelevantMessages.Items })
+            {
+                page.Single(m => m.MessageId == "turn-1").Content.Should().Be(first);
+                page.Single(m => m.MessageId == "turn-3").Content.Should()
+                    .Be(amendment[..amendment.IndexOf(" grows ", StringComparison.Ordinal)] + " […]");
+            }
+            (await store.GetByIdAsync(red.FactId))!.InvalidatedAtUtc.Should().Be(original.InvalidatedAtUtc);
+            (await store.GetByIdAsync(yellow.FactId))!.InvalidatedAtUtc.Should().NotBeNull();
+        }
         (await messages.GetByIdAsync("turn-2"))!.Content.Should().Be(later);
         (await messages.GetByIdAsync("turn-3"))!.Content.Should().Be(amendment);
     }

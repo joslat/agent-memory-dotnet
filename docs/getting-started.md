@@ -1658,6 +1658,10 @@ If the second message names both people as in step 2, also enabling
 repairs lamps instead of radios.” The original activity and family
 relationship must be unambiguous. No other message, including an
 assistant reply, can come between these three user messages.
+With withdrawn-statement filtering, both recalled chat sections keep
+that correction in full until you withdraw the replacement as well.
+For an intact single-claim source, the excerpt then reads “I got that
+wrong. Dana Page […]”. The stored messages stay unchanged.
 
 The third statement must correct the exact old fact. The update judge still
 decides whether to close it. Use the strict current action checks

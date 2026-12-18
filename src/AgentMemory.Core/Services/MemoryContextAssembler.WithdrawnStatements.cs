@@ -83,7 +83,8 @@ internal sealed partial class MemoryContextAssembler
                 continue;
             }
             if (!requiresOriginalMessages && claims is [var claim] && StatementExcerpt(m.Content, claim, WriterRevision.Enabled(_options.Extraction),
-                    _identity?.CheckPreviousRole == true, _identity?.CheckFamilyDeclarations == true) is { } text)
+                    _identity?.CheckPreviousRole == true, _identity?.CheckFamilyDeclarations == true,
+                    _options.Extraction.RequireExplicitSubjectCorrections) is { } text)
                 excerpts.Add(m.MessageId, text);
         }
         if (excerpts.Count == 0) return Filter();
@@ -95,7 +96,7 @@ internal sealed partial class MemoryContextAssembler
 
     // Only elide one literal, self-contained assertion. Never reconstruct a quote from fact fields.
     internal static string? StatementExcerpt(string text, WithdrawnStatement claim, bool revisions = false,
-        bool previousRole = false, bool declarations = false)
+        bool previousRole = false, bool declarations = false, bool contrasts = false)
     {
         static bool Plain(string part) => !string.IsNullOrWhiteSpace(part) && part.Trim() == part &&
             part.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-');
@@ -142,6 +143,9 @@ internal sealed partial class MemoryContextAssembler
             if (previousRole && declarations && revisions &&
                 PreviousPersonRole.ReadWithdrawal(text, claim.Subject, claim.Predicate, claim.Object) is { } withdrawal)
                 return text[..withdrawal.Actor.SubjectEnd] + " […]";
+            if (previousRole && declarations && revisions && contrasts &&
+                PreviousPersonRole.ReadContrast(text, claim.Subject, claim.Predicate, claim.Object) is { } contrast)
+                return text[..contrast.SubjectEnd] + " […]";
             if (previousRole && declarations && revisions &&
                 PreviousPersonRole.ReadNamedStatement(text, claim.Subject, claim.Predicate, claim.Object) is { } directed)
                 return text[..directed.SubjectEnd] + " […]";

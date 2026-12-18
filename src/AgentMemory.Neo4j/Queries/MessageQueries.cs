@@ -111,6 +111,12 @@ internal static class MessageQueries
             $"({TerminalActivity} OR (m.content ENDS WITH ('  ' + f.object + '.') AND " +
             "m.content CONTAINS (' ' + f.predicate + '  ')))", StringComparison.Ordinal);
 
+    // The replacement precedes the old value. Still require the original
+    // subject binding and a complete parse of this citation in Core.
+    internal static string WithContrastedActivities(string statement) =>
+        statement.Replace(TerminalActivity,
+            $"({TerminalActivity} OR m.content CONTAINS (' ' + f.object + ' instead of '))", StringComparison.Ordinal);
+
     internal static string WithEmbeddedActivities(string statement) =>
         statement.Replace(TerminalActivity,
             $"({TerminalActivity} OR (f.invalidated_reason='correction' AND m.content STARTS WITH (f.subject + ', who ')))",
