@@ -99,9 +99,11 @@ public sealed class WithdrawnStatementTests
     [Theory]
     [InlineData("That same nephew, Arlo Dean,")]
     [InlineData("The nephew we discussed, Arlo Dean,")]
-    public void Previous_role_keeps_the_qualified_name_in_both_sections(string subject)
+    [InlineData("That same nephew, Arlo Dean,", "   ")]
+    [InlineData("The nephew we discussed, Arlo Dean,", "  ")]
+    public void Previous_role_keeps_the_qualified_name_in_both_sections(string subject, string gap = " ")
     {
-        string text = $"{subject} collects maps.";
+        string text = $"{subject} collects{gap}maps.";
         var offsets = new Dictionary<string, object> { ["source_quote_start"] = 0, ["source_quote_end"] = text.Length };
         var action = Claim with { Metadata = offsets, IsSoleClaim = true, OriginalSubjectText = true };
         MemoryContextAssembler.StatementExcerpt(text, action).Should().BeNull();

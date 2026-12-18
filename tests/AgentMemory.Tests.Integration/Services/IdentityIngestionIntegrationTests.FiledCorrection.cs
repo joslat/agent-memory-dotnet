@@ -234,6 +234,26 @@ public sealed partial class IdentityIngestionIntegrationTests
         CheckWriterCorrection(false, "declaration-directed-" + scenario, verifiedReturn: true);
 
     [Theory]
+    [InlineData("short", 1, 1)]
+    [InlineData("short", 2, 1)]
+    [InlineData("long", 1, 3)]
+    [InlineData("long", 3, 2)]
+    [InlineData("wrong-source", 2, 2)]
+    [InlineData("wrong-role", 2, 2)]
+    [InlineData("declined", 2, 2)]
+    [InlineData("altered", 2, 2)]
+    [InlineData("foreign", 2, 2)]
+    [InlineData("denial", 2, 2)]
+    [InlineData("addition", 2, 2)]
+    [InlineData("different", 2, 2)]
+    [InlineData("after-session", 2, 2)]
+    [InlineData("after-reflow", 2, 2)]
+    public Task A_spaced_action_keeps_its_original_quote_through_verified_correction(
+        string scenario, int returningGap, int correctionGap) =>
+        CheckWriterCorrection(false, "declaration-directed-" + scenario, verifiedReturn: true,
+            returningGap: returningGap, correctionGap: correctionGap);
+
+    [Theory]
     [InlineData("declaration-amend-uncertain")]
     [InlineData("declaration-amend-wrong-value")]
     [InlineData("declaration-amend-plain")]
@@ -336,7 +356,7 @@ public sealed partial class IdentityIngestionIntegrationTests
 
     private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false,
         bool resume = false, bool recoverDeclaration = false, bool strict = false, bool verifiedReturn = false,
-        bool embedded = false, string? variant = null)
+        bool embedded = false, string? variant = null, int returningGap = 1, int correctionGap = 1)
     {
         bool alternate = missing || resume && mode == "declaration-amend-front";
         string source = alternate ? "Lena Gray" : "Evan Lee";
@@ -372,7 +392,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             _ => $"{actor}, {source}'s {role},"
         };
         string later = embedded ? $"{actor}, who repairs radios, is the {role} of {source}." :
-            $"{priorName} repairs radios.";
+            $"{priorName} repairs{new string(' ', returningGap)}radios.";
         string identification = missing ? $"{source}'s {role} {actor}" : $"{actor}, the {role} of {source},";
         string correction = mode switch
         {
@@ -453,6 +473,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             };
             correction = amendment == "short" ? $"Correction about {description}. {assertion}" :
                 $"Let me correct what I said about {description}. {assertion}";
+            correction = correction.Replace("repairs lamps.", $"repairs{new string(' ', correctionGap)}lamps.",
+                StringComparison.Ordinal);
         }
         bool isCorrection = amendment != "change" && mode is not ("change" or "correction-as-change" or "activity-change" or "scope-change");
         bool shouldJoin = directed ? amendment is "short" or "long" or "resumed" or "declined" or "altered" or "foreign" or "stacked" or "same-after-name" ||
@@ -1177,6 +1199,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 else await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(amendment switch
                 {
                     "after-edit" => "MATCH (m:Message {id:'turn-2'}) SET m.content='Withdrawn.'",
+                    "after-reflow" => "MATCH (m:Message {id:'turn-3'}) SET m.content=replace(m.content,'  ',' ')",
                     "after-expiry" => """
                         MATCH (f:Fact {owner_id:$owner,subject:$source})-[:EXTRACTED_FROM]->(:Message {id:'turn-1'})
                         SET f.valid_until=datetime('2025-01-01T00:00:00Z')

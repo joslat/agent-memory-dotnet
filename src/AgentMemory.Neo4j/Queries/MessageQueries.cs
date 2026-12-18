@@ -103,6 +103,14 @@ internal static class MessageQueries
         """;
 
     private const string TerminalActivity = "m.content ENDS WITH (' ' + f.predicate + ' ' + f.object + '.')";
+
+    // Nominate the original subject evidence only. The previous-role reader
+    // checks the exact verb, gap and object before making an excerpt.
+    internal static string WithSpacedActivities(string statement) =>
+        statement.Replace(TerminalActivity,
+            $"({TerminalActivity} OR (m.content ENDS WITH ('  ' + f.object + '.') AND " +
+            "m.content CONTAINS (' ' + f.predicate + '  ')))", StringComparison.Ordinal);
+
     internal static string WithEmbeddedActivities(string statement) =>
         statement.Replace(TerminalActivity,
             $"({TerminalActivity} OR (f.invalidated_reason='correction' AND m.content STARTS WITH (f.subject + ', who ')))",

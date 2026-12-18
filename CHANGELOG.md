@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Keep quoted actions consistent through correction and recall.** With
+  previous-role verification enabled, an extra space between the verb
+  and object could break a returning relative’s link. A withdrawn action
+  could also remain in chat. Both checks now use the original quotation
+  and preserve its exact boundaries.
+
 - **Apply each judge’s threshold when combining question parts.** The
   experimental compound gate could lose a valid approval or admit a
   refused fact when different judges answered. The fixed-pool comparison

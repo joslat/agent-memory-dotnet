@@ -233,8 +233,11 @@ accuracy are unmeasured.
 
 **An explicit reference to the same relative — BUILT and WIRED, opt-in.**
 `ConfirmPeopleByPreviousRole` can verify an explicit return such as
-“that same daughter” with a full name and a literal activity. The
-preceding user message must establish both people, their relationship
+“that same daughter” with a full name and a literal activity. Repeated
+ordinary spaces between the verb and object now survive verification,
+replacement and omission of a withdrawn activity in both chat sections.
+The archive keeps the original spacing. The preceding user message
+must establish both people, their relationship
 and an independent activity. With `ConfirmPeopleByFamilyDeclaration` a
 standalone declaration with both original bindings also qualifies for
 a new activity. It may introduce a named relative using “a” or “an”.

@@ -46,6 +46,8 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IWith
             }
             bool embedded = _checkEmbedded && messages.Any(m => PersonQualifier.MayHaveRelativeClause(m.Content));
             if (embedded) statement = MessageQueries.WithEmbeddedActivities(statement);
+            if (_checkPreviousRole && messages.Any(m => m.Content.Contains("  ", StringComparison.Ordinal)))
+                statement = MessageQueries.WithSpacedActivities(statement);
             var cursor = await runner.RunAsync(statement, parameters).ConfigureAwait(false);
             var records = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -181,6 +183,7 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IWith
     private readonly bool _checkRevisions;
     private readonly bool _checkEmbedded;
     private readonly bool _checkWithdrawals;
+    private readonly bool _checkPreviousRole;
     /// <summary>RVW-ERASE-CONVERSATIONS: the ambient owner a message is saved for (the Agent Framework providers and the
     /// MCP store tool set it). Absent or empty, a save stamps no owner, as before.</summary>
     private readonly IMemoryOwnerContext? _ownerContext;
@@ -204,6 +207,8 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IWith
             memoryOptions?.Value.Extraction is { } extraction && WriterRevision.Enabled(extraction);
         _checkWithdrawals = _checkRevisions && identity?.Value is
             { ConfirmPeopleByFamilyDeclaration: true, ConfirmPeopleByPreviousRole: true };
+        _checkPreviousRole = options?.Value.Extensions.Contains("identity-evidence") == true &&
+            identity?.Value is { Enabled: not false, ConfirmPeopleByPriorFact: true, ConfirmPeopleByPreviousRole: true };
         _checkEmbedded = _checkRevisions && identity?.Value.ConfirmPeopleByRelativeClause == true &&
             memoryOptions?.Value.Extraction.RequireExplicitSubjectCorrections == true;
         _clock = clock ?? TimeProvider.System;

@@ -7,6 +7,52 @@ namespace AgentMemory.Tests.Unit.Resolution;
 
 public sealed class PreviousPersonRoleTests
 {
+    [Fact]
+    public void Object_withdrawal_keeps_its_boundary_and_rejects_an_additional_action()
+    {
+        const string prefix = "Scratch the drums. That same aunt, Leah Fox,";
+        var claim = PreviousPersonRole.ReadWithdrawal(prefix + " plays  guitar.", "Leah Fox", "plays", "guitar");
+        claim.Should().NotBeNull();
+        claim!.Value.Actor.SubjectEnd.Should().Be(prefix.Length);
+        claim.Value.Old.Should().Be("drums");
+        PreviousPersonRole.ReadWithdrawal(prefix + " also plays  guitar.", "Leah Fox", "plays", "guitar")
+            .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("That same aunt, Leah Fox,", false)]
+    [InlineData("Leah Fox, the same aunt,", false)]
+    [InlineData("Correction about Omar Dale’s aunt. Leah Fox", true)]
+    [InlineData("Let me correct what I said about Omar Dale's aunt. Leah Fox", true)]
+    public void Repeated_spaces_in_an_action_keep_the_original_subject_boundary(string prefix, bool correction)
+    {
+        string text = prefix + " plays   bass guitar.";
+        var cue = correction ? PreviousPersonRole.ReadCorrection(text, "Leah Fox", "plays", "bass guitar", "prior") :
+            PreviousPersonRole.ReadSameRelative(text, "Leah Fox", "plays", "bass guitar");
+        cue.Should().NotBeNull();
+        text[..cue!.SubjectEnd].Should().Be(prefix);
+        var proof = cue.From("Omar Dale", new string('1', 64));
+        proof.Matches(text, "Leah Fox", "plays", "bass guitar", correction ? new("prior", true) : null).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("playsbass guitar.")]
+    [InlineData("plays  not bass guitar.")]
+    [InlineData("plays\nbass guitar.")]
+    [InlineData("plays \tbass guitar.")]
+    [InlineData("plays\u00a0bass guitar.")]
+    [InlineData("plays  bass  guitar.")]
+    [InlineData("plays  bass guitar?")]
+    [InlineData("plays  bass guitar. Also plays drums.")]
+    [InlineData("replays  bass guitar.")]
+    public void Spacing_does_not_allow_a_different_assertion(string action)
+    {
+        PreviousPersonRole.ReadSameRelative("That same aunt, Leah Fox, " + action,
+            "Leah Fox", "plays", "bass guitar").Should().BeNull();
+        PreviousPersonRole.ReadCorrection("Correction about Omar Dale’s aunt. Leah Fox " + action,
+            "Leah Fox", "plays", "bass guitar", "prior").Should().BeNull();
+    }
+
     [Theory]
     [InlineData("Let me correct what I said about Omar Dale’s aunt. Leah Fox plays guitar.", true)]
     [InlineData("Correction about Omar Dale's aunt. Leah Fox plays guitar.", true)]

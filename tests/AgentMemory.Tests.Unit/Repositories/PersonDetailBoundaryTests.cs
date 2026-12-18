@@ -16,6 +16,44 @@ namespace AgentMemory.Tests.Unit.Repositories;
 public sealed class PersonDetailBoundaryTests
 {
     [Theory]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, true, true, true, false)]
+    public async Task Spaced_previous_role_uses_one_bounded_withdrawal_query_only_on_the_enabled_path(
+        bool extension, bool prior, bool previous, bool spaced, bool enabled = true)
+    {
+        var runner = Substitute.For<INeo4jTransactionRunner>();
+        var db = Substitute.For<IAsyncQueryRunner>();
+        db.RunAsync(Arg.Any<string>(), Arg.Any<object>()).Returns(Task.FromException<IResultCursor>(new OperationCanceledException()));
+        runner.ReadAsync(Arg.Any<Func<IAsyncQueryRunner, Task<IReadOnlyList<WithdrawnStatement>>>>(), Arg.Any<CancellationToken>())
+            .Returns(c => c.Arg<Func<IAsyncQueryRunner, Task<IReadOnlyList<WithdrawnStatement>>>>()(db));
+        var options = new Neo4jOptions();
+        if (extension) options.Extensions.Add("identity-evidence");
+        var identity = new IdentityResolutionOptions
+        {
+            Enabled = enabled, ConfirmPeopleByPriorFact = prior, ConfirmPeopleByPreviousRole = previous
+        };
+        var messages = new Neo4jMessageRepository(runner, NullLogger<Neo4jMessageRepository>.Instance,
+            Options.Create(options), identity: Options.Create(identity));
+        var turn = new Message
+        {
+            MessageId = "one", ConversationId = "conversation", SessionId = "session", Role = "user",
+            Content = spaced ? "That same aunt, Tess Rowe, paints  roses." : "That same aunt, Tess Rowe, paints roses.",
+            TimestampUtc = DateTimeOffset.UtcNow
+        };
+        Func<Task> read = () => messages.ReadWithdrawnStatementsAsync([turn], "owner", turn.TimestampUtc, null);
+        await read.Should().ThrowAsync<OperationCanceledException>();
+        var statement = (string)db.ReceivedCalls().Single().GetArguments()[0]!;
+        if (enabled && extension && prior && previous && spaced)
+            statement.Should().NotBe(MessageQueries.WithdrawnStatements);
+        else
+            statement.Should().Be(MessageQueries.WithdrawnStatements);
+    }
+
+    [Theory]
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]

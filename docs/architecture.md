@@ -3925,6 +3925,17 @@ the preceding standalone declaration. Both statements must have unique membershi
 same owned conversation and session, with strict order and no intervening
 message. Missing, stale or tied evidence blocks the match.
 
+For these returns and their scoped corrections, locate the final verb
+and object in the original user text. One or more ordinary spaces can
+separate them. Keep the exact object, sentence ending and subject
+boundary. Tabs, newlines and intervening words cannot supply this gap.
+Use the original UTF-16 offsets for the receipt and both chat excerpts.
+When checking withdrawn statements, a previous-role reader can ask for
+original subject evidence on a page containing repeated spaces in the
+same bounded query. The store still verifies the source snapshot and
+the application checks the entire assertion before removing its action.
+With previous-role verification off, the query stays byte-identical.
+
 The other endpoint comes solely from the stored introduction. Preserve
 both statements as citations and record a digest of the conversation and
 session on the role receipt. Moving both statements together breaks that

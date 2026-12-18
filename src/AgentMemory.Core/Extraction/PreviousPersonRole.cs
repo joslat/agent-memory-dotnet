@@ -36,13 +36,28 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         if (start == 0 || text.Length > 2048 || !PersonQualifier.FullName(name) ||
             !PersonQualifier.Action(predicate, value) || PersonQualifier.UncertainAction(predicate, value) ||
             PersonQualifier.IncludesModifier(value) || InstructionLikeContentDetector.IsMatch(text)) return null;
-        string action = $" {predicate} {value}.";
-        string tail = ". " + name + action;
-        if (text.Length <= start + tail.Length || !text.EndsWith(tail, StringComparison.Ordinal) ||
-            text[start..^tail.Length].Replace('’', '\'').Split("'s ", StringSplitOptions.None) is not [var source, var role] ||
+        int end = ActionStart(text, predicate, value);
+        string tail = ". " + name;
+        if (end <= start + tail.Length || !text.AsSpan(0, end).EndsWith(tail, StringComparison.Ordinal) ||
+            text[start..(end - tail.Length)].Replace('’', '\'').Split("'s ", StringSplitOptions.None) is not [var source, var role] ||
             !PersonQualifier.FullName(source) || source == name || !role.All(char.IsLower) ||
             !IdentityRelationCue.IsFamilyRole(role)) return null;
-        return new(role, predicate, value, text.Length - action.Length) { RepeatedSource = source };
+        return new(role, predicate, value, end) { RepeatedSource = source };
+    }
+
+    // Locate the action in the original quotation. A run of ordinary spaces
+    // may separate the verb and object. Keep the subject delimiter, object
+    // interior, sentence boundary and all source coordinates exact.
+    private static int ActionStart(string text, string predicate, string value)
+    {
+        int objectStart = text.Length - value.Length - 1;
+        if (objectStart <= 0 || !text.EndsWith('.') ||
+            !text.AsSpan(objectStart, value.Length).SequenceEqual(value)) return -1;
+        int end = objectStart;
+        while (end > 0 && text[end - 1] == ' ') end--;
+        int start = end - predicate.Length - 1;
+        return end < objectStart && start > 0 && text[start] == ' ' &&
+            text.AsSpan(start + 1, predicate.Length).SequenceEqual(predicate) ? start : -1;
     }
 
     // Recognizing the lead alone can withhold an update. It grants no
@@ -73,7 +88,7 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         if (!PersonQualifier.Action(predicate, old) || PersonQualifier.UncertainAction(predicate, old) ||
             old == value || Read(text[(stop + 2)..], name, predicate, value) is not { } role) return null;
         int end = stop + 2 + role.SubjectEnd;
-        if (text[end..] != $" {predicate} {value}.") return null;
+        if (end != ActionStart(text, predicate, value)) return null;
         return (role with { SubjectEnd = end }, old);
     }
 
@@ -98,9 +113,9 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
         if (text.Length is 0 or > 2048 || !PersonQualifier.FullName(name) ||
             !PersonQualifier.Action(predicate, value) || PersonQualifier.UncertainAction(predicate, value) ||
             InstructionLikeContentDetector.IsMatch(text)) return null;
-        string action = $" {predicate} {value}.";
-        if (!text.EndsWith(action, StringComparison.Ordinal)) return null;
-        string subject = text[..^action.Length];
+        int end = ActionStart(text, predicate, value);
+        if (end < 0) return null;
+        string subject = text[..end];
         if (allowResumption && !PersonQualifier.IncludesModifier(value) &&
             subject.EndsWith(". " + name, StringComparison.Ordinal))
             return ReadResumption(subject, name, predicate, value);
