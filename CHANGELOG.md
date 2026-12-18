@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Respect denials with punctuated family names.** The opt-in family
+  declaration and uncertain-reference checks now recognize internal
+  hyphens and apostrophes on either participant when checking proposed
+  facts and confirmations. The original name spelling must match.
+
 - **Respect denials on ranked person answers.** A question naming the
   object or embedding a direct question could leave a disputed activity
   in ranked facts. Under strict current person-action verification the

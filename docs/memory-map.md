@@ -355,7 +355,9 @@ user statement questions, denies or retracts it. Controlled tests
 include a shortened quote that omits the denial. A confirmation of
 the same relationship by ID can also be refused before its weight
 increases. Raw testimony stays available. This check covers named
-pairs in one sentence. A surviving role can still be wrong.
+pairs in one sentence, including an internal hyphen or apostrophe in
+either name. This veto does not add aliases or authorize a join.
+A surviving role can still be wrong.
 
 With previous-role confirmation and role-qualified corrections, a user
 can explicitly return to both named people, state an activity, then

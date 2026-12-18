@@ -76,17 +76,27 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("writer-off")]
     [InlineData("guard-off")]
     [InlineData("observation-off")]
-    public async Task Local_declaration_requires_a_supported_confirmation_before_reinforcement(string mode)
+    [InlineData("denied", "Lena Rose", "Leon Banks-Hall")]
+    [InlineData("denied", "Lena O'Neil", "Leon Banks")]
+    [InlineData("denied", "Lena Rose", "Leon D’Arcy")]
+    [InlineData("denied", "Lena-Marie Rose", "Leon Banks")]
+    [InlineData("positive", "Lena-Marie Rose", "Leon O’Keefe")]
+    [InlineData("other-fact", "Lena Rose", "Leon D’Arcy")]
+    [InlineData("other-fact", "Jean-Luc Stuart", "Leon Banks")]
+    [InlineData("guard-off", "Lena O'Neil", "Leon Banks-Hall")]
+    public async Task Local_declaration_requires_a_supported_confirmation_before_reinforcement(string mode,
+        string source = "Lena Rose", string holder = "Leon Banks")
     {
-        const string assertion = "Leon Banks is Lena Rose's uncle.";
+        string assertion = $"{holder} is {source}'s uncle.";
         string turn = mode switch
         {
             "positive" => assertion + " I have no pets.",
-            "question" => "Is Leon Banks Lena Rose's uncle?",
+            "other-fact" => assertion + $" {holder} is not {source}’Owens's uncle.",
+            "question" => $"Is {holder} {source}'s uncle?",
             "report" => "I heard that " + assertion,
             "retracted" => assertion + " I retract that.",
-            "mixed" => "Leon Banks is not Lena Rose's uncle. The studio overlooks gardens.",
-            _ => "Leon Banks is not Lena Rose's uncle."
+            "mixed" => $"{holder} is not {source}'s uncle. The studio overlooks gardens.",
+            _ => $"{holder} is not {source}'s uncle."
         };
         await SaveInitialMessages(turn, "Rain tomorrow.");
         var client = Substitute.For<AI.IChatClient>();
@@ -94,8 +104,9 @@ public sealed partial class IdentityIngestionIntegrationTests
             .Returns(call =>
             {
                 var context = call.Arg<IEnumerable<AI.ChatMessage>>().Last(m => m.Role == AI.ChatRole.User).Text;
-                var match = System.Text.RegularExpressions.Regex.Match(context, @"(?m)^(F[0-9]+): Lena Rose \| uncle \| Leon Banks");
-                List<object> ops = [new { op = "confirm", id = match.Groups[1].Value, kind = "fact", text = "", quote = "Leon Banks" }];
+                var triple = System.Text.RegularExpressions.Regex.Escape($"{source} | uncle | {holder}");
+                var match = System.Text.RegularExpressions.Regex.Match(context, @"(?m)^(F[0-9]+): " + triple);
+                List<object> ops = [new { op = "confirm", id = match.Groups[1].Value, kind = "fact", text = "", quote = holder }];
                 if (mode == "mixed") ops.Add(ObserveFact("studio | overlooks | gardens", "The studio overlooks gardens."));
                 return new AI.ChatResponse(new AI.ChatMessage(AI.ChatRole.Assistant,
                     System.Text.Json.JsonSerializer.Serialize(new { ops })));
@@ -115,7 +126,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         var store = services.GetRequiredService<IFactRepository>();
         await store.UpsertAsync(new Fact
         {
-            FactId = "former", OwnerId = Scope.OwnerId, Subject = "Lena Rose", Predicate = "uncle", Object = "Leon Banks",
+            FactId = "former", OwnerId = Scope.OwnerId, Subject = source, Predicate = "uncle", Object = holder,
             SourceMessageIds = ["source"], Confidence = 0.75, CreatedAtUtc = DateTimeOffset.UtcNow, Embedding = [1, 0, 0, 0]
         });
         var input = await services.GetRequiredService<IExtractionStage>()
@@ -123,7 +134,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         input.ConfirmedFactIds.Should().Equal("former");
         await services.GetRequiredService<IPersistenceStage>().PersistAsync(input, Scope.OwnerId);
         var old = (await store.GetByIdAsync("former"))!;
-        bool reinforce = mode is "positive" or "writer-off" or "guard-off" or "observation-off";
+        bool reinforce = mode is "positive" or "other-fact" or "writer-off" or "guard-off" or "observation-off";
         old.InvalidatedAtUtc.Should().BeNull();
         old.ValidUntil.Should().BeNull();
         old.Confidence.Should().BeApproximately(reinforce ? 0.85 : 0.75, 1e-8);
@@ -191,14 +202,21 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("retract")]
     [InlineData("quoted")]
     [InlineData("unrelated")]
-    [InlineData("name")]
+    [InlineData("name", "May Stone", "Ravi Said")]
     [InlineData("writer-off")]
     [InlineData("guard-off")]
     [InlineData("observation-off")]
-    public async Task Local_declaration_checks_the_fallback_writer_before_filing(string mode)
+    [InlineData("denial", "Lena Rose", "Leon Banks-Hall")]
+    [InlineData("denial", "Lena O'Neil", "Leon Banks")]
+    [InlineData("denial", "Lena Rose", "Leon D’Arcy")]
+    [InlineData("denial", "Lena-Marie Rose", "Leon Banks")]
+    [InlineData("name", "May Rose-Hall", "Ravi D’Said")]
+    [InlineData("other-fact", "Lena Rose", "Leon D’Arcy")]
+    [InlineData("other-fact", "Jean-Luc Stuart", "Leon Banks")]
+    [InlineData("guard-off", "Lena O'Neil", "Leon Banks-Hall")]
+    public async Task Local_declaration_checks_the_fallback_writer_before_filing(string mode,
+        string source = "Lena Rose", string holder = "Leon Banks")
     {
-        string source = mode == "name" ? "May Stone" : "Lena Rose";
-        string holder = mode == "name" ? "Ravi Said" : "Leon Banks";
         string assertion = $"{holder} is {source}'s uncle";
         string text = mode switch
         {
@@ -210,6 +228,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             "retract" => $"{assertion}. I retract that.",
             "quoted" => $"The example says “{assertion}.”",
             "name" or "unrelated" => assertion + ". I have no pets.",
+            "other-fact" => assertion + $". {holder} is not {source}'Owens's uncle.",
             _ => $"{holder} is not {source}'s uncle."
         };
         const string other = "The studio overlooks gardens.";
@@ -235,15 +254,15 @@ public sealed partial class IdentityIngestionIntegrationTests
         var services = work.ServiceProvider;
         var input = await services.GetRequiredService<IExtractionStage>()
             .ExtractAsync([InitialTurn(turn)], ExtractionTypes.All, Scope);
+        bool veto = mode is not ("name" or "unrelated" or "other-fact" or "writer-off" or "guard-off" or "observation-off");
+        await services.GetRequiredService<IPersistenceStage>().PersistAsync(input, Scope.OwnerId);
+        var store = services.GetRequiredService<IFactRepository>();
+        ((await store.FindByTripleAsync(source, "uncle", holder, Scope)) is null).Should().Be(veto);
         input.RawFacts.Should().HaveCount(2);
-        bool veto = mode is not ("name" or "unrelated" or "writer-off" or "guard-off" or "observation-off");
         input.FilteredFacts.Should().HaveCount(veto ? 1 : 2);
         input.Outcomes.Count(o => o.Kind == MemoryItemKind.Fact && o.Stage == IngestionStage.Validation &&
             o.Status == IngestionItemStatus.Skipped && o.ErrorCode == MemoryErrorCodes.FactValidationFailed)
             .Should().Be(veto ? 1 : 0);
-        await services.GetRequiredService<IPersistenceStage>().PersistAsync(input, Scope.OwnerId);
-        var store = services.GetRequiredService<IFactRepository>();
-        ((await store.FindByTripleAsync(source, "uncle", holder, Scope)) is null).Should().Be(veto);
         (await store.FindByTripleAsync("studio", "overlooks", "gardens", Scope)).Should().NotBeNull();
         (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-1"))!.Content.Should().Be(turn);
     }

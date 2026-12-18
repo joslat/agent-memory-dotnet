@@ -390,11 +390,11 @@ internal static class PersonMentions
         // Mask the longer surface first. Names such as May or Said must
         // not turn the other participant's assertion into speculation.
         if (left.Length < right.Length) (left, right) = (right, left);
-        return MarkName(Fold(text).Replace('\0', ' ').Replace('\u0001', ' '), left) is { } one &&
-            MarkName(one, right, '\u0001') is { } both && UncertainMention(both, family: true);
+        return MarkName(Fold(text).Replace('\0', ' ').Replace('\u0001', ' '), left, family: true) is { } one &&
+            MarkName(one, right, '\u0001', family: true) is { } both && UncertainMention(both, family: true);
     }
 
-    private static string? MarkName(string source, string full, char marker = '\0')
+    private static string? MarkName(string source, string full, char marker = '\0', bool family = false)
     {
         // Mask only complete occurrences before analyzing words and stops.
         // May and Said can be names. Initials can contain periods.
@@ -405,6 +405,11 @@ internal static class PersonMentions
         {
             int end = i + full.Length;
             if (i < start || i > 0 && Part(source[i - 1]) || end < source.Length && Part(source[end])) continue;
+            // An apostrophe can join letters of a longer name at either
+            // boundary. Leave a final possessive and quotation marks intact.
+            if (family && (i > 1 && Apostrophe(source[i - 1]) && Part(source[i - 2]) ||
+                end + 1 < source.Length && Apostrophe(source[end]) && Part(source[end + 1]) &&
+                (source[end + 1] != 's' || end + 2 < source.Length && Part(source[end + 2])))) continue;
             marked.Append(source, start, i - start).Append(marker);
             start = end;
         }
@@ -413,6 +418,7 @@ internal static class PersonMentions
         return marked.ToString();
 
         static bool Part(char c) => char.IsLetterOrDigit(c) || c is '-' or '_';
+        static bool Apostrophe(char c) => c is '\'' or '’';
     }
 
     private static bool UncertainMention(string source, bool family)

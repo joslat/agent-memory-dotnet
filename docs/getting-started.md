@@ -1803,6 +1803,9 @@ check leaves its mention count and confidence unchanged. This does
 not withdraw the relationship. The message is still available as
 conversation history. This safeguard requires both full names and
 recognizes a limited set of English cues.
+For example, “Leon Banks-Hall is not Lena O'Neil's uncle” can block a
+proposed family fact or a confirmation when both spellings match.
+The local reader still requires its usual evidence for a positive write.
 
 For an activity inside a relative clause, enable
 `IdentityResolutionOptions.ConfirmPeopleByRelativeClause` with

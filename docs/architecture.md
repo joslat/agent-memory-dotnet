@@ -4471,6 +4471,12 @@ masks each full name separately before looking for a question, denial,
 quotation, reported speech or other uncertainty in the same sentence.
 An immediate retraction can also qualify the statement. The writer
 cannot remove these cues by shortening its quote.
+This veto accepts hyphens and straight or curly apostrophes between
+letters in either name. A possessive suffix cannot supply part of a name.
+The text check still requires the original punctuation. A shorter name
+cannot match across a longer name's internal apostrophe. This applies to
+both proposed facts and confirmation by ID. The positive declaration and
+identity readers keep their existing name rules.
 
 The original message and raw proposal remain available. A veto records
 a skipped `FactValidationFailed` outcome before the fact can supply a

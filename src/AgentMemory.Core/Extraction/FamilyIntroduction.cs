@@ -26,8 +26,26 @@ internal sealed record FamilyIntroduction(string Text, ExtractedFact Role, Extra
 
     internal static bool UncertainClaim(string text, string subject, string predicate, string holder) =>
         IdentityRelationCue.IsFamilyRole(predicate) &&
-        PersonQualifier.FullName(subject) && PersonQualifier.FullName(holder) &&
+        NameForVeto(subject) && NameForVeto(holder) &&
         PersonMentions.UncertainFamilyAssertion(text, subject, holder);
+
+    // A denial can concern a name that the positive declaration reader
+    // cannot prove. Relax only the shape check. Match the complete original
+    // spelling in the user's text and never use this test to join people.
+    private static bool NameForVeto(string name)
+    {
+        if (name.AsSpan().IndexOfAny('-', '\'', '’') < 0) return PersonQualifier.FullName(name);
+        for (int i = 0; i < name.Length; i++)
+        {
+            if (name[i] is not ('-' or '\'' or '’')) continue;
+            if (i == 0 || i + 1 == name.Length || !char.IsLetter(name[i - 1]) || !char.IsLetter(name[i + 1]))
+                return false;
+            if (name[i] != '-' && name[i + 1] is 's' or 'S' && (i + 2 == name.Length || name[i + 2] == ' '))
+                return false;
+        }
+        return PersonQualifier.FullName(name.Replace("-", "", StringComparison.Ordinal)
+            .Replace("'", "", StringComparison.Ordinal).Replace("’", "", StringComparison.Ordinal));
+    }
 
     internal static FamilyIntroduction? Find(string text, IReadOnlyList<ExtractedFact> facts,
         IReadOnlyList<ExtractedEntity> mentions, double minimum, bool declaration = false)

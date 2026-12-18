@@ -129,6 +129,51 @@ public sealed class IdentityWriterReferenceTests
     public void Family_uncertainty_checks_the_named_pair_in_its_own_statement(string text, bool expected) =>
         AgentMemory.Core.Memory.PersonMentions.UncertainFamilyAssertion(text, "Ollie Said", "May Reed").Should().Be(expected);
 
+    [Theory]
+    [InlineData("Kim O'Neil", "Leah Cook", true)]
+    [InlineData("Kim O’Neil", "Jean-Luc Cook", true)]
+    [InlineData("Kim Cole", "Mary-Anne Cook", true)]
+    [InlineData("Kim Cole", "Leah D'Arcy", true)]
+    [InlineData("Kim -Cole", "Leah Cook", false)]
+    [InlineData("Kim Cole-", "Leah Cook", false)]
+    [InlineData("Kim Cole", "Leah D''Arcy", false)]
+    [InlineData("Kim Cole", "Leah D-’Arcy", false)]
+    [InlineData("Kim", "Leah D'Arcy", false)]
+    [InlineData("Kim Cole", "Leah's Cook", false)]
+    public void Family_denials_can_veto_punctuated_names_without_making_them_identity_evidence(
+        string source, string holder, bool veto)
+    {
+        string statement = $"{holder} is {source}'s sister.";
+        string denied = $"{holder} is not {source}'s sister.";
+        FamilyIntroduction.UncertainClaim(denied, source, "sister", holder).Should().Be(veto);
+        FamilyIntroduction.UncertainClaim(statement, source, "sister", holder).Should().BeFalse();
+        FamilyIntroduction.UncertainClaim(denied, source, "neighbor", holder).Should().BeFalse();
+        FamilyIntroduction.UncertainClaim(denied, source, "sister", holder + "son").Should().BeFalse();
+        PersonQualifier.DeclaresFamily(statement, source, "sister", holder).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_denial_cannot_use_stripped_punctuation_to_match_a_different_spelling()
+    {
+        FamilyIntroduction.UncertainClaim("May Reed is not Kim ONeil's sister.", "Kim O'Neil", "sister", "May Reed")
+            .Should().BeFalse();
+        FamilyIntroduction.UncertainClaim("May Reed is not Kim Lee's sister.", "Kim Lee-Jones", "sister", "May Reed")
+            .Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Leon D’Arcy is not Lena Rose’Owens’s uncle.", false)]
+    [InlineData("Leon D’Arcy is not Lena Rose'Stone's uncle.", false)]
+    [InlineData("O'Leon D’Arcy is not Lena Rose's uncle.", false)]
+    [InlineData("O’Leon D’Arcy is not Lena Rose's uncle.", false)]
+    [InlineData("Leon D’Arcy is Lena Rose's uncle. Leon D’Arcy is not Lena Rose'Owens's uncle.", false)]
+    [InlineData("Leon D’Arcy is not Lena Rose's uncle.", true)]
+    [InlineData("Leon D’Arcy is not Lena Rose’s uncle.", true)]
+    [InlineData("'Leon D’Arcy is Lena Rose's uncle.'", true)]
+    [InlineData("‘Leon D’Arcy is Lena Rose’s uncle.’", true)]
+    public void Family_veto_distinguishes_name_continuations_from_possessives_and_quotes(string text, bool veto) =>
+        FamilyIntroduction.UncertainClaim(text, "Lena Rose", "uncle", "Leon D’Arcy").Should().Be(veto);
+
     [Fact]
     public async Task Unreferenced_person_with_spent_budget_preserves_the_budget_diagnostic()
     {
