@@ -50,6 +50,61 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
     }
 
+    private async Task CheckReturnVote(string source, string role, string subject, string first, string later)
+    {
+        foreach (var (policy, omit) in new[] { ("all", true), ("chat", false), ("chat", true) })
+        {
+            var judge = new AnswerGate(policy);
+            await using var host = Host(conversationalPolicies: true, configure: s =>
+            {
+                s.Configure<IdentityResolutionOptions>(o =>
+                {
+                    o.ConfirmPeopleByPriorFact = true;
+                    o.ConfirmPeopleByFamilyDeclaration = true;
+                    o.ConfirmPeopleByPreviousRole = true;
+                });
+                s.AddSingleton<IMemoryGate>(judge);
+                s.AddAgentMemoryGate(o =>
+                {
+                    o.WideLimit = 4;
+                    o.JudgeVerifiedPersonAnswers = true;
+                    o.OmitRejectedPersonActivity = omit;
+                });
+            });
+            await using var read = host.CreateAsyncScope();
+            var services = read.ServiceProvider;
+            string question = $"What does {source}'s {role} repair?";
+            var answer = await services.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+            {
+                UserId = Scope.OwnerId, SessionId = "scenario", Query = question, Question = question,
+                QueryEmbedding = [1, 0, 0, 0],
+                Options = new RecallOptions
+                {
+                    Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
+                    VerifyRankedPersonActions = true, VerifyPersonActionSources = true, VerifyReviewedPersonActions = true,
+                    CompleteRankedPersonPair = true, ValidTime = ValidTimeMode.Current, MaxFacts = 2,
+                    MaxRelatedPersonFacts = 2, MaxRelevantMessages = 4, MaxRecentMessages = 4, MaxEntities = 0,
+                    MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false, MinSimilarityScore = 0
+                }
+            });
+            var call = judge.Calls.Single();
+            call.Conversation.Should().Contain(t => t.Text == later);
+            call.Candidates.Should().ContainSingle(c => c.Text.Contains("repairs | radios") && c.Text.Contains(role + " | "));
+            answer.Context.RelevantFacts.Items.Should().HaveCount(policy == "all" ? 2 : 0);
+            bool shorten = omit && policy == "chat";
+            string expected = shorten ? subject + " […]" : later;
+            using var checks = new FluentAssertions.Execution.AssertionScope();
+            foreach (var section in new[] { answer.Context.RecentMessages, answer.Context.RelevantMessages })
+            {
+                section.Items.Should().ContainSingle(m => m.MessageId == "turn-1" && m.Content == first);
+                var copy = section.Items.Single(m => m.MessageId == "turn-2");
+                copy.Content.Should().Be(expected);
+            }
+            MemoryContextFormatter.FormatRecallResult(answer).Contains("radios", StringComparison.Ordinal).Should().Be(!shorten);
+            (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-2"))!.Content.Should().Be(later);
+        }
+    }
+
     [Theory]
     [InlineData("decline")]
     [InlineData("retain")]

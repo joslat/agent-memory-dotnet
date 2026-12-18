@@ -620,6 +620,9 @@ exact cited statement from this session. It preserves stored history.
 For example, rejecting the activity in “Mina Ward, who paints murals,
 is the cousin of Joel Frost.” leaves “Mina Ward […] is the cousin of
 Joel Frost.” in both retained chat copies.
+With `ConfirmPeopleByPreviousRole`, the same settings can shorten
+“That same uncle, Rob Vale, draws landscapes.” to “That same uncle,
+Rob Vale, […]” after an explicit rejection of the verified pair.
 With `IncludeAdditivePersonActions` enabled, the same refusal can shorten
 both statements in a focused additive answer. Both citations must be
 present and consistent. Broader groups keep their original messages.

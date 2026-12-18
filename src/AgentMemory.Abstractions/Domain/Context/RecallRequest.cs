@@ -96,4 +96,5 @@ public sealed record RecallRequest
 
     // Requested only by a judging gate on its own recall. No proof on the wire.
     internal bool CapturePersonAnswer { get; init; }
+    internal bool CaptureActivityExcerpt { get; init; }
 }

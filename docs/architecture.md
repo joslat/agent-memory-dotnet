@@ -1774,6 +1774,18 @@ subject and a visible […] in place of the activity. They lose their
 embeddings. Ordering, scores and the stored conversation stay intact.
 The count in `gate.activityExcerpts` covers the copies actually shortened.
 
+For an explicit “same” reference with `ConfirmPeopleByPreviousRole`,
+Core can attach the original message and its subject boundary to a single
+verified pair. This evidence stays in process. It requires separate
+citations for the role and the activity, no other selected fact citing
+the activity message, and an exact whole-statement match. A refusal can
+use the boundary only on that same message instance after checking both
+chat sections. The recognizer accepts either order of the name and role
+and preserves the original offsets across spaces in the action. A looser
+reference such as “the uncle I mentioned” cannot supply this boundary.
+The gate requests it only with the excerpt policy enabled. No extra
+storage read or model call is needed.
+
 With `IncludeAdditivePersonActions` enabled, a rejected focused group can
 also have two same-verb activities. Both cited statements must be present
 in the original recall, with distinct source IDs, agreeing copies, the

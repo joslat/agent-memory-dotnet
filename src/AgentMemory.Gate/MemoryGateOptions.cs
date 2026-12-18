@@ -101,6 +101,8 @@ public sealed class MemoryGateOptions
     /// rejected activity from exact single-statement copies in recalled chat.
     /// An exact relative clause can be omitted while preserving the actor
     /// and the complete relationship that follows it.
+    /// With previous-role confirmation, the verified boundary can also
+    /// preserve an explicit “same” reference and the returning name.
     /// When additive recall is enabled this can excerpt both statements of
     /// an explicitly rejected same-verb pair, only with both citations.
     /// Leaves stored messages and the judge's input unchanged. Off by default

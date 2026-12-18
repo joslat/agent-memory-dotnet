@@ -103,8 +103,11 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
         bool capture = o is { Mode: MemoryGateMode.Judge, JudgeVerifiedPersonAnswers: true } &&
             options is { PersonActionOnly: true, VerifyRankedPersonActions: true, ValidTime: ValidTimeMode.Current,
                 MaxPersonDetailFacts: > 0, MaxRelatedPersonFacts: > 0 };
-        var wide = await _inner.AssembleContextAsync(request with { Options = options, CapturePersonAnswer = capture }, cancellationToken)
-            .ConfigureAwait(false);
+        var wide = await _inner.AssembleContextAsync(request with
+        {
+            Options = options, CapturePersonAnswer = capture,
+            CaptureActivityExcerpt = capture && o.OmitRejectedPersonActivity && options is { VerifyPersonActionSources: true }
+        }, cancellationToken).ConfigureAwait(false);
         var candidates = GateCandidates.Of(wide);
         if (o.Mode == MemoryGateMode.Everything)
             return Mark(wide, o, span, "everything", null, [.. candidates.Select(c => Item(c, null, kept: true))], "", 0);

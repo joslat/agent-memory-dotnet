@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Keep a rejected returning activity out of recalled chat.** With
+  previous-role confirmation and the optional joint gate's excerpt policy,
+  a verified “same” reference now keeps the person's name and role while
+  omitting the rejected action from both retained chat copies. The
+  original conversation and the judge's input are unchanged.
+
 - **Keep quoted actions consistent through correction and recall.** With
   previous-role verification enabled, an extra space between the verb
   and object could break a returning relative’s link. A withdrawn action

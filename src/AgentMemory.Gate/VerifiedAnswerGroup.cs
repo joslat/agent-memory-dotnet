@@ -131,6 +131,9 @@ internal sealed class VerifiedAnswerGroup
             copies = a + b;
             return result;
         }
+        if (_members is LivePersonAnswer { Count: 2, Excerpt: { } excerpt } &&
+            ReferenceEquals(source, excerpt.Source) && excerpt.SubjectEnd > 0 && excerpt.SubjectEnd < source.Content.Length)
+            return Shorten(selected, source.MessageId, source.Content[..excerpt.SubjectEnd] + " […]", out copies);
         return _members is [_, var action] && Excerpt(source.Content, role, action) is { } text
             ? Shorten(selected, source.MessageId, text, out copies) : selected;
 

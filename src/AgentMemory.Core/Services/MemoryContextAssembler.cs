@@ -1506,7 +1506,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             Projection = projection,
             VerifiedPersonAnswer = verifiedAnswer is not null && projection is null &&
                 scope is { HasOwnerFilter: true, IncludeShared: false }
-                ? AnswerForGate(verifiedAnswer, facts, scope.OwnerId!, answerCheck, recallOpts.LatencyBudget, budgetClock) : null,
+                ? AnswerForGate(verifiedAnswer, facts, scope.OwnerId!, answerCheck, recallOpts.LatencyBudget, budgetClock,
+                    request.CaptureActivityExcerpt, recentMessages, relevantMessages) : null,
             SeparatesSharedKnowledge = SharedBudgetFor(scope, _options.SharedRecallBudget) is not null,
             RelevantRelationships = new MemoryContextSection<RecalledRelationship> { Items = relationships },
             WorkingMemoryBlock = workingMemory?.Text,

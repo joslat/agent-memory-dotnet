@@ -234,6 +234,13 @@ public sealed partial class IdentityIngestionIntegrationTests
         CheckWriterCorrection(false, "declaration-directed-" + scenario, verifiedReturn: true);
 
     [Theory]
+    [InlineData("short", 1)]
+    [InlineData("short", 3)]
+    [InlineData("same-after-name", 2)]
+    public Task Rejected_return_uses_the_verified_action_boundary_in_both_chat_sections(string form, int gap) =>
+        CheckWriterCorrection(false, "declaration-directed-" + form, verifiedReturn: true, returningGap: gap, checkGate: true);
+
+    [Theory]
     [InlineData("short", 1, 1)]
     [InlineData("short", 2, 1)]
     [InlineData("long", 1, 3)]
@@ -356,7 +363,7 @@ public sealed partial class IdentityIngestionIntegrationTests
 
     private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false,
         bool resume = false, bool recoverDeclaration = false, bool strict = false, bool verifiedReturn = false,
-        bool embedded = false, string? variant = null, int returningGap = 1, int correctionGap = 1)
+        bool embedded = false, string? variant = null, int returningGap = 1, int correctionGap = 1, bool checkGate = false)
     {
         bool alternate = missing || resume && mode == "declaration-amend-front";
         string source = alternate ? "Lena Gray" : "Evan Lee";
@@ -494,9 +501,10 @@ public sealed partial class IdentityIngestionIntegrationTests
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
             MATCH (c:Conversation {id:'conversation'}), (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
             SET c.session_id='scenario', a.embedding=[1.0,0.0,0.0,0.0], b.embedding=[1.0,0.0,0.0,0.0]
+            WITH c WHERE NOT $beforeEdit
             CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', role:'user', content:$text,
                 conversation_id:c.id, session_id:c.session_id, timestamp:datetime(), embedding:[1.0,0.0,0.0,0.0]})
-            """, new { text = correction }));
+            """, new { text = correction, beforeEdit = checkGate }));
         if (mode is "scope-intervening" or "strict-prefix-intervening" or "addition-intervening" || amendment == "extra")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (c:Conversation {id:'conversation'}), (b:Message {id:'turn-2'})
@@ -654,6 +662,11 @@ public sealed partial class IdentityIngestionIntegrationTests
         await save.PersistAsync(second, Scope.OwnerId);
         var prior = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
         (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Should().Contain(f => f.FactId == prior.FactId);
+        if (checkGate)
+        {
+            await CheckReturnVote(source, role, priorName, first, later);
+            return;
+        }
         if (variant == "redirect")
         {
             // A valid second assertion about this actor intervenes. The writer still points to the older one.

@@ -573,17 +573,38 @@ internal sealed partial class MemoryContextAssembler
     }
 
     private IReadOnlyList<Fact>? AnswerForGate(Fact[] evidence, IReadOnlyList<Fact> facts, string owner,
-        RankedRoleCheck? proof, TimeSpan? budget, Stopwatch? clock)
+        RankedRoleCheck? proof, TimeSpan? budget, Stopwatch? clock, bool captureExcerpt,
+        IReadOnlyList<Message> recent, IReadOnlyList<Message> relevant)
     {
         var members = SelectedPersonAnswer(evidence, facts, owner, _clock.GetUtcNow());
         if (members is null || proof is not { VerifySources: true }) return members;
-        return WatchPersonAnswer(members, owner, proof, budget, clock);
+        var excerpt = captureExcerpt && _identity?.CheckPreviousRole == true && proof.VerifiedRoute is not null
+            ? ReturningActivityExcerpt(members, facts, recent, relevant) : null;
+        return WatchPersonAnswer(members, owner, proof, budget, clock, excerpt);
+    }
+
+    // Only a live selected pair can nominate a boundary. Reuse the
+    // narrower "same relative" reader. The gate checks every original
+    // copy and the vote before using this boundary on the retained page.
+    internal static ActivityExcerpt? ReturningActivityExcerpt(IReadOnlyList<Fact> members, IReadOnlyList<Fact> facts,
+        IReadOnlyList<Message> recent, IReadOnlyList<Message> relevant)
+    {
+        if (members is not [var role, var action] || role.Object != action.Subject ||
+            role.SourceMessageIds is not [var prior] || string.IsNullOrWhiteSpace(prior) ||
+            action.SourceMessageIds is not [var id] || string.IsNullOrWhiteSpace(id) || prior == id ||
+            facts.Any(f => !ReferenceEquals(f, action) && f.SourceMessageIds.Contains(id))) return null;
+        var message = recent.FirstOrDefault(m => m.MessageId == id) ?? relevant.FirstOrDefault(m => m.MessageId == id);
+        if (message is not { Role: "user", InvalidatedAtUtc: null } ||
+            !RelatedPersonRoute.QuotesWholeMessage(action, message.Content.Length) ||
+            PreviousPersonRole.ReadSameRelative(message.Content, action.Subject, action.Predicate, action.Object)
+                is not { } parsed || parsed.Role != role.Predicate) return null;
+        return new(message, parsed.SubjectEnd);
     }
 
     // A late addition and a decision made outside the reader both need
     // fresh sources and names. Neither requires another ranking or vote.
     private LivePersonAnswer WatchPersonAnswer(Fact[] members, string owner, RankedRoleCheck proof,
-        TimeSpan? budget, Stopwatch? clock)
+        TimeSpan? budget, Stopwatch? clock, ActivityExcerpt? excerpt = null)
     {
         var saved = proof.VerifiedRoute;
         var independent = proof.IndependentHits;
@@ -615,7 +636,7 @@ internal sealed partial class MemoryContextAssembler
                 live.Count == original.Activities.Count && original.Activities.All(prior =>
                     live.Any(f => SameRankedEvidence(prior, f, owner, now) && RelatedPersonRoute.SameAnswerEvidence(prior, f)));
             return current ? refused : [.. members, .. refused];
-        });
+        }, excerpt);
     }
 
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadPersonActionAsync(
