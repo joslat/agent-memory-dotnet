@@ -70,6 +70,27 @@ internal static class Arms
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().DecideStoredFactEnds;
 
     /// <summary>
+    /// LINK-BY-NAME: a returning person links on the full name when no other holder has it
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.LinkPeopleByExactName"/>; <c>--identity-link-by-name</c>).
+    /// </summary>
+    public static bool LinkPeopleByExactName { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().LinkPeopleByExactName;
+
+    /// <summary>
+    /// CLAIM-DOUBT: a hedge doubts the claim, not who is meant, with <see cref="LinkPeopleByExactName"/>
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.SeparateClaimDoubtFromIdentity"/>; <c>--identity-claim-doubt</c>).
+    /// </summary>
+    public static bool SeparateClaimDoubtFromIdentity { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().SeparateClaimDoubtFromIdentity;
+
+    /// <summary>
+    /// RETIRE-TARGETED: the writer's correction retires the claim it names, on claim evidence
+    /// (<see cref="AgentMemory.Abstractions.Options.ExtractionOptions.RetireWriterTargetedCorrections"/>; <c>--retire-targeted-corrections</c>).
+    /// </summary>
+    public static bool RetireWriterTargetedCorrections { get; set; } =
+        new AgentMemory.Abstractions.Options.ExtractionOptions().RetireWriterTargetedCorrections;
+
+    /// <summary>
     /// AREAS-P1-FILE: each fact filed under its turn's decision whose name it says, for the store only
     /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.FileFactsByNameWord"/>; <c>--identity-file-by-name</c>).
     /// </summary>
@@ -128,6 +149,7 @@ internal static class Arms
         // ILC-13: coreference ("the cutover" after "the go-live") needs the turns just before; read-only context, never
         // extracted from. Four turns, as the option documents; the frozen gold reaches 12 of 13 same-session follow-ups at 3.
         options.Extraction.ExtractionContextTurns = 4;
+        options.Extraction.RetireWriterTargetedCorrections = RetireWriterTargetedCorrections;
         // REV4-1: recall for people is opt-in; the identity arms measure it.
         return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, NamesakeLineJudgePreferences = LineJudgePreferences, FactRerankPool = FactRerankPool, RelationshipsByBoundIdentity = RelationshipsById, NamesakeLineJudgeIdentity = LineJudgeIdentity, ResolveContestedNames = ResolveContested } };
     }
@@ -215,6 +237,8 @@ internal static class Arms
                 o.JoinExactNameThings = JoinExactNameThings;
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.FileFactsByNameWord = FileFactsByNameWord;
+                o.LinkPeopleByExactName = LinkPeopleByExactName;
+                o.SeparateClaimDoubtFromIdentity = SeparateClaimDoubtFromIdentity;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -244,6 +268,8 @@ internal static class Arms
                 o.JoinExactNameThings = JoinExactNameThings;
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.FileFactsByNameWord = FileFactsByNameWord;
+                o.LinkPeopleByExactName = LinkPeopleByExactName;
+                o.SeparateClaimDoubtFromIdentity = SeparateClaimDoubtFromIdentity;
                 o.ApplyConversationalPolicies();
             }),
     ];
