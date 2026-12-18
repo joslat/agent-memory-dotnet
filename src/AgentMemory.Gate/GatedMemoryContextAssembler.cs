@@ -141,8 +141,13 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
             // The System One gate keeps its own deadline (o.Timeout) and returns what its judges answered by then: it is given
             // a moment past it to blend. Any other gate is cancelled at the deadline, and recall takes the floor.
             timeout.CancelAfter(_gate is SystemOneMemoryGate ? o.Timeout + DeadlineGrace : o.Timeout);
+            // Retrieval can join several user messages. Judge an offered
+            // answer against the turn that identified the relationship.
+            // The planner and the conversation must agree on that turn.
+            string turn = group is not null && !string.IsNullOrWhiteSpace(request.Question)
+                ? request.Question : request.Query;
             var gateRequest = new MemoryGateRequest(
-                request.Query, Conversation(wide, request.Query), _clock?.GetUtcNow() ?? DateTimeOffset.UtcNow,
+                turn, Conversation(wide, turn), _clock?.GetUtcNow() ?? DateTimeOffset.UtcNow,
                 [.. offered.Select(c => c.Candidate), .. companions]);
             companionsSent = companions.Count;
             var baseline = _gate.DecideAsync(gateRequest, timeout.Token);

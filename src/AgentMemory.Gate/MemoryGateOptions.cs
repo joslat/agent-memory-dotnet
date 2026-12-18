@@ -88,6 +88,9 @@ public sealed class MemoryGateOptions
     /// PersonActionOnly recall with ranked verification and no projection.
     /// With strict source verification an accepted group needs a final
     /// store check after the vote. Each fact still consumes its own slot.
+    /// When a verified group is offered, the gate and any compound planner
+    /// use a nonblank RecallRequest.Question for the current turn of the
+    /// entire batch. The joined retrieval query is unchanged.
     /// Off by default with no extra
     /// evidence collection, queries, calls or changes to judge input or output.
     /// </summary>

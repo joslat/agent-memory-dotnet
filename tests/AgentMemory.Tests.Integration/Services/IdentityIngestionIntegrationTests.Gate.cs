@@ -35,6 +35,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     "all" => true,
                     "chat" => item.MemoryType == "episodic",
+                    "turn" => item.MemoryType == "episodic" || !activity ||
+                        request.Turn.StartsWith("What does Robin Grey's cousin build?", StringComparison.Ordinal),
                     "other" => item.Text.Contains("plays | chess", StringComparison.Ordinal),
                     "portraits" => item.Text.Contains("draws | portraits", StringComparison.Ordinal),
                     "activity" or "partial" => activity,
@@ -55,6 +57,7 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("timeout")]
     [InlineData("off")]
     [InlineData("edited")]
+    [InlineData("joined-decline")]
     public async Task Connected_answer_at_the_gate_keeps_the_cited_chat_separate_from_stored_history(string mode)
     {
         const string first = "Robin Grey's cousin Lara Nash builds boats.";
@@ -66,6 +69,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             """));
         var gate = new AnswerGate(mode switch
         {
+            "joined-decline" => "turn",
             "retain" => "all", "fallback" => "silent", "timeout" => "unavailable", _ => "chat"
         });
         await using var host = Host(conversationalPolicies: true, configure: services =>
@@ -97,10 +101,11 @@ public sealed partial class IdentityIngestionIntegrationTests
                 "MATCH (m:Message {id:'turn-1'}) SET m.content=replace(m.content,'boats','roads')"));
         string stored = mode == "edited" ? first.Replace("boats", "roads") : first;
         const string question = "Which bridges does Robin Grey's cousin build?";
+        string query = mode == "joined-decline" ? "What does Robin Grey's cousin build?\n" + question : question;
         await using var read = host.CreateAsyncScope();
         var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
         {
-            UserId = Scope.OwnerId, SessionId = "scenario", Query = question, Question = question,
+            UserId = Scope.OwnerId, SessionId = "scenario", Query = query, Question = question,
             QueryEmbedding = [0, 1, 0, 0],
             Options = new RecallOptions
             {
@@ -116,11 +121,12 @@ public sealed partial class IdentityIngestionIntegrationTests
         var semantic = request.Candidates.Where(c => c.MemoryType == "semantic");
         if (mode == "edited") semantic.Should().NotContain(c => c.Text.Contains("builds | boats"));
         else semantic.Should().ContainSingle(c => c.Text.Contains("builds | boats") && c.Text.Contains("cousin | Lara Nash"));
-        string expected = mode == "decline" ? "Robin Grey's cousin Lara Nash […]" : stored;
+        bool declined = mode is "decline" or "joined-decline";
+        string expected = declined ? "Robin Grey's cousin Lara Nash […]" : stored;
         result.Context.RecentMessages.Items.Should().Contain(m => m.Content == later)
             .And.Contain(m => m.MessageId == "turn-1" && m.Content == expected);
         result.Context.RelevantMessages.Items.Should().Contain(m => m.MessageId == "turn-1" && m.Content == expected);
-        if (mode == "decline")
+        if (declined)
         {
             result.Context.RelevantFacts.Items.Should().BeEmpty();
             MemoryContextFormatter.FormatRecallResult(result).Should().NotContain("boats");
@@ -135,6 +141,7 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("both", false)]
     [InlineData("both", true)]
     [InlineData("broad", false)]
+    [InlineData("joined", false)]
     public async Task Connected_answer_at_the_gate_keeps_ranked_evidence_and_unrelated_scores(string shape, bool reject)
     {
         bool broad = shape == "broad";
@@ -169,19 +176,20 @@ public sealed partial class IdentityIngestionIntegrationTests
                 Object = "chess", CreatedAtUtc = DateTimeOffset.UtcNow, Confidence = 1, Embedding = [0.2f, 1, 0, 0]
             });
         }
-        var gate = new AnswerGate(reject ? "other" : "all");
+        var gate = new AnswerGate(shape == "joined" ? "turn" : reject ? "other" : "all");
         await using var gated = Host(conversationalPolicies: true, configure: services =>
         {
             services.AddSingleton<IMemoryGate>(gate);
             services.AddAgentMemoryGate(o => { o.JudgeVerifiedPersonAnswers = true; o.WideLimit = 3; });
         });
         string question = broad ? "What does Robin Grey's cousin do?" : "What does Robin Grey's cousin build?";
+        string search = shape == "joined" ? "Which bridges does Robin Grey's cousin build?\n" + question : question;
         async Task<RecallResult> Ask(IServiceProvider provider)
         {
             await using var read = provider.CreateAsyncScope();
             return await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
             {
-                UserId = Scope.OwnerId, SessionId = "other", Query = question, Question = question,
+                UserId = Scope.OwnerId, SessionId = "other", Query = search, Question = question,
                 QueryEmbedding = broad ? [] : query,
                 Options = new RecallOptions
                 {
@@ -206,6 +214,11 @@ public sealed partial class IdentityIngestionIntegrationTests
         after.RankedItems.Should().Equal(before.RankedItems.Where(r => !reject || r.ItemId == "other"));
         if (!broad) after.RankedItems.Should().ContainSingle(r => r.ItemId == "other");
         if (reject) MemoryContextFormatter.FormatRecallResult(result).Should().Contain("chess").And.NotContain("boats");
+        if (shape == "joined")
+        {
+            gate.Calls.Single().Turn.Should().Be(question);
+            MemoryContextFormatter.FormatRecallResult(result).Should().Contain("boats").And.Contain("chess");
+        }
     }
 
     [Theory]

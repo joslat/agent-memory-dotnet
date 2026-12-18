@@ -1712,7 +1712,7 @@ what that means for it — for most, the query is never issued at all rather tha
 | Trace outcomes in context (§3.4.1.5) | `ContextFormatOptions.IncludeTraceOutcomes` | `false` | brings `ProcedureTrustClause` with it |
 | Schema extensions (§4.3.1) | `Neo4jOptions.Extensions` | empty set | empty is the base schema, byte-identical |
 | Compound-question judging | `MemoryGateOptions.CompoundQuestions` | `false` | Same candidate pool, at most three additional focuses; no planner resolution or extra calls/prompt/metadata changes when off; development comparison did not qualify promotion |
-| Joint relevance for a verified person answer | `MemoryGateOptions.JudgeVerifiedPersonAnswers` | `false` | One semantic question for an explicitly verified relationship and its activities. Off adds no evidence collection, reads or calls and preserves judge and prompt bytes. |
+| Joint relevance for a verified person answer | `MemoryGateOptions.JudgeVerifiedPersonAnswers` | `false` | One semantic question for an explicitly verified relationship and its activities. Only batches offering such a group use a nonblank `RecallRequest.Question` as the current turn for judging, recent-turn exclusion and compound planning. Retrieval keeps the full query. Off adds no evidence collection, reads or calls and preserves judge and prompt bytes. |
 | Excerpt a declined activity in chat | `MemoryGateOptions.OmitRejectedPersonActivity` | `false` | Requires joint judging and live source checks. Off skips excerpt checks and changes no calls, queries, decisions or prompt bytes. |
 
 **Judging a connected person answer.** With the option enabled in Judge

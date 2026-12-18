@@ -513,6 +513,66 @@ public sealed class VerifiedPersonAnswerTests
         result.RelevantFacts.RankedItems.Should().Equal(plain.RelevantFacts.RankedItems);
     }
 
+    private sealed class NoSplit : ICompoundQuestionPlanner
+    {
+        internal List<CompoundQuestionRequest> Calls { get; } = [];
+
+        public Task<IReadOnlyList<string>> PlanAsync(CompoundQuestionRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Calls.Add(request);
+            return Task.FromResult<IReadOnlyList<string>>([]);
+        }
+    }
+
+    [Theory]
+    [InlineData("verified")]
+    [InlineData("off")]
+    [InlineData("no-group")]
+    [InlineData("no-turn")]
+    [InlineData("blank")]
+    [InlineData("no-room")]
+    public async Task A_verified_person_vote_uses_the_turn_without_changing_retrieval(string mode)
+    {
+        const string earlier = "Where does the instructor work?";
+        string current = Request().Query;
+        string joined = earlier + "\n" + current;
+        var request = Request() with
+        {
+            Query = joined,
+            Question = mode switch { "no-turn" => null, "blank" => "  ", _ => current },
+            Options = Request().Options with { MaxFacts = mode == "no-room" ? 1 : 4 }
+        };
+        var first = new Message
+        {
+            MessageId = "first", Role = "user", SessionId = "s", ConversationId = "chat",
+            TimestampUtc = DateTimeOffset.UnixEpoch, Content = earlier
+        };
+        var page = Context() with
+        {
+            VerifiedPersonAnswer = mode is "no-group" or "off" ? null : [Role, Activity],
+            RecentMessages = new() { Items = [first, first with
+                { MessageId = "last", Content = current, TimestampUtc = first.TimestampUtc.AddSeconds(1) }] }
+        };
+        var inner = new Inner(page, page);
+        var judge = new Judge(.9, .9, .9);
+        var planner = new NoSplit();
+        var options = new MemoryGateOptions { Mode = MemoryGateMode.Judge,
+            JudgeVerifiedPersonAnswers = mode != "off", CompoundQuestions = true };
+        var gate = new GatedMemoryContextAssembler(inner, judge, Options.Create(options),
+            NullLogger<GatedMemoryContextAssembler>.Instance, null, null, planner);
+        await gate.AssembleContextAsync(request);
+        var search = inner.Reads.Single();
+        search.Query.Should().Be(joined);
+        search.Question.Should().Be(request.Question);
+        judge.Last!.Turn.Should().Be(mode == "verified" ? current : joined);
+        string[] prior = mode == "verified" ? [earlier] : [earlier, current];
+        judge.Last.Conversation.Select(t => t.Text).Should().Equal(prior);
+        var plan = planner.Calls.Single();
+        plan.Question.Should().Be(judge.Last.Turn);
+        plan.Conversation.Should().BeSameAs(judge.Last.Conversation);
+    }
+
     [Theory]
     [InlineData(MemoryGateMode.Floor)]
     [InlineData(MemoryGateMode.Everything)]

@@ -25,7 +25,8 @@ public sealed record RecallRequest
     /// <summary>
     /// The turn being answered, when <see cref="Query"/> holds more than it (the Agent Framework provider joins every user
     /// message of an invocation into the query). The memory router reads this when set (PLAN 40.56); null reads
-    /// <see cref="Query"/>.
+    /// <see cref="Query"/>. When the relevance gate offers a verified person answer, a nonblank question
+    /// also identifies the current turn for that batch and its optional compound planner.
     /// </summary>
     public string? Question { get; init; }
 

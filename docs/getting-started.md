@@ -599,6 +599,11 @@ enough room for every fact. Leave projection disabled. For example, a
 question about a cousin's activity can present the relationship and the
 activity to the judge together. The judge may keep or reject the whole
 answer. Direct single answers and unrelated memories keep individual decisions.
+When you combine user messages for retrieval, set `RecallRequest.Question`
+to the turn you are answering. The Agent Framework provider already does
+this. If a verified group reaches the judge, its whole batch uses this
+question and excludes matching copies from the prior turns. A blank or
+absent question falls back to `Query`. Retrieval still uses the full query.
 The change is opt-in. Test your judge's calibration on the combined input.
 With `VerifyPersonActionSources = true`, an accepted group costs extra
 reads to check its sources, names and the original relationship. Withdrawals,

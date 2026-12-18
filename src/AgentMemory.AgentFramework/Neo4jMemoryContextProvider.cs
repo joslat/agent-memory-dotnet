@@ -562,7 +562,7 @@ public partial class Neo4jMemoryContextProvider : AIContextProvider
                 UserId = userId,
                 Query = queryText,
                 // 40.56 (R7). The query joins every user message of the invocation; the router reads the turn being
-                // answered. Read only when MemoryOptions.Routing is on.
+                // answered. A gate judging a verified person answer uses the same turn.
                 Question = QuestionOf(liveThread),
                 QueryEmbedding = queryEmbedding,
                 Options = effectiveOptions,

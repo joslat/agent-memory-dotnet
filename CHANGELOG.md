@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Judge verified person answers against the current turn.** With joint
+  judgment enabled, offering a verified relationship and activity now uses
+  the explicit current question for the gate and its compound planner.
+  Earlier user messages still contribute to retrieval.
+
 - **Respect denials with punctuated family names.** The opt-in family
   declaration and uncertain-reference checks now recognize internal
   hyphens and apostrophes on either participant when checking proposed

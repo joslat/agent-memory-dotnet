@@ -427,6 +427,10 @@ relevance question about a verified relationship and its activities.
 Each fact keeps its own slot. A direct question still asks about the
 individual activity. Scripted decisions with Neo4j demonstrated both
 the split under individual selection and the joint selection behaviour.
+With a verified group on the page, the gate and optional compound planner
+read the current question separately from a joined retrieval query.
+Scripted decisions exercise both acceptance and rejection with earlier
+questions about the same person.
 Live source verification also rechecks the approved facts after the vote.
 A stored invalidation of either member during judgment removes both from
 selected facts. The gate rechecks both names, the same relationship and
