@@ -173,21 +173,24 @@ internal sealed class VerifiedAnswerGroup
     private static bool Plain(string s) => s.Length is > 0 and <= 256 && s.Trim() == s &&
         s.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-');
 
+    // In a relative clause the activity comes before the relationship.
+    // Require the entire tail to identify the same role and owner.
+    private static string? RelativeExcerpt(string text, Fact role, Fact action)
+    {
+        var start = $"{action.Subject}, who {action.Predicate} {action.Object},";
+        if (!text.StartsWith(start, StringComparison.Ordinal)) return null;
+        var tail = text[start.Length..];
+        return tail == $" is the {role.Predicate} of {role.Subject}." ||
+            tail == $" is {role.Subject}'s {role.Predicate}." || tail == $" is {role.Subject}’s {role.Predicate}."
+            ? text[..action.Subject.Length] + " […]" + tail : null;
+    }
+
     private static string? AddedExcerpt(string text, Fact role, Fact action, bool addition)
     {
         if (!Plain(role.Subject) || !Plain(role.Predicate) || !Plain(action.Subject) ||
             !Plain(action.Predicate) || !Plain(action.Object)) return null;
         if (!addition && text.StartsWith(action.Subject + ", who ", StringComparison.Ordinal))
-        {
-            // Keep the relationship after the action. Only the exact
-            // earlier statement of a verified additive pair qualifies.
-            var start = $"{action.Subject}, who {action.Predicate} {action.Object},";
-            if (!text.StartsWith(start, StringComparison.Ordinal)) return null;
-            var tail = text[start.Length..];
-            return tail == $" is the {role.Predicate} of {role.Subject}." ||
-                tail == $" is {role.Subject}'s {role.Predicate}." || tail == $" is {role.Subject}’s {role.Predicate}."
-                ? text[..action.Subject.Length] + " […]" + tail : null;
-        }
+            return RelativeExcerpt(text, role, action);
         var ending = (addition ? " also" : "") + $" {action.Predicate} {action.Object}.";
         if (!text.EndsWith(ending, StringComparison.Ordinal)) return null;
         var subject = text[..^ending.Length];
@@ -202,6 +205,8 @@ internal sealed class VerifiedAnswerGroup
         // only an exact single sentence. Copy the original prefix verbatim.
         if (!Plain(role.Subject) || !Plain(role.Predicate) || !Plain(action.Subject) ||
             !Plain(action.Predicate) || !Plain(action.Object)) return null;
+        if (text.StartsWith(action.Subject + ", who ", StringComparison.Ordinal))
+            return RelativeExcerpt(text, role, action);
         const string correction = "Correction: ";
         string statement = text.StartsWith(correction, StringComparison.Ordinal) ? text[correction.Length..] : text;
         string ending = $" {action.Predicate} {action.Object}.";

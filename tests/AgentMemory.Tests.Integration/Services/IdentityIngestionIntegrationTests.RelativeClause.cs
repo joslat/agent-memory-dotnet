@@ -123,7 +123,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             return;
         }
 
-        async Task<RecallResult> Ask(bool direct, bool ranked, AnswerGate? gate = null)
+        async Task<RecallResult> Ask(bool direct, bool ranked, AnswerGate? gate = null, bool chat = false, bool omit = false)
         {
             await using var gated = gate is null ? null : Host(conversationalPolicies: true, configure: s =>
             {
@@ -138,20 +138,21 @@ public sealed partial class IdentityIngestionIntegrationTests
                 {
                     o.WideLimit = 3;
                     o.JudgeVerifiedPersonAnswers = true;
+                    o.OmitRejectedPersonActivity = omit;
                 });
             });
             await using var view = (gated ?? host).CreateAsyncScope();
             string question = direct ? "What does Mina Ward paint?" : "What does Joel Frost's cousin paint?";
             return await view.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
             {
-                UserId = Scope.OwnerId, SessionId = "elsewhere", Query = question, Question = question,
+                UserId = Scope.OwnerId, SessionId = chat ? "scenario" : "elsewhere", Query = question, Question = question,
                 QueryEmbedding = ranked ? [0, 1, 0, 0] : [],
                 Options = new RecallOptions
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, VerifyPersonActionSources = true, VerifyReviewedPersonActions = true,
                     CompleteRankedPersonPair = true, ValidTime = ValidTimeMode.Current, MaxFacts = 2,
-                    MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxEntities = 0,
+                    MaxRelatedPersonFacts = 2, MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0, MaxEntities = 0,
                     MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false, MinSimilarityScore = 0
                 }
             });
@@ -168,6 +169,34 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await Ask(false, false, accept)).Context.RelevantFacts.Items.Should().HaveCount(2);
         accept.Calls.Single().Candidates.Should().ContainSingle(c => c.Text.Contains("cousin | Mina Ward") &&
             c.Text.Contains("paints | murals"));
+        if (mode is "declaration" or "possessive" or "introduction")
+        {
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                MATCH (c:Conversation {id:'conversation'})-[:HAS_MESSAGE]->(m:Message) WHERE m.id IN ['turn-1','turn-2']
+                SET c.session_id='scenario', m.embedding=[0.0,1.0,0.0,0.0]
+                """));
+            foreach (var (policy, omit) in new[] { ("all", true), ("chat", false), ("chat", true) })
+            {
+                var judge = new AnswerGate(policy);
+                var response = await Ask(false, true, judge, chat: true, omit: omit);
+                var call = judge.Calls.Single();
+                call.Conversation.Should().Contain(t => t.Text == later);
+                call.Candidates.Should().ContainSingle(c => c.Text.Contains("cousin | Mina Ward") &&
+                    c.Text.Contains("paints | murals"));
+                if (policy == "all")
+                    response.Context.RelevantFacts.Items.Select(f => f.FactId).Should().Contain([role.FactId, action.FactId]);
+                else response.Context.RelevantFacts.Items.Should().BeEmpty();
+                bool shorten = omit && policy == "chat";
+                string expected = shorten ? later.Replace(", who paints murals,", " […]") : later;
+                response.Context.RecentMessages.Items.Should().ContainSingle(m => m.MessageId == "turn-2" && m.Content == expected);
+                response.Context.RelevantMessages.Items.Should().ContainSingle(m => m.MessageId == "turn-2" && m.Content == expected);
+                string prompt = MemoryContextFormatter.FormatRecallResult(response);
+                prompt.Should().Contain(source).And.Contain(actor);
+                if (introduction) prompt.Should().Contain("portraits");
+                prompt.Contains("murals").Should().Be(!shorten);
+                (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-2"))!.Content.Should().Be(later);
+            }
+        }
         var withdraw = new AnswerGate("all")
         {
             BeforeVote = async () => await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(

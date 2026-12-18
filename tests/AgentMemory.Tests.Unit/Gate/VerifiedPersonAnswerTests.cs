@@ -299,6 +299,16 @@ public sealed class VerifiedPersonAnswerTests
     [InlineData("conflict-rejected", false)]
     [InlineData("stale", false)]
     [InlineData("multiple", false)]
+    [InlineData("relative-of", true)]
+    [InlineData("relative-possessive", true)]
+    [InlineData("relative-curly", true)]
+    [InlineData("relative-foreign", false)]
+    [InlineData("relative-wrong-role", false)]
+    [InlineData("relative-denial", false)]
+    [InlineData("relative-tentative", false)]
+    [InlineData("relative-mixed", false)]
+    [InlineData("relative-quoted", false)]
+    [InlineData("relative-disagreement", false)]
     public async Task Rejected_activity_excerpt_requires_a_single_cited_statement_and_explicit_refusal(string mode, bool excerpt)
     {
         string prefix = mode switch
@@ -309,6 +319,27 @@ public sealed class VerifiedPersonAnswerTests
             _ => "Rob Vale, Tara Hill's mentor,"
         };
         string original = prefix + " draws landscapes." + (mode == "mixed" ? " He owns a gallery." : "");
+        string expected = prefix + " […]";
+        if (mode.StartsWith("relative-", StringComparison.Ordinal))
+        {
+            string tail = mode switch
+            {
+                "relative-possessive" => " is Tara Hill's mentor.",
+                "relative-curly" => " is Tara Hill’s mentor.",
+                "relative-wrong-role" => " is the coach of Tara Hill.",
+                "relative-mixed" => " is the mentor of Tara Hill. She runs a gallery.",
+                _ => " is the mentor of Tara Hill."
+            };
+            string clause = mode switch
+            {
+                "relative-denial" => "who never draws landscapes",
+                "relative-tentative" => "who might draw landscapes",
+                "relative-quoted" => "who says he draws landscapes",
+                _ => "who draws landscapes"
+            };
+            original = $"Rob Vale, {clause}," + tail;
+            expected = "Rob Vale […]" + tail;
+        }
         var message = new Message
         {
             MessageId = "m", Role = mode == "role" ? "assistant" : "user",
@@ -326,7 +357,8 @@ public sealed class VerifiedPersonAnswerTests
             Metadata = mode == "range-missing" ? new Dictionary<string, object>() :
                 new Dictionary<string, object> { ["source_quote_start"] = mode == "offset" ? 1 : 0, ["source_quote_end"] = original.Length }
         };
-        var copy = mode is "conflict" or "conflict-rejected" ? message with { Content = "Other statement." } : message;
+        var copy = mode is "conflict" or "conflict-rejected" or "relative-disagreement"
+            ? message with { Content = "Other statement." } : message;
         var second = Activity with { FactId = "second", Object = "portraits" };
         var wide = Context() with
         {
@@ -354,7 +386,7 @@ public sealed class VerifiedPersonAnswerTests
             Options = request.Options with
             {
                 VerifyPersonActionSources = mode != "no-proof", MaxFacts = mode == "one-slot" ? 1 : 4,
-                Scope = MemoryScope.For(mode == "other-owner" ? "other" : "owner", false)
+                Scope = MemoryScope.For(mode is "other-owner" or "relative-foreign" ? "other" : "owner", false)
             }
         });
 
@@ -367,7 +399,7 @@ public sealed class VerifiedPersonAnswerTests
         copies.Should().HaveCount(mode is "recent" or "relevant" or "conflict-rejected" ? 1 : 2);
         if (excerpt)
         {
-            copies.Should().OnlyContain(m => m.Content == prefix + " […]" && m.Embedding == null);
+            copies.Should().OnlyContain(m => m.Content == expected && m.Embedding == null);
             result.RelevantMessages.RankedItems.Should().Equal(wide.RelevantMessages.RankedItems);
             result.Metadata["gate.activityExcerpts"].Should().Be(copies.Length);
             message.Content.Should().Be(original);

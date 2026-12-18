@@ -617,6 +617,9 @@ you can also set `gate.OmitRejectedPersonActivity = true`. Set
 owner-only scope matching the user. For a single verified relationship
 and activity, this can replace the activity with […] in copies of the
 exact cited statement from this session. It preserves stored history.
+For example, rejecting the activity in “Mina Ward, who paints murals,
+is the cousin of Joel Frost.” leaves “Mina Ward […] is the cousin of
+Joel Frost.” in both retained chat copies.
 With `IncludeAdditivePersonActions` enabled, the same refusal can shorten
 both statements in a focused additive answer. Both citations must be
 present and consistent. Broader groups keep their original messages.

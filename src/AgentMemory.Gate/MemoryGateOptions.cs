@@ -99,6 +99,8 @@ public sealed class MemoryGateOptions
     /// <summary>
     /// In joint Judge mode with live source verification, elide an explicitly
     /// rejected activity from exact single-statement copies in recalled chat.
+    /// An exact relative clause can be omitted while preserving the actor
+    /// and the complete relationship that follows it.
     /// When additive recall is enabled this can excerpt both statements of
     /// an explicitly rejected same-verb pair, only with both citations.
     /// Leaves stored messages and the judge's input unchanged. Off by default

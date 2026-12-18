@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Keep rejected activities out of cited relative clauses.** The opt-in
+  gate can now omit a rejected activity from a single verified statement
+  in both chat sections while preserving the actor and relationship.
+  The stored message stays intact.
+
 - **Judge verified person answers against the current turn.** With joint
   judgment enabled, offering a verified relationship and activity now uses
   the explicit current question for the gate and its compound planner.

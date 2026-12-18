@@ -1767,7 +1767,9 @@ cited message in recalled chat. The explicit owner must match the user
 and both facts. Recent and relevant copies must agree on the live user
 turn in this session. A whole-message quote must match a single literal
 statement by the named actor, optionally qualified by that relationship
-or prefixed with “Correction: ”. The returned copies keep the original
+or prefixed with “Correction: ”. A single exact “who” clause can also
+be shortened when the remainder asserts the same verified relationship
+in full. No other clause may follow. The returned copies keep the original
 subject and a visible […] in place of the activity. They lose their
 embeddings. Ordering, scores and the stored conversation stay intact.
 The count in `gate.activityExcerpts` covers the copies actually shortened.

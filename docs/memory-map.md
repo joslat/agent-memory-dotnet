@@ -445,7 +445,8 @@ By default a rejected activity may still appear in chat. With joint
 judging, live source checks and `MemoryGateOptions.OmitRejectedPersonActivity`,
 an explicit rejection of one verified pair can excerpt the activity
 from its exact, fully quoted user statement in recent and relevant
-messages. A focused addition can also be excerpted after a joint refusal
+messages. This includes a single literal “who” clause followed by the
+verified relationship. A focused addition can also be excerpted after a joint refusal
 when both single-statement citations agree with the verified activities
 and their order. A broader answer remains outside this rule.
 The judge's conversation and candidate text stay unchanged. A scripted
