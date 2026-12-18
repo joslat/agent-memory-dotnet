@@ -204,16 +204,7 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 if (directory is { Count: > 0 })
                 {
                     args["sentinelLimit"] = directory.Max(proof => proof.Query.Limit) + 1;
-                    args["directory"] = directory.Select(proof =>
-                    {
-                        var lookup = Neo4jIdentityEvidenceRepository.ExactParameters(proof.Query);
-                        lookup["expectedVersions"] = proof.Candidates.Select(c => new Dictionary<string, object>
-                        {
-                            ["id"] = c.Entity.EntityId, ["name"] = c.Entity.Name,
-                            ["type"] = c.Entity.Type, ["version"] = c.EvidenceVersion
-                        }).ToArray();
-                        return lookup;
-                    }).ToArray();
+                    args["directory"] = directory.Select(proof => proof.Lookup()).ToArray();
                 }
                 args["ownerId"] = ownerId;
                 args["ownerScope"] = "owned:" + ownerId;
@@ -261,12 +252,16 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 // Read-committed transactions can see a withdrawal, rebind or edit
                 // between receipt checks. Re-read all source and revision evidence
                 // together. The ordered details and the unordered proofs must match.
-                async Task<bool> StillCurrentAsync(IReadOnlyList<Neo4jIdentityDecisionRepository.PersonKeyProof> directory)
+                async Task<bool> StillCurrentAsync(IReadOnlyList<Neo4jIdentityDecisionRepository.PersonKeyProof> directory,
+                    IdentityDecision? correction)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var now = _clock.GetUtcNow();
                     var instant = now < nowUtc ? nowUtc : now;
-                    string query = directory.Count == 0 ? statement : IdentityEvidenceQueries.CheckExactVersions + statement;
+                    if (correction is not null && (details.Length != 1 || directory.Count != 1 ||
+                        statement != PersonDetailQueries.RelatedWithDeclaration)) return false;
+                    string query = directory.Count == 0 ? statement : IdentityEvidenceQueries.CheckExactVersions +
+                        (correction is null ? statement : PersonDetailQueries.RelatedAfterCorrection);
                     var check = await runner.RunAsync(query, ActionParameters(scope, instant, directory)).ConfigureAwait(false);
                     var fresh = await check.ToListAsync().ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
@@ -276,6 +271,9 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                     if (live.Count != details.Length || live.Where((item, index) =>
                             !SameClaim(details[index], MapToFact(item.As<Dictionary<string, object>>(), null))).Any())
                         return false;
+                    if (correction is not null && (PersonQualifier.CurrentStatement(correction.Context) is not { } source ||
+                        row["corrections"].As<List<Dictionary<string, object>>>() is not [var retired] ||
+                        !KeyedCorrectionMatches(retired, ownerId, correction, details[0], source.Text))) return false;
                     var claims = row["proofs"].As<List<Dictionary<string, object>>>();
                     return claims.Count == proofs.Count && proofs.All(proof => claims.Any(claim =>
                         claim.Count == proof.Count && proof.All(field => claim.TryGetValue(field.Key, out var value) &&

@@ -531,6 +531,13 @@ contained just the relationship. The later claim must have its own live
 source and a confirmed actor. The reader rechecks the role and activity
 together. This does not establish the identity of a pending mention.
 
+For a directory-confirmed activity, the strict correction reader can use
+the verb in the new sentence after an explicit correction label. It
+requires the actual correction link, exact consecutive sources and the
+same person. This covers a single activity reached through a standalone
+family declaration as well. A refusal alone leaves the
+earlier claim live and cannot qualify as a correction. Unresolved claims can still appear together in conversation text.
+
 **Other ranked activities · BUILT and WIRED, opt-in.** A focused
 full-name question also checks simple, differently worded actions by
 that name under the same live source options. When a second activity

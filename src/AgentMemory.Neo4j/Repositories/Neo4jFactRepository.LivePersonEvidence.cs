@@ -100,7 +100,7 @@ internal sealed partial class Neo4jFactRepository
             // Finish any directory lookups before reading the live roots
             // and bindings. An activity veto must not erase the role when
             // the two share a decision in the same statement.
-            HashSet<string>? keyedActors = null;
+            List<Neo4jIdentityDecisionRepository.PersonKeyProof>? directory = null;
             if (actions.Count > 0 && reviewCheck is ReviewedActionCheck.Single or ReviewedActionCheck.GroupVerified)
             {
                 var keyed = expected.Values.Select(item => item.Decision).Where(d => d is
@@ -108,19 +108,22 @@ internal sealed partial class Neo4jFactRepository
                         LatestReview: null, ContextualEvidence: null }).Take(9).ToArray();
                 if (keyed.Length is > 0 and <= 8)
                 {
-                    keyedActors = new(StringComparer.Ordinal);
+                    directory = [];
                     foreach (var actor in keyed)
-                        if (await Neo4jIdentityDecisionRepository.CurrentPersonKeyAsync(runner, actor, ownerId,
-                                cancellationToken).ConfigureAwait(false))
-                            keyedActors.Add(actor.DecisionId);
+                        if (await Neo4jIdentityDecisionRepository.ReadPersonKeyAsync(runner, actor, ownerId,
+                                cancellationToken).ConfigureAwait(false) is { } proof)
+                            directory.Add(proof);
                 }
             }
-            bool corrections = _checkDirectCorrections && reviewCheck == ReviewedActionCheck.Single &&
-                keyedActors is not null && keyedActors.Any(id =>
+            bool corrections = _checkDirectCorrections &&
+                (reviewCheck == ReviewedActionCheck.Single || _requireExplicitSubjectCorrections &&
+                    reviewCheck == ReviewedActionCheck.GroupVerified && actions.Count == 1) &&
+                directory is not null && directory.Any(proof =>
                 {
-                    if (PersonQualifier.CurrentStatement(expected[id].Decision.Context) is not { } source) return false;
-                    WriterRevision.CorrectionStart(source.Text, out var verb);
-                    return verb is not null || PreviousPersonRole.WithdrawalStart(source.Text) > 0;
+                    if (PersonQualifier.CurrentStatement(expected[proof.DecisionId].Decision.Context) is not { } source) return false;
+                    int start = WriterRevision.CorrectionStart(source.Text, out var verb);
+                    return verb is not null || (_requireExplicitSubjectCorrections && start > 0) ||
+                        PreviousPersonRole.WithdrawalStart(source.Text) > 0;
                 });
             var statement = corrections ? PersonDetailQueries.LivePersonHitsWithCorrections : PersonDetailQueries.LivePersonHits;
             var parameters = new
@@ -129,20 +132,34 @@ internal sealed partial class Neo4jFactRepository
                 roleIds = roles.ToArray(), activityIds = actions.ToArray(),
                 sources = sources.Select(p => new { id = p.Key.Id, text = p.Key.Text, index = p.Value }).ToArray()
             };
-            object arguments = parameters;
-            if (reviewCheck == ReviewedActionCheck.Single && directAction is { } direct && activityIds.Contains(direct.FactId))
-            {
+            string? requested = reviewCheck == ReviewedActionCheck.Single && directAction is { } direct &&
+                activityIds.Contains(direct.FactId) ? direct.FactId : null;
+            var denials = requested is null ? null : PersonActionEvidence.Denials(directAction!.Value.Verb);
+            if (requested is not null)
                 statement = corrections ? PersonDetailQueries.DirectHitsWithCorrections : PersonDetailQueries.DirectHits;
+            object arguments = parameters;
+            if (directory is { Count: > 0 })
+            {
+                statement = IdentityEvidenceQueries.WithCurrentDirectory(statement);
                 arguments = new
                 {
                     ownerId, ownerScope, parameters.now, parameters.roleIds, parameters.activityIds, parameters.sources,
-                    directId = direct.FactId, denials = PersonActionEvidence.Denials(direct.Verb)
+                    directId = requested, denials, sentinelLimit = directory.Max(proof => proof.Query.Limit) + 1,
+                    directory = directory.Select(proof => proof.Lookup()).ToArray()
                 };
             }
+            else if (requested is not null)
+                arguments = new
+                {
+                    ownerId, ownerScope, parameters.now, parameters.roleIds, parameters.activityIds, parameters.sources,
+                    directId = requested, denials
+                };
             var cursor = await runner.RunAsync(statement, arguments).ConfigureAwait(false);
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (rows.Count == 0) return [];
+            var keyedActors = directory is { Count: > 0 }
+                ? rows[0]["currentDirectory"].As<List<string>>().ToHashSet(StringComparer.Ordinal) : null;
             var withdrawals = corrections ? rows.ToDictionary(r => r["f"].As<Dictionary<string, object>>()["id"].As<string>(),
                 r => r["corrections"].As<List<Dictionary<string, object>>>(), StringComparer.Ordinal) : null;
             var live = rows[0]["live"].As<List<Dictionary<string, object>>>().ToDictionary(
@@ -261,7 +278,7 @@ internal sealed partial class Neo4jFactRepository
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static bool KeyedCorrectionMatches(Dictionary<string, object> row, string ownerId,
+    private bool KeyedCorrectionMatches(Dictionary<string, object> row, string ownerId,
         IdentityDecision decision, Fact current, string text)
     {
         if (row["decision"] as string != decision.DecisionId || row["text"] as string != text ||
@@ -269,7 +286,8 @@ internal sealed partial class Neo4jFactRepository
         var prior = MapToFact(row["prior"].As<Dictionary<string, object>>(), null);
         var original = IdentityDecisionPayload.Decode(row["payload"].As<string>());
         var previous = row["previous"].As<string>();
-        int start = WriterRevision.DirectCorrectionStart(text, prior, out var verb);
+        int start = WriterRevision.DirectCorrectionStart(text, prior, out var verb,
+            _requireExplicitSubjectCorrections ? current.Predicate : null);
         return start > 0 && verb is not null &&
             original is { Version: 1, LatestReview: null, Observation.Type: "PERSON", PendingEntityIds.Count: 0 } &&
             original.Observation.OwnerId == ownerId && original.Observation.Name == prior.Subject &&

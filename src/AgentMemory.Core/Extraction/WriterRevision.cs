@@ -196,10 +196,19 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
     // A retraction naming an object can restrict a separately identified
     // person without establishing a relationship. Keep a malformed or
     // mismatched lead in scope so it cannot fall back to a generic update.
-    internal static int DirectCorrectionStart(string text, Fact prior, out string? statedVerb)
+    internal static int DirectCorrectionStart(string text, Fact prior, out string? statedVerb,
+        string? assertionPredicate = null)
     {
         int withdrawal = PreviousPersonRole.WithdrawalStart(text);
-        if (withdrawal == 0) return CorrectionStart(text, out statedVerb);
+        if (withdrawal == 0)
+        {
+            int start = CorrectionStart(text, out statedVerb);
+            // The strict writer and reader both require the complete new
+            // assertion to repeat this verb and match the earlier activity.
+            // A verb announced by the speaker always takes precedence.
+            if (start > 0) statedVerb ??= assertionPredicate;
+            return start;
+        }
 
         statedVerb = prior.Predicate;
         if (text.Length > 2048) return 0;

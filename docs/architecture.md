@@ -3410,6 +3410,23 @@ The writer, judge and subject binding retain their existing roles.
 The revision receipt identifies the proposal and pins its target on
 replay. A receipt by itself cannot authorize retirement under this option.
 
+For a single directory-confirmed activity the live reader and the strict
+writer use the same verb rule. If a recognized correction label names
+no verb, the complete new assertion supplies it. A stated verb always
+constrains the assertion. The live query checks the unique supersession
+edge, both exact adjacent user messages and the same bound actor before
+accepting the replacement. The authority is a committed correction,
+which may also come from the repository API. An update vote alone
+cannot establish it. The same statement rechecks directory evidence
+for each selected actor. A change vetoes that decision independently.
+This is a read-committed check. It does not lock the directory.
+
+A broad family question can use this proof for one
+activity after a standalone declaration. The final group read checks
+the retired assertion in the same query as the live relationship,
+directory and activity. The selected-answer check repeats the test
+after judging. Multiple competing activities cannot take this path.
+
 The transaction also checks a writer-named temporal change for a
 conflicting correction. A recognized correction lead or explicit
 contrast in the current fact's own saved user statement vetoes the

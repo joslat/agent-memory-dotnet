@@ -11,6 +11,7 @@ using AgentMemory.Core.Extraction;
 using AgentMemory.Extraction.Llm;
 using AgentMemory.Gate;
 using AgentMemory.Neo4j.Infrastructure;
+using AgentMemory.Neo4j.Queries;
 using AgentMemory.Neo4j.Repositories;
 using AgentMemory.Neo4j.Services;
 using AgentMemory.Tests.Integration.Fixtures;
@@ -106,6 +107,15 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("verb-strict-quoted", false)]
     [InlineData("verb-strict-disclaimer", false)]
     [InlineData("verb-strict-prefix", true)]
+    [InlineData("verb-strict-prefix-prior", true)]
+    [InlineData("verb-strict-prefix-latest", true)]
+    [InlineData("verb-strict-prefix-owner", true)]
+    [InlineData("verb-strict-prefix-key", true)]
+    [InlineData("verb-strict-prefix-declined", false)]
+    [InlineData("verb-strict-prefix-race", true)]
+    [InlineData("verb-strict-prefix-rival", true)]
+    [InlineData("verb-strict-prefix-other", true)]
+    [InlineData("verb-loose-prefix", true)]
     [InlineData("verb-strict-denial", false)]
     [InlineData("verb-strict-verb", true)]
     [InlineData("verb-strict-wrong", false)]
@@ -162,7 +172,9 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             "verb-strict-retry" => "Correction: Emil Strand maintains beacons.",
             "verb-strict-quoted" => "She said: Correction: Emil Strand maintains beacons.",
             "verb-strict-disclaimer" => "Correction: Emil Strand never maintains beacons.",
-            "verb-strict-prefix" or "verb-strict-edited" or "verb-strict-intervening" or "verb-strict-foreign" =>
+            "verb-strict-prefix-other" => "I got my previous statement wrong. Emil Strand maintains beacons.",
+            _ when mode.StartsWith("verb-strict-prefix", StringComparison.Ordinal) => "Correction: Emil Strand maintains beacons.",
+            "verb-loose-prefix" or "verb-strict-edited" or "verb-strict-intervening" or "verb-strict-foreign" =>
                 "Correction: Emil Strand maintains beacons.",
             "verb-strict-denial" => "No correction. Emil Strand maintains beacons.",
             "verb-strict-withdrawal" => "Scratch the windmills. Emil Strand maintains beacons.",
@@ -223,14 +235,17 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         async Task<IReadOnlyDictionary<string, double>> Verdict(MemoryUpdateRequest request)
         {
             if (duringVerdict is not null) await duringVerdict();
-            return request.Pairs.ToDictionary(pair => pair.Key, _ => mode == "declined" ? 0d : 1d);
+            return request.Pairs.ToDictionary(pair => pair.Key, _ => mode is "declined" or "verb-strict-prefix-declined" ? 0d : 1d);
         }
         var judge = Substitute.For<IMemoryUpdateJudge>();
         judge.IsEnabled.Returns(true);
         judge.JudgeAsync(Arg.Any<MemoryUpdateRequest>(), Arg.Any<CancellationToken>())
             .Returns(c => Verdict(c.Arg<MemoryUpdateRequest>()));
+        var intercepted = new BeforeRelatedRead(fixture.TransactionRunner, () => Task.CompletedTask);
         await using var host = Host(hostContext: authority, conversationalPolicies: true, writerClient: client, configure: services =>
         {
+            if (mode is "verb-strict-prefix-race" or "verb-strict-prefix-rival")
+                services.AddSingleton<INeo4jTransactionRunner>(intercepted);
             services.AddSingleton(judge);
             services.Configure<MemoryOptions>(o =>
             {
@@ -379,8 +394,10 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var kept = await facts.GetPersonDetailsAsync([originalId!], [], 8, Scope);
         kept.Any(f => f.FactId == prior.FactId).Should().Be(!closes && mode != "stale-prior");
         kept.Any(f => f.FactId == current.FactId).Should().Be(!different && mode is not ("pending" or "stale-winner" or "revoked"));
-        if (mode is "verb-matched" or "verb-object-scratch" or "verb-object-restated" or "verb-object" or "verb-object-denial" or
-            "verb-object-elsewhere" or "verb-object-intervening" or "verb-object-mismatch")
+        if (mode.StartsWith("verb-strict-prefix", StringComparison.Ordinal) ||
+            mode is "verb-matched" or "verb-object-scratch" or "verb-object-restated" or "verb-object" or "verb-object-denial" or
+                "verb-object-elsewhere" or "verb-object-intervening" or "verb-object-mismatch" or "verb-loose-prefix" or
+                "verb-strict-wrong" or "verb-strict-disclaimer")
         {
             var request = new RecallRequest
             {
@@ -401,12 +418,46 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                 recall.Context.RelevantFacts.Items.Any(f => f.FactId == current.FactId).Should().Be(expected);
                 Core.Services.MemoryContextFormatter.FormatRecallResult(recall).Contains("beacons").Should().Be(expected);
             }
-            await CheckAnswer(closes);
-            if (closes)
+            await CheckAnswer(closes && mode != "verb-loose-prefix");
+            if (mode is "verb-strict-prefix-race" or "verb-strict-prefix-rival")
+            {
+                var services = view.ServiceProvider;
+                bool competing = mode == "verb-strict-prefix-rival";
+                string target = competing ? (await Seed(services, "Albert Hahn", "PERSON")).EntityId : originalId!;
+                int reads = 0, injectAt = -1;
+                intercepted.Decorate = runner => InterceptIdentityRead(runner, async query =>
+                {
+                    if (query.Contains(PersonDetailQueries.LivePersonHitsWithCorrections, StringComparison.Ordinal) &&
+                        ++reads == injectAt)
+                        await services.GetRequiredService<IIdentityEvidenceRepository>().AssertKeyAsync(
+                            target, Proof(competing ? "A" : "B").Keys[0], ["employee"], Scope.OwnerId);
+                });
+                await CheckAnswer(true);
+                reads.Should().BePositive();
+                injectAt = reads;
+                reads = 0;
+                var during = await services.GetRequiredService<IMemoryService>().RecallAsync(request);
+                intercepted.Decorate = null;
+                reads.Should().BeGreaterThanOrEqualTo(injectAt);
+                await CheckAnswer(false);
+                Core.Services.MemoryContextFormatter.FormatRecallResult(during).Should().NotContain("beacons");
+                return;
+            }
+            if (mode == "verb-strict-prefix-key")
+            {
+                await view.ServiceProvider.GetRequiredService<IIdentityEvidenceRepository>()
+                    .AssertKeyAsync(originalId!, Proof("B").Keys[0], ["employee"], Scope.OwnerId);
+                await CheckAnswer(false);
+            }
+            else if (closes && mode != "verb-loose-prefix")
             {
                 await fixture.TransactionRunner.WriteAsync(async runner =>
                 {
-                    if (mode == "verb-object-scratch")
+                    if (mode == "verb-strict-prefix-latest")
+                        await runner.RunAsync("MATCH (m:Message {id:'latest'}) SET m.content = 'Removed.'");
+                    else if (mode == "verb-strict-prefix-owner")
+                        await runner.RunAsync("MATCH (c:Conversation {id:'team'}) SET c.user_id = 'another'");
+                    else if (mode is "verb-object-scratch" or "verb-strict-prefix-prior")
                         await runner.RunAsync("MATCH (m:Message {id:'initial'}) SET m.content = 'Removed.'");
                     else if (mode == "verb-object")
                         await runner.RunAsync("MATCH (m:Message {id:'initial'}) SET m.timestamp=datetime()+duration('P1D')");
@@ -3911,6 +3962,21 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         };
         ActivitySource.AddActivityListener(listener);
         return listener;
+    }
+
+    private static IAsyncQueryRunner InterceptIdentityRead(IAsyncQueryRunner actual, Func<string, Task> before)
+    {
+        var proxy = Substitute.For<IAsyncQueryRunner>();
+        async Task<IResultCursor> RunAsync(string query, object parameters)
+        {
+            await before(query);
+            return await actual.RunAsync(query, parameters);
+        }
+        proxy.RunAsync(Arg.Any<string>(), Arg.Any<object>())
+            .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+        proxy.RunAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object?>>())
+            .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+        return proxy;
     }
 
     // Intervene on the final read with a committed write from a different scope.

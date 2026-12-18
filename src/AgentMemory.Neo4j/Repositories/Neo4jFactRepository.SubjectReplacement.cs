@@ -137,10 +137,8 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                 foreach (var fragment in currentSubject.Context.Sources)
                 {
                     if (!pair.Current.SourceMessageIds.Contains(fragment.SourceId)) continue;
-                    int start = WriterRevision.DirectCorrectionStart(fragment.Text, pair.Prior, out var verb);
-                    // A plain announcement has no stated verb. The complete
-                    // assertion must supply it and match the earlier activity.
-                    if (explicitOnly && start > 0) verb ??= pair.Current.Predicate;
+                    int start = WriterRevision.DirectCorrectionStart(fragment.Text, pair.Prior, out var verb,
+                        explicitOnly ? pair.Current.Predicate : null);
                     if (verb is null) continue;
                     if (start == 0 || !pair.IsCorrection || reason != FactClosureReason.Correction ||
                         pair.Current.SourceMessageIds.Count != 1 ||

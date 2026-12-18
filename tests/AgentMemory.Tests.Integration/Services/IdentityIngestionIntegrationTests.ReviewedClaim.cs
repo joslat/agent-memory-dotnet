@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
@@ -111,13 +112,27 @@ public sealed partial class IdentityIngestionIntegrationTests
         public bool Retype { get; init; }
     }
 
+    [Theory]
+    [InlineData("removed")]
+    [InlineData("edited")]
+    [InlineData("intervening")]
+    [InlineData("key")]
+    [InlineData("refused")]
+    [InlineData("gate")]
+    [InlineData("owner")]
+    [InlineData("related-read")]
+    public Task A_corrected_activity_reached_by_family_role_needs_the_original_supersession(string correction) =>
+        CheckConfirmedActivityAsync("Nina Keene", "", true, withContext: false, directory: true,
+            standalone: true, correction: correction);
+
     private async Task CheckConfirmedActivityAsync(string actor, string description, bool supported, bool withContext,
         bool editHistory = false, bool directory = false, bool askEarlier = false, bool standalone = false,
-        DirectoryConflict? conflict = null)
+        DirectoryConflict? conflict = null, string? correction = null)
     {
         const string anchor = "Joan Heath", role = "cousin";
         string first = standalone ? $"{actor} is {anchor}'s {role}." : $"{anchor}'s {role} {actor} draws portraits.";
         string later = $"{actor}{description} repairs radios.";
+        string revised = $"Correction, {actor} repairs lamps.";
         await SaveInitialMessages(first, later);
         static AI.ChatResponse Reply(object[] ops) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
@@ -130,6 +145,12 @@ public sealed partial class IdentityIngestionIntegrationTests
                 if (!context.Contains("STORED (live, most relevant):")) return Reply([]);
                 if (++writers == 1 && standalone)
                     return Reply([ObserveName(anchor), ObserveName(actor), ObserveFact($"{anchor} | {role} | {actor}", first)]);
+                if (writers == 3 && correction is not null)
+                {
+                    var target = Regex.Match(context, @"(?m)^(F[0-9]+): " + Regex.Escape($"{actor} | repairs | radios"));
+                    return Reply([ObserveName(actor), new { op = "correct", kind = "fact", id = target.Groups[1].Value,
+                        text = $"{actor} | repairs | lamps", quote = revised }]);
+                }
                 return writers == 1
                     ? Reply([ObserveName(anchor), ObserveName(actor), ObserveFact($"{anchor} | {role} | {actor}", first),
                         ObserveFact($"{actor} | draws | portraits", first)])
@@ -156,11 +177,30 @@ public sealed partial class IdentityIngestionIntegrationTests
             fullNameMentions: true, vectors: vectors, hostContext: directory ? authority : null,
             configure: services =>
             {
-                if (conflict is not null) services.AddSingleton<INeo4jTransactionRunner>(intercepted);
-                if (conflict is { Gated: true })
+                if (conflict is not null || correction == "related-read")
+                    services.AddSingleton<INeo4jTransactionRunner>(intercepted);
+                if (conflict is { Gated: true } || correction == "gate")
                 {
                     services.AddSingleton<IMemoryGate>(judge);
                     services.AddAgentMemoryGate(o => { o.WideLimit = 4; o.JudgeVerifiedPersonAnswers = true; });
+                }
+                if (correction is not null)
+                {
+#pragma warning disable AMGATE001
+                    var update = Substitute.For<IMemoryUpdateJudge>();
+                    update.IsEnabled.Returns(true);
+                    update.JudgeAsync(Arg.Any<MemoryUpdateRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+                        Task.FromResult<IReadOnlyDictionary<string, double>>(call.Arg<MemoryUpdateRequest>().Pairs
+                            .ToDictionary(p => p.Key, _ => correction == "refused" ? 0d : 1d)));
+                    services.AddSingleton(update);
+#pragma warning restore AMGATE001
+                    services.Configure<MemoryOptions>(o =>
+                    {
+                        o.Extraction.RequireSameSubjectForWriterReplacements = true;
+                        o.Extraction.RequireExplicitSubjectCorrections = true;
+                        o.Extraction.QualifyWriterReplacementsByRole = true;
+                        o.Extraction.BitemporalChanges = true;
+                    });
                 }
                 if (standalone) services.Configure<IdentityResolutionOptions>(o =>
                 {
@@ -283,6 +323,88 @@ public sealed partial class IdentityIngestionIntegrationTests
             Exposed(await Ask(true, false, "do", check: false)).Should().BeFalse();
             Exposed(await Ask(true, false, "do", verifySources: false)).Should().BeFalse();
         }
+        if (correction is not null)
+        {
+            Delivered(await Ask(true, false, "do")).Should().BeTrue();
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (c:Conversation {id:'conversation'}) SET c.session_id='scenario'"));
+            var message = await memory.AddMessageWithIdAsync("scenario", "conversation", "user", revised, "revision");
+            await save.PersistAsync(await stage.ExtractAsync([message], ExtractionTypes.All, Scope), Scope.OwnerId);
+            bool accepted = correction != "refused";
+            var revisedClaim = await store.FindByTripleAsync(actor, "repairs", "lamps", Scope);
+            revisedClaim.Should().NotBeNull();
+            ((await store.GetByIdAsync(current.FactId))!.InvalidatedReason == "correction").Should().Be(accepted);
+            async Task Check(bool ranked, bool allowed)
+            {
+                var result = await Ask(true, ranked, "do");
+                var facts = result.Context.RelevantFacts.Items;
+                facts.Any(f => f.FactId == revisedClaim!.FactId).Should().Be(allowed);
+                if (allowed) facts.Should().Contain(f => f.FactId == relation.FactId);
+                var text = MemoryContextFormatter.FormatRecallResult(result);
+                text.Contains("lamps").Should().Be(allowed);
+                text.Should().NotContain("radios");
+            }
+            await Check(true, accepted);
+            await Check(false, accepted);
+            if (!accepted) return;
+            async Task RemovePrior() => await fixture.TransactionRunner.WriteAsync(async runner =>
+                await runner.RunAsync("MATCH (:Fact {object:'radios'})-[e:SUPERSEDED_BY]->(:Fact) DELETE e"));
+            if (correction == "owner")
+            {
+                var foreign = await services.GetRequiredService<IEntityRepository>().UpsertAsync(new()
+                {
+                    EntityId = "foreign", Name = actor, Type = "PERSON", OwnerId = "neighbor",
+                    Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch
+                });
+                await services.GetRequiredService<IIdentityEvidenceRepository>().AssertKeyAsync(foreign.EntityId,
+                    new() { Namespace = "staff", Authority = "directory", SourceId = "staff:other",
+                        Values = new Dictionary<string, string> { ["employee"] = "42" } }, ["employee"], "neighbor");
+                await Check(true, true);
+                await Check(false, true);
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (:Conversation)-[r:HAS_MESSAGE]->(m:Message {id:'turn-2'})
+                    DELETE r
+                    CREATE (:Conversation {id:'other', user_id:'neighbor', session_id:'scenario'})-[:HAS_MESSAGE]->(m)
+                    SET m.conversation_id='other'
+                    """));
+            }
+            else if (correction == "related-read")
+            {
+                var rival = await Seed(services, "Evan Cates", "PERSON");
+                int reads = 0, injectAt = -1;
+                intercepted.Decorate = runner => InterceptIdentityRead(runner, async query =>
+                {
+                    if (query.EndsWith(PersonDetailQueries.RelatedAfterCorrection, StringComparison.Ordinal) &&
+                        ++reads == injectAt)
+                        await services.GetRequiredService<IIdentityEvidenceRepository>().AssertKeyAsync(rival.EntityId,
+                            new() { Namespace = "staff", Authority = "directory", SourceId = "staff:other",
+                                Values = new Dictionary<string, string> { ["employee"] = "42" } }, ["employee"], Scope.OwnerId);
+                });
+                await Check(true, true);
+                reads.Should().BePositive();
+                injectAt = reads;
+                reads = 0;
+                await Check(true, false);
+                reads.Should().BeGreaterThanOrEqualTo(injectAt);
+                intercepted.Decorate = null;
+            }
+            else if (correction == "gate") judge.BeforeVote = RemovePrior;
+            else if (correction == "removed") await RemovePrior();
+            else if (correction == "edited")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                    "MATCH (m:Message {id:'turn-2'}) SET m.content='Statement withdrawn.'"));
+            else if (correction == "intervening")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (c:Conversation {id:'conversation'})-[:HAS_MESSAGE]->(m:Message {id:'turn-2'})
+                    CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'extra', timestamp:m.timestamp + duration('PT1S')})
+                    """));
+            else await services.GetRequiredService<IIdentityEvidenceRepository>().AssertKeyAsync(personId,
+                new() { Namespace = "staff", Authority = "directory", SourceId = "staff:late",
+                    Values = new Dictionary<string, string> { ["employee"] = "different" } }, ["employee"], Scope.OwnerId);
+            await Check(true, false);
+            if (correction != "gate") await Check(false, false);
+            return;
+        }
         if (conflict is (var elsewhere, var finalRead, var rankedRead, var gated))
         {
             var other = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains(anchor));
@@ -300,26 +422,16 @@ public sealed partial class IdentityIngestionIntegrationTests
                 await AddKey(rival.EntityId, "42");
             }
             int reads = 0, injectAt = -1;
-            intercepted.Decorate = actual =>
+            intercepted.Decorate = runner => InterceptIdentityRead(runner, async query =>
             {
-                var proxy = Substitute.For<IAsyncQueryRunner>();
-                async Task<IResultCursor> RunAsync(string query, object parameters)
+                if ((query.EndsWith(PersonDetailQueries.RelatedWithDeclaration, StringComparison.Ordinal) ||
+                     query.EndsWith(PersonDetailQueries.RelatedActivities, StringComparison.Ordinal)) &&
+                    ++reads == injectAt)
                 {
-                    if ((query.EndsWith(PersonDetailQueries.RelatedWithDeclaration, StringComparison.Ordinal) ||
-                         query.EndsWith(PersonDetailQueries.RelatedActivities, StringComparison.Ordinal)) &&
-                        ++reads == injectAt)
-                    {
-                        if (conflict.Retype) await Seed(services, "Evan Cates", "PERSON");
-                        else await AddKey(elsewhere ? other.EntityId : personId, elsewhere ? "42" : "another");
-                    }
-                    return await actual.RunAsync(query, parameters);
+                    if (conflict.Retype) await Seed(services, "Evan Cates", "PERSON");
+                    else await AddKey(elsewhere ? other.EntityId : personId, elsewhere ? "42" : "another");
                 }
-                proxy.RunAsync(Arg.Any<string>(), Arg.Any<object>())
-                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
-                proxy.RunAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object?>>())
-                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
-                return proxy;
-            };
+            });
             // Count the complete public request first. A reader can repeat
             // the same graph proof before returning a selected answer.
             Delivered(await Ask(true, rankedRead, "do")).Should().BeTrue();

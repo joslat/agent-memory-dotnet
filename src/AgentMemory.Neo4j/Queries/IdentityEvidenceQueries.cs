@@ -47,7 +47,7 @@ internal static class IdentityEvidenceQueries
     // the evidence revision. Compare the candidate name and type as well.
     // One lookup per independently confirmed activity, at most eight.
     // Bind the same indexed candidate query to each lookup in turn.
-    internal static readonly string CheckExactVersions = """
+    private static readonly string MatchingDirectory = """
         UNWIND $directory AS lookup
         CALL (lookup) {
         """ + "\n" + ExactCandidates.Replace("CALL ()", "CALL (lookup)", StringComparison.Ordinal)
@@ -55,11 +55,19 @@ internal static class IdentityEvidenceQueries
             WITH e LIMIT $sentinelLimit
             RETURN collect(e {.id, .name, .type, version:coalesce(e.identity_evidence_version, 0)}) AS observed
         }
-        WITH observed, lookup.expectedVersions AS expected
+        WITH lookup, observed, lookup.expectedVersions AS expected
         WHERE size(observed) = size(expected) AND all(item IN observed WHERE item IN expected)
-        WITH count(*) AS checked WHERE checked = size($directory)
 
         """;
+
+    internal static readonly string CheckExactVersions = MatchingDirectory +
+        "WITH count(*) AS checked WHERE checked = size($directory)\n";
+
+    // A selected page may include unrelated hits. Veto the decisions
+    // that changed individually instead of rejecting the whole page.
+    internal static string WithCurrentDirectory(string statement) =>
+        "CALL () {\n" + MatchingDirectory + "RETURN collect(lookup.decision) AS currentDirectory\n}\n" +
+        "CALL () {\n" + statement + "\n}\nRETURN *";
 
     /// <summary>
     /// ER-OWNER-CROWDING: the whole store's index gives a pool of <c>$poolLimit</c> hits that is filtered to this scope only

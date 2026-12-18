@@ -500,6 +500,11 @@ public sealed record RecallOptions
     /// one more read to recheck the declaration and the activity together.
     /// That group read repeats any directory lookups used to verify the
     /// actors, so a new or changed match can veto an earlier approval.
+    /// For a single directory-confirmed action, strict subject correction
+    /// checks can use the new assertion's verb after a correction label.
+    /// The live query verifies the actual supersession and both sources.
+    /// For selected actions it also rechecks each applicable directory
+    /// match. Only the affected decision loses its authority on conflict.
     /// Requires <see cref="VerifyPersonActionSources"/>. Off by default.
     /// Off adds no matching, reads, calls or prompt changes.
     /// </summary>

@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Retrieve an explicitly corrected activity.** With strict corrections
+  and live reviewed-action checks, a single activity can use the verb
+  in the replacement sentence after a correction label. The reader
+  checks the actual supersession and both source statements.
 - **Recover a verified activity after a separate family introduction.**
   With family declarations and reviewed action checks enabled, a broad
   question about a relative can retrieve a single later activity confirmed

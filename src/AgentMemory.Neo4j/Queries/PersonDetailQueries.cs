@@ -250,6 +250,18 @@ internal static class PersonDetailQueries
     internal static readonly string RelatedWithDeclaration = RelatedActivities.Replace(
         "size(details) >= 2", "size(details) >= 1", StringComparison.Ordinal);
 
+    // Check the retired claim in the same read as the current actor, role and activity.
+    internal static readonly string RelatedAfterCorrection = $$"""
+        CALL () {
+          {{RelatedWithDeclaration}}
+        }
+        CALL (details, proofs) {
+          WITH details[0] AS selected, [p IN proofs WHERE p.id = details[0].id | p] AS checked
+          {{SubjectReplacementQueries.KeyedCorrections}}
+        }
+        RETURN *
+        """;
+
     // Follow the object edge once. The caller supplies no preferred person. Refuse an open proposal,
     // an unowned or missing holder, or a detail that merely shares the role's original observation.
     private const string ContestedObject = """

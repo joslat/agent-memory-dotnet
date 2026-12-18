@@ -15,9 +15,10 @@ internal sealed partial class Neo4jFactRepository
     // For a standalone declaration each activity needs its own reference
     // to both endpoints. Otherwise require an initial role and activity
     // in the same statement and verify each later action against them.
-    private static async Task<bool> SupportedActivitiesAsync(IAsyncQueryRunner runner, RelatedPersonRoute route,
+    private async Task<bool> SupportedActivitiesAsync(IAsyncQueryRunner runner, RelatedPersonRoute route,
         string owner, Fact role, Fact[] facts, List<Dictionary<string, object>> proofs, DateTimeOffset nowUtc,
-        Func<IReadOnlyList<Neo4jIdentityDecisionRepository.PersonKeyProof>, Task<bool>> recheck, CancellationToken cancellationToken)
+        Func<IReadOnlyList<Neo4jIdentityDecisionRepository.PersonKeyProof>, IdentityDecision?, Task<bool>> recheck,
+        CancellationToken cancellationToken)
     {
         bool additive = route.ActionScope?.RequireAdditivePair == true;
         // A standalone family declaration has no initial activity. Never
@@ -40,6 +41,7 @@ internal sealed partial class Neo4jFactRepository
 
         var together = new List<ExtractedFact> { Quoted(role) };
         Fact? prior = null;
+        IdentityDecision? correction = null;
         foreach (var fact in facts)
         {
             if (fact.Subject != role.Object || !PersonQualifier.Action(fact.Predicate, fact.Object) ||
@@ -69,8 +71,16 @@ internal sealed partial class Neo4jFactRepository
             }
             else if (route.ActionScope?.VerifyReviewedActions == true && actor.LatestReview is null)
             {
+                if (!ReviewedPersonAction.SupportsAssertion(actor, fact, message, true))
+                {
+                    // A label can only request a supersession check. It cannot
+                    // establish either assertion or identify the earlier fact.
+                    if (!_checkDirectCorrections || !_requireExplicitSubjectCorrections ||
+                        !personal || additive || facts.Length != 1 || route.ActionScope.AllowFamilyDeclaration != true ||
+                        !WriterRevision.HasCorrectionLead(message)) return false;
+                    correction = actor;
+                }
                 if (!messages.Add(fact.SourceMessageIds[0]) ||
-                    !ReviewedPersonAction.SupportsAssertion(actor, fact, message, true) ||
                     await Neo4jIdentityDecisionRepository.ReadPersonKeyAsync(runner, actor, owner,
                         cancellationToken).ConfigureAwait(false) is not { } proof) return false;
                 directory.Add(proof);
@@ -98,12 +108,12 @@ internal sealed partial class Neo4jFactRepository
             // and bindings together before returning the single activity.
             if (route.ActionScope.VerifyReviewedActions && personal && !additive &&
                 facts.Length == 1 && qualified.Count == 0)
-                return await recheck(directory).ConfigureAwait(false);
+                return await recheck(directory, correction).ConfigureAwait(false);
             if (qualified.Count != facts.Length ||
                 qualified.Any(q => q.Role is null || !q.Decision.Diagnostics.Contains(Neo4jIdentityDecisionRepository.QualifiedByDeclaration)))
                 return false;
             return await AllSupportedAsync(role, declaration: true).ConfigureAwait(false) &&
-                (qualified.Count == 1 || await recheck(directory).ConfigureAwait(false) &&
+                (qualified.Count == 1 || await recheck(directory, null).ConfigureAwait(false) &&
                     await AllSupportedAsync(role, declaration: true).ConfigureAwait(false));
         }
         if (facts.Length < 2) return false;
@@ -116,17 +126,17 @@ internal sealed partial class Neo4jFactRepository
                 linked = PersonQualifier.DescribedIntroduction(text, role.Object, action.Predicate, action.Object);
             }
             if (linked != (role.Subject, role.Predicate)) return false;
-            if (qualified.Count == 0) return directory.Count == 0 || await recheck(directory).ConfigureAwait(false);
+            if (qualified.Count == 0) return directory.Count == 0 || await recheck(directory, null).ConfigureAwait(false);
             if (prior is null || qualified.Count != facts.Length - 1) return false;
             if (!await AllSupportedAsync(prior, declaration: false).ConfigureAwait(false)) return false;
             if (qualified.Count == 1) return true;
             // The final group read also needs the person checks. A competing
             // organization or an edit to a candidate is not a fact revision.
-            return await recheck(directory).ConfigureAwait(false) && await AllSupportedAsync(prior, declaration: false).ConfigureAwait(false);
+            return await recheck(directory, null).ConfigureAwait(false) && await AllSupportedAsync(prior, declaration: false).ConfigureAwait(false);
         }
         return qualified.Count == 0 && together.Count > 2 && QuotedRoleHolder.Find(text, together,
             [new ExtractedEntity { Name = role.Subject, Type = "PERSON" }], 0) is { } person &&
-            person.Name == role.Object && (directory.Count == 0 || await recheck(directory).ConfigureAwait(false));
+            person.Name == role.Object && (directory.Count == 0 || await recheck(directory, null).ConfigureAwait(false));
 
         async Task<bool> AllSupportedAsync(Fact evidence, bool declaration)
         {

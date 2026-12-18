@@ -9,11 +9,20 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jIdentityDecisionRepository
 {
-    internal sealed record PersonKeyProof(IdentityCandidateQuery Query, IReadOnlyList<IdentityCandidate> Candidates);
-
-    internal static async Task<bool> CurrentPersonKeyAsync(IAsyncQueryRunner runner, IdentityDecision decision,
-        string ownerId, CancellationToken cancellationToken = default) =>
-        await ReadPersonKeyAsync(runner, decision, ownerId, cancellationToken).ConfigureAwait(false) is not null;
+    internal sealed record PersonKeyProof(string DecisionId, IdentityCandidateQuery Query, IReadOnlyList<IdentityCandidate> Candidates)
+    {
+        internal Dictionary<string, object?> Lookup()
+        {
+            var lookup = Neo4jIdentityEvidenceRepository.ExactParameters(Query);
+            lookup["decision"] = DecisionId;
+            lookup["expectedVersions"] = Candidates.Select(c => new Dictionary<string, object>
+            {
+                ["id"] = c.Entity.EntityId, ["name"] = c.Entity.Name,
+                ["type"] = c.Entity.Type, ["version"] = c.EvidenceVersion
+            }).ToArray();
+            return lookup;
+        }
+    }
 
     // Only the store's original revalidation and the current owner-scoped
     // policy can authorize this path. Never trust a diagnostic, model
@@ -35,7 +44,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             MemoryScope.For(ownerId, false));
         return match.Decision == IdentityDecisionKind.Confirmed && match.ConfirmedEntityId == actor &&
             match.Reasons.TryGetValue(actor, out var reason) && reason == "verified_key_equal"
-            ? new(query, exact.Candidates) : null;
+            ? new(decision.DecisionId, query, exact.Candidates) : null;
     }
 
     private static bool OriginallyKeyed(IdentityDecision decision, string actor)

@@ -1141,6 +1141,15 @@ With `ConfirmPeopleByFamilyDeclaration` enabled, an introduction such as
 cousin do?” when a current directory key or an owner review identifies
 Anne. The grouped check rereads both statements and their bindings.
 
+With strict subject corrections and role qualification enabled, a
+directory-confirmed person can also have a corrected activity. For
+example, “Rina Dale repairs radios.” followed by “Correction, Rina Dale
+repairs lamps.” can answer a focused question about repairs after the
+store accepts the correction. The reader checks the recorded change,
+both messages and the current directory match. With family declarations
+and complete activities enabled, a broad question about a family member
+can also return that single corrected activity.
+
 Suppose the introduction says Anne draws portraits. The next message
 denies that she repairs radios, but the writer files the repair anyway.
 When you ask what Anne draws, the reader checks the ranked repair claim
