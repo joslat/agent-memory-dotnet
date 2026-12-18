@@ -545,6 +545,105 @@ public sealed class VerifiedPersonAnswerTests
         result.RelevantFacts.RankedItems.Should().Equal(plain.RelevantFacts.RankedItems);
     }
 
+    private sealed class PartVotes(params (double Score, double? Threshold)[] votes) : IMemoryGate, ICompoundQuestionPlanner
+    {
+        public int Calls { get; private set; }
+        public bool SkipFirstGroup { get; init; }
+
+        public Task<IReadOnlyList<string>> PlanAsync(CompoundQuestionRequest request,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>(["Identify the mentor", "Find the mentor's drawings"]);
+
+        public Task<MemoryGateDecision> DecideAsync(MemoryGateRequest request, CancellationToken cancellationToken = default)
+        {
+            var vote = votes[Calls++];
+            var scores = new Dictionary<string, double>();
+            var bars = new Dictionary<string, double>();
+            foreach (var c in request.Candidates)
+            {
+                if (c.Companion)
+                {
+                    scores[c.Key] = Calls == 1 ? .55 : .75;
+                    bars[c.Key] = Calls == 1 ? .45 : .85;
+                }
+                else if (c.MemoryType == "semantic" && c.Text.Contains("landscapes", StringComparison.Ordinal))
+                {
+                    if (SkipFirstGroup && Calls == 1) continue;
+                    scores[c.Key] = vote.Score;
+                    if (vote.Threshold is double bar) bars[c.Key] = bar;
+                }
+                else scores[c.Key] = .99;
+            }
+            return Task.FromResult(new MemoryGateDecision(scores, "test") { Thresholds = bars });
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_missing_group_vote_uses_the_floor_unless_an_entire_part_answers(bool valid)
+    {
+        var page = Context() with { RelevantFacts = Section(Role, Activity) };
+        var inner = new Inner(page, page);
+        var judge = new PartVotes((.1, null), (.4, valid ? .8 : double.NaN), (.5, double.NaN))
+            { SkipFirstGroup = true };
+        var options = new MemoryGateOptions { Mode = MemoryGateMode.Judge,
+            CompoundQuestions = true, JudgeVerifiedPersonAnswers = true };
+        var gate = new GatedMemoryContextAssembler(inner, judge, Options.Create(options),
+            NullLogger<GatedMemoryContextAssembler>.Instance, null, null, judge);
+        var result = await gate.AssembleContextAsync(Request());
+        judge.Calls.Should().Be(3);
+        inner.Reads.Should().HaveCount(valid ? 1 : 2);
+        if (valid) result.RelevantFacts.Items.Should().BeEmpty();
+        else result.RelevantFacts.Items.Should().Equal(Role, Activity);
+        result.DueFacts.Items.Should().Equal(Due);
+    }
+
+    [Theory]
+    [InlineData(.10, .80, .60, null, true, .60)]
+    [InlineData(.10, null, .60, .80, false, .60)]
+    [InlineData(.65, .80, .35, .30, true, .35)]
+    [InlineData(.35, .30, .65, .80, true, .35)]
+    [InlineData(.60, .80, .60, .60, true, .60)]
+    [InlineData(.10, .80, .39, null, false, .39)]
+    [InlineData(.10, .80, .40, null, true, .40)]
+    [InlineData(.10, .80, .60, null, true, .60, false)]
+    public async Task A_compound_answer_keeps_the_score_and_threshold_of_the_same_vote(
+        double baseline, double? initialBar, double part, double? partBar, bool accepted, double expected, bool current = true)
+    {
+        int checks = 0;
+        var page = Context() with
+        {
+            VerifiedPersonAnswer = new LivePersonAnswer([Role, Activity], [], (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                checks++;
+                return Task.FromResult<Fact[]>(current ? [] : [Role, Activity]);
+            })
+        };
+        var inner = new Inner(page, page);
+        var judge = new PartVotes((baseline, initialBar), (part, partBar), (.01, .9));
+        var options = new MemoryGateOptions { Mode = MemoryGateMode.Judge, Threshold = .40,
+            CompoundQuestions = true, JudgeVerifiedPersonAnswers = true };
+        var gate = new GatedMemoryContextAssembler(inner, judge, Options.Create(options),
+            NullLogger<GatedMemoryContextAssembler>.Instance, null, null, judge);
+        var result = await gate.AssembleContextAsync(Request() with
+        {
+            Options = Request().Options with { VerifyPersonActionSources = true },
+            Companions = new(Task.FromResult<IReadOnlyList<MemoryGateCandidate>>([new("extra", "semantic", "external")]))
+        });
+        judge.Calls.Should().Be(3);
+        inner.Reads.Should().ContainSingle();
+        result.CompanionDecisions!["extra"].Should().Be(.75);
+        checks.Should().Be(accepted ? 1 : 0);
+        var kept = accepted && current;
+        result.RelevantFacts.Items.Should().Equal(kept ? new[] { Activity, Other, Role } : [Other]);
+        result.DueFacts.Items.Should().Equal(Due);
+        var trace = (MemoryGateTrace)result.Metadata[MemoryGateTrace.MetadataKey];
+        trace.Items.Where(i => i.MemoryType == "semantic" && i.ItemId != Other.FactId)
+            .Should().HaveCount(2).And.OnlyContain(i => i.Probability == expected && i.Kept == kept);
+    }
+
     private sealed class NoSplit : ICompoundQuestionPlanner
     {
         internal List<CompoundQuestionRequest> Calls { get; } = [];

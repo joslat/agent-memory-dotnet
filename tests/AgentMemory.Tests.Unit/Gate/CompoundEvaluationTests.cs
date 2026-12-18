@@ -10,6 +10,63 @@ namespace AgentMemory.Tests.Unit.Gate;
 public sealed class CompoundEvaluationTests
 {
     [Fact]
+    public async Task A_companion_is_scored_at_the_fixed_pool_hosts_threshold()
+    {
+        var item = Case() with { Candidates = [new("module", "semantic", "A owns the task") { Companion = true }] };
+        var gate = Substitute.For<IMemoryGate>();
+        int calls = 0;
+        gate.DecideAsync(Arg.Any<MemoryGateRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            bool original = ++calls == 1;
+            return new MemoryGateDecision(new Dictionary<string, double> { ["module"] = original ? .55 : .75 }, "test")
+            {
+                Thresholds = new Dictionary<string, double> { ["module"] = original ? .45 : .85 }
+            };
+        });
+        var (baseline, compound) = await CompoundEvaluation.RunCaseAsync(item, DateTimeOffset.UnixEpoch,
+            new MemoryGateOptions { Threshold = .60 }, gate, Planner(), () => CompoundRequestCounts.Empty);
+        baseline.Kept.Should().BeEmpty();
+        compound.Kept.Should().Equal("module");
+    }
+
+    [Fact]
+    public async Task Both_evaluation_rows_apply_the_threshold_of_each_decision()
+    {
+        int calls = 0;
+        var gate = Substitute.For<IMemoryGate>();
+        gate.DecideAsync(Arg.Any<MemoryGateRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            bool original = ++calls == 1;
+            return new MemoryGateDecision(new Dictionary<string, double> { ["first"] = .60, ["second"] = .35 }, "test")
+            {
+                Thresholds = new Dictionary<string, double> { ["first"] = .8, ["second"] = original ? .65 : .35 }
+            };
+        });
+        var (baseline, compound) = await CompoundEvaluation.RunCaseAsync(Case(), DateTimeOffset.UnixEpoch,
+            new MemoryGateOptions { Threshold = .40 }, gate, Planner(), () => CompoundRequestCounts.Empty);
+        baseline.Kept.Should().BeEmpty();
+        compound.Kept.Should().Equal("second");
+        calls.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task An_invalid_baseline_threshold_invalidates_both_evaluation_rows()
+    {
+        var gate = Substitute.For<IMemoryGate>();
+        gate.DecideAsync(Arg.Any<MemoryGateRequest>(), Arg.Any<CancellationToken>()).Returns(
+            new MemoryGateDecision(new Dictionary<string, double> { ["first"] = .8, ["second"] = .6 }, "test")
+            {
+                Thresholds = new Dictionary<string, double> { ["second"] = double.NaN }
+            });
+        var planner = Planner();
+        var (baseline, compound) = await CompoundEvaluation.RunCaseAsync(Case(), DateTimeOffset.UnixEpoch,
+            new MemoryGateOptions(), gate, planner, () => CompoundRequestCounts.Empty);
+        baseline.Error.Should().Be("baseline-invalid-decision");
+        compound.Should().Be(baseline);
+        await planner.DidNotReceiveWithAnyArgs().PlanAsync(default!, default);
+    }
+
+    [Fact]
     public async Task Paired_rows_share_one_baseline_and_report_cumulative_physical_requests()
     {
         var calls = 0;

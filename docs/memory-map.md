@@ -1281,8 +1281,9 @@ and their defaults are in [`configuration/memory-options.md`](configuration/memo
 `MemoryGateOptions.CompoundQuestions` can judge up to three parts of a question over the existing
 candidate pool, preserving the complete question, its baseline admissions, scope and clock. It adds
 no searches and makes no memory-type routing decision. A System One detector and the host's chat
-model plan the parts; bounded failures keep completed admissions. Combined scores are selection
-scores, not calibrated confidence. A bounded fixed-pool development pilot did not qualify promotion:
+model plan the parts. Each approval uses its own threshold. A later refusal cannot undo an earlier
+approval. A final live check can still remove unsupported evidence. The fixed-pool evaluator applies
+the same thresholds to both arms. Combined scores are uncalibrated. A bounded fixed-pool development pilot did not qualify promotion:
 no coverage gain, extra clutter and optional timeouts. Baseline coverage was already at ceiling, so
 harder-world benefit remains unknown. No claim of improved recall, answers or cost is established.
 See [the architecture contract](architecture.md#36-this-cycles-capabilities-ship-dark-unless-stated-otherwise).

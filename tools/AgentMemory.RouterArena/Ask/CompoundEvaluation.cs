@@ -53,11 +53,17 @@ internal static class CompoundEvaluation
         {
             var measured = counts();
             error ??= measured.JudgeFailures > 0 ? "judge-failure" : null;
+            // The fixed-pool host uses its configured threshold for companion
+            // scores. The live gate returns those scores to the host unchanged.
+            double Threshold(MemoryGateCandidate candidate) =>
+                !candidate.Companion && decision?.Thresholds is { } bars && bars.TryGetValue(candidate.Key, out var bar)
+                    ? bar : options.Threshold;
             return new CompoundEvaluationRow
             {
                 Id = item.Id,
                 Kept = decision is null ? [] : [.. item.Candidates.Where(c =>
-                    decision.Probabilities.TryGetValue(c.Key, out var score) && score >= options.Threshold).Select(c => c.Key)],
+                    decision.Probabilities.TryGetValue(c.Key, out var score) && score >= Threshold(c))
+                    .Select(c => c.Key)],
                 ElapsedMs = watch.Elapsed.TotalMilliseconds, Calls = measured.Attempts,
                 FailedRequests = measured.Failed, PendingRequests = measured.Pending,
                 JudgeFailures = measured.JudgeFailures, AnsweredBy = decision?.AnsweredBy,
@@ -78,8 +84,7 @@ internal static class CompoundEvaluation
             baseline = await gate.DecideAsync(request, deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var keys = item.Candidates.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
-            if (baseline.Probabilities.Count != keys.Count || baseline.Probabilities.Any(p =>
-                    !keys.Contains(p.Key) || !double.IsFinite(p.Value) || p.Value is < 0 or > 1))
+            if (!CompoundGateCoordinator.CompleteDecision(baseline, keys))
             {
                 var invalid = Row(null, "baseline-invalid-decision");
                 return (invalid, invalid);
@@ -96,7 +101,7 @@ internal static class CompoundEvaluation
 
         var baselineRow = Row(baseline);
         if (baselineRow.Error is not null) return (baselineRow, baselineRow);
-        var (decision, trace) = await CompoundGateCoordinator.ExpandAsync(request, baseline, gate, planner,
+        var (decision, trace) = await CompoundGateCoordinator.ExpandAsync(request, baseline, gate, planner, options.Threshold,
             deadline.Token, cancellationToken).ConfigureAwait(false);
         var error = trace.Reason is null or "input-limit" ? null : trace.Reason;
         return (baselineRow, Row(decision, error, trace));

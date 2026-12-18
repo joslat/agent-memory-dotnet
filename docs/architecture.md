@@ -1797,8 +1797,12 @@ whether splitting is useful, then uses the host's `IChatClient` to split. Its de
 development operating point of 0.5, not calibrated confidence or measured evidence of benefit.
 
 Each part reuses the original conversation, clock and candidate keys, and retains the complete question
-alongside its focus. Admissions are the union of the baseline and complete, valid part decisions, using
-the maximum score per candidate. These combined scores are **not calibrated probabilities**. No additional
+alongside its focus. Each baseline or part vote uses its own threshold for the candidate, falling back
+to the configured default. One valid approval suffices for relevance. Keep the highest approving score
+and its threshold together, or the highest refusal and its threshold if no vote passed. When thresholds
+agree this yields the maximum score. Companion scores still return the maximum for the host to assess.
+A malformed part score or threshold discards the whole part. Final evidence checks still apply.
+The combined scores are uncalibrated. No additional
 searches, owner/time scope changes or recursive splitting occur. Floor, Everything, empty-pool and as-of
 paths bypass the planner. Neither the default options nor the Recommended preset enable it.
 

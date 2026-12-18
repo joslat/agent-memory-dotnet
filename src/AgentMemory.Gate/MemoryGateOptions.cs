@@ -122,7 +122,8 @@ public sealed class MemoryGateOptions
     /// Experimental compound-question judging over the existing candidate pool. Off by default:
     /// no planner resolution, detector/splitter calls, extra gate calls or prompt/metadata changes.
     /// On: the original gate decision is preserved, with at most three additional focuses within
-    /// the remaining <see cref="Timeout"/>. No quality benefit is established; presets do not enable it.
+    /// the remaining <see cref="Timeout"/>. Each vote uses its own threshold.
+    /// No quality benefit is established. Presets do not enable it.
     /// </summary>
     [Experimental("AMGATE001")]
     public bool CompoundQuestions { get; set; }

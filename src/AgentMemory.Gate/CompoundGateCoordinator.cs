@@ -15,7 +15,8 @@ internal static class CompoundGateCoordinator
 
     public static async Task<(MemoryGateDecision Decision, CompoundQuestionTrace Trace)> ExpandAsync(
         MemoryGateRequest request, MemoryGateDecision baseline, IMemoryGate gate,
-        ICompoundQuestionPlanner? planner, CancellationToken deadline, CancellationToken cancellationToken = default)
+        ICompoundQuestionPlanner? planner, double defaultThreshold, CancellationToken deadline,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var watch = Stopwatch.StartNew();
@@ -23,15 +24,17 @@ internal static class CompoundGateCoordinator
         var completed = 0;
         var calls = 0;
         var scores = new Dictionary<string, double>(baseline.Probabilities, StringComparer.Ordinal);
+        var bars = baseline.Thresholds is null ? new Dictionary<string, double>(StringComparer.Ordinal)
+            : new Dictionary<string, double>(baseline.Thresholds, StringComparer.Ordinal);
         var answered = new HashSet<string>(baseline.AnsweredBy.Split('+', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
 
         (MemoryGateDecision, CompoundQuestionTrace) Finish(string outcome, string? reason = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // The baseline's own bars and late judges stay with the union of scores.
             return (completed == 0 ? baseline : baseline with
                 {
-                    Probabilities = scores, AnsweredBy = string.Join("+", answered.Order(StringComparer.Ordinal)),
+                    Probabilities = scores, Thresholds = bars.Count == 0 ? null : bars,
+                    AnsweredBy = string.Join("+", answered.Order(StringComparer.Ordinal)),
                 },
                 new CompoundQuestionTrace
                 {
@@ -61,6 +64,7 @@ internal static class CompoundGateCoordinator
             if (!ValidParts(parts)) return Finish("baseline", "invalid-plan");
             planned = parts.Count;
             var keys = request.Candidates.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+            var companions = request.Candidates.Where(c => c.Companion).Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
             foreach (var part in parts)
             {
                 deadline.ThrowIfCancellationRequested();
@@ -75,15 +79,28 @@ internal static class CompoundGateCoordinator
                     var decision = await gate.DecideAsync(focused, deadline).WaitAsync(deadline).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     deadline.ThrowIfCancellationRequested();
-                    if (decision.Probabilities.Count != keys.Count || decision.Probabilities.Any(p =>
-                            !keys.Contains(p.Key) || !double.IsFinite(p.Value) || p.Value is < 0 or > 1))
+                    if (!CompleteDecision(decision, keys))
                     {
                         failure = "invalid-part";
                         continue;
                     }
                     foreach (var (key, score) in decision.Probabilities)
                     {
-                        if (!scores.TryGetValue(key, out var previous) || !(previous >= score)) scores[key] = score;
+                        // Different judges may have answered this part. An approval wins
+                        // over a refusal, even with a lower score. Companions are scored
+                        // for their host, which applies its own threshold to the maximum.
+                        double bar = decision.Thresholds?.GetValueOrDefault(key, defaultThreshold) ?? defaultThreshold;
+                        if (scores.TryGetValue(key, out var previous))
+                        {
+                            bool companion = companions.Contains(key);
+                            bool approved = !companion && score >= bar;
+                            bool kept = !companion && previous >= bars.GetValueOrDefault(key, defaultThreshold);
+                            bool preferPart = approved != kept ? approved : score > previous;
+                            if (!preferPart) continue;
+                        }
+                        scores[key] = score;
+                        if (bar == defaultThreshold) bars.Remove(key);
+                        else bars[key] = bar;
                     }
                     answered.UnionWith(decision.AnsweredBy.Split('+', StringSplitOptions.RemoveEmptyEntries));
                     completed++;
@@ -106,6 +123,11 @@ internal static class CompoundGateCoordinator
             return Finish(completed > 0 ? "partial" : "baseline", "planner-failed");
         }
     }
+
+    internal static bool CompleteDecision(MemoryGateDecision decision, IReadOnlySet<string> keys) =>
+        decision.Probabilities.Count == keys.Count &&
+        decision.Probabilities.All(p => keys.Contains(p.Key) && p.Value is >= 0 and <= 1) &&
+        (decision.Thresholds is null || decision.Thresholds.All(p => keys.Contains(p.Key) && p.Value is >= 0 and <= 1));
 
     internal static bool ValidParts(IReadOnlyList<string>? parts) => parts is { Count: >= 2 and <= MaxParts } &&
         parts.All(p => !string.IsNullOrWhiteSpace(p) && p.Length <= MaxPartCharacters) &&

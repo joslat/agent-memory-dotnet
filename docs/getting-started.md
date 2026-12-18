@@ -734,8 +734,11 @@ gate.CompoundQuestions = true;
 gate.CompoundDetector = judge;
 ```
 
-The gate keeps its original decision and may add memories selected for up to three parts of the same
-question, using the same retrieved pool. Planning and judging share `gate.Timeout` (three seconds by
+The gate keeps its original approvals and may add memories selected for up to three parts of the same
+question, using the same retrieved pool. Each vote must meet its own threshold. If different judges
+answer, a smaller score can qualify while a larger score falls below a stricter threshold. The
+fixed-pool comparison also applies each vote’s threshold to core memories. For companion scores it
+uses `gate.Threshold` as the host’s cutoff. Planning and judging share `gate.Timeout` (three seconds by
 default); a timeout preserves the completed baseline. Missing detector/chat configuration also preserves
 baseline retrieval. A custom `ICompoundQuestionPlanner` can be registered before adding the gate.
 `MemoryContext.Metadata["gate.compound"]` explains what ran, without question text. This option remains

@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Apply each judge’s threshold when combining question parts.** The
+  experimental compound gate could lose a valid approval or admit a
+  refused fact when different judges answered. The fixed-pool comparison
+  now applies the same thresholds to its original and combined results.
+
 - **Keep rejected activities out of cited relative clauses.** The opt-in
   gate can now omit a rejected activity from a single verified statement
   in both chat sections while preserving the actor and relationship.

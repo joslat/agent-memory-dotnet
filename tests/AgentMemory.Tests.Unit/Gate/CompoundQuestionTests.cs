@@ -213,6 +213,10 @@ public sealed class CompoundQuestionTests
     [InlineData("nan")]
     [InlineData("infinite")]
     [InlineData("out-of-range")]
+    [InlineData("nonfinite-threshold")]
+    [InlineData("negative-threshold")]
+    [InlineData("large-threshold")]
+    [InlineData("unknown-threshold")]
     public async Task Invalid_part_decisions_are_rejected_as_a_whole(string defect)
     {
         var fixture = new Fixture();
@@ -309,6 +313,20 @@ public sealed class CompoundQuestionTests
                 else if (Defect == "nan") scores[first] = double.NaN;
                 else if (Defect == "infinite") scores[first] = double.PositiveInfinity;
                 else if (Defect == "out-of-range") scores[first] = 1.1;
+                if (Defect?.EndsWith("-threshold", StringComparison.Ordinal) == true)
+                {
+                    double bar = Defect switch
+                    {
+                        "nonfinite-threshold" => double.NaN,
+                        "negative-threshold" => -.1,
+                        "large-threshold" => 1.1,
+                        _ => .9
+                    };
+                    return Task.FromResult(new MemoryGateDecision(scores, "fake")
+                    {
+                        Thresholds = new Dictionary<string, double> { [Defect == "unknown-threshold" ? "other" : first] = bar }
+                    });
+                }
             }
             return Task.FromResult(new MemoryGateDecision(scores, "fake"));
         }

@@ -157,7 +157,7 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
             CompoundQuestionTrace? compound = null;
             if (o.CompoundQuestions)
                 (decision, compound) = await CompoundGateCoordinator.ExpandAsync(
-                    gateRequest, decision, _gate, _questionPlanner, timeout.Token, cancellationToken).ConfigureAwait(false);
+                    gateRequest, decision, _gate, _questionPlanner, o.Threshold, timeout.Token, cancellationToken).ConfigureAwait(false);
             // A memory type no judge answered before the deadline (none of its memories has a probability) takes the
             // similarity floor's memories of that type: the recall without the gate, asked only when it is needed.
             var floorTypes = candidates

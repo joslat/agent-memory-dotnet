@@ -12,7 +12,8 @@ namespace AgentMemory.Gate;
 /// <param name="Outcome">What actually ran: <c>floor</c>, <c>judge</c>, <c>everything</c>, or <c>floor (fallback)</c>.</param>
 /// <param name="FallbackReason">Why the judge did not decide, when <see cref="Outcome"/> is a fallback (or the judge mode
 /// has no judge configured); otherwise null.</param>
-/// <param name="Threshold">The probability a memory needed to go in (judge only; 0 otherwise).</param>
+/// <param name="Threshold">The configured default for judge mode. Individual votes can use their own
+/// threshold. Current evidence checks can still remove an approved fact. Zero outside judge mode.</param>
 /// <param name="Offered">How many memories the wide search found (judge, everything, fallback) or the floor kept.</param>
 /// <param name="Kept">How many reached the prompt.</param>
 /// <param name="AnsweredBy">The judges that answered (judge only), e.g. <c>jev+laya</c>.</param>
@@ -50,8 +51,8 @@ public sealed record MemoryGateTrace(
 /// <param name="Text">The memory as the judge was shown it. With joint person judging, each member
 /// records the same combined text, probability and decision.</param>
 /// <param name="Probability">
-/// The judges' blended score. With compound judging, the maximum of baseline and valid part scores;
-/// that union score is not a calibrated probability. Null when the judges were not asked or did not answer.
+/// The judges' blended score. With compound judging, the highest score meeting its own threshold,
+/// or the highest refusal if none did. The combined score is uncalibrated. Null if unanswered.
 /// </param>
 /// <param name="Kept">Whether it reached the prompt.</param>
 
