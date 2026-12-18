@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Return two independently verified activities together.** With
+  additive recall and reviewed source checks enabled, a standalone family
+  relationship can connect two consecutive statements about the same
+  directory-confirmed person when the second explicitly adds an activity.
 - **Retrieve an explicitly corrected activity.** With strict corrections
   and live reviewed-action checks, a single activity can use the verb
   in the replacement sentence after a correction label. The reader

@@ -628,22 +628,29 @@ internal sealed partial class MemoryContextAssembler
                 Remaining(budget, clock), token).ConfigureAwait(false);
             if (!checkAnswer) return result.Removed;
             var refused = result.Removed.Where(f => independent.Any(other => other.FactId == f.FactId)).ToArray();
-            if (refused.Length != result.Removed.Length || saved is not { } original ||
-                original.Route.FactId != members[0].FactId || original.Route.ActionScope is not { } scope)
+            if (refused.Length != result.Removed.Length ||
+                !await RouteStillCurrentAsync(saved, members[0], owner, budget, clock, token).ConfigureAwait(false))
                 return [.. members, .. refused];
-
-            // Repeat the same bounded proof, including any activities that
-            // supported a narrower answer. Only a veto can leave this read.
-            var live = await ReadRelatedAsync(original.Route with { RecheckNames = true },
-                [members[0]], LookAheadResult.None, ProspectiveDueResult.Empty, MemoryScope.For(owner, false),
-                original.Question, original.Activities.Count, int.MaxValue, !scope.CompleteActivities,
-                Remaining(budget, clock), token).ConfigureAwait(false);
-            var now = _clock.GetUtcNow();
-            bool current = !(Remaining(budget, clock) <= TimeSpan.Zero) && CurrentOwnedDetail(members[0], owner, now) &&
-                live.Count == original.Activities.Count && original.Activities.All(prior =>
-                    live.Any(f => SameRankedEvidence(prior, f, owner, now) && RelatedPersonRoute.SameAnswerEvidence(prior, f)));
-            return current ? refused : [.. members, .. refused];
+            return refused;
         }, excerpt);
+    }
+
+    // Repeat the bounded proof after the selected-source check. A competing
+    // claim can invalidate the set without changing any of its members.
+    private async Task<bool> RouteStillCurrentAsync(
+        (RelatedRequest Route, string Question, IReadOnlyList<Fact> Activities)? saved, Fact role,
+        string owner, TimeSpan? budget, Stopwatch? clock, CancellationToken token)
+    {
+        if (saved is not { } original || original.Route.FactId != role.FactId ||
+            original.Route.ActionScope is not { } scope) return false;
+        var live = await ReadRelatedAsync(original.Route with { RecheckNames = true },
+            [role], LookAheadResult.None, ProspectiveDueResult.Empty, MemoryScope.For(owner, false),
+            original.Question, original.Activities.Count, int.MaxValue, !scope.CompleteActivities,
+            Remaining(budget, clock), token).ConfigureAwait(false);
+        var now = _clock.GetUtcNow();
+        return !(Remaining(budget, clock) <= TimeSpan.Zero) && CurrentOwnedDetail(role, owner, now) &&
+            live.Count == original.Activities.Count && original.Activities.All(prior =>
+                live.Any(f => SameRankedEvidence(prior, f, owner, now) && RelatedPersonRoute.SameAnswerEvidence(prior, f)));
     }
 
     private async Task<(IReadOnlyList<Fact> Added, Fact[] Removed)> ReadPersonActionAsync(
@@ -730,7 +737,11 @@ internal sealed partial class MemoryContextAssembler
             var group = proof.Activities.Select(f => f.FactId).Append(proof.RoleId!).ToHashSet(StringComparer.Ordinal);
             group.ExceptWith(result.Added.Select(f => f.FactId));
             if (group.Overlaps(result.Removed.Select(f => f.FactId)) ||
-                !group.IsSubsetOf(ranked.Select(f => f.FactId)))
+                !group.IsSubsetOf(ranked.Select(f => f.FactId)) ||
+                proof.ReviewCheck == ReviewedActionCheck.AdditivePair &&
+                    (ranked.Concat(result.Added).FirstOrDefault(f => f.FactId == proof.RoleId) is not { } role ||
+                     !await RouteStillCurrentAsync(proof.VerifiedRoute, role, scope.OwnerId!, options.LatencyBudget,
+                         budgetClock, cancellationToken).ConfigureAwait(false)))
             {
                 group.UnionWith(result.Removed.Select(f => f.FactId));
                 return ([], ranked.Where(f => group.Contains(f.FactId)).ToArray());

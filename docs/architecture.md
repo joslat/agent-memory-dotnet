@@ -3174,7 +3174,7 @@ off. Off issues no additional read and preserves ranking and prompt bytes.
 With it enabled, a named actor or a directed role can nominate a group for
 an additional bounded read. The introduction supplies one relationship
 and a different activity, or a standalone family declaration when
-`ConfirmPeopleByFamilyDeclaration` is enabled. In the latter case both
+`ConfirmPeopleByFamilyDeclaration` is enabled. On the role-reference path both
 later decisions must independently cite the same original declaration
 and pass the live checks on both endpoints. Each later activity must have
 its own confirmation against that introduction and repeat the same name
@@ -3182,6 +3182,15 @@ and role. The first is a plain assertion or a verified activity inside
 a relative clause. Only a typed receipt matching both parts of the
 sentence can establish that earlier activity. The next user message must say
 “also” immediately before the same verb and give a distinct object.
+
+For a standalone family declaration and `VerifyReviewedPersonActions`,
+two independent current directory matches can instead establish the
+actor. Both source messages must name that person in full. The first
+must assert the exact activity and the second must use “also” before
+the same verb. Neither a review of just one name nor two unqualified
+bindings can establish this pair. Recheck the same actor, both decisions,
+the order of the two statements and the two exact quotations on group
+selection and again when the judge checks the retained answer.
 
 The store checks the live sources in one owned conversation and session,
 strict timestamp order and no intervening turn between the two returns.

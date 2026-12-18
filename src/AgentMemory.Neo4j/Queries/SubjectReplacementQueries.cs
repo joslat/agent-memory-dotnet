@@ -156,6 +156,43 @@ internal static class SubjectReplacementQueries
               -[:HAS_MESSAGE]->(m:Message {id:$currentId})
         """ + "\n" + Adjacent + "\nRETURN count(*)=1 AS adjacent";
 
+    // The same two keyed decisions must still describe one subject. The
+    // order comes from the live user messages, never fact rank or creation.
+    internal static string WithOrderedActivities(string statement) => $$"""
+        UNWIND $activityIds AS firstId
+        WITH firstId, head([id IN $activityIds WHERE id <> firstId]) AS secondId, head($roleIds) AS roleId
+        WHERE size($roleIds)=1
+        MATCH (a:Fact {id:firstId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(p:Message)
+              <-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message)
+              <-[:EXTRACTED_FROM]-(b:Fact {id:secondId, owner_id:$ownerId}),
+              (c)-[:HAS_MESSAGE]->(i:Message)<-[:EXTRACTED_FROM]-(link:Fact {id:roleId, owner_id:$ownerId})
+        {{ActivityOrder}}
+          AND link.source_message_ids=[i.id] AND COUNT { (link)-[:EXTRACTED_FROM]->() }=1
+          AND size(p.content)<=2048 AND size(m.content)<=2048
+          AND a.source_message_ids=[p.id] AND b.source_message_ids=[m.id]
+          AND a.subject=b.subject AND a.predicate=b.predicate AND a.object<>b.object
+          AND a.invalidated_at IS NULL AND b.invalidated_at IS NULL
+        MATCH (a)-[:HAS_IDENTITY_BINDING]->(x:IdentityFactBinding {identity_fact_role:'Subject'})
+              -[:RESOLVES_TO]->(actor:Entity {owner_id:$ownerId})<-[:RESOLVES_TO]-
+              (y:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(b)
+        WHERE x.identity_source_ids=[p.id] AND y.identity_source_ids=[m.id]
+          AND EXISTS {
+              MATCH (link)-[:HAS_IDENTITY_BINDING]->(holder:IdentityFactBinding {identity_fact_role:'Object'})
+                    -[:RESOLVES_TO]->(actor)
+              WHERE holder.owner_id=$ownerId AND holder.owner_scope=$ownerScope AND holder.identity_source_ids=[i.id]
+          }
+          AND x.identity_decision_id <> y.identity_decision_id
+          AND all(n IN [x,y] WHERE n.owner_id=$ownerId AND n.owner_scope=$ownerScope
+              AND n.identity_decision_id IN [lookup IN $directory | lookup.decision])
+        WITH a, b, p, m LIMIT 2
+        WITH collect({first:a.id, second:b.id, prior:p.content, added:m.content}) AS ordered
+        WHERE size(ordered)=1
+        CALL () {
+          {{statement}}
+        }
+        RETURN *
+        """;
+
     // Lock the proposed predecessor before checking its versioned subject
     // binding, citation and position between introduction and addition.
     internal const string ReadAdditionBase = AdditionBase + "\n" + AdditionEvidence +

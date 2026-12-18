@@ -71,7 +71,7 @@ internal sealed partial class Neo4jFactRepository
             }
             else if (route.ActionScope?.VerifyReviewedActions == true && actor.LatestReview is null)
             {
-                if (!ReviewedPersonAction.SupportsAssertion(actor, fact, message, true))
+                if (!declarationPair && !ReviewedPersonAction.SupportsAssertion(actor, fact, message, true))
                 {
                     // A label can only request a supersession check. It cannot
                     // establish either assertion or identify the earlier fact.
@@ -91,6 +91,11 @@ internal sealed partial class Neo4jFactRepository
                     : message != $"{fact.Subject} {fact.Predicate} {fact.Object}.")) return false;
         }
         if (qualified.Count == 0 && !personal) return false;
+        // Neither directory match can stand in for the other. Check the
+        // two exact assertions in source order, with the live role.
+        if (declarationPair && directory.Count == 2)
+            return together.Count == 1 && PersonQualifier.DeclaresFamily(text, role.Subject, role.Predicate, role.Object) &&
+                await recheck(directory, null).ConfigureAwait(false);
         // Reject plain repetitions before spending reads on live support.
         // Both verification passes still check order against the live graph.
         string? priorId = null, currentId = null;

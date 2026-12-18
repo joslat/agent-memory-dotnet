@@ -197,7 +197,7 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 route.ActionScope?.CompleteActivities == true ? PersonDetailQueries.RelatedActivities :
                 route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
                 route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
-            object ActionParameters(PersonActionScope check, DateTimeOffset instant,
+            Dictionary<string, object?> ActionParameters(PersonActionScope check, DateTimeOffset instant,
                 IReadOnlyList<Neo4jIdentityDecisionRepository.PersonKeyProof>? directory = null)
             {
                 var args = new Dictionary<string, object?>();
@@ -262,10 +262,19 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                         statement != PersonDetailQueries.RelatedWithDeclaration)) return false;
                     string query = directory.Count == 0 ? statement : IdentityEvidenceQueries.CheckExactVersions +
                         (correction is null ? statement : PersonDetailQueries.RelatedAfterCorrection);
-                    var check = await runner.RunAsync(query, ActionParameters(scope, instant, directory)).ConfigureAwait(false);
+                    var args = ActionParameters(scope, instant, directory);
+                    bool addition = scope.RequireAdditivePair && directory.Count == 2;
+                    if (addition)
+                    {
+                        args["activityIds"] = details.Select(f => f.FactId).ToArray();
+                        args["roleIds"] = new[] { currentRole.FactId };
+                        query = SubjectReplacementQueries.WithOrderedActivities(query);
+                    }
+                    var check = await runner.RunAsync(query, (object)args).ConfigureAwait(false);
                     var fresh = await check.ToListAsync().ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     if (fresh is not [var row] || !Eligible(row) ||
+                        addition && !OrderedActivitiesMatch(row, details) ||
                         !SameClaim(currentRole, MapToFact(row["role"].As<Dictionary<string, object>>(), null))) return false;
                     var live = row["details"].As<List<object>>();
                     if (live.Count != details.Length || live.Where((item, index) =>

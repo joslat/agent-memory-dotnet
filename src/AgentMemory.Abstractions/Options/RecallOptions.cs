@@ -541,7 +541,10 @@ public sealed record RecallOptions
     /// must independently match the literal restriction. This expansion
     /// requires an unprojected page and, in judge mode, a group vote.
     /// With family declaration checks enabled, each activity can independently cite
-    /// the same standalone introduction. With <see cref="CompleteRankedPersonPair"/>,
+    /// the same standalone introduction. With <see cref="VerifyReviewedPersonActions"/>,
+    /// the same person can also be identified by two independent, current
+    /// directory matches on consecutive, fully quoted statements.
+    /// With <see cref="CompleteRankedPersonPair"/>,
     /// a focused role question can exchange a third verified activity by the same
     /// person for the missing relationship or answer on a full three-fact page.
     /// With <see cref="CompleteRankedPersonPair"/>, a two-slot role question restricted

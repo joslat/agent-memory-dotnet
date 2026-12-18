@@ -20,7 +20,9 @@ internal static class ReviewedPersonAction
         SourceQuoteMetadata.MatchesRange(fact.Metadata, 0, source.Text.Length) &&
         Asserts(source.Text, fact.Subject, fact.Predicate, fact.Object, grouped);
 
-    internal static bool Asserts(string text, string name, string predicate, string value, bool grouped)
+    // This form can only be used as the second member of a verified pair.
+    // Never admit "also" as an independent answer or a correction.
+    internal static bool Asserts(string text, string name, string predicate, string value, bool grouped, bool addition = false)
     {
         if (text.Length is 0 or > 2048 || !PersonQualifier.FullName(name) ||
             !PersonQualifier.Action(predicate, value) || InstructionLikeContentDetector.IsMatch(text) ||
@@ -29,6 +31,7 @@ internal static class ReviewedPersonAction
         if (!text.EndsWith(action, StringComparison.Ordinal) ||
             text.IndexOf(action, StringComparison.Ordinal) != text.Length - action.Length) return false;
         string subject = text[..^action.Length];
+        if (addition) return grouped && subject == name + " also";
         if (subject == name) return true;
 
         // A separate sentence can retain an existing narrow answer. It

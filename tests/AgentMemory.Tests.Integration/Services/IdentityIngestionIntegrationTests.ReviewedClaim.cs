@@ -125,14 +125,47 @@ public sealed partial class IdentityIngestionIntegrationTests
         CheckConfirmedActivityAsync("Nina Keene", "", true, withContext: false, directory: true,
             standalone: true, correction: correction);
 
+    [Theory]
+    [InlineData("related")]
+    [InlineData("named")]
+    [InlineData("broad")]
+    [InlineData("gate")]
+    [InlineData("intervening")]
+    [InlineData("owner")]
+    [InlineData("key")]
+    [InlineData("denial")]
+    [InlineData("unmarked")]
+    [InlineData("reported")]
+    [InlineData("instead")]
+    [InlineData("too")]
+    [InlineData("sometimes")]
+    [InlineData("tool")]
+    [InlineData("session")]
+    [InlineData("reordered")]
+    [InlineData("denial-late")]
+    [InlineData("chat-reject")]
+    [InlineData("chat-disabled")]
+    [InlineData("chat-accept")]
+    public Task A_directory_confirmed_addition_needs_both_ordered_assertions(string addition) =>
+        CheckConfirmedActivityAsync("Mary Weller", "", true, withContext: false, directory: true,
+            standalone: true, addition: addition);
+
     private async Task CheckConfirmedActivityAsync(string actor, string description, bool supported, bool withContext,
         bool editHistory = false, bool directory = false, bool askEarlier = false, bool standalone = false,
-        DirectoryConflict? conflict = null, string? correction = null)
+        DirectoryConflict? conflict = null, string? correction = null, string? addition = null)
     {
         const string anchor = "Joan Heath", role = "cousin";
         string first = standalone ? $"{actor} is {anchor}'s {role}." : $"{anchor}'s {role} {actor} draws portraits.";
         string later = $"{actor}{description} repairs radios.";
         string revised = $"Correction, {actor} repairs lamps.";
+        string value = addition is "instead" or "too" or "sometimes" ? $"lamps {addition}" : "lamps";
+        string extra = addition switch
+        {
+            "denial" => $"{actor} does not also repair lamps.",
+            "unmarked" => $"{actor} repairs lamps.",
+            "reported" => $"They say {actor} also repairs lamps.",
+            _ => $"{actor} also repairs {value}."
+        };
         await SaveInitialMessages(first, later);
         static AI.ChatResponse Reply(object[] ops) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
@@ -145,6 +178,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                 if (!context.Contains("STORED (live, most relevant):")) return Reply([]);
                 if (++writers == 1 && standalone)
                     return Reply([ObserveName(anchor), ObserveName(actor), ObserveFact($"{anchor} | {role} | {actor}", first)]);
+                if (writers == 3 && addition is not null)
+                    return Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | {value}", extra)]);
                 if (writers == 3 && correction is not null)
                 {
                     var target = Regex.Match(context, @"(?m)^(F[0-9]+): " + Regex.Escape($"{actor} | repairs | radios"));
@@ -172,17 +207,23 @@ public sealed partial class IdentityIngestionIntegrationTests
                     Kind = new() { Kind = IdentitySubjectKind.Reference, Authority = "directory", SourceId = "roster" }
                 });
         var intercepted = new BeforeRelatedRead(fixture.TransactionRunner, () => Task.CompletedTask);
-        var judge = new AnswerGate("all");
+        bool chat = addition?.StartsWith("chat-", StringComparison.Ordinal) == true;
+        var judge = new AnswerGate(chat && addition != "chat-accept" ? "chat" : "all");
         await using var host = Host(conversationalPolicies: true, writerClient: client,
             fullNameMentions: true, vectors: vectors, hostContext: directory ? authority : null,
             configure: services =>
             {
-                if (conflict is not null || correction == "related-read")
+                if (conflict is not null || correction == "related-read" || addition is "reordered" or "denial-late")
                     services.AddSingleton<INeo4jTransactionRunner>(intercepted);
-                if (conflict is { Gated: true } || correction == "gate")
+                if (conflict is { Gated: true } || correction == "gate" || addition == "gate" || chat)
                 {
                     services.AddSingleton<IMemoryGate>(judge);
-                    services.AddAgentMemoryGate(o => { o.WideLimit = 4; o.JudgeVerifiedPersonAnswers = true; });
+                    services.AddAgentMemoryGate(o =>
+                    {
+                        o.WideLimit = 4;
+                        o.JudgeVerifiedPersonAnswers = true;
+                        o.OmitRejectedPersonActivity = chat && addition != "chat-disabled";
+                    });
                 }
                 if (correction is not null)
                 {
@@ -255,21 +296,22 @@ public sealed partial class IdentityIngestionIntegrationTests
         await using var reader = host.CreateAsyncScope();
         var memory = reader.ServiceProvider.GetRequiredService<IMemoryService>();
         async Task<RecallResult> Ask(bool through, bool ranked, string verb = "repair", int slots = 3,
-            bool check = true, bool priority = false, bool verifySources = true)
+            bool check = true, bool priority = false, bool verifySources = true, bool pair = false)
         {
             string target = through ? $"{anchor}'s {role}" : actor;
             string q = $"What does {target} {verb}?";
             return await memory.RecallAsync(new RecallRequest
             {
-                UserId = Scope.OwnerId, SessionId = "clean", Query = q, Question = q,
+                UserId = Scope.OwnerId, SessionId = chat && pair ? "scenario" : "clean", Query = q, Question = q,
                 QueryEmbedding = ranked ? [0, 1, 0, 0] : [],
                 Options = new RecallOptions
                 {
                     Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
                     VerifyRankedPersonActions = true, VerifyPersonActionSources = verifySources, CompleteRankedPersonPair = true,
                     VerifyReviewedPersonActions = check, PrioritizeVerifiedPersonAction = priority,
+                    IncludeAdditivePersonActions = pair,
                     ValidTime = ValidTimeMode.Current, MaxFacts = slots,
-                    MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0,
+                    MaxRelatedPersonFacts = 2, MaxRelevantMessages = chat && pair ? 4 : 0, MaxRecentMessages = chat && pair ? 4 : 0,
                     MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
                     MinSimilarityScore = 0
                 }
@@ -303,7 +345,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             version = confirmed.CurrentDecision.Version;
         }
         (await store.GetPersonDetailsAsync([personId], [], 8, Scope)).Should().Contain(f => f.FactId == current.FactId);
-        if (directory)
+        if (directory && !chat)
         {
             // Pin the existing behavior with separate action checks off.
             Delivered(await Ask(true, false, "do", check: false)).Should().BeFalse();
@@ -317,7 +359,116 @@ public sealed partial class IdentityIngestionIntegrationTests
             }
         }
         else if (!standalone) Delivered(await Ask(true, true, check: false)).Should().BeFalse();
-        if (standalone) Delivered(await Ask(true, false, "do", check: false)).Should().BeFalse();
+        if (standalone && !chat) Delivered(await Ask(true, false, "do", check: false)).Should().BeFalse();
+        if (addition is not null)
+        {
+            await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (c:Conversation {id:'conversation'}) SET c.session_id='scenario'"));
+            var message = await memory.AddMessageWithIdAsync("scenario", "conversation", "user", extra, "added");
+            await save.PersistAsync(await stage.ExtractAsync([message], ExtractionTypes.All, Scope), Scope.OwnerId);
+            var added = await store.FindByTripleAsync(actor, "repairs", value, Scope);
+            added.Should().NotBeNull();
+            (await store.GetByIdAsync(current.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            bool through = addition != "named";
+            if (chat)
+            {
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                    "MATCH (m:Message) WHERE m.id IN ['turn-1','turn-2','added'] SET m.embedding=[0.0,1.0,0.0,0.0]"));
+                var result = await Ask(true, true, pair: true);
+                var request = judge.Calls.Last();
+                request.Conversation.Should().Contain(m => m.Text == later).And.Contain(m => m.Text == extra);
+                result.Context.RelevantFacts.Items.Any(f => f.FactId == added!.FactId).Should().Be(addition == "chat-accept");
+                bool shorten = addition == "chat-reject";
+                foreach (var section in new[] { result.Context.RecentMessages, result.Context.RelevantMessages })
+                {
+                    section.Items.Should().Contain(m => m.MessageId == "turn-2" && m.Content == (shorten ? actor + " […]" : later));
+                    section.Items.Should().Contain(m => m.MessageId == "added" && m.Content == (shorten ? actor + " […]" : extra));
+                }
+                var text = MemoryContextFormatter.FormatRecallResult(result);
+                text.Contains("radios").Should().Be(!shorten);
+                text.Contains("lamps").Should().Be(!shorten);
+                var messages = services.GetRequiredService<IMessageRepository>();
+                (await messages.GetByIdAsync("turn-2"))!.Content.Should().Be(later);
+                (await messages.GetByIdAsync("added"))!.Content.Should().Be(extra);
+                return;
+            }
+            var verb = addition == "broad" ? "do" : "repair";
+            async Task CheckPair(bool ranked, bool allowed, bool pair = true, bool verify = true, int slots = 3)
+            {
+                var result = await Ask(through, ranked, verb, slots, check: verify, pair: pair);
+                var facts = result.Context.RelevantFacts.Items;
+                var prompt = MemoryContextFormatter.FormatRecallResult(result);
+                facts.Any(f => f.FactId == added!.FactId).Should().Be(allowed);
+                prompt.Contains("lamps").Should().Be(allowed);
+                if (allowed)
+                {
+                    facts.Should().Contain(f => f.FactId == relation.FactId);
+                    Delivered(result).Should().BeTrue();
+                }
+                else if (verify && pair && through && addition is not ("unmarked" or "denial" or "reported"))
+                    Exposed(result).Should().BeFalse();
+            }
+            bool valid = addition is not ("unmarked" or "denial" or "reported" or "instead" or "too" or "sometimes");
+            await CheckPair(false, valid);
+            await CheckPair(true, valid);
+            if (!valid) return;
+            await CheckPair(false, false, pair: false);
+            await CheckPair(false, false, verify: false);
+            await CheckPair(false, false, slots: 2);
+            async Task Withdraw() => await fixture.TransactionRunner.WriteAsync(async runner =>
+                await runner.RunAsync("MATCH (m:Message {id:'turn-2'}) SET m.content='Statement withdrawn.'"));
+            if (addition == "gate") judge.BeforeVote = Withdraw;
+            else if (addition == "tool")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                    "MATCH (m:Message {id:'added'}) SET m.tool_call_ids=['t']"));
+            else if (addition == "session")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                    "MATCH (m:Message {id:'turn-1'}) SET m.session_id='another'"));
+            else if (addition is "reordered" or "denial-late")
+            {
+                bool changed = false;
+                intercepted.Decorate = runner => InterceptIdentityRead(runner, async query =>
+                {
+                    if (changed || !query.Contains(PersonDetailQueries.LivePersonHits, StringComparison.Ordinal)) return;
+                    changed = true;
+                    if (addition == "reordered")
+                        await fixture.TransactionRunner.WriteAsync(async writer => await writer.RunAsync("""
+                            MATCH (a:Message {id:'turn-1'}), (b:Message {id:'added'})
+                            SET a.timestamp=b.timestamp + duration('PT0.001S')
+                            """));
+                    else
+                        await fixture.TransactionRunner.WriteAsync(async writer => await writer.RunAsync("""
+                            MATCH (a:Fact {object:'radios'})
+                            CREATE (b:Fact {id:'denial', subject:a.subject, predicate:'does not repair',
+                                object:'lamps', owner_id:a.owner_id, owner_key:a.owner_key, subject_key:a.subject_key,
+                                predicate_key:'does not repair', object_key:'lamps', created_at:a.created_at})
+                            """));
+                });
+                await CheckPair(true, false);
+                intercepted.Decorate = null;
+                changed.Should().BeTrue();
+            }
+            else if (addition == "intervening")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (c:Conversation {id:'conversation'})-[:HAS_MESSAGE]->(m:Message {id:'turn-2'})
+                    CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'extra', timestamp:m.timestamp + duration('PT1S')})
+                    """));
+            else if (addition == "owner")
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                    MATCH (m:Message {id:'turn-2'})
+                    CREATE (:Conversation {id:'other', user_id:'neighbor'})-[:HAS_MESSAGE]->(m)
+                    """));
+            else if (addition == "key")
+                await services.GetRequiredService<IIdentityEvidenceRepository>().AssertKeyAsync(personId,
+                    new() { Namespace = "staff", Authority = "directory", SourceId = "staff:late",
+                        Values = new Dictionary<string, string> { ["employee"] = "different" } }, ["employee"], Scope.OwnerId);
+            else if (addition == "related") await Withdraw();
+            else await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                "MATCH (m:Message {id:'added'}) SET m.content='Statement withdrawn.'"));
+            await CheckPair(true, false);
+            if (addition != "gate") await CheckPair(false, false);
+            return;
+        }
         if (withContext && !directory && !standalone)
         {
             Exposed(await Ask(true, false, "do", check: false)).Should().BeFalse();

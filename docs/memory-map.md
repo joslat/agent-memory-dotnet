@@ -647,10 +647,14 @@ missing binding or guarantee that the entire context is relevant.
 **Explicit additions — BUILT and WIRED, opt-in.** With strict live source
 checks and related activities enabled, `IncludeAdditivePersonActions` can
 return both objects when a user explicitly adds a second activity using
-“also” on the next turn. Both actions must independently repeat the same
-person and role and be confirmed against the original introduction. A
-standalone family declaration qualifies when the corresponding identity
-checks are enabled. The relationship and both activities must fit together.
+“also” on the next turn. Each action can cite the original introduction
+by name and role. After a standalone family declaration, two exact
+statements that name the person can also qualify when reviewed action
+checks are enabled and each has an independent current directory match.
+The relationship and both activities must fit together.
+When a judge explicitly rejects that group, the optional excerpt check
+can also shorten both full-name statements in retained chat. Both
+originals remain stored.
 A literal object restriction on a question with no ranked hits can
 return the set when both activities satisfy that restriction. There is
 no inference of category membership or partial selection from this set.

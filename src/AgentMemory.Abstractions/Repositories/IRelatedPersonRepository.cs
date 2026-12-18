@@ -6,7 +6,7 @@ namespace AgentMemory.Abstractions.Repositories;
 // A ranked hit can fill the last slot before expansion. A group request
 // must never fall back to the less restrictive single-action check.
 // The chat excerpt check cannot infer a rejection from a directory lookup.
-internal enum ReviewedActionCheck { Off, Single, GroupRequired, GroupVerified, Excerpt }
+internal enum ReviewedActionCheck { Off, Single, GroupRequired, GroupVerified, Excerpt, AdditivePair }
 
 /// <summary>Known spellings can veto a related action, never establish it.</summary>
 internal sealed record PersonActionScope(string Verb, IReadOnlyList<string> SourceKeys, IReadOnlyList<string> HolderKeys)

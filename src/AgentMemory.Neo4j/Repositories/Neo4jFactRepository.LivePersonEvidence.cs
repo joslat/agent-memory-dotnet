@@ -32,6 +32,8 @@ internal sealed partial class Neo4jFactRepository
         var ids = roleIds.Concat(activityIds).Distinct(StringComparer.Ordinal).ToArray();
         if (ids.Length != roleIds.Count + activityIds.Count) return [];
         var ownerScope = "owned:" + ownerId;
+        bool additive = reviewCheck == ReviewedActionCheck.AdditivePair;
+        if (additive) reviewCheck = ReviewedActionCheck.GroupVerified;
         return await _tx.ReadAsync<IReadOnlyList<LiveHit>>(async runner =>
         {
             var discovery = await runner.RunAsync(PersonDetailQueries.SelectedPersonDecisions,
@@ -138,9 +140,11 @@ internal sealed partial class Neo4jFactRepository
             if (requested is not null)
                 statement = corrections ? PersonDetailQueries.DirectHitsWithCorrections : PersonDetailQueries.DirectHits;
             object arguments = parameters;
+            bool ordered = additive && actions.Count == 2 && directory is { Count: 2 };
             if (directory is { Count: > 0 })
             {
                 statement = IdentityEvidenceQueries.WithCurrentDirectory(statement);
+                if (ordered) statement = SubjectReplacementQueries.WithOrderedActivities(statement);
                 arguments = new
                 {
                     ownerId, ownerScope, parameters.now, parameters.roleIds, parameters.activityIds, parameters.sources,
@@ -168,6 +172,9 @@ internal sealed partial class Neo4jFactRepository
                     row["checked"].As<List<Dictionary<string, object>>>()))
                 .Where(h => h.Evidence.All(e => OriginalStatementMatches(e, ownerId, h.Fact)))
                 .ToDictionary(h => h.Fact.FactId, StringComparer.Ordinal);
+            if (ordered && (keyedActors?.Count != 2 ||
+                !OrderedActivitiesMatch(rows[0], hits.Values.Select(h => h.Fact).Where(f => actions.Contains(f.FactId)).ToArray())))
+                return [];
             var namedDeclarations = expected.Values.Where(item =>
                 item.Support is { Declaration: true, ByRole: { Previous: false } or { Resumed: true } }
                     or { ByRole.ClauseEnd: > 0 }).ToArray();
@@ -252,7 +259,9 @@ internal sealed partial class Neo4jFactRepository
                     return keyedActors?.Contains(d.DecisionId) == true && binding["slot"].As<string>() == "Subject" &&
                         binding["roots"].As<List<Dictionary<string, object>>>() is [var target] &&
                         fact.SourceMessageIds is [var sourceId] && sourceId == target["id"].As<string>() &&
-                        (ReviewedPersonAction.SupportsAssertion(d, fact, target["text"].As<string>(),
+                        (ordered && PersonQualifier.CurrentStatement(d.Context) is { } currentSource &&
+                            currentSource.SourceId == sourceId && currentSource.Text == target["text"].As<string>() ||
+                         ReviewedPersonAction.SupportsAssertion(d, fact, target["text"].As<string>(),
                             reviewCheck == ReviewedActionCheck.GroupVerified) ||
                          withdrawals is not null && withdrawals[fact.FactId] is [var priorClaim] &&
                          KeyedCorrectionMatches(priorClaim, ownerId, d, fact, target["text"].As<string>()));
@@ -276,6 +285,23 @@ internal sealed partial class Neo4jFactRepository
                     LivePriorAction(item.Support, d, fact, person, hits);
             }
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool OrderedActivitiesMatch(IRecord row, Fact[] activities)
+    {
+        if (activities.Length != 2 || row["ordered"].As<List<Dictionary<string, object>>>() is not [var pair] ||
+            activities.SingleOrDefault(f => f.FactId == pair["first"].As<string>()) is not { } first ||
+            activities.SingleOrDefault(f => f.FactId == pair["second"].As<string>()) is not { } second) return false;
+        string prior = pair["prior"].As<string>(), added = pair["added"].As<string>();
+        return !MemoryRelationCardinality.IsSingleValued(first.Predicate) &&
+            MemoryTripleCanonicalizer.CanonicalValue(first.Object) != MemoryTripleCanonicalizer.CanonicalValue(second.Object) &&
+            activities.All(f => !PersonQualifier.IncludesModifier(f.Object) &&
+                !PersonQualifier.UncertainAction(f.Predicate, f.Object)) &&
+            prior == $"{first.Subject} {first.Predicate} {first.Object}." &&
+            RelatedPersonRoute.QuotesWholeMessage(first, prior.Length) &&
+            RelatedPersonRoute.QuotesWholeMessage(second, added.Length) &&
+            ReviewedPersonAction.Asserts(prior, first.Subject, first.Predicate, first.Object, true) &&
+            ReviewedPersonAction.Asserts(added, second.Subject, second.Predicate, second.Object, true, addition: true);
     }
 
     private bool KeyedCorrectionMatches(Dictionary<string, object> row, string ownerId,

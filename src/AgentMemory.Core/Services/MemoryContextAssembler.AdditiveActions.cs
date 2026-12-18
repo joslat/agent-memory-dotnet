@@ -28,7 +28,8 @@ internal sealed partial class MemoryContextAssembler
                     IdentityRelationCue.CanDescribeKnownPerson(f.Predicate)).Take(2).ToArray() is not [var link] ||
                 details.Count(f => f.Subject == link.Object && PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb)) != 2)
                 return null;
-            route = DirectProof(link, ask.Verb, actor, names, false, false);
+            route = DirectProof(link, ask.Verb, actor, names,
+                proof.ReviewCheck == ReviewedActionCheck.Single && _identity?.CheckFamilyDeclarations == true, false);
             question = ask.Subject;
         }
         var start = _clock.GetUtcNow();
@@ -118,7 +119,8 @@ internal sealed partial class MemoryContextAssembler
         else if (ContextBudgetEstimator.EstimateChars(missing) > space) return ([], copies);
         proof.Additive = true;
         proof.VerifiedRoute = (check, question, live);
-        proof.ReviewCheck = ReviewedActionCheck.GroupVerified;
+        proof.ReviewCheck = declarations && evidence.VerifyReviewedActions && live.Count == 2
+            ? ReviewedActionCheck.AdditivePair : ReviewedActionCheck.GroupVerified;
         capture?.Invoke(role, answers);
         return (missing, []);
     }

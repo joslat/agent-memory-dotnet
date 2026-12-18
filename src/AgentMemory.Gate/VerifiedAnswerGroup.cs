@@ -198,7 +198,7 @@ internal sealed class VerifiedAnswerGroup
         if (!text.EndsWith(ending, StringComparison.Ordinal)) return null;
         var subject = text[..^ending.Length];
         var relation = $"{role.Subject}'s {role.Predicate}";
-        return subject == $"{action.Subject}, {relation}," || subject == $"{relation} {action.Subject}" ||
+        return subject == action.Subject || subject == $"{action.Subject}, {relation}," || subject == $"{relation} {action.Subject}" ||
             subject == $"{action.Subject}, the {role.Predicate} of {role.Subject}," ? subject + " […]" : null;
     }
 

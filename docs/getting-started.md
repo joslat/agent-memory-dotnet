@@ -624,8 +624,10 @@ With `ConfirmPeopleByPreviousRole`, the same settings can shorten
 “That same uncle, Rob Vale, draws landscapes.” to “That same uncle,
 Rob Vale, […]” after an explicit rejection of the verified pair.
 With `IncludeAdditivePersonActions` enabled, the same refusal can shorten
-both statements in a focused additive answer. Both citations must be
-present and consistent. Broader groups keep their original messages.
+both statements in an additive answer with exactly two activities.
+Both citations must be present and consistent. For two plain names
+confirmed by the directory, the shortened copies retain the full names.
+Groups with more activities keep their original messages.
 The default keeps all of the original text. Leave it off when recent
 chat must be verbatim or your judge often rejects useful answers.
 
@@ -1238,6 +1240,14 @@ with `PersonDetails`, `PersonActionOnly`, `VerifyRankedPersonActions`,
 and three fact slots for both activities and the relationship. A broad
 question also needs room for any activity in the introduction. This opt-in can add
 database reads. A second statement alone does not establish coexistence.
+
+With `ConfirmPeopleByFamilyDeclaration` and `VerifyReviewedPersonActions`
+also enabled, a standalone family relationship can support two actions
+when the directory confirms the actor in each one. For example, after
+“Ana Patel is Jo Patel's sister.” the consecutive user messages
+“Ana Patel repairs radios.” and “Ana Patel also repairs lamps.” can
+answer the repair question together. Neither name alone is sufficient.
+
 With no ranked hits, “Which clocks does Jo Patel's sister repair?” can
 return the relationship and both “wall clocks” and “desk clocks”.
 Both objects must match the requested noun. A query for kinds of
