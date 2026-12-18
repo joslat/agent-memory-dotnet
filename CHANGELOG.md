@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Answer a specific question about two verified activities.** With
+  additive person recall enabled and no ranked hits, direct and related
+  questions can return the relationship and both activities when both
+  explicitly match the requested noun. A partial match stays withheld.
+
 - **Keep a rejected returning activity out of recalled chat.** With
   previous-role confirmation and the optional joint gate's excerpt policy,
   a verified “same” reference now keeps the person's name and role while

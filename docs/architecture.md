@@ -3180,6 +3180,19 @@ budget is insufficient, the group is withheld. For a focused role question
 without a ranked link, a matching ranked action must qualify as the unique
 answer or join a verified group. For broad role questions, repeated
 ranked activities with the same verb also require the group proof.
+
+On an empty ranked page with at least three fact slots and space for two
+related activities, a literal object question can trigger the same bounded
+group read. For a named actor or a directed role, verify the full group
+before testing the noun. Both objects must end in that noun. A question
+asking for a kind also requires a modifier on each object. If only one
+member qualifies, withhold the set. A second bounded route read checks
+the conversation order again after validating the citations. Projected
+pages skip this expansion. A judging gate must keep the set together
+with `JudgeVerifiedPersonAnswers`. Widening the candidate pool cannot
+override the original three-slot minimum. The ranked pair and unrestricted
+paths keep their previous rules.
+
 For a focused role question with `CompleteRankedPersonPair` enabled,
 three ranked activities can fill the page while omitting the relationship.
 If two of the three required facts and one different activity from the

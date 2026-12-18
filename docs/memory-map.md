@@ -607,6 +607,9 @@ return both objects when a user explicitly adds a second activity using
 person and role and be confirmed against the original introduction. A
 standalone family declaration qualifies when the corresponding identity
 checks are enabled. The relationship and both activities must fit together.
+A literal object restriction on a question with no ranked hits can
+return the set when both activities satisfy that restriction. There is
+no inference of category membership or partial selection from this set.
 A broad question also requires room for any activity in the introduction.
 On a full three-fact page, `CompleteRankedPersonPair` can exchange one
 other verified activity by that person for the missing relationship or answer.

@@ -39,6 +39,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                         request.Turn.StartsWith("What does Robin Grey's cousin build?", StringComparison.Ordinal),
                     "other" => item.Text.Contains("plays | chess", StringComparison.Ordinal),
                     "portraits" => item.Text.Contains("draws | portraits", StringComparison.Ordinal),
+                    "desk" => item.Text.Contains("repairs | desk clocks", StringComparison.Ordinal),
                     "activity" or "partial" => activity,
                     "relation" => relation && !activity,
                     "together" => relation && activity,

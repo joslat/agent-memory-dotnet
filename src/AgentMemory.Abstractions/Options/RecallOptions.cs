@@ -519,6 +519,10 @@ public sealed record RecallOptions
     /// With <see cref="IncludeRelatedActivities"/> and strict ranked source verification, allow
     /// two activities with the same verb when the same user explicitly adds the second one
     /// in the next message. The relationship and both answers must fit together.
+    /// On an empty ranked page with room for all three, a question specifying
+    /// an object noun can also trigger the bounded group check. Both objects
+    /// must independently match the literal restriction. This expansion
+    /// requires an unprojected page and, in judge mode, a group vote.
     /// With family declaration checks enabled, each activity can independently cite
     /// the same standalone introduction. With <see cref="CompleteRankedPersonPair"/>,
     /// a focused role question can exchange a third verified activity by the same
@@ -529,6 +533,10 @@ public sealed record RecallOptions
     /// Off by default. Off adds no reads and leaves ranking and prompt bytes unchanged.
     /// </summary>
     public bool IncludeAdditivePersonActions { get; init; }
+
+    // A wider candidate page must not authorize a set that cannot be
+    // judged as a group or would exceed the caller's original limit.
+    internal bool SuppressLiteralActivitySet { get; init; }
 
     /// <summary>
     /// With <see cref="PersonDetails"/> enabled, follow a named person's role in a surviving fact

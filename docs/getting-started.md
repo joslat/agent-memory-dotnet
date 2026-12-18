@@ -1209,6 +1209,12 @@ with `PersonDetails`, `PersonActionOnly`, `VerifyRankedPersonActions`,
 and three fact slots for both activities and the relationship. A broad
 question also needs room for any activity in the introduction. This opt-in can add
 database reads. A second statement alone does not establish coexistence.
+With no ranked hits, “Which clocks does Jo Patel's sister repair?” can
+return the relationship and both “wall clocks” and “desk clocks”.
+Both objects must match the requested noun. A query for kinds of
+clocks requires both objects to include a modifier as well. Use an
+unprojected page and, in judge mode, enable `JudgeVerifiedPersonAnswers`
+so the gate evaluates the set together.
 With `CompleteRankedPersonPair` enabled, if both repairs and painting
 take up all three slots, the relationship can replace painting for the
 focused repair question. If the relationship already ranked and one of

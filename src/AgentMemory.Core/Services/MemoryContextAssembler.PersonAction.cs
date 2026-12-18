@@ -697,6 +697,20 @@ internal sealed partial class MemoryContextAssembler
                 proof.HolderHits = [.. proof.HolderHits, .. disputed];
             }
         }
+        if (proof.Additive && literal is not null)
+        {
+            // The noun can veto a complete set, never select a sibling.
+            // Recheck the full route after checking the individual sources.
+            // A new intervening turn can break the addition without editing either fact.
+            if (ranked.Count != 0 || result.Removed.Length != 0 || result.Added is not [var link, var a, var b] ||
+                proof.RoleId != link.FactId || proof.Activities is not [var firstAnswer, var secondAnswer] ||
+                a.FactId != firstAnswer.FactId || b.FactId != secondAnswer.FactId ||
+                !literal.Matches(a) || !literal.Matches(b)) return ([], []);
+            var pending = WatchPersonAnswer([link, a, b], scope.OwnerId!, proof, options.LatencyBudget, budgetClock);
+            if ((await pending.RefusedAsync(true, cancellationToken).ConfigureAwait(false)).Length != 0) return ([], []);
+            Forward(link, proof.Activities);
+            return result;
+        }
         var missing = result is { Added.Count: 0, Removed.Length: 0 } && proof.VerifiedRoute is null
             ? proof.MissingRole : null;
         result = await CheckSelectedSourcesAsync(proof, ranked, result, scope.OwnerId!,
@@ -947,7 +961,10 @@ internal sealed partial class MemoryContextAssembler
             proof.HolderHits = ranked.Where(f => live.HolderKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(f.Subject)) &&
                 !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate)).ToArray();
         if (options.IncludeAdditivePersonActions && includeActivities && proof is { VerifySources: true } &&
-            !verifyOnly && !roleCheckOnly && literal is null && names is not null &&
+            !verifyOnly && !roleCheckOnly && names is not null &&
+            (literal is null || ranked.Count == 0 && options.MaxFacts >= 3 && options.MaxRelatedPersonFacts >= 2 &&
+                !options.SuppressLiteralActivitySet &&
+                !_projector.Features.Any(feature => feature.IsEnabled(ResolveProjectionOptions(options.Projection)))) &&
             details.Count < options.MaxPersonDetailFacts && subjects.Values.Distinct().Count() == 1 &&
             await ReadAdditiveActionsAsync(ask, route, canonical, details, subjects, names, ranked, lookAhead, due,
                 scope, space, options, proof, capture, budgetClock, cancellationToken)

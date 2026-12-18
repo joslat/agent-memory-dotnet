@@ -356,6 +356,8 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
             MinSimilarityScore = 0,
             MinTraceSimilarityScore = 0,
             MaxFacts = Math.Max(basis.MaxFacts, n),
+            SuppressLiteralActivitySet = basis.SuppressLiteralActivitySet || basis.IncludeAdditivePersonActions &&
+                (basis.MaxFacts < 3 || o.Mode == MemoryGateMode.Judge && !o.JudgeVerifiedPersonAnswers),
             MaxEntities = Math.Max(basis.MaxEntities, n),
             MaxPreferences = Math.Max(basis.MaxPreferences, n),
             MaxRelevantMessages = Math.Max(basis.MaxRelevantMessages, n),

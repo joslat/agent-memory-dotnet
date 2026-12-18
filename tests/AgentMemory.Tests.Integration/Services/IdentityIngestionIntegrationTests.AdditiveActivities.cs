@@ -22,6 +22,11 @@ public sealed partial class IdentityIngestionIntegrationTests
 {
     [Theory]
     [InlineData("connected")]
+    [InlineData("literal-related")]
+    [InlineData("literal-direct")]
+    [InlineData("literal-partial")]
+    [InlineData("literal-kind")]
+    [InlineData("literal-declaration")]
     [InlineData("broad")]
     [InlineData("direct")]
     [InlineData("ranked")]
@@ -138,7 +143,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         bool second = mode == "gate-chat-second";
         string source = second ? "Ravi Hill" : "Alma Reed";
         string actor = second ? "Anita King" : "Dana Moore";
-        bool declaration = mode.StartsWith("declaration", StringComparison.Ordinal);
+        bool restricted = mode.StartsWith("literal-", StringComparison.Ordinal);
+        bool declaration = mode.StartsWith("declaration", StringComparison.Ordinal) || mode == "literal-declaration";
         bool repeating = mode.Contains("repeat", StringComparison.Ordinal);
         bool namesake = mode.Contains("repeat-namesake", StringComparison.Ordinal);
         bool repeatedClause = mode is "repeat-clause" or "repeat-clause-revoked";
@@ -162,6 +168,11 @@ public sealed partial class IdentityIngestionIntegrationTests
             "gate-chat-second" => $"{source}'s sister {actor} also repairs bicycles.",
             _ => "Dana Moore, the sister of Alma Reed, also repairs bicycles."
         };
+        string oldValue = restricted ? "wall clocks" : "clocks";
+        string addedValue = mode == "literal-kind" ? "clocks" :
+            restricted && mode != "literal-partial" ? "desk clocks" : "bicycles";
+        later = later.Replace("repairs clocks.", $"repairs {oldValue}.", StringComparison.Ordinal);
+        final = final.Replace("repairs bicycles.", $"repairs {addedValue}.", StringComparison.Ordinal);
         await SaveInitialMessages(first, later);
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
             MATCH (c:Conversation {id:'conversation'}), (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
@@ -178,8 +189,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                 ? Reply(ObserveName(source), ObserveName(actor), ObserveFact($"{source} | sister | {actor}", first))
                 : Reply(ObserveName(source), ObserveName(actor), ObserveFact($"{source} | sister | {actor}", first),
                     ObserveFact($"{actor} | paints | flowers", first)),
-                Reply(ObserveName(actor), ObserveFact($"{actor} | repairs | clocks", later)),
-                Reply(ObserveName(actor), ObserveFact($"{actor} | repairs | bicycles", final)));
+                Reply(ObserveName(actor), ObserveFact($"{actor} | repairs | {oldValue}", later)),
+                Reply(ObserveName(actor), ObserveFact($"{actor} | repairs | {addedValue}", final)));
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
         vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
             call.Arg<string>().StartsWith(actor, StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
@@ -208,12 +219,17 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
 
         var role = (await store.FindByTripleAsync(source, "sister", actor, Scope))!;
-        var a = (await store.FindByTripleAsync(actor, "repairs", "clocks", Scope))!;
-        var b = (await store.FindByTripleAsync(actor, "repairs", "bicycles", Scope))!;
+        var a = (await store.FindByTripleAsync(actor, "repairs", oldValue, Scope))!;
+        var b = (await store.FindByTripleAsync(actor, "repairs", addedValue, Scope))!;
         var original = (await store.FindByTripleAsync(actor, "paints", "flowers", Scope))!;
         var holder = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains(actor));
         (await store.GetPersonDetailsAsync([holder.EntityId], [], 8, Scope)).Select(f => f.FactId)
             .Should().Contain([a.FactId, b.FactId]);
+        if (restricted)
+        {
+            await CheckLiteralSet(host, mode, role, a, b);
+            return;
+        }
         if (repeating)
         {
             var previous = repeatedValue == "clocks" ? a : b;
@@ -578,5 +594,119 @@ public sealed partial class IdentityIngestionIntegrationTests
             ids.Should().NotContain(a.FactId);
         else
             ids.Should().NotContain([a.FactId, b.FactId]);
+    }
+
+    private async Task CheckLiteralSet(ServiceProvider host, string mode, Fact role, Fact first, Fact second)
+    {
+        string subject = mode == "literal-direct" ? role.Object : $"{role.Subject}'s {role.Predicate}";
+        async Task<RecallResult> Ask(string what, int slots = 3, bool enabled = true, string? target = null,
+            string? owner = null, AnswerGate? gate = null, bool joint = true, bool projected = false,
+            INeo4jTransactionRunner? duringRead = null, int activities = 3)
+        {
+            string question = $"{what} does {target ?? subject} repair?";
+            await using var gated = gate is null && duringRead is null ? null : Host(conversationalPolicies: true, configure: s =>
+            {
+                s.Configure<IdentityResolutionOptions>(o =>
+                {
+                    o.ConfirmPeopleByPriorFact = true;
+                    o.ConfirmPeopleByFamilyDeclaration = mode == "literal-declaration";
+                });
+                if (duringRead is not null) s.AddSingleton(duringRead);
+                if (gate is null) return;
+                s.AddSingleton<IMemoryGate>(gate);
+                s.AddAgentMemoryGate(o => { o.WideLimit = 4; o.JudgeVerifiedPersonAnswers = joint; });
+            });
+            await using var view = (gated ?? host).CreateAsyncScope();
+            var reader = view.ServiceProvider.GetRequiredService<IMemoryService>();
+            return await reader.RecallAsync(new RecallRequest
+            {
+                UserId = owner ?? Scope.OwnerId, SessionId = "other", Query = question, Question = question, QueryEmbedding = [],
+                Options = new RecallOptions
+                {
+                    Scope = owner is null ? Scope : MemoryScope.For(owner, false), PersonDetails = true,
+                    PersonActionOnly = true, IncludeRelatedActivities = true, IncludeAdditivePersonActions = enabled,
+                    VerifyRankedPersonActions = true, VerifyPersonActionSources = true, VerifyReviewedPersonActions = true,
+                    MaxFacts = slots, MaxRelatedPersonFacts = activities, ValidTime = ValidTimeMode.Current, EventDetails = false,
+                    Projection = projected ? new MemoryProjectionOptions { AnnotateMatchQuality = true } : MemoryProjectionOptions.Default,
+                    MaxRecentMessages = 0, MaxRelevantMessages = 0, MaxEntities = 0, MaxRelationships = 0,
+                    MaxPreferences = 0, MaxTraces = 0
+                }
+            });
+        }
+        void Complete(RecallResult answer)
+        {
+            answer.Context.RelevantFacts.Items.Select(f => f.FactId).Should().BeEquivalentTo(
+                [role.FactId, first.FactId, second.FactId]);
+            MemoryContextFormatter.FormatRecallResult(answer).Should().Contain(first.Object).And.Contain(second.Object);
+        }
+        void Refused(RecallResult answer) => answer.Context.RelevantFacts.Items.Should()
+            .NotContain(f => f.FactId == first.FactId || f.FactId == second.FactId);
+
+        Complete(await Ask("What"));
+        Refused(await Ask("Which clocks", enabled: false));
+        Refused(await Ask("Which clocks", slots: 2));
+        Refused(await Ask("Which clocks", activities: 1));
+        Refused(await Ask("Which clocks", target: "Leon Gray"));
+        Refused(await Ask("Which clocks", owner: "different"));
+        Refused(await Ask("Which locks"));
+        Refused(await Ask("Which clocks", target: subject + " previously"));
+        if (mode == "literal-partial")
+        {
+            Refused(await Ask("Which clocks"));
+            Refused(await Ask("Which bicycles"));
+            return;
+        }
+        using var checks = new FluentAssertions.Execution.AssertionScope();
+        Complete(await Ask("Which clocks"));
+        if (mode == "literal-kind") Refused(await Ask("What kinds of clocks"));
+        else Complete(await Ask("What kinds of clocks"));
+        if (mode == "literal-related")
+        {
+            var vote = new AnswerGate("desk");
+            Complete(await Ask("Which clocks", gate: vote));
+            vote.Calls.Single().Candidates.Should().ContainSingle(c => c.MemoryType == "semantic" &&
+                c.Text.Contains("wall clocks") && c.Text.Contains("desk clocks") && c.Text.Contains("sister | "));
+            Refused(await Ask("Which clocks", gate: new AnswerGate("desk"), joint: false));
+            Refused(await Ask("Which clocks", gate: new AnswerGate("desk"), projected: true));
+            Refused(await Ask("Which clocks", slots: 2, gate: new AnswerGate("all"), joint: false));
+            Refused(await Ask("Which clocks", slots: 2, gate: new AnswerGate("all")));
+            Refused(await Ask("Which clocks", gate: new AnswerGate("neither")));
+            var withdrawn = new AnswerGate("all")
+            {
+                BeforeVote = async () => await fixture.TransactionRunner.WriteAsync(async runner =>
+                    await runner.RunAsync("MATCH (m:Message {id:'turn-3'}) SET m.content='Withdrawn.'"))
+            };
+            Refused(await Ask("Which clocks", gate: withdrawn));
+            withdrawn.Calls.Should().ContainSingle();
+        }
+        if (mode == "literal-declaration")
+        {
+            int checksStarted = 0;
+            var late = new BeforeRelatedRead(fixture.TransactionRunner, () => Task.CompletedTask);
+            late.Decorate = actual =>
+            {
+                var proxy = Substitute.For<IAsyncQueryRunner>();
+                async Task<IResultCursor> RunAsync(string query, object parameters)
+                {
+                    if (query == PersonDetailQueries.SelectedPersonDecisions && ++checksStarted == 1)
+                        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
+                            MATCH (c:Conversation {id:'conversation'}), (b:Message {id:'turn-2'})
+                            CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'between', role:'user', content:'Another topic.',
+                                conversation_id:c.id, session_id:c.session_id, timestamp:b.timestamp+duration('PT10S')})
+                            """));
+                    return await actual.RunAsync(query, parameters);
+                }
+                proxy.RunAsync(Arg.Any<string>(), Arg.Any<object>())
+                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+                proxy.RunAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object?>>())
+                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+                return proxy;
+            };
+            Refused(await Ask("Which clocks", duringRead: late));
+            checksStarted.Should().BePositive();
+        }
+        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+            "MATCH (m:Message {id:'turn-3'}) SET m.content='Withdrawn.'"));
+        Refused(await Ask("Which clocks"));
     }
 }
