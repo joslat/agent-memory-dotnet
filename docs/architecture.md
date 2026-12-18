@@ -2924,6 +2924,11 @@ when no reviewer was involved. Other evidence in that read still has to
 pass its own checks. An unbound or uncited denial can prompt abstention.
 It cannot identify an actor, authorize a replacement or remove a message.
 The check is limited to these predicate forms and matching value keys.
+It also runs when a question identifies a ranked activity only through
+the person's name and an adjacent verb. After the unique filed activity
+and ranked evidence agree, carry its ID and the verb to the same live
+check. This fallback can only withhold the existing hit. It cannot add
+an answer or decide whether an object belongs to a requested category.
 
 **Actions after an identity review.** In current owner-only
 `PersonActionOnly` recall with `VerifyRankedPersonActions` and

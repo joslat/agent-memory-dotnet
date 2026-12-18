@@ -976,7 +976,9 @@ internal sealed partial class MemoryContextAssembler
                     // This proves the live assignment, but the original user
                     // statement can change in place without changing its ID.
                     if (proof is not null) proof.DirectActivityId = hit.FactId;
-                    if (!verifyOnly && proof is { ReviewCheck: ReviewedActionCheck.Single })
+                    // A fallback reading can only verify an existing hit. It
+                    // still needs the same final denial check as a direct ask.
+                    if (proof is { ReviewCheck: ReviewedActionCheck.Single })
                         proof.DirectAction = (hit.FactId, ask.Verb);
                     return ([], []);
                 }

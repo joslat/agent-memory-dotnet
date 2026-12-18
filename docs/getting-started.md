@@ -1118,7 +1118,8 @@ For a direct question such as “What does Anne Brown repair?” the
 same setting can withhold the answer if a current fact also says
 “Anne Brown does not repair radios.” Even an unfiled denial can make
 the answer uncertain. A denial about a different object does not
-trigger this check. Neither claim is changed and chat can still show
+trigger this check. The check also covers a matching ranked hit for
+“Which radios does Anne Brown repair?” Neither claim is changed and chat can still show
 the original wording.
 
 If your application supplies verified person keys, this setting also

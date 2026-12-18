@@ -48,10 +48,11 @@ public sealed partial class IdentityIngestionIntegrationTests
         await store.UpsertAsync(original with { Embedding = [1, 0, 0, 0] });
         var target = (await store.GetPersonIdentitiesAsync(10, Scope)).Single(p => p.Surfaces.Contains(actor)).EntityId;
 
-        async Task<string> Check(bool ranked, bool visible, bool review = true, bool verify = true, bool embedded = false)
+        async Task<string> Check(bool ranked, bool visible, bool review = true, bool verify = true,
+            bool embedded = false, string? request = null)
         {
             await using var read = host.CreateAsyncScope();
-            string question = embedded ? "Do you know what Dana West repairs?" : "What does Dana West repair?";
+            string question = request ?? (embedded ? "Do you know what Dana West repairs?" : "What does Dana West repair?");
             var result = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
             {
                 UserId = Scope.OwnerId, SessionId = "elsewhere", Query = question, Question = question,
@@ -84,6 +85,9 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await HasVerifiedAnswer()).Should().BeTrue();
         var plain = await Check(false, true);
         var ranked = await Check(true, true);
+        const string restricted = "Which radios does Dana West repair?";
+        var previous = await Check(true, true, review: false, request: restricted);
+        await Check(true, true, request: restricted);
         await Check(false, true, embedded: true);
         var now = DateTimeOffset.UtcNow;
         await store.UpsertAsync(new Fact
@@ -122,6 +126,10 @@ public sealed partial class IdentityIngestionIntegrationTests
         await Check(true, !disputed);
         await Check(false, !disputed);
         await Check(false, !disputed, embedded: true);
+        (await Check(true, true, review: false, request: restricted)).Should().Be(previous);
+        await Check(true, !disputed, request: restricted);
+        await Check(true, !disputed, request: "What things does Dana West repair?");
+        await Check(true, !disputed, embedded: true);
         var details = await store.GetPersonDetailsAsync([target], [], 8, Scope);
         details.Should().ContainSingle(f => f.FactId == original.FactId && f.InvalidatedAtUtc == null);
         details.Should().NotContain(f => f.FactId == "opposing-claim");

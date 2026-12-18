@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Respect denials on ranked person answers.** A question naming the
+  object or embedding a direct question could leave a disputed activity
+  in ranked facts. Under strict current person-action verification the
+  same denial check now covers that hit. Chat remains unchanged.
+
 - **Check disputed activities on direct recall.** With ranked, source
   and reviewed action verification enabled, a current denial matching
   the owner, subject, action and object can withhold a direct answer

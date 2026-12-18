@@ -494,7 +494,8 @@ unreviewed names or remove old wording from chat history.
 question the same verification can withhold a single activity when
 the owner's current graph contains an explicit denial with matching
 name, action and object. This includes denials without a person link
-or citation. A namesake can cause a missed answer. Only a few English
+or citation. A question naming an object can trigger the same check
+on a ranked fact. A namesake can cause a missed answer. Only a few English
 predicate forms are covered. This check leaves facts and chat intact.
 
 **Directory-confirmed actions · BUILT and WIRED, opt-in.** The same
