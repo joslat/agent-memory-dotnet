@@ -208,6 +208,21 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
             ? stop + 2 : 0;
     }
 
+    // A pair can name another person as its object. The graph must independently
+    // verify that person for both statements before using this narrower proof.
+    internal static bool MatchesPairedChange(string priorText, string text, Fact prior, Fact current, bool correction)
+    {
+        if (prior.Subject != current.Subject || prior.Predicate != current.Predicate || prior.Object == current.Object ||
+            !PersonQualifier.FullName(prior.Subject) || !PersonQualifier.FullName(prior.Object) ||
+            !PersonQualifier.FullName(current.Object) || !PersonQualifier.ActionVerb(current.Predicate) ||
+            PersonQualifier.UncertainAction(current.Predicate, current.Object) ||
+            priorText != $"{prior.Subject} {prior.Predicate} {prior.Object}.") return false;
+        if (!correction) return text == $"{current.Subject} now {current.Predicate} {current.Object}.";
+        int start = DirectCorrectionStart(text, prior, out var verb);
+        return start > 0 && (verb is null || verb == current.Predicate) &&
+            text[start..] == $"{current.Subject} {current.Predicate} {current.Object}.";
+    }
+
     // An independently resolved name can appear without a relationship.
     // The identity check still leaves the scope of the correction to prove.
     internal static bool MatchesDirectCorrection(string priorText, string assertion, string statedVerb,

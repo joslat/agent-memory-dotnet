@@ -117,7 +117,19 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                 !revision || !currentSubject.Diagnostics.Contains(Neo4jIdentityDecisionRepository.QualifiedByPrevious)))
                 return false;
             bool directCorrection = false;
-            if ((_checkDirectCorrections || explicitOnly) && !revision)
+            if (pair.Relationships is not null)
+            {
+                if (!_requireExplicitSubjectCorrections || revision || reason is null ||
+                    pair.IsCorrection != (reason == FactClosureReason.Correction) ||
+                    pair.Prior.SourceMessageIds is not [var priorSource] ||
+                    pair.Current.SourceMessageIds is not [var currentSource] ||
+                    priorSubject.Context.Sources.Where(s => s.SourceId == priorSource).ToArray() is not [var before] ||
+                    currentSubject.Context.Sources.Where(s => s.SourceId == currentSource).ToArray() is not [var after] ||
+                    !WriterRevision.MatchesPairedChange(before.Text, after.Text, pair.Prior, pair.Current, pair.IsCorrection))
+                    return false;
+                directCorrection = pair.IsCorrection;
+            }
+            else if ((_checkDirectCorrections || explicitOnly) && !revision)
             {
                 // A verified directory key can establish who the person is
                 // before role qualification runs. It cannot redirect a
@@ -141,11 +153,12 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             }
             if (explicitOnly && !revision && !directCorrection) return false;
             var statementCheck = scoped || embedded ? SubjectReplacementQueries.SingleClaimSources :
-                revision || directCorrection ? SubjectReplacementQueries.OrderedSources : SubjectReplacementQueries.Sources;
+                revision || directCorrection || pair.Relationships is not null
+                    ? SubjectReplacementQueries.OrderedSources : SubjectReplacementQueries.Sources;
             var verified = await runner.RunAsync(statementCheck, new { ownerId, sources }).ConfigureAwait(false);
             var result = await verified.SingleAsync().ConfigureAwait(false);
             if (result["verified"].As<long>() != sources.Count) return false;
-            if (revision || directCorrection)
+            if (revision || directCorrection || pair.Relationships is not null)
             {
                 if (result["times"].As<List<Dictionary<string, object>>>() is not [var a, var b]) return false;
                 if (a["fact"].As<string>() == pair.Current.FactId) (a, b) = (b, a);
@@ -191,14 +204,66 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (verifyOnly) return true;
-            var statement = reason is null ? FactQueries.Supersede(true) : FactQueries.SupersedeWithReason(true);
-            var cursor = await runner.RunAsync(statement, new
+            if (pair.Relationships is { } links &&
+                !await CheckRelationshipsAsync(runner, pair, links, priorSubject.DecisionId, currentSubject.DecisionId,
+                    rows[0]["target"].As<string>(), ownerId, now, cancellationToken).ConfigureAwait(false)) return false;
+            var statement = reason is null ? FactQueries.Supersede(true) :
+                FactQueries.SupersedeWithReason(true, pair.Relationships is not null);
+            var parameters = new
             {
                 ownerId, loserId = pair.Prior.FactId, winnerId = pair.Current.FactId, now,
                 reason = reason == FactClosureReason.Correction ? "correction" : "change",
                 changedAt = changedAtUtc?.ToString("O"), reinforceAlpha = _reinforceAlpha
-            }).ConfigureAwait(false);
+            };
+            object bound = pair.Relationships is { } connected ? new
+            {
+                ownerId, parameters.loserId, parameters.winnerId, now, parameters.reason, parameters.changedAt,
+                parameters.reinforceAlpha, relationshipId = connected.Prior
+            } : parameters;
+            var cursor = await runner.RunAsync(statement, bound).ConfigureAwait(false);
             return (await cursor.SingleAsync().ConfigureAwait(false))["superseded"].As<bool>();
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> CheckRelationshipsAsync(IAsyncQueryRunner runner, SubjectReplacement pair,
+        (string Prior, string Current) ids, string priorDecision, string currentDecision, string subject,
+        string ownerId, string now, CancellationToken cancellationToken)
+    {
+        if (ids.Prior == ids.Current) return false;
+        var links = new[]
+        {
+            new { id = ids.Prior, decision = priorDecision, sources = pair.Prior.SourceMessageIds.ToArray() },
+            new { id = ids.Current, decision = currentDecision, sources = pair.Current.SourceMessageIds.ToArray() }
+        };
+        var cursor = await runner.RunAsync(SubjectReplacementQueries.LockRelationships,
+            new { links, subject, ownerId, ownerScope = "owned:" + ownerId, now }).ConfigureAwait(false);
+        var rows = await cursor.ToListAsync().ConfigureAwait(false);
+        if (rows.Count != 2 || rows[0]["id"].As<string>() == rows[1]["id"].As<string>() ||
+            rows[0]["target"].As<string>() == rows[1]["target"].As<string>()) return false;
+        foreach (var row in rows)
+        {
+            var id = row["id"].As<string>();
+            bool current = id == ids.Current;
+            var fact = current ? pair.Current : pair.Prior;
+            var observation = IdentityRelationshipPayload.Decode(row["recordJson"].As<string>());
+            var edge = observation.Observation;
+            var target = row["target"].As<string>();
+            var payload = row["payload"].As<string>();
+            if (observation.ObservationId != id || observation.OwnerId != ownerId || observation.EndedAtUtc is not null ||
+                observation.SourceDecisionId != (current ? currentDecision : priorDecision) ||
+                observation.TargetDecisionId != row["decision"].As<string>() ||
+                !observation.SourceMessageIds.SequenceEqual(fact.SourceMessageIds) ||
+                current && edge.ReplacesId != ids.Prior ||
+                edge.SourceEntity != fact.Subject || edge.TargetEntity != fact.Object ||
+                edge.RelationshipType != row["type"].As<string>() ||
+                edge.RelationshipType.Replace('_', ' ').ToLowerInvariant() != fact.Predicate ||
+                !PeriodEndpointMatches(payload, observation.TargetDecisionId!, row["version"].As<long>(),
+                    target, edge.TargetEntity, ownerId, _clock.GetUtcNow())) return false;
+            var decision = IdentityDecisionPayload.Decode(payload);
+            if (!decision.Observation.SourceMessageIds.Contains(fact.SourceMessageIds[0]) ||
+                !await Neo4jIdentityDecisionRepository.StillResolvesAsync(runner, decision, target,
+                    row["snapshot"] as string, _clock, cancellationToken).ConfigureAwait(false)) return false;
+        }
+        return true;
     }
 }

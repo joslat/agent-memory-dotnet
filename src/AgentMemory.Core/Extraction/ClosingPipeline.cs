@@ -35,6 +35,9 @@ internal sealed class ClosingPipeline(
                         return false;
                     closed = await guarded.TryReplaceForSameSubjectAsync(pair, fact.Scope.OwnerId!,
                         options.BitemporalChanges ? fact.Reason : null, fact.ChangedAtUtc, cancellationToken).ConfigureAwait(false);
+                    // Deferred identity writes publish Closures through fact outcomes.
+                    if (closed && pair.Relationships is { } links)
+                        PersistenceClosingJournal.Record(fact.ReplacementId, links.Prior);
                 }
                 else closed = options.BitemporalChanges
                     ? await facts.SupersedeAsync(fact.TargetId, fact.ReplacementId, fact.Reason, fact.ChangedAtUtc,

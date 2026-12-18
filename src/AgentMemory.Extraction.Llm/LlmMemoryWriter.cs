@@ -125,7 +125,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter, IFamilyDeclarationWriter
                 unresolved.Count, string.Join(" ; ", unresolved.Select(o => $"{o.Action} {o.Id} {o.Kind}: {o.Text}")));
         }
         var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message, earlierTurns,
-            _options.MemoryWriterFullNameMentions, _options.MemoryWriterGatedCandidates);
+            _options.MemoryWriterFullNameMentions, _options.MemoryWriterGatedCandidates, request.TrackPairedReplacements);
         if (_options.DatesFromText)
         {
             // The dates the facts' own words state, as date fields too (the words stay as written). A yearless date is
@@ -1037,7 +1037,8 @@ internal static class MemoryWriterOps
     /// target is preserved without requiring separately persisted entity endpoints. Anything else is simply added.
     /// </summary>
     internal static UnifiedExtractionResult ToResult(IReadOnlyList<Op> ops, IReadOnlyList<Stored> stored, string? owner, string? referenceMessage = null,
-        IReadOnlyList<Message>? earlierTurns = null, bool fullNameMentions = false, bool gatedCandidates = false)
+        IReadOnlyList<Message>? earlierTurns = null, bool fullNameMentions = false, bool gatedCandidates = false,
+        bool trackPairedReplacements = false)
     {
         var byLabel = stored.ToDictionary(s => s.Label, StringComparer.OrdinalIgnoreCase);
         var facts = new List<ExtractedFact>();
@@ -1047,6 +1048,7 @@ internal static class MemoryWriterOps
         var confirmedFacts = new List<string>();
         var confirmedPreferences = new List<string>();
         var connectionOps = new List<(ExtractedRelationship Connection, Op Op)>();
+        List<(string FactId, string RelationshipId)>? pairedReplacements = null;
         var factOps = new List<(string Subject, string Object, Op Op)>();
         List<(string Subject, string Object, Op Op)>? connectionFactOps = null;
 
@@ -1103,6 +1105,7 @@ internal static class MemoryWriterOps
                             link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' '), to.Said), op);
                     continue;
                 }
+                var paired = target?.Letter == 'R' ? PairedFact(stored, target) : null;
                 if (from.Kind != EndKind.Name || to.Kind != EndKind.Name)
                 {
                     // A statement replacing a stored connection: kept alone, the fact follows the pair rule
@@ -1112,16 +1115,18 @@ internal static class MemoryWriterOps
                     var predicate = link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' ');
                     AddConnectionFact(phrase
                         ? ClosingPair(CreateFact(op, target, from.Said, predicate, to.Said), stored, target)
-                        : CreateFact(op, target?.Letter == 'R' ? PairedFact(stored, target) : null, from.Said, predicate, to.Said), op);
+                        : CreateFact(op, paired, from.Said, predicate, to.Said), op);
                     if (phrase) continue;
                 }
-                else if (target?.Letter == 'R' && PairedFact(stored, target) is { } paired)
+                else if (paired is not null)
                 {
                     // A connection between names replacing one that was written beside a statement fact: the statement
                     // is replaced too ("mentor Lucía" after "mentor Valentina on system design"), or both stay live.
                     AddConnectionFact(CreateFact(op, paired, from.Said,
                         link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' '), to.Said), op);
                 }
+                if (trackPairedReplacements && paired is not null)
+                    (pairedReplacements ??= []).Add((paired.Id, target!.Id));
                 var connection = new ExtractedRelationship
                 {
                     SourceEntity = from.Entity,
@@ -1195,6 +1200,7 @@ internal static class MemoryWriterOps
         return new UnifiedExtractionResult
         {
             Facts = facts, Preferences = preferences, Entities = entities, Relationships = relationships,
+            PairedReplacements = pairedReplacements is null ? [] : pairedReplacements,
             ConfirmedFactIds = [.. confirmedFacts.Distinct(StringComparer.Ordinal)],
             ConfirmedPreferenceIds = [.. confirmedPreferences.Distinct(StringComparer.Ordinal)],
         };

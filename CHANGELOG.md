@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Keep a writer's paired fact and relationship consistent.**
+  Strict subject corrections now require both approvals and a live
+  identity projection for both versions. A missing vote, changed
+  source or unresolved person leaves both earlier records open.
+  Other writer operations remain independent.
 - **Keep a correction from retiring a fact as a change over time.**
   With strict subject corrections enabled, Neo4j refuses a writer's
   proposed change when the stored user statement explicitly corrects

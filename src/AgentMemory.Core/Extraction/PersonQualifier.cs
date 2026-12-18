@@ -632,8 +632,11 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             text.EndsWith(suffix, StringComparison.Ordinal) ? text[prefix.Length..^suffix.Length] : null;
     }
 
-    internal static bool Action(string verb, string value) =>
+    internal static bool ActionVerb(string verb) =>
         verb.Length >= 3 && verb.All(char.IsLower) && verb.EndsWith('s') &&
-        verb is not ("does" or "was" or "has" or "seems" or "perhaps" or "sometimes" or "always") &&
-        QuotedRoleHolder.SimpleObject(value) && !value.Split(' ').Any(w => w is "unless" or "neither" or "either" or "maybe");
+        verb is not ("does" or "was" or "has" or "seems" or "perhaps" or "sometimes" or "always");
+
+    internal static bool Action(string verb, string value) =>
+        ActionVerb(verb) && QuotedRoleHolder.SimpleObject(value) &&
+        !value.Split(' ').Any(w => w is "unless" or "neither" or "either" or "maybe");
 }

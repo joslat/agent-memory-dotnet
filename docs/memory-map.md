@@ -320,6 +320,14 @@ writer from offering or filing an unsupported claim. Unrecognized
 wording can still allow a mistaken change. Live frequency and
 independent answer quality are unmeasured.
 
+**BUILT and WIRED** · With strict subject corrections, a built-in
+writer operation replacing a relationship together with its matching
+fact needs both votes and both identity projections. The store changes
+both previous records in one statement. Legacy connections, ambiguous
+targets and statements with extra qualifiers can stay open for review.
+This protects a paired replacement. It does not prevent a writer from
+filing an unsupported new assertion or govern independent proposals.
+
 With role qualification enabled, a writer correction for a fully quoted
 family assertion with an explicit “also” can identify the actor while
 keeping both activities active. The receipt protects the original

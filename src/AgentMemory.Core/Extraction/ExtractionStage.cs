@@ -747,6 +747,7 @@ internal sealed class ExtractionStage : IExtractionStage
             PreferenceExtractorCount = _preferenceExtractors.Count,
             RelationshipExtractorCount = _relationshipExtractors.Count,
             WrittenByWriter = writer is not null,
+            PairedReplacements = written?.Result.PairedReplacements ?? [],
             Path = typesToExtract == ExtractionTypes.None ? ExtractionPath.Skipped
                 : preExtracted is not null ? ExtractionPath.PreExtracted
                 : writerFallback is not null ? ExtractionPath.WriterFallback
@@ -875,7 +876,12 @@ internal sealed class ExtractionStage : IExtractionStage
         {
             // Outcomes here mean the writer failed (the caller may fall back); what a working writer could not keep travels
             // in the result's own Outcomes and is reported with the turn's other outcomes.
-            return (await writer.WriteAsync(new MemoryWriteRequest(window, scope), cancellationToken).ConfigureAwait(false),
+            var request = new MemoryWriteRequest(window, scope)
+            {
+                TrackPairedReplacements = _options.RequireSameSubjectForWriterReplacements &&
+                    _options.RequireExplicitSubjectCorrections && _options.BitemporalChanges
+            };
+            return (await writer.WriteAsync(request, cancellationToken).ConfigureAwait(false),
                 Array.Empty<IngestionItemOutcome>());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

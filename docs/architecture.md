@@ -3409,6 +3409,24 @@ override them. The new fact remains recorded, the earlier fact stays
 live and neither an effective date nor a correction edge is inferred.
 An actual change still requires the normal subject and judge checks.
 
+With strict subject corrections enabled, the built-in writer records the two
+old IDs when replacing a connection also replaces its matching statement.
+These IDs travel with the extraction before category filtering. The closing
+stage reserves both IDs even if filtering, merging or a missing observation
+removes one proposal. It uses the two existing votes. A single vote cannot
+authorize either closure. Independent operations retain their own decisions.
+
+Neo4j checks both user statements, locks the two observations in ID order
+and verifies their owner, decisions, endpoints, provenance and live state.
+An exact pair of subject, predicate and named object must agree with the
+original statements. One conditional update supersedes the fact and ends
+the connection at the fact's effective end for a change. For a correction
+the connection ends when the correction is recorded, leaving factual
+validity unchanged. The fact outcome reports both old IDs under `Closed`.
+This costs additional reads on eligible paired writes.
+Disabling the option skips pair tracking and those reads. The writer prompt,
+number of votes and durable graph schema stay unchanged.
+
 On a new owned fact from a single writer correction, a directory-confirmed
 subject can establish that the exact source contains no recognized
 correction lead. Use the decision returned when binding the fact, with

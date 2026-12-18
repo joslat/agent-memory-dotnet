@@ -361,7 +361,10 @@ public sealed class ExtractionOptions
     /// which can cost one additional read. A recognized correction in the
     /// current fact's own source also vetoes a writer proposal to retire
     /// the prior fact as a temporal change. This veto adds no reads.
-    /// Other temporal changes keep the existing checks. Off by default.
+    /// If one built-in writer operation replaces both a connection and a matching fact,
+    /// both votes and two live, verified relationship observations are required.
+    /// This adds graph reads for the pair. A missing half leaves both old records
+    /// open. Off by default, with no pair tracking or extra reads while off.
     /// Off admits no new additions through this rule. Existing identity receipts
     /// retain their replay and withdrawal protections.
     /// </summary>

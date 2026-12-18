@@ -301,6 +301,34 @@ internal sealed class JudgedMemoryClosings
             var unproven = subjects is null ? null : targets.Values.Where(t => t.Edge && t.NewFact is not null)
                 .Select(t => t.Winner).ToHashSet(StringComparer.Ordinal);
             var closedOnce = new HashSet<string>(StringComparer.Ordinal);
+            if (extraction.PairedReplacements.Count != 0)
+            {
+                // Reserve both old IDs even if filtering removed a proposal or deduplication
+                // transferred it. Only a unique, intact pair may use the fact closing below.
+                foreach (var (factId, relationshipId) in extraction.PairedReplacements)
+                {
+                    closedOnce.Add(factId);
+                    closedOnce.Add(relationshipId);
+                }
+                foreach (var (factId, relationshipId) in extraction.PairedReplacements)
+                {
+                    if (subjects is null || extraction.PrejudgedNamedVerdicts is not null ||
+                        extraction.PairedReplacements.Count(p => p.FactId == factId || p.RelationshipId == relationshipId) != 1 ||
+                        extraction.RawFacts.Count(f => f.ReplacesId == factId) != 1 ||
+                        extraction.RawRelationships.Count(r => r.ReplacesId == relationshipId) != 1 ||
+                        facts.Count(f => f.ReplacesId == factId) != 1 ||
+                        extraction.FilteredRelationships.Count(r => r.ReplacesId == relationshipId) != 1 ||
+                        subjects.Where(p => p.Value.Prior.FactId == factId).ToArray() is not [var fact] ||
+                        targets.Where(t => t.Value.Loser == relationshipId && t.Value.Edge &&
+                            t.Value.NewFact is null).ToArray() is not [var link] ||
+                        link.Value.Winner.Length == 0 ||
+                        !verdicts.TryGetValue(link.Key, out var score) || !_policy.Approves(score, named: true) ||
+                        extraction.IdentityRelationships.Where(r => r.Observation.ReplacesId == relationshipId)
+                            .ToArray() is not [var saved] || saved.ObservationId != link.Value.Winner) continue;
+                    subjects[fact.Key] = fact.Value with { Relationships = (relationshipId, link.Value.Winner) };
+                    closedOnce.Remove(factId);
+                }
+            }
             foreach (var (key, (newFact, winner, loser, correction, edge)) in targets)
             {
                 var pair = pairs.First(p => p.Key == key);
@@ -331,7 +359,7 @@ internal sealed class JudgedMemoryClosings
                 var closed = await _closings.ApplyAsync(proposal, cancellationToken).ConfigureAwait(false);
                 if (closed)
                 {
-                    closings++;
+                    closings += proposal is ClosingProposal.FactClosing { ExpectedFacts.Relationships: not null } ? 2 : 1;
                     _logger.LogInformation("Memory writer: closed '{Stored}', {How} by '{New}' (P {Probability:0.00}).",
                         pair.StoredMemory, edge ? "ended" : correction ? "corrected" : "replaced", pair.NewMemory, probability);
                 }

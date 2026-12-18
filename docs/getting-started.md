@@ -1328,6 +1328,14 @@ change such as “Anne Brown now repairs clocks.” follows the existing
 change rules. The check applies to writer-named facts. It can keep a
 genuine implicit or delayed correction open. The user must correct
 the immediately preceding statement in the same conversation and session.
+
+When one built-in writer operation replaces a relationship and its
+matching fact, enable all three settings above to check them together.
+Both versions need live identity evidence. The current check accepts
+two explicitly named people and a direct correction or a change marked
+with “now”. A missing vote or a request that omits one category leaves
+both previous records open. Inspect both versions before resolving them.
+
 To qualify identities by family
 relationships, enable the separate role option below.
 

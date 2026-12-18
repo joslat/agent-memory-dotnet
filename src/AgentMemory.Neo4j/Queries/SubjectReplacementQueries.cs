@@ -3,6 +3,43 @@ namespace AgentMemory.Neo4j.Queries;
 /// <summary>Reads and locks for a writer-named replacement under the owner's identity mutex.</summary>
 internal static class SubjectReplacementQueries
 {
+    // The caller holds the owner mutex and both subject and source locks.
+    // Recheck the graph after taking the same observation locks as an ordinary end.
+    internal const string LockRelationships = """
+        UNWIND $links AS item
+        MATCH (o:IdentityRelationshipObservation {id:item.id, owner_id:$ownerId, owner_scope:$ownerScope})
+        WITH o, item ORDER BY o.id
+        SET o.identity_lock_version = o.identity_lock_version
+        WITH o, item
+        WHERE o.owner_id = $ownerId AND o.owner_scope = $ownerScope AND o.valid_until IS NULL
+          AND o.identity_role_fact_id IS NULL AND o.identity_role_root_id IS NULL
+          AND o.identity_source_ids = item.sources AND o.created_at <= datetime($now)
+          AND o.identity_source_decision_id = item.decision
+          AND COUNT { (o)-[:SOURCE_IDENTITY]->() } = 1 AND COUNT { (o)-[:TARGET_IDENTITY]->() } = 1
+          AND size(o.identity_record_json) <= 65536
+        MATCH (o)-[:SOURCE_IDENTITY]->(sd:IdentityDecision)-[:RESOLVES_TO]->(s:Entity),
+              (o)-[:TARGET_IDENTITY]->(td:IdentityDecision)-[:RESOLVES_TO]->(t:Entity)
+        WHERE sd.id = item.decision AND td.id = o.identity_target_decision_id
+          AND sd.owner_scope = $ownerScope AND td.owner_scope = $ownerScope
+          AND sd.owner_id = $ownerId AND td.owner_id = $ownerId
+          AND COUNT { (sd)-[:RESOLVES_TO]->() } = 1 AND COUNT { (td)-[:RESOLVES_TO]->() } = 1
+          AND NOT EXISTS { (td)-[:POSSIBLE_SAME_AS]->() }
+          AND EXISTS {
+            MATCH (td)-[:HAS_IDENTITY_REVISION]->(revision:IdentityDecisionRevision)
+            WHERE revision.owner_scope = $ownerScope AND revision.owner_id = $ownerId
+              AND revision.identity_revision = td.identity_revision
+              AND revision.identity_record_json = td.identity_record_json
+          }
+          AND s.id = $subject AND t.id <> s.id AND s.owner_id = $ownerId AND t.owner_id = $ownerId
+          AND s.invalidated_at IS NULL AND t.invalidated_at IS NULL
+          AND s.merged_into IS NULL AND t.merged_into IS NULL
+          AND size(td.identity_record_json) <= 1048576
+        RETURN o.id AS id, o.relation_type AS type, o.identity_record_json AS recordJson,
+               td.id AS decision, td.identity_record_json AS payload, td.identity_revision AS version,
+               t.id AS target, td.identity_target_snapshot AS snapshot
+        LIMIT 3
+        """;
+
     // Ordinary upserts can replace source IDs without acquiring the identity lock.
     internal const string LockFacts = """
         MATCH (s:IdentityEvidenceScopeLock {owner_scope:$ownerScope, owner_id:$ownerId})
