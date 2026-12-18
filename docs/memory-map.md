@@ -314,8 +314,11 @@ For a single newly stored fact with a directory-confirmed subject, the
 writer can skip the vote when the saved source has no correction lead.
 Retries and mixed batches retain their existing handling.
 This can preserve an obsolete fact when a speaker corrects it implicitly.
-The option cannot prevent a mistaken proposal classified as a temporal
-change. Live frequency and independent answer quality are unmeasured.
+An explicit correction recognized in the new fact's own source can
+also block an erroneous temporal change. This does not prevent the
+writer from offering or filing an unsupported claim. Unrecognized
+wording can still allow a mistaken change. Live frequency and
+independent answer quality are unmeasured.
 
 With role qualification enabled, a writer correction for a fully quoted
 family assertion with an explicit “also” can identify the actor while

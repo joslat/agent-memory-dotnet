@@ -3400,6 +3400,15 @@ The writer, judge and subject binding retain their existing roles.
 The revision receipt identifies the proposal and pins its target on
 replay. A receipt by itself cannot authorize retirement under this option.
 
+The transaction also checks a writer-named temporal change for a
+conflicting correction. A recognized correction lead or explicit
+contrast in the current fact's own saved user statement vetoes the
+change. The store already has these sources from checking the two
+bound subjects. Read-only history and a retry's supplied text cannot
+override them. The new fact remains recorded, the earlier fact stays
+live and neither an effective date nor a correction edge is inferred.
+An actual change still requires the normal subject and judge checks.
+
 On a new owned fact from a single writer correction, a directory-confirmed
 subject can establish that the exact source contains no recognized
 correction lead. Use the decision returned when binding the fact, with

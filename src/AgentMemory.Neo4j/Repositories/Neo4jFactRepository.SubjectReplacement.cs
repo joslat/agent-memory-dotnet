@@ -87,6 +87,13 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             // does not establish that the speaker withdrew an earlier activity.
             // Use only the new fact's own source, which LockSources checks again.
             bool explicitOnly = _requireExplicitSubjectCorrections && pair.IsCorrection;
+            // A writer can label a correction as a change and name an
+            // unrelated activity by the same person. A vote on that pair
+            // cannot turn a retraction into a change of effective date.
+            // Use the saved assertion, never the retry's supplied text.
+            if (_requireExplicitSubjectCorrections && !pair.IsCorrection && reason == FactClosureReason.Change &&
+                currentSubject.Context.Sources.Any(s => pair.Current.SourceMessageIds.Contains(s.SourceId) &&
+                    (WriterRevision.HasCorrectionLead(s.Text) || PreviousPersonRole.MayContrast(s.Text)))) return false;
             bool contrast = _requireExplicitSubjectCorrections && _checkNamedCorrections &&
                 currentSubject.Context.Sources.Any(s => pair.Current.SourceMessageIds.Contains(s.SourceId) &&
                     PreviousPersonRole.MayContrast(s.Text));

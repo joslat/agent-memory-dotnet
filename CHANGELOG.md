@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Keep a correction from retiring a fact as a change over time.**
+  With strict subject corrections enabled, Neo4j refuses a writer's
+  proposed change when the stored user statement explicitly corrects
+  an earlier claim. The new fact and the previous record both remain.
 - **Check other ranked activities by the same person.** With live
   source and reviewed action checks enabled, asking about one activity
   can no longer excuse a different unsupported activity under the same

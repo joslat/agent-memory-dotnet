@@ -110,6 +110,14 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
     [InlineData("verb-strict-verb", true)]
     [InlineData("verb-strict-wrong", false)]
     [InlineData("verb-strict-withdrawal", true)]
+    [InlineData("verb-strict-change-label", false)]
+    [InlineData("verb-strict-change-previous", false)]
+    [InlineData("verb-strict-change-denied", false)]
+    [InlineData("verb-strict-change-retry", false)]
+    [InlineData("verb-strict-change-no-role", false)]
+    [InlineData("verb-strict-change-contrast", false)]
+    [InlineData("verb-strict-change-actual", true)]
+    [InlineData("verb-loose-change-label", true)]
     [InlineData("stale-prior", false)]
     [InlineData("stale-winner", false)]
     [InlineData("edited", false)]
@@ -158,6 +166,12 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                 "Correction: Emil Strand maintains beacons.",
             "verb-strict-denial" => "No correction. Emil Strand maintains beacons.",
             "verb-strict-withdrawal" => "Scratch the windmills. Emil Strand maintains beacons.",
+            "verb-strict-change-label" or "verb-loose-change-label" or "verb-strict-change-retry" or
+                "verb-strict-change-no-role" => "Correction: Emil Strand maintains beacons.",
+            "verb-strict-change-contrast" => "I got that wrong. Emil Strand maintains beacons instead of windmills.",
+            "verb-strict-change-previous" => "I got my last statement wrong. Emil Strand maintains beacons.",
+            "verb-strict-change-denied" => "Correction: Emil Strand never maintains beacons.",
+            "verb-strict-change-actual" => "Emil Strand now maintains beacons.",
             "verb-strict-wrong" => "I mixed up what he builds. Emil Strand maintains beacons.",
             "verb-mismatch" or "verb-off" => "I mixed up what he builds. Emil Strand maintains beacons.",
             "verb-pronoun" => "I mixed up what he maintains. As for Emil Strand, he maintains beacons.",
@@ -177,7 +191,8 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
         var client = Substitute.For<AI.IChatClient>();
         var different = mode is "default" or "different";
         var typed = announces || mode is "change" or "typed-correction" or "changed-date" or "future-correction";
-        var changeOfValue = mode is "change" or "changed-date" or "verb-object-change";
+        var changeOfValue = mode is "change" or "changed-date" or "verb-object-change" or "verb-loose-change-label" ||
+            mode.StartsWith("verb-strict-change-", StringComparison.Ordinal);
         string? pendingDecision = null;
         AI.ChatResponse Answer(string text, string value, bool change) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new
@@ -222,7 +237,8 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
                 if (mode != "default") o.Extraction.RequireSameSubjectForWriterReplacements = true;
                 o.Extraction.BitemporalChanges = typed;
                 o.Extraction.RequireExplicitSubjectCorrections = strictCorrection;
-                o.Extraction.QualifyWriterReplacementsByRole = announces && mode is not ("verb-off" or "verb-object-off");
+                o.Extraction.QualifyWriterReplacementsByRole = announces &&
+                    mode is not ("verb-off" or "verb-object-off" or "verb-strict-change-no-role");
             });
             if (announces) services.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true);
             services.Configure<IdentityResolutionOptions>(o => o.Policies["PERSON"] =
@@ -248,7 +264,7 @@ public sealed partial class IdentityIngestionIntegrationTests(Neo4jIntegrationFi
             fact.ReplacementIsCorrection.Should().Be(target is not null && !changeOfValue);
             var plan = input.IdentityPlans.Single().Decision;
             pendingDecision = plan.DecisionId;
-            if (mode == "verb-strict-retry" && target is not null)
+            if (mode is "verb-strict-retry" or "verb-strict-change-retry" && target is not null)
             {
                 // The original stored statement and decision retain the
                 // explicit instruction. A retry can carry shorter input.

@@ -358,7 +358,10 @@ public sealed class ExtractionOptions
     /// one exact source can skip the update vote when that source lacks
     /// a correction lead. A role-based correction still requires its own verified
     /// revision. Both require consecutive user statements in one conversation,
-    /// which can cost one additional read. Temporal changes are unaffected. Off by default.
+    /// which can cost one additional read. A recognized correction in the
+    /// current fact's own source also vetoes a writer proposal to retire
+    /// the prior fact as a temporal change. This veto adds no reads.
+    /// Other temporal changes keep the existing checks. Off by default.
     /// Off admits no new additions through this rule. Existing identity receipts
     /// retain their replay and withdrawal protections.
     /// </summary>

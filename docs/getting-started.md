@@ -1321,8 +1321,12 @@ as a mistake. For a new fact with a directory-confirmed person, a single
 fully sourced proposal without a correction lead can skip the update
 judge. Other proposals can still reach it. Inspect the fact's `Closed`
 list to see whether a correction actually took effect.
-The strict check covers writer-named fact corrections only. It can keep
-a genuine implicit or delayed correction open. The user must correct
+If the user explicitly corrects a statement and the writer proposes
+a change over time, the strict check keeps the earlier fact live.
+Inspect both statements before using either as a replacement. A real
+change such as “Anne Brown now repairs clocks.” follows the existing
+change rules. The check applies to writer-named facts. It can keep a
+genuine implicit or delayed correction open. The user must correct
 the immediately preceding statement in the same conversation and session.
 To qualify identities by family
 relationships, enable the separate role option below.
