@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Check disputed activities on direct recall.** With ranked, source
+  and reviewed action verification enabled, a current denial matching
+  the owner, subject, action and object can withhold a direct answer
+  even when the denial has no person binding. Both facts remain stored.
+
 - **Keep the requested object on current activity questions.** The
   strict reader now accepts a trailing present qualifier on questions
   such as “Which clocks does Jo Patel's sister repair now?” It still

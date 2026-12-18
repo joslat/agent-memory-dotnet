@@ -1,6 +1,7 @@
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Neo4j.Queries;
 using Neo4j.Driver;
@@ -13,16 +14,16 @@ internal sealed partial class Neo4jFactRepository
 
     public async Task<IReadOnlyList<Fact>> ReadLivePersonHitsAsync(IReadOnlyList<string> roleIds,
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, ReviewedActionCheck reviewCheck = ReviewedActionCheck.Off,
-        CancellationToken cancellationToken = default)
+        (string FactId, string Verb)? directAction = null, CancellationToken cancellationToken = default)
     {
-        var hits = await ReadLiveHitsAsync(roleIds, activityIds, ownerId, nowUtc, reviewCheck, cancellationToken)
+        var hits = await ReadLiveHitsAsync(roleIds, activityIds, ownerId, nowUtc, reviewCheck, directAction, cancellationToken)
             .ConfigureAwait(false);
         return hits.Select(hit => hit.Fact).ToArray();
     }
 
     private async Task<IReadOnlyList<LiveHit>> ReadLiveHitsAsync(IReadOnlyList<string> roleIds,
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, ReviewedActionCheck reviewCheck,
-        CancellationToken cancellationToken = default)
+        (string FactId, string Verb)? directAction, CancellationToken cancellationToken = default)
     {
         const int max = IRelatedPersonRepository.MaxRankedPersonHits;
         cancellationToken.ThrowIfCancellationRequested();
@@ -122,12 +123,23 @@ internal sealed partial class Neo4jFactRepository
                     return verb is not null || PreviousPersonRole.WithdrawalStart(source.Text) > 0;
                 });
             var statement = corrections ? PersonDetailQueries.LivePersonHitsWithCorrections : PersonDetailQueries.LivePersonHits;
-            var cursor = await runner.RunAsync(statement, new
+            var parameters = new
             {
                 ownerId, ownerScope, now = (now < nowUtc ? nowUtc : now).ToString("O"),
                 roleIds = roles.ToArray(), activityIds = actions.ToArray(),
                 sources = sources.Select(p => new { id = p.Key.Id, text = p.Key.Text, index = p.Value }).ToArray()
-            }).ConfigureAwait(false);
+            };
+            object arguments = parameters;
+            if (reviewCheck == ReviewedActionCheck.Single && directAction is { } direct && activityIds.Contains(direct.FactId))
+            {
+                statement = corrections ? PersonDetailQueries.DirectHitsWithCorrections : PersonDetailQueries.DirectHits;
+                arguments = new
+                {
+                    ownerId, ownerScope, parameters.now, parameters.roleIds, parameters.activityIds, parameters.sources,
+                    directId = direct.FactId, denials = PersonActionEvidence.Denials(direct.Verb)
+                };
+            }
+            var cursor = await runner.RunAsync(statement, arguments).ConfigureAwait(false);
             var rows = await cursor.ToListAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (rows.Count == 0) return [];

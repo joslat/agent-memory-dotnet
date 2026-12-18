@@ -149,7 +149,7 @@ public sealed class ActivityCopyTests
         };
         var repo = Substitute.For<IRelatedPersonRepository>();
         repo.ReadLivePersonHitsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<string>>(),
-            Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<ReviewedActionCheck>(), Arg.Any<CancellationToken>())
+            Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<ReviewedActionCheck>(), null, Arg.Any<CancellationToken>())
             .Returns(_ => mode switch
             {
                 "failure" => Task.FromException<IReadOnlyList<Fact>>(new InvalidOperationException()),

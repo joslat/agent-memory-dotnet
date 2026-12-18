@@ -13,6 +13,38 @@ internal static class PersonActionEvidence
         return action + "s";
     }
 
+    // Exact predicate keys only. Neither a second object nor a different
+    // action under the same spelling makes this claim a contradiction.
+    internal static string[] Denials(string verb)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        Add(verb);
+        // Embedded requests can already use the third person. Only admit
+        // candidates which reproduce that word under the same forward rule.
+        if (verb.Length > 1 && verb.EndsWith('s'))
+        {
+            TryBase(verb[..^1]);
+            if (verb.Length > 2 && verb.EndsWith("es", StringComparison.Ordinal)) TryBase(verb[..^2]);
+            if (verb.Length > 3 && verb.EndsWith("ies", StringComparison.Ordinal)) TryBase(verb[..^3] + "y");
+        }
+        return [.. keys];
+
+        void TryBase(string root)
+        {
+            if (ThirdPerson(root) == verb) Add(root);
+        }
+
+        void Add(string root)
+        {
+            keys.Add("does not " + root);
+            keys.Add("doesn't " + root);
+            keys.Add("doesn’t " + root);
+            var third = ThirdPerson(root);
+            keys.Add("never " + third);
+            keys.Add("no longer " + third);
+        }
+    }
+
     // Apply the same conservative test to verified and unbound competitors.
     internal static bool MayAnswer(string predicate, string verb)
     {

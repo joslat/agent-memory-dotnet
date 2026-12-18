@@ -62,7 +62,7 @@ internal sealed partial class MemoryContextAssembler
         try
         {
             var check = Observed(repository.ReadLivePersonHitsAsync([role.FactId], [first.FactId, second.FactId],
-                owner, now, ReviewedActionCheck.Excerpt, token));
+                owner, now, ReviewedActionCheck.Excerpt, cancellationToken: token));
             var live = await check.WaitAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (live is not [var verified] || !SameRankedEvidence(role, verified, owner, clock.GetUtcNow()) ||

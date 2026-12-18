@@ -95,7 +95,7 @@ internal interface IRelatedPersonRepository
 
     Task<IReadOnlyList<Fact>> ReadLivePersonHitsAsync(IReadOnlyList<string> roleIds,
         IReadOnlyList<string> activityIds, string ownerId, DateTimeOffset nowUtc, ReviewedActionCheck reviewCheck = ReviewedActionCheck.Off,
-        CancellationToken cancellationToken = default);
+        (string FactId, string Verb)? directAction = null, CancellationToken cancellationToken = default);
 
     // Both endpoints and the activity must still belong to one explicit introduction.
     Task<IReadOnlyList<Fact>> ReadIntroducedActivitiesAsync(Fact role, string sourceId,

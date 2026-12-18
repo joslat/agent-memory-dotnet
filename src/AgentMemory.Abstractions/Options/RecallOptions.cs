@@ -483,6 +483,11 @@ public sealed record RecallOptions
     /// can be withheld. For keyed returns, each verification can recheck up to
     /// eight decisions with at most two owner-only reads each and one further
     /// group read. Direct corrections are checked with the selected facts.
+    /// For a single current activity requested by name, an explicit denial
+    /// of that action on the same object under the same owner can veto the
+    /// answer in the live read, even when the denial has no actor binding.
+    /// More than 64 matching periods also withhold the answer. This can
+    /// suppress a valid namesake. Chat history is unchanged.
     /// Requires <see cref="VerifyPersonActionSources"/>. Off by default.
     /// Off adds no matching, reads, calls or prompt changes.
     /// </summary>

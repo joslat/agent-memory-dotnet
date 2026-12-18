@@ -138,6 +138,29 @@ internal static class PersonDetailQueries
         RETURN f, checked, live
         """;
 
+    // An unfiled denial can contest the requested activity, never prove
+    // a different actor. Keep the check in the source verification read.
+    private const string DirectGuard = """
+        CALL (f) {
+          MATCH (claim:Fact)
+          USING INDEX claim:Fact(subject_key, object_key, predicate_key, owner_key)
+          WHERE f.id = $directId AND claim.subject_key = f.subject_key AND claim.object_key = f.object_key
+            AND claim.predicate_key IN $denials AND claim.owner_key = f.owner_key
+            AND claim.owner_id = $ownerId
+          WITH claim LIMIT 65
+          RETURN count(*) <= 64 AND count(CASE WHEN claim.invalidated_at IS NULL
+            AND claim.created_at <= datetime($now)
+            AND coalesce(claim.valid_from, claim.occurred_on, claim.valid_from_inferred, claim.created_at) <= datetime($now)
+            AND (claim.valid_until IS NULL OR claim.valid_until > datetime($now))
+            THEN 1 END) = 0 AS unopposed
+        }
+        WITH * WHERE unopposed
+        RETURN *
+        """;
+
+    internal const string DirectHits = "CALL () {\n" + LivePersonHits + "\n}\n" + DirectGuard;
+    internal const string DirectHitsWithCorrections = "CALL () {\n" + LivePersonHitsWithCorrections + "\n}\n" + DirectGuard;
+
     // Keep the correction edge, its sources and the selected activity in
     // the same read. A staged role proof must never outlive a retraction.
     internal const string LivePersonHitsWithCorrections = $$"""

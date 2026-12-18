@@ -24,6 +24,7 @@ internal sealed partial class MemoryContextAssembler
         internal IReadOnlyList<Fact> IndependentHits { get; set; } = [];
         internal (RelatedRequest Route, string Question, IReadOnlyList<Fact> Activities)? VerifiedRoute { get; set; }
         internal string? DirectActivityId { get; set; }
+        internal (string FactId, string Verb)? DirectAction { get; set; }
         internal IReadOnlyList<Fact> Activities { get; set; } = [];
         internal bool Additive { get; set; }
         internal Fact? DisplacedActivity { get; set; }

@@ -1114,6 +1114,13 @@ A review by itself cannot establish what Anne repairs. This option
 defaults off. It can add a group read on a full page and can omit
 valid actions with more complex wording.
 
+For a direct question such as “What does Anne Brown repair?” the
+same setting can withhold the answer if a current fact also says
+“Anne Brown does not repair radios.” Even an unfiled denial can make
+the answer uncertain. A denial about a different object does not
+trigger this check. Neither claim is changed and chat can still show
+the original wording.
+
 If your application supplies verified person keys, this setting also
 checks returning actors against the current directory evidence in the
 store. It can recover a related activity from a fully quoted statement.

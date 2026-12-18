@@ -800,7 +800,7 @@ internal sealed partial class MemoryContextAssembler
         try
         {
             var read = Observed(proof.Repository.ReadLivePersonHitsAsync([.. roles], [.. actions], owner,
-                _clock.GetUtcNow(), proof.ReviewCheck, token));
+                _clock.GetUtcNow(), proof.ReviewCheck, proof.DirectAction, token));
             var live = (await read.WaitAsync(token).ConfigureAwait(false)).ToDictionary(f => f.FactId, StringComparer.Ordinal);
             token.ThrowIfCancellationRequested();
             var now = _clock.GetUtcNow();
@@ -944,8 +944,15 @@ internal sealed partial class MemoryContextAssembler
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (change.Removed.Length > 0)
             {
-                if (proof is { ReviewCheck: ReviewedActionCheck.Single } && directHits is [var requested])
-                    proof.DirectActivityId = requested.FactId;
+                if (proof is { ReviewCheck: ReviewedActionCheck.Single })
+                {
+                    if (directHits is [var requested]) proof.DirectActivityId = requested.FactId;
+                    // Keep the final denial check after a successful exchange.
+                    // The earlier proof of the whole group can already be stale.
+                    if (change.Added is [var added]) proof.DirectAction = (added.FactId, ask.Verb);
+                    else if (proof.DirectActivityId is { } kept && !change.Removed.Any(f => f.FactId == kept))
+                        proof.DirectAction = (kept, ask.Verb);
+                }
                 return change;
             }
         }
@@ -969,6 +976,8 @@ internal sealed partial class MemoryContextAssembler
                     // This proves the live assignment, but the original user
                     // statement can change in place without changing its ID.
                     if (proof is not null) proof.DirectActivityId = hit.FactId;
+                    if (!verifyOnly && proof is { ReviewCheck: ReviewedActionCheck.Single })
+                        proof.DirectAction = (hit.FactId, ask.Verb);
                     return ([], []);
                 }
             }
@@ -1103,8 +1112,11 @@ internal sealed partial class MemoryContextAssembler
                     original.Any(IsSource) ||
                     !subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject))) return [];
                 var direct = SinglePersonAction(ask.Subject, ask.Verb, details.Where(IsSource).ToArray(), owner, now);
-                return direct is not null && ContextBudgetEstimator.EstimateItemChars(direct) <= space &&
-                    original.All(f => f.FactId != direct.FactId) ? [direct] : [];
+                if (direct is null || ContextBudgetEstimator.EstimateItemChars(direct) > space ||
+                    original.Any(f => f.FactId == direct.FactId)) return [];
+                if (proof is { ReviewCheck: ReviewedActionCheck.Single })
+                    proof.DirectAction = (direct.FactId, ask.Verb);
+                return [direct];
             }
 
             var role = evidence.Single(f => f.FactId == route.FactId);

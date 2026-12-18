@@ -490,6 +490,13 @@ when the single target statement independently supports the activity.
 This narrow English check can omit genuine claims. It cannot resolve
 unreviewed names or remove old wording from chat history.
 
+**Conflicting activities · BUILT and WIRED, opt-in.** For a direct
+question the same verification can withhold a single activity when
+the owner's current graph contains an explicit denial with matching
+name, action and object. This includes denials without a person link
+or citation. A namesake can cause a missed answer. Only a few English
+predicate forms are covered. This check leaves facts and chat intact.
+
 **Directory-confirmed actions · BUILT and WIRED, opt-in.** The same
 check can recover a later activity under a named relationship using
 a verified key supplied by the application. The original decision,

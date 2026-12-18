@@ -57,7 +57,7 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
         // A binding edge can survive a source edit or a reassignment.
         // Recheck the decisions together and compare people, never names.
         var hits = await ReadLiveHitsAsync(matches.Select(m => m.Link).Distinct().ToArray(),
-            matches.Select(m => m.Id).Distinct().ToArray(), ownerId, nowUtc, reviewCheck, cancellationToken)
+            matches.Select(m => m.Id).Distinct().ToArray(), ownerId, nowUtc, reviewCheck, null, cancellationToken)
             .ConfigureAwait(false);
         var live = hits.ToDictionary(h => h.Fact.FactId, StringComparer.Ordinal);
         return matches.Where(m => !live.TryGetValue(m.Link, out var link) || !live.TryGetValue(m.Id, out var action) ||

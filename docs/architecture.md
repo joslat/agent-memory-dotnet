@@ -2907,6 +2907,24 @@ the graph, verify a model's interpretation, remove chat text or certify
 other search results. The option defaults off. Disabled adds no matching,
 queries, model calls or prompt changes.
 
+**Direct activity conflicts.** With all three verification options below,
+the reader carries the selected fact ID and the requested verb into the
+live evidence query for a single direct activity. This applies to a
+verified search hit or a detail added by the person lookup. An indexed
+existence check uses the fact's subject, object and owner keys. It also
+requires the owner ID, current validity and a predicate key for “does
+not” or “doesn't” with the requested verb, or “never” or “no longer”
+with its regular third-person form. The candidate is withheld if such
+a claim exists. An embedded question may already use the inflected
+verb. Candidate roots must reproduce that word under the same regular
+inflection rule. The probe inspects up to 64 matching periods, including
+retired versions. A 65th row withholds the answer because the history
+could be incomplete. This check uses the existing round trip and works even
+when no reviewer was involved. Other evidence in that read still has to
+pass its own checks. An unbound or uncited denial can prompt abstention.
+It cannot identify an actor, authorize a replacement or remove a message.
+The check is limited to these predicate forms and matching value keys.
+
 **Actions after an identity review.** In current owner-only
 `PersonActionOnly` recall with `VerifyRankedPersonActions` and
 `VerifyPersonActionSources`, enable `VerifyReviewedPersonActions` to
