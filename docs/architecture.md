@@ -3856,6 +3856,13 @@ It records `writer_reference_ambiguous` and skips automatic adjudication.
 Only people in the bounded candidate set participate. A missing target
 or an unsupported quote can still fall through to independent review.
 
+When a strict correction's writer cites the acting person explicitly,
+the role check runs again without the writer's choice. The citation is
+accepted only if that check selects the same stored person. A retry of
+the stored correction must return the cited reference unchanged, so a
+replay that redirects, drops or marks the reference implied is rejected
+instead of being treated as the same write.
+
 The check uses whole multi-word names, ignoring case, accents and extra
 space. It masks the name itself before inspecting the surrounding English
 sentence. It recognizes question marks, quoted names and common expressions
