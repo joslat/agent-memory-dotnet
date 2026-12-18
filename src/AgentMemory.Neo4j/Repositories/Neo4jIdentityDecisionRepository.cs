@@ -497,12 +497,14 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             Snapshot(candidate, decision.Policy) == Snapshot(prior, decision.Policy)
                 ? candidate with { Signals = prior.Signals } : candidate).ToArray();
         var evaluated = IdentityPolicy.Evaluate(mention, reviewed, decision.Context, decision.Policy, scope);
+        var candidate = cue?.CitedActorId is { } cited ? PersonQualifier.ForRoleCheck(decision, evaluated, cited) : decision;
         if (cue is not null && !literal && ownerId is not null && !request.IncludeShared && exact.ExactIdentityLookupComplete &&
             evaluated is { Decision: IdentityDecisionKind.Pending, CanAdjudicate: true } &&
-            QualificationTarget(decision, evaluated, cue) is { } actorId &&
+            candidate is not null && QualificationTarget(candidate, evaluated, cue) is { } actorId &&
+            (cue.CitedActorId is null || cue.CitedActorId == actorId) &&
             fresh.SingleOrDefault(c => c.Entity.EntityId == actorId) is { EvidenceComplete: true } person &&
             MatchesSnapshots(fresh, CandidateSnapshots(request.ExpectedCandidates, decision.Policy), decision.Policy) &&
-            await QualifyAsync(runner, decision, cue, ownerId, actorId, cancellationToken).ConfigureAwait(false) is { } qualified)
+            await QualifyAsync(runner, candidate, cue, ownerId, actorId, cancellationToken).ConfigureAwait(false) is { } qualified)
             return (WithReceipt(qualified.Decision, evaluated, fresh, true, qualified.Proof), Snapshot(person, decision.Policy));
 
         var confirmed = fresh.SingleOrDefault(candidate => candidate.Entity.EntityId == decision.ConfirmedEntityId);

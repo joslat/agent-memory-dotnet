@@ -210,6 +210,16 @@ public sealed partial class IdentityIngestionIntegrationTests
         CheckWriterCorrection(false, "declaration-directed-" + scenario);
 
     [Theory]
+    [InlineData("declaration", "cite-return")]
+    [InlineData("declaration", "cite-edit")]
+    [InlineData("declaration", "cite-both")]
+    [InlineData("declaration-declined", "cite-both")]
+    [InlineData("declaration-edit", "cite-both")]
+    [InlineData("declaration-before", "cite-edit")]
+    public Task A_stored_actor_reference_must_preserve_independent_role_proof(string mode, string citations) =>
+        CheckWriterCorrection(false, mode, strict: true, citations: citations);
+
+    [Theory]
     [InlineData("I might be mixing up two people.", true)]
     [InlineData("I'm unsure which brother this is.", true)]
     [InlineData("Perhaps I have the wrong person.", true)]
@@ -374,8 +384,11 @@ public sealed partial class IdentityIngestionIntegrationTests
 
     private async Task CheckWriterCorrection(bool missing, string mode, string? lead = null, bool deferPending = false,
         bool resume = false, bool recoverDeclaration = false, bool strict = false, bool verifiedReturn = false,
-        bool embedded = false, string? variant = null, int returningGap = 1, int correctionGap = 1, bool checkGate = false)
+        bool embedded = false, string? variant = null, int returningGap = 1, int correctionGap = 1, bool checkGate = false,
+        string? citations = null)
     {
+        bool citeReturn = citations is "cite-return" or "cite-both";
+        bool citeEdit = citations is "cite-edit" or "cite-both";
         bool alternate = missing || resume && mode == "declaration-amend-front";
         string source = alternate ? "Lena Gray" : "Evan Lee";
         string actor = alternate ? "Leon Dale" : "Sam Cole";
@@ -549,7 +562,17 @@ public sealed partial class IdentityIngestionIntegrationTests
                 string context = call.Arg<IEnumerable<AI.ChatMessage>>().Last(m => m.Role == AI.ChatRole.User).Text;
                 if (!context.Contains("STORED (live, most relevant):")) return Reply([]);
                 if (++calls == 1) return Reply([.. intro]);
-                if (calls == 2) return Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | radios", later)]);
+                object CiteActor()
+                {
+                    var labels = Regex.Matches(context, @"(?m)^(E[0-9]+): " + Regex.Escape(actor) + @" \(PERSON\)");
+                    return new
+                    {
+                        op = "add", kind = "entity", text = actor + " (PERSON)", quote = actor,
+                        @ref = labels.Cast<Match>().Single().Groups[1].Value
+                    };
+                }
+                if (calls == 2) return Reply([citeReturn ? CiteActor() : ObserveName(actor),
+                    ObserveFact($"{actor} | repairs | radios", later)]);
                 if (variant == "redirect" && calls == 3)
                     return Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | watches", intervening)]);
                 var match = Regex.Match(context, @"(?m)^(F[0-9]+): " + Regex.Escape($"{actor} | repairs | radios"));
@@ -575,7 +598,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                         @ref = Regex.Match(context, @"(?m)^(E[0-9]+): " + Regex.Escape(actor) + @"\b").Groups[1].Value
                     }, operation]),
                     "extra-op" => Reply([ObserveName(actor), operation, ObserveName("Absent Person")]),
-                    _ => Reply([ObserveName(actor), operation])
+                    _ => Reply([citeEdit ? CiteActor() : ObserveName(actor), operation])
                 };
             });
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
@@ -649,7 +672,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                     o.ConfirmPeopleByFamilyDeclaration = declaration;
                     o.ConfirmPeopleByPreviousRole = mode is "declaration-previous" or "declaration-resumed" ||
                     (amend || directed) && amendment != "off";
-                    if (directed) o.DeferUncertainPersonReferences = variant != "disputed-off";
+                    if (directed || citeReturn || citeEdit) o.DeferUncertainPersonReferences = variant != "disputed-off";
                     o.ConfirmPeopleByReciprocalRole = mode.Contains("reverse", StringComparison.Ordinal) && mode != "reverse-off";
                     o.ObserveQuotedFamilyIntroductions = true;
                     o.ObserveQuotedFamilyDeclarations = recoverDeclaration;
@@ -672,7 +695,36 @@ public sealed partial class IdentityIngestionIntegrationTests
         // The retry must not redirect a correction to either kind of initial evidence.
         var original = declaration ? relationship : (await store.FindByTripleAsync(actor, "draws", "portraits", Scope))!;
         var second = await Read(2, later);
+        async Task CheckCitedReplay(ExtractionStageResult turn)
+        {
+            var person = turn.RawEntities[0];
+            var other = turn.RawEntities[1];
+            var pointer = person.Reference!;
+            foreach (var altered in new[]
+            {
+                turn with { RawEntities = [person with { Reference = pointer with { EntityId = other.Reference!.EntityId } }, other] },
+                turn with { RawEntities = [person with { Reference = pointer with { Quote = source } }, other] },
+                turn with { RawEntities = [person with { Reference = pointer with { Implied = true } }, other] },
+                turn with { RawEntities = [person with { Reference = null }, other] },
+                turn with { RawEntities = [person, other with { Reference = other.Reference! with { EntityId = id } }] },
+                turn with { RawEntities = [] }
+            })
+            {
+                Func<Task> redirected = () => save.PersistAsync(altered, Scope.OwnerId);
+                await redirected.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
+            }
+        }
+        if (citeReturn)
+            second.RawEntities.Should().ContainSingle(e => e.Name == actor && e.Reference != null &&
+                e.Reference.EntityId == id && e.Reference.Quote == actor && !e.Reference.Implied);
         await save.PersistAsync(second, Scope.OwnerId);
+        if (citeReturn)
+        {
+            var again = await save.PersistAsync(second, Scope.OwnerId);
+            again.Outcomes.Where(o => o.Stage == IngestionStage.Persistence)
+                .Should().OnlyContain(o => o.Effect == MemoryWriteEffect.AlreadyStored && o.Closed.Count == 0);
+            await CheckCitedReplay(second);
+        }
         var prior = (await store.FindByTripleAsync(actor, "repairs", "radios", Scope))!;
         (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Should().Contain(f => f.FactId == prior.FactId);
         if (checkGate)
@@ -720,6 +772,9 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
         var third = await Read(3, correction);
         third.WriterFallbackReason.Should().BeNull();
+        if (citeEdit)
+            third.RawEntities.Should().ContainSingle(e => e.Name == actor && e.Reference != null &&
+                e.Reference.EntityId == id && e.Reference.Quote == actor && !e.Reference.Implied);
         var proposal = third.FilteredFacts.Should().ContainSingle().Which;
         calls.Should().Be(variant == "redirect" ? 4 : 3);
         offered.Should().BeTrue();
@@ -1189,6 +1244,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             var writes = retry.Outcomes.Where(o => o.Stage == IngestionStage.Persistence).ToArray();
             writes.Should().ContainSingle(o => o.PersistedId == current.FactId);
             writes.Should().OnlyContain(o => o.Effect == MemoryWriteEffect.AlreadyStored && o.Closed.Count == 0);
+            if (citeEdit) await CheckCitedReplay(third);
             var redirected = proposal with { ReplacesId = original.FactId };
             Func<Task> redirect = () => save.PersistAsync(third with
             {

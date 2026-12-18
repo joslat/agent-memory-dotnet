@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Keep independent role proof when a writer cites the actor.** With
+  strict corrections and writer references enabled, an explicit citation
+  of the person who acted no longer blocks the existing role check from
+  confirming that person. The check runs again without the writer's choice
+  and must select the same stored person. A retry of a stored correction
+  must now return the cited reference unchanged; a missing, implied or
+  redirected person reference is rejected.
 - **Defer conflicting person references.** With uncertain-reference
   checks enabled, a writer’s citation of another candidate’s full name
   can no longer confirm the proposed person. A disclaimer immediately

@@ -15,7 +15,10 @@ internal interface IWriterRevisionStore
         string text, ExtractedFact? candidate, WriterReceipt receipt, CancellationToken cancellationToken = default);
 }
 
-internal sealed record RevisionReplay(string ActorId, string SourceId, string? SourceName, string FactId);
+// CitedActor: the stored decision confirmed the actor from the writer's explicit reference,
+// which the independent role check then had to select again. A retry must return that citation unchanged.
+internal sealed record RevisionReplay(string ActorId, string SourceId, string? SourceName, string FactId,
+    bool CitedActor = false);
 
 // The earlier introduction identifies the person performing the action. Neither this
 // target nor the verdict can establish identity. Pin both operation fields
@@ -325,7 +328,7 @@ internal sealed partial class IdentityIngestion
         if (candidate is null || PreviousPersonRole.NamedLead(input.SourceText) > 0 && CheckNamedCorrections && revisions &&
             (!input.NamedRoleCorrection || !WriterRevision.IsNamedCorrection(input.SourceText, input.RawEntities, candidate)) ||
             input.RawEntities.Any(e => e.Type != "PERSON" ||
-            e.Name != candidate.Subject && e.Name != replay.SourceName))
+            e.Name != candidate.Subject && e.Name != replay.SourceName) || !SameReferences(input.RawEntities, candidate.Subject, replay))
             throw new InvalidOperationException("The writer revision changed.");
         foreach (var e in input.RawEntities)
             PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Entity, e.Name,
@@ -334,4 +337,15 @@ internal sealed partial class IdentityIngestion
             replay.FactId, MemoryWriteEffect.AlreadyStored);
         return new() { EntityCount = input.RawEntities.Count, FactCount = 1, Outcomes = outcomes };
     }
+
+    // A retry is the same write, not a second vote. The actor appears once. A stored writer
+    // citation must come back exactly as it was confirmed, and no reference may be dropped from
+    // it or point either person at a different stored entity than the one the proof bound.
+    private static bool SameReferences(IReadOnlyList<ExtractedEntity> entities, string actor, RevisionReplay replay) =>
+        entities.Count(e => e.Name == actor) == 1 &&
+        entities.Select(e => e.Name).Distinct(StringComparer.Ordinal).Count() == entities.Count &&
+        entities.All(e => e.Name != actor ? e.Reference is null || e.Reference.EntityId == replay.SourceId :
+            !replay.CitedActor ? e.Reference is null || e.Reference.EntityId == replay.ActorId :
+            e.Reference is { Implied: false, Offered: false, Gated: false, FullName: false, FactEnd: false } cited &&
+            cited.EntityId == replay.ActorId && cited.Quote == e.Name);
 }

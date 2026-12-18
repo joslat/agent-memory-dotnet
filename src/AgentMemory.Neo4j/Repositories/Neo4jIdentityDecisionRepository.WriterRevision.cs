@@ -129,7 +129,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionS
                     cancellationToken).ConfigureAwait(false) ||
                 !await MatchesQualifiedBindingAsync(runner, d, factId, BindingCheck.Replay, cancellationToken).ConfigureAwait(false))
                 throw new InvalidOperationException("The original writer revision cannot be verified.");
-            return new(id, introduction.SourceEntityId, proof.ByRole?.Source, factId);
+            return new(id, introduction.SourceEntityId, proof.ByRole?.Source, factId,
+                d.Diagnostics.Contains("writer_reference_confirmed") && !d.Diagnostics.Contains("writer_reference_implied") &&
+                !d.Diagnostics.Contains("writer_reference_full_name"));
         }, cancellationToken).ConfigureAwait(false);
     }
 }

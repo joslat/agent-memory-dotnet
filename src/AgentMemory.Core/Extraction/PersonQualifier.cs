@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
 using AgentMemory.Core.Memory;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Core.Security;
@@ -58,6 +59,9 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     internal RoleReference? ByRole { get; init; }
     internal PreviousPersonRole? Previous { get; init; }
     internal string? AgreementTarget { get; init; }
+    // A writer can already have selected the actor from a name citation.
+    // This ID only vetoes a different result from the independent role check.
+    internal string? CitedActorId { get; init; }
     internal string? RequiredSourceId { get; init; }
     internal bool AllowFamilyDeclaration { get; init; }
     internal bool SkipActivityWrite { get; init; }
@@ -88,11 +92,12 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
     internal static (IdentityDecisionWrite Source, IdentityDecisionWrite Actor, PersonQualifier Cue)?
         WithImpliedSource(ExtractionStageResult extraction, string ownerId, int maxBytes, RoleAssertion? assertion = null,
             bool allowRevision = false, bool allowAgreement = false, bool allowReciprocal = false,
-            bool allowResumption = false, bool allowAddition = false, bool allowRelativeClause = false)
+            bool allowResumption = false, bool allowAddition = false, bool allowRelativeClause = false,
+            bool allowCitedActor = false)
     {
         bool repeated = assertion is not null;
         if (extraction is not { IdentityPlans: [var actor, var source],
-                RawEntities: [{ Reference: null } person,
+                RawEntities: [var person,
                     { Type: "PERSON", Attributes.Count: 0, Aliases.Count: 0, Reference:
                         { Implied: true, Gated: false, Offered: false, FactEnd: false } reference } other],
                 SourceMessageIds: [var root] } || source.IncludeShared ||
@@ -108,8 +113,26 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
                 c.Entity.Type == "PERSON" && c.Entity.Name == other.Name && c.EvidenceComplete) ||
             actor.Decision.ObservationKey == confirmed.ObservationKey ||
             CurrentStatement(actor.Decision.Context) is not { } subject || subject.Text != current.Text) return null;
-        var onlyActor = extraction with { RawEntities = [person], IdentityPlans = [actor] };
-        if (FindCore(onlyActor, actor, ownerId, maxBytes, assertion?.ActionQuoteStart ?? 0,
+        var check = actor;
+        string? cited = null;
+        if (person.Reference is { } pointer)
+        {
+            if (!allowCitedActor || repeated || actor.IncludeShared || confirmed is not { Version: 1, LatestReview: null } ||
+                pointer is not { Implied: false, Offered: false, Gated: false, FullName: false, FactEnd: false } ||
+                pointer.Quote != person.Name || pointer.EntityId == id || actor.Decision.Observation.OwnerId != ownerId ||
+                extraction.SourceText != subject.Text) return null;
+            var mention = person with { Reference = null };
+            var pending = IdentityPolicy.Evaluate(mention, actor.ExpectedCandidates, actor.Decision.Context,
+                actor.Decision.Policy, MemoryScope.For(ownerId, false));
+            if (ForRoleCheck(actor.Decision, pending, pointer.EntityId) is not { } decision ||
+                !actor.ExpectedCandidates.Any(c => c.Entity.EntityId == pointer.EntityId && c.Entity.Name == person.Name))
+                return null;
+            check = actor with { Decision = decision };
+            person = mention;
+            cited = pointer.EntityId;
+        }
+        var onlyActor = extraction with { RawEntities = [person], IdentityPlans = [check] };
+        if (FindCore(onlyActor, check, ownerId, maxBytes, assertion?.ActionQuoteStart ?? 0,
             allowRevision && !repeated, allowAgreement && !repeated,
             allowReciprocal && !repeated ? confirmed.DecisionId : null, allowPrevious: allowResumption,
             allowDeclaration: allowResumption, allowNamedCorrection: allowResumption && allowRevision,
@@ -117,7 +140,33 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             allowRelativeClause: allowRelativeClause && !repeated && confirmed is { Version: 1, LatestReview: null }) is not { } cue ||
             (cue.ByRole?.Source ?? cue.Previous?.RepeatedSource) != other.Name ||
             cue.RequiredSourceId is { } required && required != id) return null;
-        return (source, actor, cue with { RequiredSourceId = id });
+        if (cited is not null && (cue.ByRole is not { Previous: false, Reciprocal: false, ClauseEnd: 0 } ||
+            cue.Revision is { Correction: false } or { IdentityOnlyAddition: true } ||
+            !IdentityRelationCue.IsFamilyRole(cue.ByRole.Role))) return null;
+        return (source, actor, cue with { RequiredSourceId = id, CitedActorId = cited });
+    }
+
+    // Re-evaluate without the writer's choice at planning and at commit.
+    // The caller retains the original decision if independent proof fails.
+    internal static IdentityDecision? ForRoleCheck(IdentityDecision original, IdentityPolicyResult result, string cited)
+    {
+        if (result is not { Decision: IdentityDecisionKind.Pending, CanAdjudicate: true, PendingEntityIds.Count: 1 or 2 } ||
+            !result.PendingEntityIds.Contains(cited, StringComparer.Ordinal) ||
+            original is not { Status: IdentityDecisionKind.Confirmed, Version: 1, LatestReview: null,
+                Observation.Type: "PERSON", PendingEntityIds.Count: 0,
+                ContextualEvidence: { Verdict: IdentityAdjudicationVerdict.Same, Citations: [var quote] } evidence } ||
+            original.ConfirmedEntityId != cited || evidence.CandidateId != cited ||
+            !original.Diagnostics.Contains("writer_reference_confirmed") ||
+            original.Diagnostics.Any(s => s is not ("writer_reference_confirmed" or "embedding_unavailable")) ||
+            CurrentStatement(original.Context) is not { } current || quote.SourceId != current.SourceId ||
+            quote.Quote != original.Observation.Name || !current.Text.Contains(quote.Quote, StringComparison.Ordinal))
+            return null;
+        return original with
+        {
+            Status = IdentityDecisionKind.Pending, PendingEntityIds = result.PendingEntityIds,
+            ConfirmedEntityId = null, ContextualEvidence = null,
+            Diagnostics = [.. original.Diagnostics.Where(s => s != "writer_reference_confirmed")]
+        };
     }
 
 

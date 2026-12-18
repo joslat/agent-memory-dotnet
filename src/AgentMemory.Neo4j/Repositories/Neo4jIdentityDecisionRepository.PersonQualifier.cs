@@ -137,6 +137,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             : await ReadSupportAsync(runner, ownerId, target, decision.Observation.Name, current,
                 cue.Predicate, cue.Value, null, cue.Revision, clock, cancellationToken).ConfigureAwait(false);
         if (support is not { } found || Encoding.UTF8.GetByteCount(found.Source.Text) > cue.RemainingBytes ||
+            cue.CitedActorId is not null && !found.Proof.Declaration ||
             agreement && (decision.Context.Sources is not [var cited, var prior] || cited != current ||
                 prior.SourceId != found.Source.SourceId || prior.Text != found.Source.Text) ||
             cue.Revision is { } proposed && (found.Proof.FactId == proposed.PriorId ||
@@ -173,7 +174,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
         var joined = decision with
         {
             Status = IdentityDecisionKind.Confirmed, ConfirmedEntityId = target, PendingEntityIds = [],
-            Diagnostics = [.. decision.Diagnostics, QualifiedByFact],
+            Diagnostics = cue.CitedActorId is null ? [.. decision.Diagnostics, QualifiedByFact] :
+                [.. decision.Diagnostics, "writer_reference_confirmed", QualifiedByFact],
             // Keep the new assertion's roots unchanged. The earlier turn is context only.
             Context = decision.Context with { Sources = [current, found.Source] },
             ContextualEvidence = agreement ? decision.ContextualEvidence : new()

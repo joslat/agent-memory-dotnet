@@ -446,6 +446,10 @@ internal sealed partial class IdentityIngestion
             extraction.FilteredFacts is [var selected] && selected == preparedAction.Item &&
             PersonQualifier.WithImpliedSource(extraction, ownerId, _configuration.MaxContextUtf8Bytes,
                 allowRevision: allowRevision, allowAgreement: allowAgreement,
+                allowCitedActor: explicitCorrections && allowRevision && CheckDeclarations &&
+                    _configuration.DeferUncertainPersonReferences && extraction.IdentityRelationships.Count == 0 &&
+                    prepared.Preferences.Count == 0 && SingleWriterOperation(extraction, prepared) is
+                        { SourceRole: "user", SourceTurn: null or 1, Replaces: null, AlsoReplacesIds.Count: 0 },
                 allowRelativeClause: extraction.RelativeClause && CheckRelativeClauses &&
                     SingleWriterOperation(extraction, prepared) is not null &&
                     extraction.IdentityRelationships.Count == 0 && prepared.Preferences.Count == 0,
