@@ -4136,9 +4136,14 @@ reserves a named lead for the three-turn role proof.
 `JoinSoleExactNameCandidate` and `ExactNameIgnoresProximityCandidates` on
 the PERSON policy. Nominees from nearby turns whose names are unrelated to
 the mention are then not counted as rivals for a sole exact-name join.
-With the retirement option and `OmitWithdrawnStatements`, recall elides a
-retired sole claim through its saved quote offsets when no sentence-shape
-excerpt applies (`ProvenanceExcerpt`). It keeps the text up to the
+With the retirement option and `OmitWithdrawnStatements`, recall first
+cuts a retired sole claim by its own words (`LiteralClaimExcerpt`): when
+"predicate object" occurs exactly once in the turn, as whole words and
+inside the claim's saved quote, only those words become "[…]" and the
+rest of the turn stays as said. It is not applied when the value appears
+again elsewhere in the turn or the text looks like an instruction.
+Otherwise recall elides the claim through its saved quote offsets when no
+sentence-shape excerpt applies (`ProvenanceExcerpt`). It keeps the text up to the
 subject's name inside the quote and withholds the turn when that prefix
 would still show the retired value. With `LinkPeopleByExactName` and
 `OmitWithdrawnStatements`, one more read

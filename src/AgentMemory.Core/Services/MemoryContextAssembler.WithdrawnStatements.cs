@@ -89,7 +89,11 @@ internal sealed partial class MemoryContextAssembler
                 }
                 continue;
             }
-            if (!requiresOriginalMessages && claims is [var claim] && StatementExcerpt(m.Content, claim, WriterRevision.Enabled(_options.Extraction),
+            // With evidence-based retirement the claim's own words inside its saved quote locate it first.
+            if (!requiresOriginalMessages && _options.Extraction.RetireWriterTargetedCorrections && claims is [var literal] &&
+                LiteralClaimExcerpt(m.Content, literal) is { } cut)
+                excerpts.Add(m.MessageId, cut);
+            else if (!requiresOriginalMessages && claims is [var claim] && StatementExcerpt(m.Content, claim, WriterRevision.Enabled(_options.Extraction),
                     _identity?.CheckPreviousRole == true, _identity?.CheckFamilyDeclarations == true,
                     _options.Extraction.RequireExplicitSubjectCorrections) is { } text)
                 excerpts.Add(m.MessageId, text);
@@ -108,10 +112,8 @@ internal sealed partial class MemoryContextAssembler
         return (left.Select(Copy).ToArray(), right.Select(Copy).ToArray());
     }
 
-    // Elide a retired claim through its saved quote offsets. Keep the text up to the person's name inside the quote and
-    // drop the rest of the quote. Withhold the turn when the name cannot be kept without the retired value. Applies only
-    // to the turn's sole claim with no retained statement; anything else stays with the existing checks.
-    internal static (bool Applies, string? Excerpt) ProvenanceExcerpt(string text, WithdrawnStatement claim)
+    // The saved quote of a sole retired claim with no retained statement, or null.
+    private static (int Start, int End)? QuoteRange(WithdrawnStatement claim, int length)
     {
         static int? Offset(object? value) => value switch
         {
@@ -123,8 +125,32 @@ internal sealed partial class MemoryContextAssembler
             string.IsNullOrEmpty(claim.Subject) || string.IsNullOrEmpty(claim.Object) ||
             !claim.Metadata.TryGetValue(SourceQuoteMetadata.StartKey, out var from) ||
             !claim.Metadata.TryGetValue(SourceQuoteMetadata.EndKey, out var to) ||
-            Offset(from) is not { } start || Offset(to) is not { } end || start < 0 || end > text.Length || start >= end)
-            return (false, null);
+            Offset(from) is not { } start || Offset(to) is not { } end || start < 0 || end > length || start >= end)
+            return null;
+        return (start, end);
+    }
+
+    // Cut a retired claim by its own words: "predicate object" occurring once, as whole words, inside its saved quote, and
+    // nowhere else in the turn. The rest of the turn stays as said. Anything else is left to the other checks.
+    internal static string? LiteralClaimExcerpt(string text, WithdrawnStatement claim)
+    {
+        if (QuoteRange(claim, text.Length) is not var (start, end) || string.IsNullOrWhiteSpace(claim.Predicate) ||
+            InstructionLikeContentDetector.IsMatch(text)) return null;
+        var literal = claim.Predicate + " " + claim.Object;
+        int at = text.IndexOf(literal, StringComparison.Ordinal);
+        if (at < start || at + literal.Length > end || text.IndexOf(literal, at + 1, StringComparison.Ordinal) >= 0 ||
+            at > 0 && char.IsLetterOrDigit(text[at - 1]) ||
+            at + literal.Length < text.Length && char.IsLetterOrDigit(text[at + literal.Length])) return null;
+        var excerpt = text[..at] + "[…]" + text[(at + literal.Length)..];
+        return excerpt.Contains(claim.Object, StringComparison.OrdinalIgnoreCase) ? null : excerpt;
+    }
+
+    // Elide a retired claim through its saved quote offsets. Keep the text up to the person's name inside the quote and
+    // drop the rest of the quote. Withhold the turn when the name cannot be kept without the retired value. Applies only
+    // to the turn's sole claim with no retained statement; anything else stays with the existing checks.
+    internal static (bool Applies, string? Excerpt) ProvenanceExcerpt(string text, WithdrawnStatement claim)
+    {
+        if (QuoteRange(claim, text.Length) is not var (start, end)) return (false, null);
         if (InstructionLikeContentDetector.IsMatch(text)) return (true, null);
         int name = text.IndexOf(claim.Subject, start, end - start, StringComparison.Ordinal);
         if (name < 0) return (true, null);

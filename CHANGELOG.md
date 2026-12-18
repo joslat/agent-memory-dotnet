@@ -16,9 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confirmed person, keep the predicate and come from the owner's saved
   statements, and the update judge approves. It replaces the
   sentence-shape checks. A hedged statement or a disputed identity still
-  keeps both facts. With `OmitWithdrawnStatements`, recalled chat drops
-  a retired sole claim through its saved quote and keeps the person's
-  name. While a name-only link waits, recalled chat withholds both turns
+  keeps both facts. With `OmitWithdrawnStatements`, recalled chat cuts
+  a retired sole claim by its own words when they occur once inside its
+  saved quote, wherever it sits in the sentence, and keeps the rest of
+  the turn. Otherwise it drops the claim through its saved quote and
+  keeps the person's name. While a name-only link waits, recalled chat withholds both turns
   of a conflicting pair: a claim whose person is undecided, and a
   candidate's live claim with the same predicate and another value. Both
   options default off, and stored decisions and recall are unchanged
