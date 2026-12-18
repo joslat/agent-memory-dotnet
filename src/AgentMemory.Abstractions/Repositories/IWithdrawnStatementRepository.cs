@@ -37,4 +37,12 @@ internal interface IWithdrawnStatementRepository
     Task<IReadOnlyList<WithdrawnStatement>> ReadWithdrawnStatementsAsync(
         IReadOnlyList<Message> messages, string ownerId, DateTimeOffset nowUtc, TimeSpan? timeout,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The messages that hold either side of an unresolved identity conflict: a live claim whose person still waits
+    /// between candidates, and a live claim of such a candidate with the same predicate and another value.
+    /// </summary>
+    Task<IReadOnlySet<string>> ReadUnresolvedConflictsAsync(
+        IReadOnlyList<Message> messages, string ownerId, TimeSpan? timeout, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<string>>(new HashSet<string>(StringComparer.Ordinal));
 }

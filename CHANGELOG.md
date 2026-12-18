@@ -18,8 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sentence-shape checks. A hedged statement or a disputed identity still
   keeps both facts. With `OmitWithdrawnStatements`, recalled chat drops
   a retired sole claim through its saved quote and keeps the person's
-  name. Both options default off, and stored decisions and recall are
-  unchanged while they are off.
+  name. While a name-only link waits, recalled chat withholds both turns
+  of a conflicting pair: a claim whose person is undecided, and a
+  candidate's live claim with the same predicate and another value. Both
+  options default off, and stored decisions and recall are unchanged
+  while they are off.
 
 - **Keep independent role proof when a writer cites the actor.** With
   strict corrections and writer references enabled, an explicit citation

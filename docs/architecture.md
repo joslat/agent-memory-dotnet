@@ -4140,7 +4140,13 @@ With the retirement option and `OmitWithdrawnStatements`, recall elides a
 retired sole claim through its saved quote offsets when no sentence-shape
 excerpt applies (`ProvenanceExcerpt`). It keeps the text up to the
 subject's name inside the quote and withholds the turn when that prefix
-would still show the retired value.
+would still show the retired value. With `LinkPeopleByExactName` and
+`OmitWithdrawnStatements`, one more read
+(`MessageQueries.UnresolvedConflicts`) finds either side of an unresolved
+identity conflict on the recalled page: a claim whose subject decision
+still holds `POSSIBLE_SAME_AS` proposals, and a candidate's live subject
+claim with the same predicate key and another object key. Both turns
+are withheld from chat until the decision is resolved.
 
 The declaration, activity and correction must be consecutive user
 messages. An intervening assistant reply also breaks this chain.

@@ -47,6 +47,7 @@ internal sealed class IdentityActivation : IMemoryTierSource
     internal bool CheckPriorFacts => _storage && _options.Value is
         { Enabled: not false, ConfirmPeopleByPriorFact: true };
 
+    internal bool LinkPeopleByExactName => _options.Value.LinkPeopleByExactName;
     internal bool CheckPreviousRole => CheckPriorFacts && _options.Value.ConfirmPeopleByPreviousRole;
     internal bool CheckFamilyDeclarations => CheckPriorFacts && _options.Value.ConfirmPeopleByFamilyDeclaration;
     internal bool CheckRelativeClauses => CheckPriorFacts && _options.Value.ConfirmPeopleByRelativeClause;

@@ -2033,6 +2033,16 @@ the quote becomes "[…]": "That same coach, Ilse Varga […]". If the name
 cannot be kept without the retired value, the turn is withheld from chat.
 Stored messages are unchanged.
 
+A link that waits can leave two live claims that may be about one person:
+"Marta Quinn runs the bakery on Elm Street", then "I'm not sure, but maybe
+Marta Quinn runs the bakery on Oak Street". With `LinkPeopleByExactName`
+and `OmitWithdrawnStatements`, recalled chat withholds both turns while the
+identity is undecided. The rule reads identity records, not wording: one
+claim's person still waits between candidates, and a candidate holds a
+live claim with the same predicate and another value. The stored facts
+and messages are unchanged. Once the decision no longer waits, the rule
+no longer applies.
+
 
 ### Dedicated identity model registration under qualification
 

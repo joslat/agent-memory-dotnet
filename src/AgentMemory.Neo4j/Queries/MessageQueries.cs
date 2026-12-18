@@ -76,6 +76,37 @@ internal static class MessageQueries
           AND size(kept.object) <= 256 AND size(coalesce(kept.metadata,'')) <= 4096)
         RETURN m.id AS id,
         """;
+    // Either side of an unresolved identity conflict. A claim's subject decision still holds proposal edges (it waits
+    // between candidates), and a candidate holds a live subject claim with the same predicate and another value. The
+    // pair is found from whichever side is on the page.
+    internal const string UnresolvedConflicts = """
+        UNWIND $turns AS turn
+        MATCH (m:Message {id:turn.id})<-[:HAS_MESSAGE]-(c:Conversation {id:turn.conversation, user_id:$ownerId})
+        WHERE m.conversation_id = c.id AND m.role = 'user' AND m.invalidated_at IS NULL AND m.content = turn.content
+        CALL (m) {
+          MATCH (m)<-[:EXTRACTED_FROM]-(h:Fact {owner_id:$ownerId})
+          WHERE h.invalidated_at IS NULL AND h.derivation_key IS NULL
+          WITH h LIMIT 33
+          RETURN h
+        }
+        CALL (h) {
+            MATCH (h)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_fact_role:'Subject'})
+                  -[:DECIDED_BY]->(:IdentityDecision {owner_id:$ownerId})-[:POSSIBLE_SAME_AS]->(x:Entity {owner_id:$ownerId})
+                  <-[:RESOLVES_TO]-(:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(g:Fact {owner_id:$ownerId})
+            RETURN g
+          UNION
+            MATCH (h)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_fact_role:'Subject'})
+                  -[:RESOLVES_TO]->(x:Entity {owner_id:$ownerId})<-[:POSSIBLE_SAME_AS]-(:IdentityDecision {owner_id:$ownerId})
+                  <-[:DECIDED_BY]-(:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(g:Fact {owner_id:$ownerId})
+            RETURN g
+        }
+        WITH m, h, g
+        WHERE g <> h AND g.invalidated_at IS NULL AND g.derivation_key IS NULL
+          AND g.predicate_key = h.predicate_key AND g.object_key <> h.object_key
+        RETURN DISTINCT m.id AS id
+        LIMIT 64
+        """;
+
     // The withdrawal lookup can reject a malformed citation without
     // returning a row. Require positive evidence before releasing raw chat.
     internal const string IntactClauseSources = """

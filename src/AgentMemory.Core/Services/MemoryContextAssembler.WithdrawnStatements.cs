@@ -19,6 +19,7 @@ internal sealed partial class MemoryContextAssembler
     {
         bool embedded = CheckEmbeddedWithdrawals;
         var withheld = new HashSet<string>(StringComparer.Ordinal);
+        IReadOnlySet<string> conflicted = new HashSet<string>(StringComparer.Ordinal);
         if (embedded)
             foreach (var message in recent.Concat(relevant))
                 if (message.Role == "user" && PersonQualifier.MayHaveRelativeClause(message.Content))
@@ -26,9 +27,9 @@ internal sealed partial class MemoryContextAssembler
 
         // If either copy disagrees or the lookup cannot finish, there is
         // no safe boundary at which to show a possibly retired activity.
-        (IReadOnlyList<Message>, IReadOnlyList<Message>) Filter() => withheld.Count == 0 ? (recent, relevant) :
-            (recent.Where(m => !withheld.Contains(m.MessageId)).ToArray(),
-                relevant.Where(m => !withheld.Contains(m.MessageId)).ToArray());
+        (IReadOnlyList<Message>, IReadOnlyList<Message>) Filter() => withheld.Count == 0 && conflicted.Count == 0 ? (recent, relevant) :
+            (recent.Where(m => !withheld.Contains(m.MessageId) && !conflicted.Contains(m.MessageId)).ToArray(),
+                relevant.Where(m => !withheld.Contains(m.MessageId) && !conflicted.Contains(m.MessageId)).ToArray());
 
         if (requiresOriginalMessages && withheld.Count == 0) return (recent, relevant);
         if (_messages is not IWithdrawnStatementRepository repository || remaining <= TimeSpan.Zero)
@@ -49,6 +50,12 @@ internal sealed partial class MemoryContextAssembler
         IReadOnlyList<WithdrawnStatement> evidence;
         try
         {
+            // A name-only link that waits (a hedge, a doubt, a namesake) leaves two live claims that may be about one
+            // person. Neither statement is shown until the identity is decided, whatever words either one used.
+            if (_identity?.LinkPeopleByExactName == true)
+                conflicted = await Observed(TimedAsync("memory.recall.unresolved-conflicts",
+                    () => repository.ReadUnresolvedConflictsAsync(page, ownerId, remaining, token)))
+                    .WaitAsync(token).ConfigureAwait(false);
             evidence = await Observed(TimedAsync("memory.recall.withdrawn-statements",
                 () => repository.ReadWithdrawnStatementsAsync(page, ownerId, nowUtc, remaining, token)))
                 .WaitAsync(token).ConfigureAwait(false);
@@ -65,7 +72,7 @@ internal sealed partial class MemoryContextAssembler
         }
 
         if (evidence.Count > 32) return Filter();
-        if (evidence.Count == 0 && withheld.Count == 0) return (recent, relevant);
+        if (evidence.Count == 0 && withheld.Count == 0 && conflicted.Count == 0) return (recent, relevant);
         var excerpts = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var m in page)
         {
