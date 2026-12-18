@@ -1980,6 +1980,60 @@ review/revocation and event evidence expansion remain unfinished. Registering a 
 not activate those capabilities or change the default preset.
 
 
+### Evidence-based person links and corrections (opt-in)
+
+Two options decide a returning person and a correction from evidence about
+the claim instead of the wording of the sentence. Both default off.
+
+```csharp
+services.Configure<IdentityResolutionOptions>(options =>
+{
+    options.LinkPeopleByExactName = true;
+    // Hosts that set identity policies explicitly apply them again afterwards.
+    options.ApplyConversationalPolicies();
+});
+services.Configure<MemoryOptions>(options =>
+{
+    options.Extraction.RequireSameSubjectForWriterReplacements = true;
+    options.Extraction.RetireWriterTargetedCorrections = true;
+});
+```
+
+`LinkPeopleByExactName` links a mention to the only stored person with
+exactly that full name. A person nominated only because they appeared in
+a nearby turn, under an unrelated name, no longer counts as a rival. Two
+stored people with that name, a nominee whose name contains the mention or
+is contained in it, and a statement that introduces another person of the
+same name ("another Marta Quinn") still leave the decision open. So does a
+statement that is hedged or doubts who is meant ("maybe", "not sure",
+"not the same one"). A hedged claim filed as asserted would read as a
+contradiction, so such a link waits until the claim carries its modality.
+
+`RetireWriterTargetedCorrections` lets a writer's `correct` or `replace` of
+a stored fact close it when:
+
+- both facts are bound to the same confirmed person;
+- both are the owner's and still live;
+- the new fact keeps the stored fact's predicate;
+- the update judge approves;
+- the new statement is a saved message of the owner's conversation.
+
+The sentence-shape checks of `RequireExplicitSubjectCorrections` do not
+apply, so "Sorry, my mistake: Marta Quinn runs the bakery on Oak Street"
+and "Marta Quinn runs the bakery on Oak Street, not Elm Street" both
+qualify. A hedged statement ("maybe", "might", "I'm not sure") or one that
+disputes who was meant keeps both facts. That check is an English word
+list and can only veto. The writer's operation and the judge decide that a
+correction was stated, so register a judge that reads the source.
+
+With `RecallOptions.OmitWithdrawnStatements` as well, recalled chat follows
+the retirement. When a turn's only claim was retired, the claim's saved
+quote locates it. The text up to the person's name stays and the rest of
+the quote becomes "[…]": "That same coach, Ilse Varga […]". If the name
+cannot be kept without the retired value, the turn is withheld from chat.
+Stored messages are unchanged.
+
+
 ### Dedicated identity model registration under qualification
 
 The LLM package provides `AddIdentityAdjudication(clientFactory, maxInFlight: 8)` for an explicitly

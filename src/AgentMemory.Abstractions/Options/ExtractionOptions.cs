@@ -371,6 +371,17 @@ public sealed class ExtractionOptions
     public bool RequireExplicitSubjectCorrections { get; set; }
 
     /// <summary>
+    /// Opt-in. Decides a writer's named correction of a person's fact from evidence about the claim rather than from the
+    /// wording of the correction. With <see cref="RequireSameSubjectForWriterReplacements"/>, a correction retires the
+    /// stored fact it names when both facts are bound to the same confirmed person through their own identity decisions,
+    /// both are the owner's and still live, the new fact keeps the stored fact's predicate, its source states the edit
+    /// without doubting or disputing it, the update judge approves and the transaction rechecks the subjects and sources.
+    /// The sentence-shape checks of <see cref="RequireExplicitSubjectCorrections"/> are not applied. A hedged or disputed
+    /// statement, a different person, a different predicate or a rejected vote keeps both facts. Off by default.
+    /// </summary>
+    public bool RetireWriterTargetedCorrections { get; set; }
+
+    /// <summary>
     /// With evidence-based identity and <see cref="RequireSameSubjectForWriterReplacements"/>,
     /// skip the update judge for a single writer correction when the new fact's
     /// subject is still pending at binding time. Keep both statements and report

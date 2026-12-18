@@ -82,6 +82,15 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             if (currentSubject is null || priorSubject is null ||
                 !await Neo4jIdentityDecisionRepository.MatchesRevisionAsync(runner, priorSubject, currentSubject,
                     pair.Prior, pair.Current, pair.IsCorrection, cancellationToken).ConfigureAwait(false)) return false;
+            if (_retireTargetedCorrections)
+            {
+                // The claim, not the wording, decides: the same confirmed person, the same predicate, an edit
+                // stated without doubt, and sources that are still the saved statements.
+                if (pair.Current.Predicate != pair.Prior.Predicate || DoubtsEdit(currentSubject, pair.Current)) return false;
+                var stated = await runner.RunAsync(SubjectReplacementQueries.Sources, new { ownerId, sources }).ConfigureAwait(false);
+                if ((await stated.SingleAsync().ConfigureAwait(false))["verified"].As<long>() != sources.Count) return false;
+                return await SupersedeAsync().ConfigureAwait(false);
+            }
             bool revision = currentSubject.Diagnostics.Contains(WriterRevision.Receipt);
             // A revision receipt pins the writer's proposal and the subject. It
             // does not establish that the speaker withdrew an earlier activity.
@@ -200,28 +209,40 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
                     if (!(await adjacent.SingleAsync().ConfigureAwait(false))["adjacent"].As<bool>()) return false;
                 }
             }
-            cancellationToken.ThrowIfCancellationRequested();
-            if (verifyOnly) return true;
-            if (pair.Relationships is { } links &&
-                !await CheckRelationshipsAsync(runner, pair, links, priorSubject.DecisionId, currentSubject.DecisionId,
-                    rows[0]["target"].As<string>(), ownerId, now, cancellationToken).ConfigureAwait(false)) return false;
-            var statement = reason is null ? FactQueries.Supersede(true) :
-                FactQueries.SupersedeWithReason(true, pair.Relationships is not null);
-            var parameters = new
+            return await SupersedeAsync().ConfigureAwait(false);
+
+            async Task<bool> SupersedeAsync()
             {
-                ownerId, loserId = pair.Prior.FactId, winnerId = pair.Current.FactId, now,
-                reason = reason == FactClosureReason.Correction ? "correction" : "change",
-                changedAt = changedAtUtc?.ToString("O"), reinforceAlpha = _reinforceAlpha
-            };
-            object bound = pair.Relationships is { } connected ? new
-            {
-                ownerId, parameters.loserId, parameters.winnerId, now, parameters.reason, parameters.changedAt,
-                parameters.reinforceAlpha, relationshipId = connected.Prior
-            } : parameters;
-            var cursor = await runner.RunAsync(statement, bound).ConfigureAwait(false);
-            return (await cursor.SingleAsync().ConfigureAwait(false))["superseded"].As<bool>();
+                cancellationToken.ThrowIfCancellationRequested();
+                if (verifyOnly) return true;
+                if (pair.Relationships is { } links &&
+                    !await CheckRelationshipsAsync(runner, pair, links, priorSubject.DecisionId, currentSubject.DecisionId,
+                        rows[0]["target"].As<string>(), ownerId, now, cancellationToken).ConfigureAwait(false)) return false;
+                var statement = reason is null ? FactQueries.Supersede(true) :
+                    FactQueries.SupersedeWithReason(true, pair.Relationships is not null);
+                var parameters = new
+                {
+                    ownerId, loserId = pair.Prior.FactId, winnerId = pair.Current.FactId, now,
+                    reason = reason == FactClosureReason.Correction ? "correction" : "change",
+                    changedAt = changedAtUtc?.ToString("O"), reinforceAlpha = _reinforceAlpha
+                };
+                object bound = pair.Relationships is { } connected ? new
+                {
+                    ownerId, parameters.loserId, parameters.winnerId, now, parameters.reason, parameters.changedAt,
+                    parameters.reinforceAlpha, relationshipId = connected.Prior
+                } : parameters;
+                var cursor = await runner.RunAsync(statement, bound).ConfigureAwait(false);
+                return (await cursor.SingleAsync().ConfigureAwait(false))["superseded"].As<bool>();
+            }
         }, cancellationToken).ConfigureAwait(false);
     }
+
+    // A veto only: a hedged statement, or one that disputes who was meant, never retires an earlier claim. It reads the
+    // new fact's own saved source. The writer's operation and the update judge decide that a correction was stated.
+    private static bool DoubtsEdit(IdentityDecision subject, Fact current) =>
+        subject.Context.Sources.Any(source => current.SourceMessageIds.Contains(source.SourceId) &&
+            (ClaimModality.Hedged(source.Text, subject.Observation.Name) ||
+             PersonMentions.DisputedCorrection(source.Text, subject.Observation.Name)));
 
     private async Task<bool> CheckRelationshipsAsync(IAsyncQueryRunner runner, SubjectReplacement pair,
         (string Prior, string Current) ids, string priorDecision, string currentDecision, string subject,

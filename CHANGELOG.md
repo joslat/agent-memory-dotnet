@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Decide person links and corrections from evidence (opt-in).**
+  `IdentityResolutionOptions.LinkPeopleByExactName` links a mention to
+  the only stored person with exactly that full name. A differently named
+  person nominated only by a nearby turn no longer blocks the link. A
+  hedged statement, or one that doubts who is meant, still waits.
+  `ExtractionOptions.RetireWriterTargetedCorrections` lets a writer's
+  correction close the named fact when both facts belong to the same
+  confirmed person, keep the predicate and come from the owner's saved
+  statements, and the update judge approves. It replaces the
+  sentence-shape checks. A hedged statement or a disputed identity still
+  keeps both facts. With `OmitWithdrawnStatements`, recalled chat drops
+  a retired sole claim through its saved quote and keeps the person's
+  name. Both options default off, and stored decisions and recall are
+  unchanged while they are off.
+
 - **Keep independent role proof when a writer cites the actor.** With
   strict corrections and writer references enabled, an explicit citation
   of the person who acted no longer blocks the existing role check from

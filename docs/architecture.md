@@ -4123,6 +4123,25 @@ pins both objects and the proposed target. The final check repeats after
 the vote under lock. A writer labeling the retraction as a change cannot
 use a directory match to bypass these checks.
 
+`ExtractionOptions.RetireWriterTargetedCorrections` replaces those
+sentence-shape checks with evidence about the claim. After the same
+subject and revision checks, the repository requires the same predicate,
+no hedge or identity dispute in the new fact's saved source, and the
+owner's saved statements for both facts. It then supersedes under the
+same lock. The hedge check (`ClaimModality`) and the identity-dispute
+check are vetoes only. The writer's operation and the update judge decide
+that a correction was stated. With the option on, persistence no longer
+reserves a named lead for the three-turn role proof.
+`IdentityResolutionOptions.LinkPeopleByExactName` sets
+`JoinSoleExactNameCandidate` and `ExactNameIgnoresProximityCandidates` on
+the PERSON policy. Nominees from nearby turns whose names are unrelated to
+the mention are then not counted as rivals for a sole exact-name join.
+With the retirement option and `OmitWithdrawnStatements`, recall elides a
+retired sole claim through its saved quote offsets when no sentence-shape
+excerpt applies (`ProvenanceExcerpt`). It keeps the text up to the
+subject's name inside the quote and withholds the turn when that prefix
+would still show the retired value.
+
 The declaration, activity and correction must be consecutive user
 messages. An intervening assistant reply also breaks this chain.
 Recording a new assertion and closing the old one remain separate

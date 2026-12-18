@@ -85,6 +85,19 @@ public sealed class IdentityResolutionOptions
     public bool JoinExactNameThings { get; set; }
 
     /// <summary>
+    /// Opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) lets a person mention that names
+    /// exactly one stored person in full join that person with no model call:
+    /// <see cref="EntityIdentityPolicy.JoinSoleExactNameCandidate"/> and
+    /// <see cref="EntityIdentityPolicy.ExactNameIgnoresProximityCandidates"/> for PERSON. Name evidence decides; a
+    /// differently named person mentioned in a nearby turn no longer makes the name ambiguous. Two holders of the name, a
+    /// nominee sharing it, an explicit namesake introduction, a statement that is hedged or doubts who is meant, and every
+    /// veto still hold the decision open. Like any host
+    /// policy that joins people, it replaces the sentence-specific person confirmations, which run only while it is off.
+    /// Off by default.
+    /// </summary>
+    public bool LinkPeopleByExactName { get; set; }
+
+    /// <summary>
     /// LINK-FACT-ENDS; opt-in. A store-aware writer is shown a bounded set of stored entities, so a fact naming a stored
     /// person it was not shown reaches the store as text, with no identity decision on that name (on the strategy's
     /// measurements, a third of the named, held, unlinked mentions). When set, the extraction stage looks up each fact end
@@ -312,6 +325,11 @@ public sealed class IdentityResolutionOptions
                 var current = Policies.TryGetValue(type, out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
                 Policies[type] = current with { JoinSoleExactNameCandidate = true };
             }
+        if (LinkPeopleByExactName)
+        {
+            var current = Policies.TryGetValue("PERSON", out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
+            Policies["PERSON"] = current with { JoinSoleExactNameCandidate = true, ExactNameIgnoresProximityCandidates = true };
+        }
         return this;
     }
 
@@ -364,4 +382,14 @@ public sealed record EntityIdentityPolicy
     /// Default false. <see cref="IdentityResolutionOptions.JoinExactNameThings"/> sets it for things.
     /// </summary>
     public bool JoinSoleExactNameCandidate { get; init; }
+    /// <summary>
+    /// With <see cref="JoinSoleExactNameCandidate"/>: a candidate nominated only because it was observed in a nearby
+    /// context turn (<see cref="ReviewContextRootedCandidates"/>), whose name neither equals, holds nor is held by the
+    /// mention's name, is not a rival of the exact-name holder. Proximity says nothing about which named person is meant.
+    /// A nominee that shares the name, two holders of the name, an explicit namesake introduction and every veto still
+    /// stop the join. Default false, and not written into stored decisions while false.
+    /// <see cref="IdentityResolutionOptions.LinkPeopleByExactName"/> sets it for people.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExactNameIgnoresProximityCandidates { get; init; }
 }

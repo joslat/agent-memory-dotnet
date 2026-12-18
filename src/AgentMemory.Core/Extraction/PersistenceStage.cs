@@ -569,7 +569,7 @@ internal sealed class PersistenceStage : IPersistenceStage
                     if (pendingCorrection) return [];
                     // This lead reserves the correction for a proven three-turn
                     // claim. Do not send a generic same-name or edge proposal.
-                    bool scoped = revisions && _identity.CheckNamedCorrections &&
+                    bool scoped = !_options.RetireWriterTargetedCorrections && revisions && _identity.CheckNamedCorrections &&
                         PreviousPersonRole.NamedLead(extraction.SourceText) > 0;
                     if (scoped && (!extraction.NamedRoleCorrection || !qualifiedRevision)) return [];
                     var followupClosings = new List<(string Winner, string Loser)>();

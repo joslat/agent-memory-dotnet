@@ -86,12 +86,45 @@ internal sealed partial class MemoryContextAssembler
                     _identity?.CheckPreviousRole == true, _identity?.CheckFamilyDeclarations == true,
                     _options.Extraction.RequireExplicitSubjectCorrections) is { } text)
                 excerpts.Add(m.MessageId, text);
+            // With evidence-based retirement the claim's own saved quote, not the sentence's shape, locates it.
+            else if (!requiresOriginalMessages && _options.Extraction.RetireWriterTargetedCorrections && claims is [var retired] &&
+                ProvenanceExcerpt(m.Content, retired) is { Applies: true } provenance)
+            {
+                if (provenance.Excerpt is { } kept) excerpts.Add(m.MessageId, kept);
+                else withheld.Add(m.MessageId);
+            }
         }
         if (excerpts.Count == 0) return Filter();
         Message Copy(Message m) => excerpts.TryGetValue(m.MessageId, out var text)
             ? m with { Content = text, Embedding = null } : m;
         var (left, right) = Filter();
         return (left.Select(Copy).ToArray(), right.Select(Copy).ToArray());
+    }
+
+    // Elide a retired claim through its saved quote offsets. Keep the text up to the person's name inside the quote and
+    // drop the rest of the quote. Withhold the turn when the name cannot be kept without the retired value. Applies only
+    // to the turn's sole claim with no retained statement; anything else stays with the existing checks.
+    internal static (bool Applies, string? Excerpt) ProvenanceExcerpt(string text, WithdrawnStatement claim)
+    {
+        static int? Offset(object? value) => value switch
+        {
+            int n => n,
+            JsonElement { ValueKind: JsonValueKind.Number } j when j.TryGetInt32(out var n) => n,
+            _ => null
+        };
+        if (claim is not { IsSoleClaim: true, Retained: null, VerifiedRepeat: false, VerifiedRelativeClause: false, Contested: null } ||
+            string.IsNullOrEmpty(claim.Subject) || string.IsNullOrEmpty(claim.Object) ||
+            !claim.Metadata.TryGetValue(SourceQuoteMetadata.StartKey, out var from) ||
+            !claim.Metadata.TryGetValue(SourceQuoteMetadata.EndKey, out var to) ||
+            Offset(from) is not { } start || Offset(to) is not { } end || start < 0 || end > text.Length || start >= end)
+            return (false, null);
+        if (InstructionLikeContentDetector.IsMatch(text)) return (true, null);
+        int name = text.IndexOf(claim.Subject, start, end - start, StringComparison.Ordinal);
+        if (name < 0) return (true, null);
+        var kept = text[..(name + claim.Subject.Length)];
+        if (kept.Contains(claim.Object, StringComparison.OrdinalIgnoreCase)) return (true, null);
+        var rest = text[end..].TrimEnd();
+        return (true, kept + " […]" + (rest.Length == 0 ? "" : " " + rest.TrimStart()));
     }
 
     // Only elide one literal, self-contained assertion. Never reconstruct a quote from fact fields.
