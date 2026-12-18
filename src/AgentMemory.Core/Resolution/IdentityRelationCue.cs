@@ -229,6 +229,8 @@ internal static class IdentityRelationCue
     internal static string[] RoleSpellings(string role) => Relation(role) is { } key
         ? [.. Words.Where(entry => entry.Value == key).Select(entry => entry.Key)] : [];
 
+    internal static string[] PersonRoleSpellings() => [.. Words.Keys.Where(CanDescribeKnownPerson)];
+
     /// <summary>R9-QUESTION-RESOLVE: whether what a holder is known as fits what the question says (one compatible pair).</summary>
     internal static bool Fits(IReadOnlySet<string> asked, IReadOnlySet<string> known) =>
         asked.Any(said => known.Any(was => Compatible(said, was)));

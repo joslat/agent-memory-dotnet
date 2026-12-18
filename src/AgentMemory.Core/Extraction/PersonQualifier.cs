@@ -48,9 +48,9 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
                 {
                     null => PreviousPersonRole.Read(text, name, predicate, value, allowResumption: Resumed),
                     { Correction: true, Activity: null } => PreviousPersonRole.ReadCorrection(
-                        text, name, predicate, value, revision.PriorId),
+                        text, name, predicate, value, revision.PriorId, allowContrast: Prior?.UsesEarlierRole == true),
                     _ => null
-                })?.From(Source, context) == this :
+                })?.From(Source, context, Role) == this :
             this == (revision is not null ? revision.Read(text, name, predicate, value, CounterpartDecisionId) :
                 CounterpartDecisionId is { } id ? ReciprocalPersonRole.Read(text, name, predicate, value, id) :
                 NamedRole(text, name, predicate, value));
@@ -269,14 +269,14 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
 
     internal static PersonQualifier? Find(ExtractionStageResult extraction, IdentityDecisionWrite request,
         string ownerId, int maxBytes, bool allowRevision = false, bool allowAgreement = false, bool allowPrevious = false,
-        bool allowDeclaration = false) =>
+        bool allowDeclaration = false, bool allowContrast = false) =>
         FindCore(extraction, request, ownerId, maxBytes, 0, allowRevision, allowAgreement, allowPrevious: allowPrevious,
-            allowDeclaration: allowDeclaration);
+            allowDeclaration: allowDeclaration, allowContrast: allowContrast);
 
     private static PersonQualifier? FindCore(ExtractionStageResult extraction, IdentityDecisionWrite request,
         string ownerId, int maxBytes, int quoteStart, bool allowRevision, bool allowAgreement, string? counterpart = null,
         bool allowPrevious = false, bool allowDeclaration = false, bool allowNamedCorrection = false,
-        bool allowAddition = false, bool allowRelativeClause = false)
+        bool allowAddition = false, bool allowRelativeClause = false, bool allowContrast = false)
     {
         var d = request.Decision;
         var agreed = allowAgreement ? AgreedPerson(d) : null;
@@ -302,7 +302,7 @@ internal sealed record PersonQualifier(string Predicate, string Value, int Remai
             candidates.Where(c => c.Entity.Name == person.Name).ToArray() is not [var exact]) return null;
         var cue = detail.ReplacesId is null ? Parse(current.Text, detail, maxBytes) :
             WriterRevision.Qualify(extraction, detail, current.Text, maxBytes, counterpart, allowPrevious && allowDeclaration,
-                allowNamedCorrection, allowAddition);
+                allowNamedCorrection, allowAddition, allowContrast);
         if (cue is null && allowRelativeClause && agreed is null && quoteStart == 0 &&
             current.Text == extraction.SourceText && PlainActivity(detail, current.Text) &&
             RelativeClause(current.Text, person.Name, detail.Predicate, detail.Object) is { } clause)

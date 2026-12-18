@@ -459,7 +459,8 @@ internal sealed class ExtractionStage : IExtractionStage
                             written is { Outcomes.Count: 0, Result: { ConfirmedFactIds.Count: 0,
                                 ConfirmedPreferenceIds.Count: 0, Relationships.Count: 0, Preferences.Count: 0 } } &&
                             rawFacts.Count == 1 && rawEntities.Count == 1 && toResolve.Count == 1,
-                        namedCorrection: namedCorrection, relativeClause: namedPair)
+                        namedCorrection: namedCorrection, relativeClause: namedPair,
+                        allowContrast: _options.RequireExplicitSubjectCorrections)
                         .ConfigureAwait(false);
                     // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
                     // mention of its own: no decision and no proposal, and the turn's facts stay as they were.

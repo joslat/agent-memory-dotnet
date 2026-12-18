@@ -1653,6 +1653,12 @@ identified Dana through the declaration. Joan’s full name and confirmed
 identity are then required on the correction. “Scratch the radios” alone
 cannot establish who Joan is.
 
+If the second message names both people as in step 2, also enabling
+`RequireExplicitSubjectCorrections` allows “I got that wrong. Dana Page
+repairs lamps instead of radios.” The original activity and family
+relationship must be unambiguous. No other message, including an
+assistant reply, can come between these three user messages.
+
 The third statement must correct the exact old fact. The update judge still
 decides whether to close it. Use the strict current action checks
 and withdrawn-statement filtering to keep the correction in context

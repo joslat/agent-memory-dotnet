@@ -4004,6 +4004,26 @@ order, timestamps, middle statement and correction. The subject check
 revalidates the evidence after the update judge. An identity match
 alone never closes the fact. A declined update can leave two open facts.
 
+With `RequireExplicitSubjectCorrections` as well, a correction can give
+the actor's full name and contrast two explicit objects of the same
+action. For example, “I got that wrong. Dana Page repairs lamps instead
+of radios.” The middle statement must have independently named both
+people and the directed relationship. The store first looks for one
+current relationship across all recognized person roles for that name,
+including unresolved alternatives. Only a family relationship qualifies.
+Neither object may resolve a namesake. The existing three-message check
+repeats this uniqueness test, verifies the bound earlier activity and
+pins both objects and the proposed target. The final check repeats after
+the vote under lock. A writer labeling the retraction as a change cannot
+use a directory match to bypass these checks.
+
+The declaration, activity and correction must be consecutive user
+messages. An intervening assistant reply also breaks this chain.
+Recording a new assertion and closing the old one remain separate
+steps. A rejected close leaves the earlier fact live and replay of the
+same receipt does not offer another vote. Chat preserves an explicit
+retraction verbatim, including the reference to the old object.
+
 On retry and strict recall, the old activity can still provide historical
 evidence if this correction closed it. It stays closed. Deleting the
 old activity, editing a statement or revoking a required confirmation

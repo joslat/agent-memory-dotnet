@@ -9,24 +9,62 @@ internal sealed record PreviousPersonRole(string Role, string Predicate, string 
 {
     // A named correction can omit the old value. In that case the store
     // must find the sole earlier claim before comparing its fact ID.
-    internal sealed record Withdrawal(string FactId, string Predicate, string? Value, string Replacement);
+    internal sealed record Withdrawal(string FactId, string Predicate, string? Value, string Replacement)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool UsesEarlierRole { get; init; }
+    }
     internal Withdrawal? Prior { get; init; }
     internal string? RepeatedSource { get; init; }
 
-    internal PersonQualifier.RoleReference From(string source, string context) =>
-        new(RepeatedSource ?? source, Role, Predicate, Value, SubjectEnd)
+    internal PersonQualifier.RoleReference From(string source, string context, string? earlierRole = null) =>
+        new(RepeatedSource ?? source, Prior is { UsesEarlierRole: true } ? earlierRole ?? Role : Role, Predicate, Value, SubjectEnd)
             { PreviousContext = context, Prior = Prior, Resumed = RepeatedSource is not null };
 
-    // The old object can rule out a correction. Only the complete second
-    // sentence supplies a person and a direction for the relationship.
+    // An old object can rule out a correction. It cannot supply the
+    // direction of a relationship or decide between two possible actors.
     internal static PreviousPersonRole? ReadCorrection(string text, string name, string predicate, string value,
-        string priorId)
+        string priorId, bool allowContrast = false)
     {
         if (string.IsNullOrWhiteSpace(priorId) || priorId.Length > 4096) return null;
         if (ReadNamedStatement(text, name, predicate, value) is { } named)
             return named with { Prior = new(priorId, predicate, null, value) };
+        if (allowContrast && ReadContrast(text, name, predicate, value, priorId) is { } contrast) return contrast;
         if (ReadWithdrawal(text, name, predicate, value) is not { } parsed) return null;
         return parsed.Actor with { Prior = new(priorId, predicate, parsed.Old, value) };
+    }
+
+    private const string ContrastMarker = " instead of ";
+    private const string Retraction = "I got that wrong. ";
+
+    // Reserve the source even when a writer changes the action or labels
+    // the operation as an ordinary change. This test can only veto.
+    internal static bool MayContrast(string text) =>
+        (text.StartsWith(Retraction, StringComparison.OrdinalIgnoreCase) || WriterRevision.CorrectionStart(text) > 0) &&
+        text.Contains(ContrastMarker, StringComparison.OrdinalIgnoreCase);
+
+    // A correction of the immediately preceding statement can contrast
+    // two exact objects without naming a relationship. Leave the role
+    // unresolved. Only the earlier bound statement can supply it.
+    private static PreviousPersonRole? ReadContrast(string text, string name, string predicate, string value, string priorId)
+    {
+        if (text.Length is 0 or > 2048 || !text.EndsWith('.') || !PersonQualifier.FullName(name) ||
+            !Simple(value) || InstructionLikeContentDetector.IsMatch(text)) return null;
+        int start = text.StartsWith(Retraction, StringComparison.Ordinal) ? Retraction.Length :
+            WriterRevision.CorrectionStart(text, out var verb) is > 0 and var offset && verb is null ? offset : 0;
+        int split = text.IndexOf(ContrastMarker, StringComparison.Ordinal);
+        if (start == 0 || split <= start || split + ContrastMarker.Length >= text.Length - 1 ||
+            ActionStart(text[..split] + ".", predicate, value) != start + name.Length ||
+            !text.AsSpan(start, name.Length).SequenceEqual(name)) return null;
+        string old = text[(split + ContrastMarker.Length)..^1];
+        if (old == value || !Simple(old)) return null;
+        return new(string.Empty, predicate, value, start + name.Length)
+        {
+            Prior = new(priorId, predicate, old, value) { UsesEarlierRole = true }
+        };
+
+        bool Simple(string item) => PersonQualifier.Action(predicate, item) &&
+            !PersonQualifier.UncertainAction(predicate, item) && !PersonQualifier.IncludesModifier(item);
     }
 
     // Both admission and excerpt removal must recognize the exact same quotation.

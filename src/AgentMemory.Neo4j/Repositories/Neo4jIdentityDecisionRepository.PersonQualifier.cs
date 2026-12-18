@@ -108,10 +108,24 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IQualifiedPerson
             if (agreement || cue.Reassertion is not null || cue.ByRole is not null ||
                 (previous.Prior is null ? cue.Revision is not null : !cue.AllowFamilyDeclaration ||
                     cue.Revision?.MatchesOperation(previous.Prior.FactId, true) != true)) return null;
+            var now = (clock ?? TimeProvider.System).GetUtcNow();
+            if (previous.Prior is { UsesEarlierRole: true })
+            {
+                if (previous.Role.Length != 0 || previous.RepeatedSource is not null ||
+                    decision.PendingEntityIds.Count != 1) return null;
+                var roles = await runner.RunAsync(IdentityDecisionQueries.SolePreviousRole, new
+                {
+                    ownerId, key = MemoryTripleCanonicalizer.CanonicalValue(decision.Observation.Name),
+                    roles = IdentityRelationCue.PersonRoleSpellings(), now = now.ToString("O")
+                }).ConfigureAwait(false);
+                if (await roles.ToListAsync().ConfigureAwait(false) is not [var only] ||
+                    only["role"] is not string role || !IdentityRelationCue.IsFamilyRole(role)) return null;
+                previous = previous with { Role = role };
+            }
             var matches = await PreviousRolesAsync(runner, ownerId,
                 [new(decision.Observation.Name, previous.Role, current.SourceId, previous.Prior,
-                    RequireLive: previous is { RepeatedSource: not null, Prior.Value: null })],
-                (clock ?? TimeProvider.System).GetUtcNow(), cancellationToken).ConfigureAwait(false);
+                    RequireLive: previous is { RepeatedSource: not null, Prior.Value: null } or { Prior.UsesEarlierRole: true })],
+                now, cancellationToken).ConfigureAwait(false);
             if (!matches.TryGetValue(0, out var endpoint) ||
                 previous.RepeatedSource is { } repeated && (!cue.AllowFamilyDeclaration || repeated != endpoint.Source))
                 return null;

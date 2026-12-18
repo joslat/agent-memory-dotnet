@@ -318,6 +318,18 @@ internal static class IdentityDecisionQueries
         LIMIT 65
         """;
 
+    // Nominate one role by the actor alone. The normal correction query
+    // repeats uniqueness across all roles before touching either action.
+    internal const string SolePreviousRole = """
+        MATCH (r:Fact {owner_id:$ownerId, object_key:$key})
+        WHERE r.predicate_key IN $roles AND r.invalidated_at IS NULL
+          AND r.created_at <= datetime($now)
+          AND coalesce(r.valid_from,r.occurred_on,r.valid_from_inferred,r.created_at) <= datetime($now)
+          AND (r.valid_until IS NULL OR r.valid_until > datetime($now))
+        RETURN r.predicate AS role
+        LIMIT 2
+        """;
+
     // The omitted endpoint must be unique before considering its evidence.
     // Include unbound alternatives. Reject a single intervening turn,
     // duplicate ownership, tied timestamps or moved messages. History

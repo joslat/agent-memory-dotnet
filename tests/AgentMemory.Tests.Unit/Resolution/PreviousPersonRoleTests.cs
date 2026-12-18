@@ -8,6 +8,41 @@ namespace AgentMemory.Tests.Unit.Resolution;
 public sealed class PreviousPersonRoleTests
 {
     [Fact]
+    public void Existing_correction_readers_do_not_infer_a_relationship()
+    {
+        const string text = "I got that wrong. Leah Fox plays bass guitar instead of drums.";
+        PreviousPersonRole.ReadCorrection(text, "Leah Fox", "plays", "bass guitar", "target").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Correction: Leah Fox plays bass guitar instead of drums.")]
+    [InlineData("I got that wrong. Leah Fox plays bass guitar instead of drums.")]
+    public void A_contrast_names_two_objects_without_nominating_a_relationship(string text)
+    {
+        var cue = PreviousPersonRole.ReadCorrection(text, "Leah Fox", "plays", "bass guitar", "target", allowContrast: true);
+        cue.Should().NotBeNull();
+        cue!.Role.Should().BeNullOrEmpty();
+        cue.Prior!.Value.Should().Be("drums");
+        cue.Prior.FactId.Should().Be("target");
+        cue.RepeatedSource.Should().BeNull();
+        text[cue.SubjectEnd..].Should().Be(" plays bass guitar instead of drums.");
+    }
+
+    [Theory]
+    [InlineData("Leah Fox plays bass guitar instead of drums.")]
+    [InlineData("Maybe I got that wrong. Leah Fox plays bass guitar instead of drums.")]
+    [InlineData("I got that wrong. Another Leah Fox plays bass guitar instead of drums.")]
+    [InlineData("I got that wrong. Leah Fox also plays bass guitar instead of drums.")]
+    [InlineData("I got that wrong. Leah Fox plays bass guitar instead of drums tomorrow.")]
+    [InlineData("I got that wrong. Leah Fox plays bass guitar instead of bass guitar.")]
+    [InlineData("I got that wrong. Leah Fox plays bass guitar instead of drums and piano.")]
+    [InlineData("I got that wrong. Leah Fox plays bass guitar instead of drums. She tours.")]
+    [InlineData("I got that wrong. Leah Fox plays bass guitar instead of drums?")]
+    [InlineData("I got that wrong. Leah Fox plays bass guitar instead of drums instead of bass.")]
+    public void A_contrast_cannot_skip_a_second_claim_or_change_of_subject(string text) =>
+        PreviousPersonRole.ReadCorrection(text, "Leah Fox", "plays", "bass guitar", "target", allowContrast: true).Should().BeNull();
+
+    [Fact]
     public void Object_withdrawal_keeps_its_boundary_and_rejects_an_additional_action()
     {
         const string prefix = "Scratch the drums. That same aunt, Leah Fox,";

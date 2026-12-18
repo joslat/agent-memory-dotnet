@@ -71,7 +71,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             .Select(i => new
             {
                 i.index, name = i.r.Name, role = i.r.Role, later = i.r.Later,
-                key = MemoryTripleCanonicalizer.CanonicalValue(i.r.Name), roles = IdentityRelationCue.RoleSpellings(i.r.Role),
+                key = MemoryTripleCanonicalizer.CanonicalValue(i.r.Name),
+                roles = i.r.Prior!.UsesEarlierRole ? IdentityRelationCue.PersonRoleSpellings() : IdentityRelationCue.RoleSpellings(i.r.Role),
                 verb = i.r.Prior!.Predicate, old = i.r.Prior.Value, replacement = i.r.Prior.Replacement,
                 requireLive = i.r.RequireLive
             }).ToArray();
@@ -117,6 +118,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                     snapshot != row["snapshot"] as string || named.Value == prior.Replacement ||
                     PersonQualifier.IncludesModifier(named.Value) || !PersonQualifier.Action(named.Predicate, named.Value) ||
                     PersonQualifier.UncertainAction(named.Predicate, named.Value)) continue;
+                // An actor-only contrast needs an independently anchored
+                // preceding assertion. Never chain two implicit references.
+                if (prior.UsesEarlierRole && (named.Previous || prior.Value is null ||
+                    !IdentityRelationCue.IsFamilyRole(named.Role) ||
+                    PreviousPersonRole.ReadCorrection(row["correction"].As<string>(), request.Name,
+                        prior.Predicate, prior.Replacement, prior.FactId, allowContrast: true)?.Prior != prior)) continue;
                 var sourceStatement = statement;
                 if (named.Previous)
                 {

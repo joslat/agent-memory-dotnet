@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Verify explicit corrections that contrast two objects.** With strict
+  role-based corrections enabled, a user can name the actor and correct
+  the preceding activity without repeating a verified family role. This
+  requires three consecutive user messages and a unique relationship.
+  The old assertion is omitted from filtered chat. The retraction stays intact.
+
 - **Answer a specific question about two verified activities.** With
   additive person recall enabled and no ranked hits, direct and related
   questions can return the relationship and both activities when both

@@ -259,6 +259,12 @@ action can identify the actor as the same named relative through a
 verified declaration. The final message must independently confirm the
 other person by full name. The store must find the
 sole preceding action independently before accepting the target.
+With strict explicit corrections, a user who names the actor and
+contrasts the new object with the old one can omit the relationship
+when the previous activity named both people. This requires one
+eligible relationship and three consecutive user messages. An assistant
+reply in the middle prevents this inference. The user's retraction
+retains the old object's wording in chat.
 The update still needs its own approval. Scripted inputs exercise
 these paths. Live writer accuracy remains unknown. These are narrow
 English constructions for adjacent messages. They cannot resolve a pronoun, a bare role or a

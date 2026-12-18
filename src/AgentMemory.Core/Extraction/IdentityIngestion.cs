@@ -68,7 +68,7 @@ internal sealed partial class IdentityIngestion
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
         MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
         IReadOnlyList<ExtractedFact>? facts = null, bool firstMention = false, bool revisions = false,
-        bool namedCorrection = false, bool relativeClause = false)
+        bool namedCorrection = false, bool relativeClause = false, bool allowContrast = false)
     {
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -155,7 +155,8 @@ internal sealed partial class IdentityIngestion
              activity is { SourceRole: "user", SourceTurn: null or 1, ReplacementIsCorrection: true, ReplacesId: { } prior,
                  Replaces: null, AlsoReplacesIds.Count: 0, ValidFrom: null, ValidUntil: null, OccurredOn: null, SourceQuoteStart: 0 } &&
              activity.Subject == mention.Name && activity.SourceQuoteEnd == referenceText.Length &&
-             PreviousPersonRole.ReadCorrection(referenceText, mention.Name, activity.Predicate, activity.Object, prior) is { } correction &&
+             PreviousPersonRole.ReadCorrection(referenceText, mention.Name, activity.Predicate, activity.Object, prior,
+                 allowContrast && revisions) is { } correction &&
              (correction.RepeatedSource is null ? revisions : namedCorrection)))
         {
             // Only the store can establish the antecedent in this conversation.
@@ -391,7 +392,8 @@ internal sealed partial class IdentityIngestion
                 _repository is IQualifiedPersonStore store && ownerId is not null &&
                 prepared.Facts is [var detail] && extraction.FilteredFacts is [var fact] && fact == detail.Item &&
                 (paired ?? PersonQualifier.Find(extraction, request, ownerId, _configuration.MaxContextUtf8Bytes,
-                    allowRevision, allowAgreement, _configuration.ConfirmPeopleByPreviousRole, CheckDeclarations)) is { } cue)
+                    allowRevision, allowAgreement, _configuration.ConfirmPeopleByPreviousRole, CheckDeclarations,
+                    allowContrast: explicitCorrections)) is { } cue)
             {
                 // A reference to the preceding turn supplies only the actor.
                 // Resolve the missing endpoint from the live declaration in
@@ -402,6 +404,7 @@ internal sealed partial class IdentityIngestion
                     (cue.Previous.Prior is { } withdrawal
                         ? allowRevision && operation.ReplacementIsCorrection && operation.ReplacesId == withdrawal.FactId
                         : operation.ReplacesId is null && !operation.ReplacementIsCorrection) &&
+                    (cue.Previous.Prior is not { UsesEarlierRole: true } || explicitCorrections) &&
                     PersonQualifier.CurrentStatement(request.Decision.Context)?.Text == extraction.SourceText)
                     cue = cue with { AllowFamilyDeclaration = true };
                 if (preserve && paired is not null && cue is { AllowFamilyDeclaration: true, Revision: null,

@@ -70,7 +70,7 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
 
     internal static PersonQualifier? Qualify(ExtractionStageResult input, ExtractedFact item, string text, int maxBytes,
         string? counterpart = null, bool allowPreviousCorrection = false, bool allowNamedCorrection = false,
-        bool allowAddition = false)
+        bool allowAddition = false, bool allowContrast = false)
     {
         if (input.SourceText != text || input.ConfirmedFactIds.Count != 0 || input.ConfirmedPreferenceIds.Count != 0 ||
             item is not { SourceRole: "user", SourceTurn: null or 1, AlsoReplacesIds.Count: 0,
@@ -90,7 +90,8 @@ internal sealed record WriterRevision(string PriorId, bool Correction)
             return new(actor.Role, actor.Source, remaining) { ByRole = actor, Revision = addition };
         }
         if ((allowPreviousCorrection || allowNamedCorrection) &&
-            PreviousPersonRole.ReadCorrection(text, item.Subject, item.Predicate, item.Object, prior) is { } previous &&
+            PreviousPersonRole.ReadCorrection(text, item.Subject, item.Predicate, item.Object, prior,
+                allowContrast && allowPreviousCorrection) is { } previous &&
             (previous.RepeatedSource is null ? allowPreviousCorrection && counterpart is null : allowNamedCorrection))
             return new(item.Predicate, item.Object, remaining) { Previous = previous, Revision = revision };
         if (counterpart is not null) return null;

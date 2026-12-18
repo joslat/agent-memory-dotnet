@@ -195,6 +195,9 @@ public sealed class IdentityResolutionOptions
     /// the preceding action has just one eligible claim and names both people or
     /// identifies the actor as the same relative through a verified declaration.
     /// In the latter case the correction must independently confirm the source by full name.
+    /// With explicit subject corrections required, a correction contrasting the exact
+    /// old and new objects may omit the role if the intervening assertion named both
+    /// people. This adds a bounded lookup for a unique current role before verification.
     /// Off by default. Off adds no matching, reads, calls or prompt changes.
     /// </summary>
     public bool ConfirmPeopleByPreviousRole { get; set; }

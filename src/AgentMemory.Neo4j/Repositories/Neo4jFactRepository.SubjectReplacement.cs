@@ -87,15 +87,24 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             // does not establish that the speaker withdrew an earlier activity.
             // Use only the new fact's own source, which LockSources checks again.
             bool explicitOnly = _requireExplicitSubjectCorrections && pair.IsCorrection;
+            bool contrast = _requireExplicitSubjectCorrections && _checkNamedCorrections &&
+                currentSubject.Context.Sources.Any(s => pair.Current.SourceMessageIds.Contains(s.SourceId) &&
+                    PreviousPersonRole.MayContrast(s.Text));
             bool embedded = priorSubject.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause);
             if (embedded && (!_checkRelativeCorrections || !explicitOnly || !revision)) return false;
             if (explicitOnly)
             {
                 if (reason != FactClosureReason.Correction || pair.Current.SourceMessageIds is not [var root] ||
-                    currentSubject.Context.Sources.Where(s => s.SourceId == root).ToArray() is not [var claim] ||
-                    !WriterRevision.HasCorrectionLead(claim.Text)) return false;
+                    currentSubject.Context.Sources.Where(s => s.SourceId == root).ToArray() is not [var claim]) return false;
+                if (contrast)
+                {
+                    if (PreviousPersonRole.ReadCorrection(claim.Text, pair.Current.Subject, pair.Current.Predicate,
+                            pair.Current.Object, pair.Prior.FactId, allowContrast: true)?.Prior is not { UsesEarlierRole: true } prior ||
+                        prior.Value != pair.Prior.Object || prior.Predicate != pair.Prior.Predicate) return false;
+                }
+                else if (!WriterRevision.HasCorrectionLead(claim.Text)) return false;
             }
-            bool scoped = _checkNamedCorrections && currentSubject.Context.Sources.Any(s =>
+            bool scoped = contrast || _checkNamedCorrections && currentSubject.Context.Sources.Any(s =>
                 pair.Current.SourceMessageIds.Contains(s.SourceId) && PreviousPersonRole.NamedLead(s.Text) > 0);
             if (verifyOnly && !scoped || scoped && (!pair.IsCorrection || reason != FactClosureReason.Correction ||
                 !revision || !currentSubject.Diagnostics.Contains(Neo4jIdentityDecisionRepository.QualifiedByPrevious)))
