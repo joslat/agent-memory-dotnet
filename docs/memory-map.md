@@ -525,6 +525,12 @@ when the single target statement independently supports the activity.
 This narrow English check can omit genuine claims. It cannot resolve
 unreviewed names or remove old wording from chat history.
 
+With family declarations also enabled, a broad question about a relative
+can retrieve one independently verified activity even when the introduction
+contained just the relationship. The later claim must have its own live
+source and a confirmed actor. The reader rechecks the role and activity
+together. This does not establish the identity of a pending mention.
+
 **Other ranked activities · BUILT and WIRED, opt-in.** A focused
 full-name question also checks simple, differently worded actions by
 that name under the same live source options. When a second activity

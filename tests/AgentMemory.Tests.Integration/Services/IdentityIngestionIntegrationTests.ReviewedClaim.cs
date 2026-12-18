@@ -5,6 +5,9 @@ using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Extraction;
 using AgentMemory.Core.Services;
+using AgentMemory.Gate;
+using AgentMemory.Neo4j.Infrastructure;
+using AgentMemory.Neo4j.Queries;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Neo4j.Driver;
@@ -63,11 +66,57 @@ public sealed partial class IdentityIngestionIntegrationTests
         CheckConfirmedActivityAsync("Nina Keene", description, supported, withContext: false,
             directory: directory, askEarlier: true);
 
+    [Theory]
+    [InlineData(true, "", true, false)]
+    [InlineData(false, "", true, false)]
+    [InlineData(true, "", true, true)]
+    [InlineData(false, "", true, true)]
+    [InlineData(true, " never", false, false)]
+    [InlineData(false, " never", false, false)]
+    [InlineData(true, " reportedly", false, true)]
+    [InlineData(false, " reportedly", false, true)]
+    public Task A_separate_family_declaration_can_connect_an_independently_verified_action(
+        bool directory, string description, bool supported, bool priorContext) =>
+        CheckConfirmedActivityAsync("Nina Keene", description, supported, priorContext,
+            directory: directory, standalone: true);
+
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, true, true, true)]
+    public Task A_new_directory_conflict_during_group_recall_withholds_the_activity(
+        bool sameKeyElsewhere, bool last, bool ranked, bool gated) =>
+        CheckConfirmedActivityAsync("Nina Keene", "", true, withContext: false, directory: true,
+            standalone: true, conflict: new(sameKeyElsewhere, last, ranked, gated));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_new_directory_conflict_on_a_return_after_a_shared_introduction(bool sameKeyElsewhere) =>
+        CheckConfirmedActivityAsync("Nina Keene", "", true, withContext: false, directory: true,
+            conflict: new(sameKeyElsewhere, Last: true, Ranked: true, Gated: true));
+
+    [Fact]
+    public Task Changing_a_directory_rivals_type_during_the_final_read_vetoes_the_answer() =>
+        CheckConfirmedActivityAsync("Nina Keene", "", true, withContext: false, directory: true,
+            standalone: true, conflict: new(true, true, true, true) { Retype = true });
+
+    private sealed record DirectoryConflict(bool Elsewhere, bool Last, bool Ranked, bool Gated)
+    {
+        public bool Retype { get; init; }
+    }
+
     private async Task CheckConfirmedActivityAsync(string actor, string description, bool supported, bool withContext,
-        bool editHistory = false, bool directory = false, bool askEarlier = false)
+        bool editHistory = false, bool directory = false, bool askEarlier = false, bool standalone = false,
+        DirectoryConflict? conflict = null)
     {
         const string anchor = "Joan Heath", role = "cousin";
-        string first = $"{anchor}'s {role} {actor} draws portraits.";
+        string first = standalone ? $"{actor} is {anchor}'s {role}." : $"{anchor}'s {role} {actor} draws portraits.";
         string later = $"{actor}{description} repairs radios.";
         await SaveInitialMessages(first, later);
         static AI.ChatResponse Reply(object[] ops) =>
@@ -79,7 +128,9 @@ public sealed partial class IdentityIngestionIntegrationTests
             {
                 string context = call.Arg<IEnumerable<AI.ChatMessage>>().Last(m => m.Role == AI.ChatRole.User).Text;
                 if (!context.Contains("STORED (live, most relevant):")) return Reply([]);
-                return ++writers == 1
+                if (++writers == 1 && standalone)
+                    return Reply([ObserveName(anchor), ObserveName(actor), ObserveFact($"{anchor} | {role} | {actor}", first)]);
+                return writers == 1
                     ? Reply([ObserveName(anchor), ObserveName(actor), ObserveFact($"{anchor} | {role} | {actor}", first),
                         ObserveFact($"{actor} | draws | portraits", first)])
                     : Reply([ObserveName(actor), ObserveFact($"{actor} | repairs | radios", later)]);
@@ -99,12 +150,27 @@ public sealed partial class IdentityIngestionIntegrationTests
                         Values = new Dictionary<string, string> { ["employee"] = "42" } }],
                     Kind = new() { Kind = IdentitySubjectKind.Reference, Authority = "directory", SourceId = "roster" }
                 });
+        var intercepted = new BeforeRelatedRead(fixture.TransactionRunner, () => Task.CompletedTask);
+        var judge = new AnswerGate("all");
         await using var host = Host(conversationalPolicies: true, writerClient: client,
             fullNameMentions: true, vectors: vectors, hostContext: directory ? authority : null,
             configure: services =>
             {
+                if (conflict is not null) services.AddSingleton<INeo4jTransactionRunner>(intercepted);
+                if (conflict is { Gated: true })
+                {
+                    services.AddSingleton<IMemoryGate>(judge);
+                    services.AddAgentMemoryGate(o => { o.WideLimit = 4; o.JudgeVerifiedPersonAnswers = true; });
+                }
+                if (standalone) services.Configure<IdentityResolutionOptions>(o =>
+                {
+                    o.ConfirmPeopleByPriorFact = true;
+                    o.ConfirmPeopleByFamilyDeclaration = true;
+                });
                 if (directory) services.Configure<IdentityResolutionOptions>(o => o.Policies["PERSON"] =
                     o.Policies["PERSON"] with { IdentityProperties = ["employee"] });
+                if (conflict is { Retype: true }) services.Configure<IdentityResolutionOptions>(o =>
+                    o.Policies["PERSON"] = o.Policies["PERSON"] with { CompatibleTypes = ["DATE"] });
             });
         await using var write = host.CreateAsyncScope();
         var services = write.ServiceProvider;
@@ -187,6 +253,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         else
         {
             Delivered(await Ask(true, true)).Should().BeFalse();
+            if (standalone) Delivered(await Ask(true, false, "do")).Should().BeFalse();
             var confirmed = await decisions.ReviewAsync(new()
             {
                 DecisionId = savedActor.DecisionId, OperationId = "review-actor", ExpectedVersion = savedActor.Version,
@@ -209,11 +276,63 @@ public sealed partial class IdentityIngestionIntegrationTests
                 foreign.Should().BeEmpty();
             }
         }
-        else Delivered(await Ask(true, true, check: false)).Should().BeFalse();
-        if (withContext && !directory)
+        else if (!standalone) Delivered(await Ask(true, true, check: false)).Should().BeFalse();
+        if (standalone) Delivered(await Ask(true, false, "do", check: false)).Should().BeFalse();
+        if (withContext && !directory && !standalone)
         {
             Exposed(await Ask(true, false, "do", check: false)).Should().BeFalse();
             Exposed(await Ask(true, false, "do", verifySources: false)).Should().BeFalse();
+        }
+        if (conflict is (var elsewhere, var finalRead, var rankedRead, var gated))
+        {
+            var other = (await store.GetPersonIdentitiesAsync(100, Scope)).Single(p => p.Surfaces.Contains(anchor));
+            var evidence = services.GetRequiredService<IIdentityEvidenceRepository>();
+            async Task AddKey(string id, string value) =>
+                await evidence.AssertKeyAsync(id,
+                    new() { Namespace = "staff", Authority = "directory", SourceId = "staff:collision",
+                        Values = new Dictionary<string, string> { ["employee"] = value } },
+                    ["employee"], Scope.OwnerId);
+            if (conflict.Retype)
+            {
+                // An ordinary upsert can change a candidate's policy kind
+                // without changing its ID or its evidence revision.
+                var rival = await Seed(services, "Evan Cates", "DATE");
+                await AddKey(rival.EntityId, "42");
+            }
+            int reads = 0, injectAt = -1;
+            intercepted.Decorate = actual =>
+            {
+                var proxy = Substitute.For<IAsyncQueryRunner>();
+                async Task<IResultCursor> RunAsync(string query, object parameters)
+                {
+                    if ((query.EndsWith(PersonDetailQueries.RelatedWithDeclaration, StringComparison.Ordinal) ||
+                         query.EndsWith(PersonDetailQueries.RelatedActivities, StringComparison.Ordinal)) &&
+                        ++reads == injectAt)
+                    {
+                        if (conflict.Retype) await Seed(services, "Evan Cates", "PERSON");
+                        else await AddKey(elsewhere ? other.EntityId : personId, elsewhere ? "42" : "another");
+                    }
+                    return await actual.RunAsync(query, parameters);
+                }
+                proxy.RunAsync(Arg.Any<string>(), Arg.Any<object>())
+                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+                proxy.RunAsync(Arg.Any<string>(), Arg.Any<Dictionary<string, object?>>())
+                    .Returns(call => RunAsync(call.Arg<string>(), call.ArgAt<object>(1)));
+                return proxy;
+            };
+            // Count the complete public request first. A reader can repeat
+            // the same graph proof before returning a selected answer.
+            Delivered(await Ask(true, rankedRead, "do")).Should().BeTrue();
+            if (gated) judge.Calls.Should().NotBeEmpty();
+            reads.Should().BeGreaterThanOrEqualTo(2);
+            injectAt = finalRead ? reads : 2;
+            reads = 0;
+            var during = await Ask(true, rankedRead, "do");
+            reads.Should().BeGreaterThanOrEqualTo(injectAt);
+            intercepted.Decorate = null;
+            Exposed(await Ask(true, rankedRead, "do")).Should().BeFalse("the new directory evidence conflicts");
+            Exposed(during).Should().BeFalse("the conflict was committed before the final read");
+            return;
         }
         var graph = await Ask(true, false);
         var direct = await Ask(false, true);
@@ -243,7 +362,8 @@ public sealed partial class IdentityIngestionIntegrationTests
         {
             (Delivered(graph), Delivered(direct, false), Delivered(ranked), Delivered(group), Delivered(two))
                 .Should().Be((true, true, true, true, true));
-            MemoryContextFormatter.FormatRecallResult(group).Should().Contain("portraits");
+            if (!standalone) MemoryContextFormatter.FormatRecallResult(group).Should().Contain("portraits");
+            else Exposed(await Ask(true, false, "draw")).Should().BeFalse("the user asked for a different activity");
             if (editHistory)
             {
                 await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
@@ -271,9 +391,21 @@ public sealed partial class IdentityIngestionIntegrationTests
             (Delivered(full), Delivered(preferred, false), Exposed(reversed), Exposed(reversedFull),
                 Exposed(edited), Exposed(editedDirect)).Should().Be((true, true, false, false, false, false));
             Delivered(roomy).Should().BeTrue("the relationship is not an activity and takes no activity slot");
+            if (standalone)
+            {
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                    "MATCH (m:Message {id:'turn-1'}) SET m.content='The relationship was withdrawn.'"));
+                (Exposed(await Ask(true, false, "do")), Exposed(await Ask(true, true, "do"))).Should().Be((false, false));
+                await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                    "MATCH (m:Message {id:'turn-1'}) SET m.content=$first", new { first }));
+            }
         }
-        else (Exposed(graph), Exposed(direct), Exposed(ranked), Exposed(group), Exposed(two))
-            .Should().Be((false, false, false, false, false));
+        else
+        {
+            (Exposed(graph), Exposed(direct), Exposed(ranked), Exposed(group), Exposed(two))
+                .Should().Be((false, false, false, false, false));
+            if (standalone) Exposed(await Ask(true, true, "do")).Should().BeFalse();
+        }
         if (description == ", the other pilot," || directory && supported && !withContext)
         {
             // After a restore, a newer receipt must not replace the live quote.
@@ -319,5 +451,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         }, Scope.OwnerId);
         (Exposed(await Ask(true, false)), Exposed(await Ask(true, true, slots: 2)), Exposed(await Ask(true, true)))
             .Should().Be((false, false, false));
+        if (standalone)
+            (Exposed(await Ask(true, false, "do")), Exposed(await Ask(true, true, "do"))).Should().Be((false, false));
     }
 }

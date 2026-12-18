@@ -495,6 +495,11 @@ public sealed record RecallOptions
     /// answer in the live read, even when the denial has no actor binding.
     /// More than 64 matching periods also withhold the answer. This can
     /// suppress a valid namesake. Chat history is unchanged.
+    /// With family declarations enabled, one separately verified activity
+    /// can answer a broad question through that relationship. This requires
+    /// one more read to recheck the declaration and the activity together.
+    /// That group read repeats any directory lookups used to verify the
+    /// actors, so a new or changed match can veto an earlier approval.
     /// Requires <see cref="VerifyPersonActionSources"/>. Off by default.
     /// Off adds no matching, reads, calls or prompt changes.
     /// </summary>

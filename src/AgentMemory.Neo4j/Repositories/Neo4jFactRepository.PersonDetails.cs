@@ -197,12 +197,35 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 route.ActionScope?.CompleteActivities == true ? PersonDetailQueries.RelatedActivities :
                 route.ExpectedRole is not null ? PersonDetailQueries.RelatedAction :
                 route.PossibleTargets is null ? PersonDetailQueries.Related : PersonDetailQueries.RelatedByBinding;
-            object ActionParameters(PersonActionScope check, DateTimeOffset instant) => new
+            object ActionParameters(PersonActionScope check, DateTimeOffset instant,
+                IReadOnlyList<Neo4jIdentityDecisionRepository.PersonKeyProof>? directory = null)
             {
-                ownerId, ownerScope = "owned:" + ownerId, sourceId = route.SourceId, targetId = route.TargetId,
-                factId = route.FactId, now = instant.ToString("O"), vetoSubjectKeys = check.SubjectKeys,
-                sourceKeys = check.SourceKeys, holderKeys = check.HolderKeys
-            };
+                var args = new Dictionary<string, object?>();
+                if (directory is { Count: > 0 })
+                {
+                    args["sentinelLimit"] = directory.Max(proof => proof.Query.Limit) + 1;
+                    args["directory"] = directory.Select(proof =>
+                    {
+                        var lookup = Neo4jIdentityEvidenceRepository.ExactParameters(proof.Query);
+                        lookup["expectedVersions"] = proof.Candidates.Select(c => new Dictionary<string, object>
+                        {
+                            ["id"] = c.Entity.EntityId, ["name"] = c.Entity.Name,
+                            ["type"] = c.Entity.Type, ["version"] = c.EvidenceVersion
+                        }).ToArray();
+                        return lookup;
+                    }).ToArray();
+                }
+                args["ownerId"] = ownerId;
+                args["ownerScope"] = "owned:" + ownerId;
+                args["sourceId"] = route.SourceId;
+                args["targetId"] = route.TargetId;
+                args["factId"] = route.FactId;
+                args["now"] = instant.ToString("O");
+                args["vetoSubjectKeys"] = check.SubjectKeys;
+                args["sourceKeys"] = check.SourceKeys;
+                args["holderKeys"] = check.HolderKeys;
+                return args;
+            }
             object parameters = route.ActionScope is { } action ? ActionParameters(action, nowUtc) :
                 route.PossibleTargets is null ? new
             {
@@ -238,12 +261,13 @@ internal sealed partial class Neo4jFactRepository : IRelatedPersonRepository
                 // Read-committed transactions can see a withdrawal, rebind or edit
                 // between receipt checks. Re-read all source and revision evidence
                 // together. The ordered details and the unordered proofs must match.
-                async Task<bool> StillCurrentAsync()
+                async Task<bool> StillCurrentAsync(IReadOnlyList<Neo4jIdentityDecisionRepository.PersonKeyProof> directory)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var now = _clock.GetUtcNow();
-                    var check = await runner.RunAsync(statement, ActionParameters(scope, now < nowUtc ? nowUtc : now))
-                        .ConfigureAwait(false);
+                    var instant = now < nowUtc ? nowUtc : now;
+                    string query = directory.Count == 0 ? statement : IdentityEvidenceQueries.CheckExactVersions + statement;
+                    var check = await runner.RunAsync(query, ActionParameters(scope, instant, directory)).ConfigureAwait(false);
                     var fresh = await check.ToListAsync().ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     if (fresh is not [var row] || !Eligible(row) ||

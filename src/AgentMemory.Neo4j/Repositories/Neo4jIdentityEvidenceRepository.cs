@@ -185,11 +185,16 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
         return await _tx.ReadAsync(runner => FindExact(runner, query, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
-    internal static async Task<IdentityCandidateSet> FindExact(IAsyncQueryRunner runner, IdentityCandidateQuery query, CancellationToken cancellationToken)
+    internal static Dictionary<string, object?> ExactParameters(IdentityCandidateQuery query)
     {
         var parameters = Parameters(query);
         parameters["keyLookups"] = query.VerifiedKeys.Select(key => KeyLookup(key.Namespace, KeyPayload(key, query.IdentityProperties))).ToArray();
-        var cursor = await runner.RunAsync(IdentityEvidenceQueries.ExactIds, parameters).ConfigureAwait(false);
+        return parameters;
+    }
+
+    internal static async Task<IdentityCandidateSet> FindExact(IAsyncQueryRunner runner, IdentityCandidateQuery query, CancellationToken cancellationToken)
+    {
+        var cursor = await runner.RunAsync(IdentityEvidenceQueries.ExactIds, ExactParameters(query)).ConfigureAwait(false);
         var rows = await cursor.ToListAsync().ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var ids = rows.Take(query.Limit).Select(row => row["id"].As<string>()).ToArray();

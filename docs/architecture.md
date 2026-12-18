@@ -2972,6 +2972,16 @@ automatic identity confirmation. A narrow question can also retain an
 answer after a separate reference to the person. The grouped reader
 requires the original introduction, a later statement and a complete
 set of supported activities, even when search already filled the page.
+When the first statement declares only the family relationship, a single
+later action can qualify independently under `ConfirmPeopleByFamilyDeclaration`.
+The reader requires the directed declaration, a current directory match or
+an explicit review of the later actor, and an affirmative statement of the
+activity. It rereads both messages and bindings together before returning
+the pair. This path cannot qualify a second activity or authorize an edit.
+For grouped answers that depend on directory matches, the last graph
+statement repeats each bounded exact lookup. It must find the same
+candidate IDs, names, types and evidence versions. An additional holder of a key can
+invalidate the answer even when the original holder has not changed.
 This can add a bounded group read or withhold a ranked activity. There
 is no new model call or identity write. Off by default, with no additional
 matching, reads or prompt changes when disabled.

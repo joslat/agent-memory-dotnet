@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recover a verified activity after a separate family introduction.**
+  With family declarations and reviewed action checks enabled, a broad
+  question about a relative can retrieve a single later activity confirmed
+  by its own statement and a directory match or owner review.
+  Grouped answers recheck directory evidence after a judge's vote. A
+  changed key or a new competing match can withhold the entire answer.
 - **Keep a writer's paired fact and relationship consistent.**
   Strict subject corrections now require both approvals and a live
   identity projection for both versions. A missing vote, changed

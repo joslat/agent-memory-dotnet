@@ -1135,6 +1135,12 @@ A review by itself cannot establish what Anne repairs. This option
 defaults off. It can add a group read on a full page and can omit
 valid actions with more complex wording.
 
+With `ConfirmPeopleByFamilyDeclaration` enabled, an introduction such as
+“Anne Brown is Jo Green’s cousin.” can stand on its own. After a separate
+“Anne Brown repairs radios.” the reader can answer “What does Jo Green’s
+cousin do?” when a current directory key or an owner review identifies
+Anne. The grouped check rereads both statements and their bindings.
+
 Suppose the introduction says Anne draws portraits. The next message
 denies that she repairs radios, but the writer files the repair anyway.
 When you ask what Anne draws, the reader checks the ranked repair claim

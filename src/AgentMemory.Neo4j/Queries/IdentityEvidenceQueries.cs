@@ -16,7 +16,7 @@ internal static class IdentityEvidenceQueries
     /// owner index, but with shared memory included every Entity in the store was scanned, on every mention. The
     /// 'namespace' assertion (surface = the entity's own name = the mention) is covered by the name branch.
     /// </summary>
-    internal const string ExactIds = """
+    private const string ExactCandidates = """
         CALL () {
             MATCH (e:Entity) WHERE e.name = $name RETURN e
             UNION
@@ -34,8 +34,31 @@ internal static class IdentityEvidenceQueries
         }
         WITH DISTINCT e
         WHERE
-        """ + Visible + " AND " + Typed + """
+        """ + Visible + " AND " + Typed;
+
+    internal const string ExactIds = ExactCandidates + """
         RETURN e.id AS id ORDER BY toLower(e.name), e.type, e.created_at, id LIMIT $sentinelLimit
+        """;
+
+    // A new holder of the same key need not change the original holder's
+    // version. Check the complete bounded set again in the statement that
+    // returns the live role, activity, and their original messages.
+    // A normal entity update can change its policy kind without changing
+    // the evidence revision. Compare the candidate name and type as well.
+    // One lookup per independently confirmed activity, at most eight.
+    // Bind the same indexed candidate query to each lookup in turn.
+    internal static readonly string CheckExactVersions = """
+        UNWIND $directory AS lookup
+        CALL (lookup) {
+        """ + "\n" + ExactCandidates.Replace("CALL ()", "CALL (lookup)", StringComparison.Ordinal)
+            .Replace("$", "lookup.", StringComparison.Ordinal) + """
+            WITH e LIMIT $sentinelLimit
+            RETURN collect(e {.id, .name, .type, version:coalesce(e.identity_evidence_version, 0)}) AS observed
+        }
+        WITH observed, lookup.expectedVersions AS expected
+        WHERE size(observed) = size(expected) AND all(item IN observed WHERE item IN expected)
+        WITH count(*) AS checked WHERE checked = size($directory)
+
         """;
 
     /// <summary>
