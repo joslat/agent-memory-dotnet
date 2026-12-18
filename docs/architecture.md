@@ -4148,6 +4148,20 @@ still holds `POSSIBLE_SAME_AS` proposals, and a candidate's live subject
 claim with the same predicate key and another object key. Both turns
 are withheld from chat until the decision is resolved.
 
+`RecallOptions.AnswerFromGraphAnchor` adds a graph-anchored answer for
+person questions (`MemoryContextAssembler.AnchoredAnswerAsync`,
+`GraphAnswer`). It runs only when search ranked no fact and
+`ReadPersonActionAsync` added and removed nothing, so the ranked routes
+keep their checks. It reads the owner's people and names, the confirmed
+people the question names uniquely, and their identity-bound facts
+(`GetNamedPersonDetailsAsync`: no pending proposal, no name similarity).
+It follows at most one possessive hop through the anchor's own
+relationship fact. It selects claims that share a stemmed content word
+with the question. One guard read (`MessageQueries.ContestedFacts`) drops
+a claim that an undecided same-name claim contradicts. The question
+grammar (`PersonAction`, `LiteralObject`) and the activity-shape rule
+(`SimpleObject`) are not used on this route.
+
 The declaration, activity and correction must be consecutive user
 messages. An intervening assistant reply also breaks this chain.
 Recording a new assertion and closing the old one remain separate

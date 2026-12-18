@@ -2043,6 +2043,20 @@ live claim with the same predicate and another value. The stored facts
 and messages are unchanged. Once the decision no longer waits, the rule
 no longer applies.
 
+`RecallOptions.AnswerFromGraphAnchor` answers a person question from the
+graph instead of from its wording. It is used with `PersonActionOnly`,
+when search ranks nothing and the person-question checks add nothing.
+The question must name exactly one confirmed person. A possessive
+("Dev Marsh's aunt", "the aunt of Dev Marsh") follows that person's own
+stored relationship with that word to one confirmed person. The answer is
+that person's live claims that share a word with the question ("Which
+shop does Dev Marsh's aunt run?" finds "Kira Holt runs the bakery on Mill
+Lane"), or all of them when the question asks only what the person does.
+A claim that an undecided same-name claim contradicts is left out.
+Anything unclear adds nothing: a synonym of the stored verb, an inverse
+relationship, or two people named without a possessive. Current valid
+time and an owner-only scope only.
+
 
 ### Dedicated identity model registration under qualification
 

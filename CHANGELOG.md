@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   candidate's live claim with the same predicate and another value. Both
   options default off, and stored decisions and recall are unchanged
   while they are off.
+- **Answer person questions from the graph (opt-in).**
+  `RecallOptions.AnswerFromGraphAnchor` answers a person question when
+  search ranks nothing and the question checks add nothing. It anchors on
+  the one confirmed person the question names, and follows a possessive
+  only through that person's own stored relationship. It returns the
+  live, identity-bound claims that share a word with the question. It uses
+  no question grammar or activity-shape rule. A claim contradicted by an
+  undecided same-name claim is left out, and anything unclear adds
+  nothing. Off by default, with no read or prompt change while off.
 
 - **Keep independent role proof when a writer cites the actor.** With
   strict corrections and writer references enabled, an explicit citation

@@ -107,6 +107,17 @@ internal static class MessageQueries
         LIMIT 64
         """;
 
+    // The facts an unresolved identity conflict contradicts, by fact id (the fact side of UnresolvedConflicts).
+    internal const string ContestedFacts = """
+        UNWIND $ids AS id
+        MATCH (g:Fact {id:id, owner_id:$ownerId})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_fact_role:'Subject'})
+              -[:RESOLVES_TO]->(x:Entity {owner_id:$ownerId})<-[:POSSIBLE_SAME_AS]-(:IdentityDecision {owner_id:$ownerId})
+              <-[:DECIDED_BY]-(:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(h:Fact {owner_id:$ownerId})
+        WHERE h <> g AND h.invalidated_at IS NULL AND h.derivation_key IS NULL
+          AND h.predicate_key = g.predicate_key AND h.object_key <> g.object_key
+        RETURN DISTINCT g.id AS id
+        """;
+
     // The withdrawal lookup can reject a malformed citation without
     // returning a row. Require positive evidence before releasing raw chat.
     internal const string IntactClauseSources = """

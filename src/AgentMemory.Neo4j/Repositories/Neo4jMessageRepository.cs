@@ -165,6 +165,22 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IWith
             : await _tx.ReadAsync(ReadAsync, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlySet<string>?> ReadContestedFactsAsync(
+        IReadOnlyList<string> factIds, string ownerId, TimeSpan? timeout, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (factIds.Count is 0 or > 64 || string.IsNullOrWhiteSpace(ownerId)) return null;
+        var ids = factIds.ToArray();
+        async Task<IReadOnlySet<string>?> ReadAsync(IAsyncQueryRunner runner)
+        {
+            var cursor = await runner.RunAsync(MessageQueries.ContestedFacts, new { ids, ownerId }).ConfigureAwait(false);
+            return (await cursor.ToListAsync(r => r["id"].As<string>()).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
+        }
+        return timeout is { } time
+            ? await _tx.ReadAsync(ReadAsync, time, cancellationToken).ConfigureAwait(false)
+            : await _tx.ReadAsync(ReadAsync, cancellationToken).ConfigureAwait(false);
+    }
+
     // A replacement may have the same quote offsets and different text.
     // Compare the observation made at write time, even after a revocation.
     private static bool OriginalSubject(Dictionary<string, object> origin, Message message, string owner, string subject)

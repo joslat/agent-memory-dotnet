@@ -480,6 +480,18 @@ public sealed record RecallOptions
     public bool CompleteRankedPersonPair { get; init; }
 
     /// <summary>
+    /// Opt-in. With <see cref="PersonActionOnly"/>, when search ranks no fact and the person-question checks add none,
+    /// answer from the graph instead of from the question's wording. The question must name exactly one confirmed
+    /// person (the anchor). A possessive ("Dev Marsh's aunt", "the aunt of Dev Marsh") follows the anchor's own stored
+    /// relationship with that word to exactly one confirmed person, and the relationship joins the answer. The answer
+    /// is that person's live, identity-bound claims that share a content word with the question, or all of them when
+    /// the question asks only what the person does, within <see cref="MaxFacts"/>. A claim that an undecided same-name
+    /// claim contradicts is left out. Anything unclear adds nothing. Current valid time and an owner-only scope only.
+    /// Off by default. Off adds no read and changes no ranking or prompt byte.
+    /// </summary>
+    public bool AnswerFromGraphAnchor { get; init; }
+
+    /// <summary>
     /// In live-source person action recall, verify the main action separately
     /// from a human confirmation or a host's verified key for the returning actor.
     /// A short descriptive aside can accompany the name. An unsupported activity

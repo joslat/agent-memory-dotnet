@@ -1376,6 +1376,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                     answerCheck = proof;
                 } : null,
                 cancellationToken).ConfigureAwait(false);
+            // With nothing ranked and nothing the question checks could add, answer from the graph anchor.
+            if (recallOpts.AnswerFromGraphAnchor && !truncated && facts.Count == 0 && additions.Count == 0 &&
+                removed.Length == 0 && lookAhead.Ids.Count == 0 && prospective.IsEmpty)
+                additions = await AnchoredAnswerAsync(request.Question ?? request.Query, recallOpts, scope,
+                    ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead),
+                    Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
             if (removed.Length > 0)
             {
                 if (recallOpts.OmitUnverifiedActivityPair && recallOpts.VerifyPersonActionSources &&
