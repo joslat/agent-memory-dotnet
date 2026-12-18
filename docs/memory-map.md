@@ -482,6 +482,9 @@ between relatives. More than 64 outgoing subject bindings blocks the
 lookup of a hidden role.
 With an empty ranked page the same opt-in checks can restrict a new
 graph answer to a literal noun. “Which clocks” can find “wall clocks”.
+If only the relationship or matching activity ranks, a role question
+can add the missing half when both are verified and fit. The noun alone
+cannot resolve a person or choose one of two competing answers.
 This also works when the question ends in a simple present-time
 qualifier such as “now”. It still requires a verified current fact.
 Matching a whole final word is limited to simple objects. It does not

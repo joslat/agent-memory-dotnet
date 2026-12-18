@@ -1107,6 +1107,13 @@ result. Identifying namesakes can require one extra directory read.
 It can hide an unverified activity even when the question parser cannot
 select an answer. Keep the default off if those bindings are unavailable.
 
+For “Which radios does Drew Wyatt’s sister repair?”, search may
+return the sister relationship alone or the repair activity alone.
+With live source verification and room for two facts, the reader
+can recover the missing half when both sources agree and the activity
+ends in “radios”. A different noun blocks the addition. The original
+ranked fact may still appear.
+
 If search fills two slots with a person's activities, the question
 “What does Nina's cousin repair?” can still need the fact naming the
 cousin. With the live source checks above, set

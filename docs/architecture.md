@@ -2879,6 +2879,15 @@ describing word. A reference through a role must retain both the role
 and activity before the pair can be passed to a relevance judge. A
 missing match yields neither item. The original question stays intact.
 
+When one fact ranks and there is still space, a literal role question
+can also complete a partial answer. The first hit must be the requested
+relationship or a matching activity. Only one graph traversal may supply
+the missing half. It checks the current names again and the reader then
+verifies both original sources. The pair must include the same ranked
+fact. That hit keeps its position. A failed noun match blocks the
+addition and confers no authority to discard an independent hit. A
+joint relevance vote still requires the full check after the vote.
+
 The noun check can add the same graph reads as a generic request.
 It cannot establish membership in a broader category, distinguish
 different meanings of a word or repair an ambiguous link. With

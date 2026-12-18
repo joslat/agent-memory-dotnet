@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Complete a related answer when one fact ranks.** With strict
+  person-action verification enabled, a question naming a specific
+  object can recover the missing relationship or matching activity.
+  Both sources and the current identities must agree.
 - **Verify explicit corrections that contrast two objects.** With strict
   role-based corrections enabled, a user can name the actor and correct
   the preceding activity without repeating a verified family role. This

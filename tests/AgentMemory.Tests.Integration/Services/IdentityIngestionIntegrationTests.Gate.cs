@@ -4,6 +4,7 @@ using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Services;
 using AgentMemory.Gate;
+using AgentMemory.Neo4j.Infrastructure;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Neo4j.Driver;
@@ -277,6 +278,149 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
     }
 
+    private async Task<(IFactRepository Store, Fact Role, Fact Action)> StoreBoatFactsAsync(IServiceProvider provider)
+    {
+        const string first = "Robin Grey's cousin is Lara Nash. Lara Nash builds boats.";
+        await StoreTwoTurns(first, "Lara Nash builds bridges.");
+        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+            "MATCH (m:Message) WHERE m.id IN ['turn-1','turn-2'] SET m.role='user', m.timestamp=datetime()-duration('PT2M')"));
+        await Ingest(provider, new UnifiedExtractionResult
+        {
+            Entities = [new() { Name = "Robin Grey", Type = "PERSON" }, new() { Name = "Lara Nash", Type = "PERSON" }],
+            Facts = [new() { Subject = "Robin Grey", Predicate = "cousin", Object = "Lara Nash",
+                    SourceQuoteStart = 0, SourceQuoteEnd = first.Length },
+                new() { Subject = "Lara Nash", Predicate = "builds", Object = "boats",
+                    SourceQuoteStart = 0, SourceQuoteEnd = first.Length }]
+        }, messageId: "turn-1", content: first);
+        var store = provider.GetRequiredService<IFactRepository>();
+        var role = (await store.FindByTripleAsync("Robin Grey", "cousin", "Lara Nash", Scope))!;
+        var action = (await store.FindByTripleAsync("Lara Nash", "builds", "boats", Scope))!;
+        return (store, role, action);
+    }
+
+    private ServiceProvider BoatGate(AnswerGate reader, bool enabled) => Host(conversationalPolicies: true, configure: services =>
+    {
+        services.AddSingleton<IMemoryGate>(reader);
+        services.AddAgentMemoryGate(o => { o.WideLimit = 3; o.JudgeVerifiedPersonAnswers = enabled; });
+    });
+
+    private static async Task<RecallResult> AskConnected(IServiceProvider provider, string question, bool verify = true,
+        int slots = 2, string? otherOwner = null, float[]? vector = null, bool expand = true)
+    {
+        await using var read = provider.CreateAsyncScope();
+        var scope = otherOwner is null ? Scope : MemoryScope.For(otherOwner, false);
+        return await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
+        {
+            UserId = scope.OwnerId, SessionId = "other", Query = question, Question = question, QueryEmbedding = vector ?? [],
+            Options = new RecallOptions
+            {
+                Scope = scope, PersonDetails = expand, PersonActionOnly = true, VerifyRankedPersonActions = true,
+                VerifyPersonActionSources = verify,
+                MaxRelatedPersonFacts = 1, ValidTime = ValidTimeMode.Current, MaxFacts = slots, MaxRecentMessages = 0,
+                MaxRelevantMessages = 0, MaxRelationships = 0, MaxPreferences = 0, MaxEntities = 0, MaxTraces = 0,
+                EventDetails = false, IncludeDiagnostics = true
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("role", "none")]
+    [InlineData("action", "none")]
+    [InlineData("both", "none")]
+    [InlineData("role", "reject")]
+    [InlineData("action", "reject")]
+    [InlineData("role", "citation")]
+    [InlineData("action", "citation")]
+    [InlineData("role", "namesake")]
+    [InlineData("action", "rival")]
+    [InlineData("role", "conflict")]
+    [InlineData("action", "invalidate")]
+    [InlineData("action", "read")]
+    [InlineData("role", "read")]
+    public async Task One_ranked_fact_can_complete_a_literal_role_question(string initial, string intervention)
+    {
+        await using var host = Host(conversationalPolicies: true);
+        await using var write = host.CreateAsyncScope();
+        var (store, role, action) = await StoreBoatFactsAsync(write.ServiceProvider);
+        const string related = "Which boats does Robin Grey's cousin build?";
+        static string[] Facts(RecallResult result) => result.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
+        Facts(await AskConnected(host, related)).Should().Equal(role.FactId, action.FactId);
+        float[] query = [0, 1, 0, 0];
+        await store.UpsertAsync(role with { Embedding = initial == "action" ? null : query });
+        await store.UpsertAsync(action with { Embedding = initial == "role" ? null : query });
+        string[] ranked = initial switch
+        {
+            "action" => [action.FactId],
+            "role" => [role.FactId],
+            _ => [role.FactId, action.FactId]
+        };
+        Facts(await AskConnected(host, related, vector: query, expand: false)).Should().BeEquivalentTo(ranked);
+        string[] pair = [role.FactId, action.FactId];
+        Facts(await AskConnected(host, "What does Robin Grey's cousin build?", vector: query)).Should().BeEquivalentTo(pair);
+        var answer = await AskConnected(host, related, vector: query);
+        Facts(answer).Should().BeEquivalentTo(pair);
+        MemoryContextFormatter.FormatRecallResult(answer).Should().Contain("cousin").And.Contain("boats");
+        if (ranked.Length == 1)
+        {
+            Facts(answer).First().Should().Be(ranked[0]);
+            var wrong = await AskConnected(host, "Which bridges does Robin Grey's cousin build?", vector: query);
+            Facts(wrong).Should().Equal(ranked);
+            Facts(await AskConnected(host, related, verify: false, vector: query)).Should().Equal(ranked);
+            Facts(await AskConnected(host, related, slots: 1, vector: query)).Should().Equal(ranked);
+            Facts(await AskConnected(host, related, otherOwner: "other-owner", vector: query)).Should().BeEmpty();
+        }
+        if (intervention == "read")
+        {
+            int reads = 0;
+            var limited = new BeforeRelatedRead(fixture.TransactionRunner, () => ++reads == 1
+                ? Task.CompletedTask : throw new TimeoutException("Only one traversal available."));
+            using var listener = ObserveRelatedRead();
+            await using var one = Host(conversationalPolicies: true,
+                configure: s => s.AddSingleton<INeo4jTransactionRunner>(limited));
+            var firstPass = await AskConnected(one, related, vector: query);
+            Facts(firstPass).Should().Contain(ranked[0], "the independent hit was already verified");
+            Facts(firstPass).Should().BeEquivalentTo(pair);
+            reads.Should().Be(1);
+            int cost = AgentMemory.Core.Services.Budgeting.ContextBudgetEstimator.EstimateChars(new[] { role, action });
+            await using var tight = Host(conversationalPolicies: true, contextBudget: new() { MaxCharacters = cost - 1 });
+            Facts(await AskConnected(tight, related, vector: query)).Should().Equal(ranked);
+            return;
+        }
+        var judge = new AnswerGate(intervention == "reject" ? "neither" : "together");
+        if (intervention is not ("none" or "reject"))
+            judge.BeforeVote = async () =>
+            {
+                if (intervention == "citation")
+                    await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                        "MATCH (m:Message {id:'turn-1'}) SET m.content='A different statement.'"));
+                else if (intervention == "namesake")
+                    await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
+                        "CREATE (:Entity {id:'rival',owner_id:$owner,name:$name,type:'PERSON'})",
+                        new { owner = Scope.OwnerId, name = action.Subject }));
+                else if (intervention == "invalidate")
+                    (await store.InvalidateAsync(role.FactId, Scope)).Should().BeTrue();
+                else
+                    await store.UpsertAsync(new Fact
+                    {
+                        FactId = "another", OwnerId = Scope.OwnerId,
+                        Subject = intervention == "rival" ? role.Subject : action.Subject,
+                        Predicate = intervention == "rival" ? role.Predicate : action.Predicate,
+                        Object = intervention == "rival" ? "Tess James" : "red boats",
+                        CreatedAtUtc = action.CreatedAtUtc, Confidence = 1
+                    });
+            };
+        await using var gated = BoatGate(judge, true);
+        var judged = await AskConnected(gated, related, vector: query);
+        if (intervention == "none") Facts(judged).Should().BeEquivalentTo(pair);
+        else
+        {
+            Facts(judged).Should().BeEmpty();
+            MemoryContextFormatter.FormatRecallResult(judged).Should().NotContain("cousin").And.NotContain("boats");
+        }
+        judge.Calls.Single().Candidates.Where(c => c.MemoryType == "semantic").Single().Text.Should()
+            .Contain("cousin | Lara Nash").And.Contain("builds | boats");
+    }
+
     [Theory]
     [InlineData("all")]
     [InlineData("activity")]
@@ -299,49 +443,15 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("new-unrelated", true)]
     public async Task Connected_answer_at_the_gate_requires_the_relationship_and_the_activity(string policy, bool literal = false)
     {
-        const string first = "Robin Grey's cousin is Lara Nash. Lara Nash builds boats.";
-        await StoreTwoTurns(first, "Lara Nash builds bridges.");
-        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(
-            "MATCH (m:Message) WHERE m.id IN ['turn-1','turn-2'] SET m.role='user', m.timestamp=datetime()-duration('PT2M')"));
         await using var host = Host(conversationalPolicies: true);
         await using var write = host.CreateAsyncScope();
-        await Ingest(write.ServiceProvider, new UnifiedExtractionResult
-        {
-            Entities = [new() { Name = "Robin Grey", Type = "PERSON" }, new() { Name = "Lara Nash", Type = "PERSON" }],
-            Facts = [new() { Subject = "Robin Grey", Predicate = "cousin", Object = "Lara Nash",
-                    SourceQuoteStart = 0, SourceQuoteEnd = first.Length },
-                new() { Subject = "Lara Nash", Predicate = "builds", Object = "boats",
-                    SourceQuoteStart = 0, SourceQuoteEnd = first.Length }]
-        }, messageId: "turn-1", content: first);
-        var store = write.ServiceProvider.GetRequiredService<IFactRepository>();
-        var role = (await store.FindByTripleAsync("Robin Grey", "cousin", "Lara Nash", Scope))!;
-        var action = (await store.FindByTripleAsync("Lara Nash", "builds", "boats", Scope))!;
-        ServiceProvider Gated(AnswerGate reader, bool enabled) => Host(conversationalPolicies: true, configure: services =>
-        {
-            services.AddSingleton<IMemoryGate>(reader);
-            services.AddAgentMemoryGate(o => { o.WideLimit = 3; o.JudgeVerifiedPersonAnswers = enabled; });
-        });
+        var (store, role, action) = await StoreBoatFactsAsync(write.ServiceProvider);
         bool withdraw = policy is "withdraw-role" or "withdraw-action";
         bool insert = policy.StartsWith("new-", StringComparison.Ordinal);
         var judge = new AnswerGate(withdraw || insert ? "together" : policy);
-        await using var gated = Gated(judge, true);
-        async Task<RecallResult> Ask(IServiceProvider provider, string question, int slots = 2, string? otherOwner = null)
-        {
-            await using var read = provider.CreateAsyncScope();
-            var scope = otherOwner is null ? Scope : MemoryScope.For(otherOwner, false);
-            return await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
-            {
-                UserId = scope.OwnerId, SessionId = "other", Query = question, Question = question, QueryEmbedding = [],
-                Options = new RecallOptions
-                {
-                    Scope = scope, PersonDetails = true, PersonActionOnly = true, VerifyRankedPersonActions = true,
-                    VerifyPersonActionSources = literal,
-                    MaxRelatedPersonFacts = 1, ValidTime = ValidTimeMode.Current, MaxFacts = slots, MaxRecentMessages = 0,
-                    MaxRelevantMessages = 0, MaxRelationships = 0, MaxPreferences = 0, MaxEntities = 0, MaxTraces = 0,
-                    EventDetails = false, IncludeDiagnostics = true
-                }
-            });
-        }
+        await using var gated = BoatGate(judge, true);
+        Task<RecallResult> Ask(IServiceProvider provider, string question, int slots = 2, string? otherOwner = null) =>
+            AskConnected(provider, question, literal, slots, otherOwner);
         string direct = literal ? "Which boats does Lara Nash build?" : "What does Lara Nash build?";
         string related = literal ? "Which boats does Robin Grey's cousin build?" : "What does Robin Grey's cousin build?";
         static string[] Facts(RecallResult result) => result.Context.RelevantFacts.Items.Select(f => f.FactId).ToArray();
@@ -432,7 +542,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         evidence[0].Probability.Should().Be(evidence[1].Probability);
 
         var old = new AnswerGate(policy);
-        await using var separate = Gated(old, false);
+        await using var separate = BoatGate(old, false);
         var individual = await Ask(separate, related);
         old.Calls.Single().Candidates.Where(c => c.MemoryType == "semantic").Select(c => c.Text)
             .Should().Equal("Robin Grey | cousin | Lara Nash", "Lara Nash | builds | boats");

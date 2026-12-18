@@ -181,6 +181,13 @@ internal sealed partial class MemoryContextAssembler
             return new(subject, verb, noun, start == 5, related);
         }
 
+        // A first hit can suggest a route. The graph must independently
+        // prove the same relationship, actor and activity before adding its other half.
+        internal bool MayComplete(Fact hit) => Related && (Matches(hit) ||
+            IdentityRelationCue.CanDescribeKnownPerson(hit.Predicate) &&
+            (Subject == $"{hit.Subject.ToLowerInvariant()}'s {hit.Predicate}" ||
+             Subject == $"the {hit.Predicate} of {hit.Subject.ToLowerInvariant()}"));
+
         internal bool Matches(Fact fact)
         {
             if (!PersonQualifier.Action(fact.Predicate, fact.Object) ||
@@ -661,8 +668,9 @@ internal sealed partial class MemoryContextAssembler
             ranked is [var first, var second] && first.Subject == second.Subject &&
             PersonQualifier.FullName(first.Subject) && PersonQualifier.Action(first.Predicate, first.Object) &&
             PersonQualifier.Action(second.Predicate, second.Object);
-        var literal = proof is { VerifySources: true } && (canAdd && ranked.Count == 0 || pair)
+        var literal = proof is { VerifySources: true } && (canAdd && ranked.Count <= 1 || pair)
             ? LiteralObject.Read(question) : null;
+        if (ranked.Count == 1 && literal?.MayComplete(ranked[0]) != true) literal = null;
         // Two answers can fill the page before the relationship ranks.
         // Keep the question for a holder check even when its noun cannot
         // pick a unique hit. It cannot grant permission to add a fact.
@@ -761,7 +769,17 @@ internal sealed partial class MemoryContextAssembler
             }
         }
         if (literal is null) return result;
-        if (pair)
+        if (ranked is [var existing])
+        {
+            if (result.Added is not [var added] || result.Removed.Length != 0 ||
+                proof.VerifiedRoute is null || proof.Activities is not [var verified] || !literal.Matches(verified))
+                return ([], result.Removed);
+            var (role, action) = existing.FactId == proof.RoleId ? (existing, added) : (added, existing);
+            if (role.FactId != proof.RoleId || action.FactId != verified.FactId ||
+                !RelatedPersonRoute.SameAnswerEvidence(action, verified)) return ([], []);
+            Forward(role, [action]);
+        }
+        else if (pair)
         {
             if (result.Added is not [var link] || proof.RoleId != link.FactId ||
                 proof.Activities is not [var live] || !literal.Matches(live) ||
@@ -1170,6 +1188,11 @@ internal sealed partial class MemoryContextAssembler
             // The ranked action is already charged. Limit the verification read
             // to that item's cost. Only the missing role can be added in this case.
             if (rankedAction is not null) remaining = ContextBudgetEstimator.EstimateItemChars(rankedAction);
+            // Verify both names during this traversal. A second optional
+            // traversal could time out and discard the original ranked hit.
+            // Source verification follows, and a judge still triggers a fresh check.
+            if (literal is { Related: true } && ranked.Count == 1)
+                route = route with { RecheckNames = true };
             var answer = await ReadRelatedAsync(route, evidence, lookAhead, due, scope,
                 canonical, 1, remaining, true,
                 Remaining(options.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
