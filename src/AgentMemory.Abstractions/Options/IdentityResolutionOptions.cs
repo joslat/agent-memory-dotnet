@@ -252,7 +252,9 @@ public sealed class IdentityResolutionOptions
     /// <summary>
     /// Hold a pending full-name person reference for review when its current sentence
     /// contains signs of uncertainty, quotation, denial or a competing named
-    /// actor for a literal subject action. Applies to explicit and
+    /// actor for a literal subject action. Also check an adjacent disclaimer
+    /// about a proposed correction and a writer citation consisting of a
+    /// different candidate's full name. Applies to explicit and
     /// implied writer references and to pending names without a reference
     /// before model adjudication. A refused implied reference is dropped as usual.
     /// This English-language check does not override deterministic confirmations.

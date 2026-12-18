@@ -3842,6 +3842,20 @@ pending with diagnostic `writer_reference_uncertain_source`. An implied
 one is dropped by the existing rule. The extracted fact can still be
 stored and found by text. The check cannot verify a claim or make a join.
 
+For a proposed correction of a stored fact, the check also examines
+the sentence immediately before the named actor. A question about which
+person was meant or an explicit expression of doubt about the edit can
+hold the decision open. The check uses the current user message alone.
+It does not make an earlier conversation turn part of the correction.
+
+An eligible writer reference can repeat the target name in its operation
+while citing someone else in the message. After validating the candidate
+and locating the quote in a current source, the writer check defers a
+person citation that consists of a different candidate's full name.
+It records `writer_reference_ambiguous` and skips automatic adjudication.
+Only people in the bounded candidate set participate. A missing target
+or an unsupported quote can still fall through to independent review.
+
 The check uses whole multi-word names, ignoring case, accents and extra
 space. It masks the name itself before inspecting the surrounding English
 sentence. It recognizes question marks, quoted names and common expressions

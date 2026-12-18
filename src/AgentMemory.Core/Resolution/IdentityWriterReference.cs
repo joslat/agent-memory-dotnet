@@ -14,7 +14,8 @@ namespace AgentMemory.Core.Resolution;
 /// </summary>
 internal static class IdentityWriterReference
 {
-    public static IdentityResolutionPlan Apply(ExtractedEntity mention, IdentityResolutionPlan plan, EntityIdentityPolicy policy)
+    public static IdentityResolutionPlan Apply(ExtractedEntity mention, IdentityResolutionPlan plan,
+        EntityIdentityPolicy policy, bool deferUncertainPeople)
     {
         if (mention.Reference is not { } reference) return plan;
         IdentityResolutionPlan Note(string diagnostic) => plan with { Diagnostics = [.. plan.Diagnostics, diagnostic] };
@@ -50,6 +51,15 @@ internal static class IdentityWriterReference
             plan.Context.Sources.FirstOrDefault(fragment => roots.Contains(fragment.SourceId) &&
                 fragment.Text.Contains(reference.Quote, StringComparison.Ordinal));
         if (source is null) return Note("writer_reference_unsupported_quote");
+        // The operation can repeat the stored name but cite only the full
+        // name of someone else. Check a live candidate and a current quote
+        // first, so a stale reference cannot veto independent review.
+        if (deferUncertainPeople && target.Type == "PERSON" && plan.Candidates.Count > 1 &&
+            PersonMentions.Key(reference.Quote) is { } quote && quote.Contains(' ') &&
+            quote != PersonMentions.Key(target.Name) &&
+            plan.Candidates.Any(c => c.Entity.Type == "PERSON" && c.Entity.EntityId != target.EntityId &&
+                PersonMentions.Key(c.Entity.Name) == quote))
+            return Note("writer_reference_ambiguous") with { Result = result with { CanAdjudicate = false } };
         // The writer can expand a nickname to a stored full name. Check what it actually
         // quoted before letting that expansion settle the identity. Only a competing complete
         // spelling counts. Two people sharing a first name is a different case.

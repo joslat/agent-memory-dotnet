@@ -210,6 +210,17 @@ public sealed partial class IdentityIngestionIntegrationTests
         CheckWriterCorrection(false, "declaration-directed-" + scenario);
 
     [Theory]
+    [InlineData("I might be mixing up two people.", true)]
+    [InlineData("I'm unsure which brother this is.", true)]
+    [InlineData("Perhaps I have the wrong person.", true)]
+    [InlineData("I'm not confident about this. Correction:", true)]
+    [InlineData("I am not sure. Correction:", true)]
+    [InlineData("I might be mixing up two people.", false)]
+    public Task A_writer_reference_cannot_settle_a_disputed_correction(string disclaimer, bool guard) =>
+        CheckWriterCorrection(false, "declaration-directed-actor-ref", lead: disclaimer,
+            strict: true, variant: guard ? "disputed-ref" : "disputed-off");
+
+    [Theory]
     [InlineData("short")]
     [InlineData("long")]
     [InlineData("wrong-source")]
@@ -482,6 +493,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                 $"Let me correct what I said about {description}. {assertion}";
             correction = correction.Replace("repairs lamps.", $"repairs{new string(' ', correctionGap)}lamps.",
                 StringComparison.Ordinal);
+            if (variant is "disputed-ref" or "disputed-off")
+                correction = $"{lead} {actor} repairs lamps.";
         }
         bool isCorrection = amendment != "change" && mode is not ("change" or "correction-as-change" or "activity-change" or "scope-change");
         bool shouldJoin = directed ? amendment is "short" or "long" or "resumed" or "declined" or "altered" or "foreign" or "stacked" or "same-after-name" ||
@@ -636,7 +649,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                     o.ConfirmPeopleByFamilyDeclaration = declaration;
                     o.ConfirmPeopleByPreviousRole = mode is "declaration-previous" or "declaration-resumed" ||
                     (amend || directed) && amendment != "off";
-                    if (directed) o.DeferUncertainPersonReferences = true;
+                    if (directed) o.DeferUncertainPersonReferences = variant != "disputed-off";
                     o.ConfirmPeopleByReciprocalRole = mode.Contains("reverse", StringComparison.Ordinal) && mode != "reverse-off";
                     o.ObserveQuotedFamilyIntroductions = true;
                     o.ObserveQuotedFamilyDeclarations = recoverDeclaration;
@@ -712,6 +725,24 @@ public sealed partial class IdentityIngestionIntegrationTests
         offered.Should().BeTrue();
         proposal.ReplacesId.Should().Be(prior.FactId);
         proposal.ReplacementIsCorrection.Should().Be(isCorrection);
+        if (variant is "disputed-ref" or "disputed-off")
+        {
+            third.RawEntities.Should().ContainSingle(e => e.Name == actor && e.Reference != null &&
+                e.Reference.EntityId == id && e.Reference.Quote == actor);
+            var decision = third.IdentityPlans.Single(p => p.Decision.Observation.Name == actor).Decision;
+            var disputedResult = await save.PersistAsync(third, Scope.OwnerId);
+            disputedResult.Outcomes.SelectMany(o => o.Closed).Should().BeEmpty();
+            (await store.GetByIdAsync(prior.FactId))!.InvalidatedAtUtc.Should().BeNull();
+            var disputed = await store.FindByTripleAsync(actor, "repairs", "lamps", Scope);
+            disputed.Should().NotBeNull();
+            var details = await store.GetPersonDetailsAsync([id], [], 8, Scope);
+            details.Should().Contain(f => f.FactId == prior.FactId);
+            var disputedArchive = services.GetRequiredService<IMessageRepository>();
+            (await disputedArchive.GetByIdAsync("turn-3"))!.Content.Should().Be(correction);
+            decision.Status.Should().Be(variant == "disputed-ref" ? IdentityDecisionKind.Pending : IdentityDecisionKind.Confirmed);
+            details.Any(f => f.FactId == disputed!.FactId).Should().Be(variant == "disputed-off");
+            return;
+        }
         if (amendment is "fact-only" or "actor-ref" or "partial-quote" or "extra-op")
         {
             if (amendment == "actor-ref")

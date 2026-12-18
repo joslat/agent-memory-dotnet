@@ -1620,6 +1620,9 @@ full-name references. If you also use a contextual identity model, the
 check runs before it can match a newly proposed full name with no stored
 reference. It also checks the actor of simple actions, including
 when a writer assigns one person’s activity to another name in the message.
+If the writer proposes a correction, a preceding question such as “Which
+sister was this?” can leave the named person pending. A writer citation
+that gives only a different candidate’s full name can also require review.
 A deferred explicit reference needs review. The
 original fact can still be stored, including when a check drops an
 implied reference. The option defaults off.

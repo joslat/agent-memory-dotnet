@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Defer conflicting person references.** With uncertain-reference
+  checks enabled, a writer’s citation of another candidate’s full name
+  can no longer confirm the proposed person. A disclaimer immediately
+  before a proposed correction can also keep the identity open for review.
 - **Return two independently verified activities together.** With
   additive recall and reviewed source checks enabled, a standalone family
   relationship can connect two consecutive statements about the same

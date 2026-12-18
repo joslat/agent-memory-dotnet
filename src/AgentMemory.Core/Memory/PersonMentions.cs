@@ -362,6 +362,19 @@ internal static class PersonMentions
         internal static readonly Regex DenialOrModal = new(
             @"\b(?:no|not|never|neither|nor|nobody|nothing|without|could|would|should|might|may)\b|n['’]t\b", CueOptions);
         internal static readonly Regex Reported = new(@"\b(?:heard|told|says?|said|wrote|reports?|reported)\b", CueOptions);
+        internal static readonly Regex IdentitySubject = new(
+            @"\b(?:person|people|names?|identit(?:y|ies)|who|whom)\b", CueOptions);
+        internal static readonly Regex IdentityDispute = new(
+            @"\b(?:which|wrong|mistaken|confus(?:e|ing|ed)|mix(?:ing|ed)? up|same|different|who|whom)\b", CueOptions);
+        internal static readonly Regex TentativeEdit = new(
+            @"^(?:maybe|perhaps|possibly|no|not|unsure about)(?: an?| the| this| my)? (?:correction|revision|update|retraction)$",
+            CueOptions);
+        // A stand-alone disclaimer scopes the following correction. An
+        // explicit object such as "about the time" limits it to that topic.
+        internal static readonly Regex Disclaimer = new(
+            @"^(?:(?:(?:i(?: am|['’]m)|we(?: are|['’]re)) (?:not (?:entirely |quite )?(?:sure|certain|confident)|unsure|uncertain)" +
+            @"|we aren['’]t (?:sure|certain|confident))(?: about (?:it|this|that))?" +
+            @"|(?:i|we) (?:might|may|could) be (?:wrong|mistaken|misremembering))$", CueOptions);
         // A later sentence can change who was meant or retract the claim.
         // An unrelated negation or question by itself cannot do so.
         internal static readonly Regex Reconsider = new(
@@ -378,6 +391,31 @@ internal static class PersonMentions
         if (!full.Contains(' ')) return false;
         var marked = MarkName(Fold(text).Replace('\0', ' '), full);
         return marked is not null && UncertainMention(marked, family: false);
+    }
+
+    // A writer's correction may quote a name after the speaker disputes
+    // the identity or the edit in a separate sentence. Limit the check to
+    // the adjacent preface and keep unrelated uncertainty out of it.
+    internal static bool DisputedCorrection(string text, string name)
+    {
+        var full = Fold(name);
+        if (!full.Contains(' ') || MarkName(Fold(text).Replace('\0', ' '), full) is not { } marked)
+            return false;
+        int start = 0;
+        bool disputed = false;
+        for (int i = 0; i < marked.Length; i++)
+        {
+            if (marked[i] == '\0' && disputed) return true;
+            if (marked[i] is not ('.' or '!' or '?' or '？')) continue;
+            var lead = marked.AsSpan(start, i - start).Trim();
+            start = i + 1;
+            disputed = ReferenceCues.TentativeEdit.IsMatch(lead) || ReferenceCues.Disclaimer.IsMatch(lead) ||
+                (marked[i] is '?' or '？' || ReferenceCues.Doubt.IsMatch(lead) || ReferenceCues.DenialOrModal.IsMatch(lead)) &&
+                ReferenceCues.IdentityDispute.IsMatch(lead) &&
+                (ReferenceCues.IdentitySubject.IsMatch(lead) ||
+                 Words(lead.ToString()).Any(Resolution.IdentityRelationCue.IsPersonalRole));
+        }
+        return false;
     }
 
     // Only veto the proposed relationship. Neither the absence of a cue

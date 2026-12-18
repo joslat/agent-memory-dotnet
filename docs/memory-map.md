@@ -72,7 +72,10 @@ implicit proposal is dropped. The same check runs before a contextual
 model can decide a pending name supplied without a reference. A clear
 sentence alone cannot establish that two names refer to one person.
 The option also checks for another named actor
-performing a simple action in the same message. A stored fact may still
+performing a simple action in the same message. It can defer a proposed
+correction when the preceding sentence disputes who was meant. A writer
+reference quoting another candidate’s full name also stays open. The
+other person must be in the retrieved candidate set. A stored fact may still
 be found by text. A lone pronoun can remain unresolved by this check.
 This English-language check does not validate the fact itself. It cannot
 override a host policy that already confirmed the person by name.

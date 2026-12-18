@@ -174,7 +174,9 @@ internal sealed partial class IdentityIngestion
                    PreviousPersonRole.NamedLead(s.Text) is > 0 and var start &&
                    !PersonMentions.UncertainReference(s.Text[start..], mention.Name)) ||
                  facts is { Count: > 0 } && window.Targets is [{ Role: "user" }] &&
-                 PersonQualifier.ConflictingAction(s.Text, mention.Name, facts))))
+                 (PersonQualifier.ConflictingAction(s.Text, mention.Name, facts) ||
+                  facts.Any(f => f.ReplacementIsCorrection && f.ReplacesId is not null && f.Subject == mention.Name) &&
+                  PersonMentions.DisputedCorrection(s.Text, mention.Name)))))
         {
             // A writer can add a person without naming a stored candidate.
             // Contextual adjudication must respect the same uncertain source
@@ -206,7 +208,8 @@ internal sealed partial class IdentityIngestion
             budget ??= CreateAdjudicationBudget();
             plan = await ReadGatedAsync(mention, plan, window, owner, budget, cancellationToken).ConfigureAwait(false);
         }
-        else plan = IdentityWriterReference.Apply(mention, plan, _configuration.PolicyFor(mention.Type));
+        else plan = IdentityWriterReference.Apply(mention, plan, _configuration.PolicyFor(mention.Type),
+            _configuration.DeferUncertainPersonReferences);
         // ER-BIND-REMENTIONS: a reference the writer implied (a fact naming a stored entity by its stored name) is kept only
         // as a confirmation; the extraction stage drops it otherwise, so it never reaches the adjudicator.
         var implied = mention.Reference is { Implied: true };

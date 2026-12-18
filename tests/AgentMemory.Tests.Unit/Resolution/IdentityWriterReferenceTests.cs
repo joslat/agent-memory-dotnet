@@ -114,6 +114,31 @@ public sealed class IdentityWriterReferenceTests
         AgentMemory.Core.Memory.PersonMentions.UncertainReference(text, name).Should().Be(expected);
 
     [Theory]
+    [InlineData("I'm unsure who I meant. Lena Shaw repairs bicycles.", true)]
+    [InlineData("Maybe a correction. Lena Shaw repairs bicycles.", true)]
+    [InlineData("I'm not certain. Lena Shaw repairs bicycles.", true)]
+    [InlineData("We aren't confident about that. Lena Shaw repairs bicycles.", true)]
+    [InlineData("I am not sure. Correction: Lena Shaw repairs bicycles.", true)]
+    [InlineData("I might be mistaken. Lena Shaw repairs bicycles.", true)]
+    [InlineData("I am not sure about the price. Lena Shaw repairs bicycles.", false)]
+    [InlineData("She wasn't sure. Lena Shaw repairs bicycles.", false)]
+    [InlineData("I'm sure. Lena Shaw repairs bicycles.", false)]
+    [InlineData("I don't know the schedule. Lena Shaw repairs bicycles.", false)]
+    [InlineData("I might be thinking of the wrong cousin. Lena Shaw repairs bicycles.", true)]
+    [InlineData("I got the previous detail wrong. Lena Shaw repairs bicycles.", false)]
+    [InlineData("Maybe it will rain. Lena Shaw repairs bicycles.", false)]
+    [InlineData("My brother might call tomorrow. Lena Shaw repairs bicycles.", false)]
+    [InlineData("I could give you an update tomorrow. Lena Shaw repairs bicycles.", false)]
+    [InlineData("Which sister was this? Lena Shaw repairs bicycles.", true)]
+    [InlineData("Maybe my cousin needs help. Lena Shaw repairs bicycles.", false)]
+    [InlineData("Could you call my brother? Lena Shaw repairs bicycles.", false)]
+    [InlineData("Lena Shaw left. I might have confused the names. Lena Shaw repairs bicycles.", true)]
+    [InlineData("Maybe a different person. Let me check. Lena Shaw repairs bicycles.", false)]
+    [InlineData("I might be mistaken about the name. Lena Shawley repairs bicycles.", false)]
+    public void An_identity_disclaimer_on_the_adjacent_edit_can_qualify_a_named_claim(string text, bool disputed) =>
+        AgentMemory.Core.Memory.PersonMentions.DisputedCorrection(text, "Lena Shaw").Should().Be(disputed);
+
+    [Theory]
     [InlineData("May Reed is Ollie Said’s sister.", false)]
     [InlineData("May Reed is not Ollie Said’s sister.", true)]
     [InlineData("Is May Reed Ollie Said’s sister", true)]
@@ -482,12 +507,40 @@ public sealed class IdentityWriterReferenceTests
         decision.Diagnostics.Should().Contain("writer_reference_ambiguous");
     }
 
+    [Theory]
+    [InlineData("Ilana Frost", true, true)]
+    [InlineData("Mila Hayes", true, false)]
+    [InlineData("Mila Hayes", false, true)]
+    public async Task A_writer_cannot_use_another_candidates_full_name_as_its_sole_person_citation(
+        string quote, bool guard, bool agrees)
+    {
+        var decision = await Plan(new() { EntityId = "a", Quote = quote },
+            [Candidate("a", "Ilana Frost", "PERSON")],
+            type: "PERSON", text: "Mila Hayes delivered the order to Ilana Frost.", name: "Ilana Frost",
+            approximate: [Candidate("b", "Mila Hayes", "PERSON")], deferUncertain: guard);
+        decision.Status.Should().Be(agrees ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
+        _modelCalls.Should().Be(0);
+    }
+
     [Fact]
     public async Task A_quote_absent_from_the_current_message_cannot_support_the_reference()
     {
         var decision = await Plan(new() { EntityId = "event-a", Quote = "the go-live on December 11" }, [Candidate("event-a")]);
         decision.Status.Should().Be(IdentityDecisionKind.Pending);
         decision.Diagnostics.Should().Contain("writer_reference_unsupported_quote");
+    }
+
+    [Theory]
+    [InlineData("a", "Ilana Frost collected an order.", "writer_reference_unsupported_quote")]
+    [InlineData("unknown", "Mila Hayes delivered the order to Ilana Frost.", "writer_reference_not_candidate")]
+    public async Task An_ineligible_reference_cannot_veto_a_separate_person_review(
+        string target, string text, string reason)
+    {
+        var decision = await Plan(new() { EntityId = target, Quote = "Mila Hayes" },
+            [Candidate("a", "Ilana Frost", "PERSON")], name: "Ilana Frost", type: "PERSON", text: text,
+            approximate: [Candidate("b", "Mila Hayes", "PERSON")], deferUncertain: true);
+        decision.Diagnostics.Should().Contain(reason);
+        _modelCalls.Should().Be(1);
     }
 
     [Fact]
