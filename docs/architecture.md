@@ -3360,6 +3360,19 @@ key, missing evidence or later assignment cannot substitute. The
 activity needs its own live source and complete assertion. A short
 description is allowed under the same rules as a human review.
 
+For a focused direct request, other ranked simple activities with the
+same full name and a different verb also enter the live source check.
+The requested verb stays attached only to the requested fact for the
+separate denial check. An unsuccessful group check can otherwise drop
+a valid ranked answer from the introduction when a second activity
+has inadequate evidence. In that case, a separate batch must verify
+the relationship and requested activity together and refuse only the
+other activity. Both retained facts must cite the same source. A
+focused traversal checks the exact answer and both names again within
+the remaining budget. This can add a source batch, a traversal and a
+name lookup. It cannot add a fact, recover a missing relationship or
+resolve a general question about all activities.
+
 The bounded lookup runs before the final source and binding read.
 Group verification reads the group again after checking the keys. A
 group still needs a supported introduction and initial activity.

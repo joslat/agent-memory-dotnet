@@ -930,6 +930,15 @@ internal sealed partial class MemoryContextAssembler
             if (disputed.Length > 0) return ([], disputed);
         }
         if (parsed is not { } ask) return ([], []);
+        // A different verb may rank above the requested one, even filling
+        // the page. Nominate only for a source veto. It cannot answer the
+        // question, establish the actor, or inherit the requested verb.
+        if (proof is { ReviewCheck: ReviewedActionCheck.Single } && !roleCheckOnly &&
+            ask.Verb is not ("do" or "does") && PersonMentions.Key(ask.Subject) is { } named)
+            proof.HolderHits = ranked.Where(f => PersonQualifier.FullName(f.Subject) &&
+                PersonMentions.Key(f.Subject) == named && !IdentityRelationCue.CanDescribeKnownPerson(f.Predicate) &&
+                PersonQualifier.Action(f.Predicate, f.Object) && !PersonActionEvidence.MayAnswer(f.Predicate, ask.Verb))
+                .ToArray();
         bool prefer = options.PrioritizeVerifiedPersonAction && direct && !verifyOnly && !roleCheckOnly && space > 0 &&
             ask.Verb is not ("do" or "does") && !ResolveProjectionOptions(options.Projection).AnnotateMatchQuality;
         bool roleGroup = direct && !verifyOnly && ask.Verb is not ("do" or "does") &&
@@ -1002,6 +1011,15 @@ internal sealed partial class MemoryContextAssembler
             {
                 if (proof is { ReviewCheck: ReviewedActionCheck.Single })
                 {
+                    if (directHits is [var existing] && change.Removed is [var failed] &&
+                        failed.FactId == existing.FactId && proof.HolderHits is [var other] &&
+                        subjects.TryGetValue(MemoryTripleCanonicalizer.CanonicalValue(ask.Subject), out var actorId) &&
+                        details.Where(f => f.Object == existing.Subject &&
+                            IdentityRelationCue.CanDescribeKnownPerson(f.Predicate)).ToArray() is [var link] &&
+                        DirectProof(link, ask.Verb, actorId, names, true, rankedDeclarations) is { } directRoute &&
+                        await VerifyRankedIntroductionAsync(directRoute, link, existing, other, ask.Subject, proof,
+                            scope, options.LatencyBudget, budgetClock, cancellationToken).ConfigureAwait(false))
+                        change = ([], [other]);
                     if (directHits is [var requested]) proof.DirectActivityId = requested.FactId;
                     // Keep the final denial check after a successful exchange.
                     // The earlier proof of the whole group can already be stale.
@@ -1112,6 +1130,18 @@ internal sealed partial class MemoryContextAssembler
                 // The verified answer was already ranked. Verification alone
                 // leaves every supported hit and its original rank intact.
                 if (change.Added.Count == 0) return ([], []);
+            }
+            if (change.Removed.Length == 0 && !missingRole && !roleCheckOnly &&
+                proof is { ReviewCheck: ReviewedActionCheck.Single, HolderHits.Count: 2 } &&
+                verify is [var requested] && ranked.Count == 3 &&
+                ranked.Where(f => f.FactId == route.FactId).ToArray() is [var link] &&
+                details.Any(f => RelatedPersonRoute.SameAnswerEvidence(link, f)) &&
+                proof.HolderHits.Where(f => f.FactId != requested.FactId).ToArray() is [var other] &&
+                await VerifyRankedIntroductionAsync(route with { ForRankedRole = true }, link, requested, other,
+                    canonical, proof, scope, options.LatencyBudget, budgetClock, cancellationToken).ConfigureAwait(false))
+            {
+                capture?.Invoke(link, [requested]);
+                return ([], [other]);
             }
         }
         if (verify.Length == 0 && (roleCheckOnly || !canAdd)) return ([], []);

@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Check other ranked activities by the same person.** With live
+  source and reviewed action checks enabled, asking about one activity
+  can no longer excuse a different unsupported activity under the same
+  full name. A verified answer from the introduction can keep its place
+  when the other claim fails verification.
 - **Complete a related answer when one fact ranks.** With strict
   person-action verification enabled, a question naming a specific
   object can recover the missing relationship or matching activity.

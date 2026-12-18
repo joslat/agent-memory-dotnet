@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
@@ -10,6 +11,41 @@ namespace AgentMemory.Core.Services;
 
 internal sealed partial class MemoryContextAssembler
 {
+    // Failure of a group proof alone is never evidence against one member.
+    // Keep an already ranked answer from the introduction only if a separate
+    // source read rejects just the other claim and a focused traversal still
+    // proves the answer. No new fact or slot can come from this check.
+    private async Task<bool> VerifyRankedIntroductionAsync(RelatedRequest route, Fact role, Fact answer, Fact other,
+        string question, RankedRoleCheck proof, MemoryScope scope, TimeSpan? budget, Stopwatch? clock,
+        CancellationToken cancellationToken)
+    {
+        if (route is not { TargetId: not null, PossibleTargets: null,
+                ActionScope: { VerifyReviewedActions: true, RequireAdditivePair: false } evidence } ||
+            role.FactId != route.FactId || role.Object != answer.Subject || other.Subject != answer.Subject ||
+            role.SourceMessageIds is not [var root] || answer.SourceMessageIds is not [var origin] || root != origin ||
+            other.SourceMessageIds is not [var later] || later == root || !PersonQualifier.Action(other.Predicate, other.Object) ||
+            PersonActionEvidence.PossibleWithdrawal(other.Predicate) ||
+            PersonActionEvidence.MayAnswer(other.Predicate, route.Action) ||
+            evidence.SubjectKeys.Contains(MemoryTripleCanonicalizer.CanonicalValue(other.Object))) return false;
+        var owner = scope.OwnerId!;
+        var check = new RankedRoleCheck(proof.Repository, true)
+        {
+            ReviewCheck = ReviewedActionCheck.Single, RankedRoles = [role], RankedActions = [answer, other],
+            DirectAction = route.ForNamedActor ? (answer.FactId, route.Action) : null
+        };
+        var verified = await CheckSelectedSourcesAsync(check, [role, answer, other], ([], []), owner,
+            Remaining(budget, clock), cancellationToken).ConfigureAwait(false);
+        if (verified.Removed is not [var rejected] || rejected.FactId != other.FactId) return false;
+        var focused = route with { RecheckNames = true, ActionScope = evidence with { CompleteActivities = false } };
+        var live = await ReadRelatedAsync(focused, [role], LookAheadResult.None, ProspectiveDueResult.Empty, scope,
+            question, 1, ContextBudgetEstimator.EstimateItemChars(answer), true,
+            Remaining(budget, clock), cancellationToken).ConfigureAwait(false);
+        if (live is not [var current] || !RelatedPersonRoute.SameAnswerEvidence(answer, current) ||
+            !CurrentOwnedDetail(role, owner, _clock.GetUtcNow())) return false;
+        if (!route.ForNamedActor) proof.VerifiedRoute = (focused, question, live);
+        return true;
+    }
+
     // A named detail page includes object bindings. It cannot establish
     // either actor, rule out unbound claims or verify the source messages.
     // Use the introduction only to locate a complete independent proof.

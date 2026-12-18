@@ -486,6 +486,10 @@ public sealed record RecallOptions
     /// can be withheld. For keyed returns, each verification can recheck up to
     /// eight decisions with at most two owner-only reads each and one further
     /// group read. Direct corrections are checked with the selected facts.
+    /// For a focused full-name request, other simple ranked activities by
+    /// that name also require source checks. Retaining a ranked answer from
+    /// the introduction after another activity fails can add a source batch,
+    /// a traversal and a name lookup within the remaining time budget.
     /// For a single current activity requested by name, an explicit denial
     /// of that action on the same object under the same owner can veto the
     /// answer in the live read, even when the denial has no actor binding.

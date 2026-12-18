@@ -514,6 +514,14 @@ when the single target statement independently supports the activity.
 This narrow English check can omit genuine claims. It cannot resolve
 unreviewed names or remove old wording from chat history.
 
+**Other ranked activities · BUILT and WIRED, opt-in.** A focused
+full-name question also checks simple, differently worded actions by
+that name under the same live source options. When a second activity
+fails its own check, the reader can retain a ranked answer from the
+original introduction, directly or through its ranked relationship.
+It leaves the stored claim in place. A supported but irrelevant hit
+can still rank first.
+
 **Conflicting activities · BUILT and WIRED, opt-in.** For a direct
 question the same verification can withhold a single activity when
 the owner's current graph contains an explicit denial with matching

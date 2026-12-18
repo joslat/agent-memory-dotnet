@@ -1135,6 +1135,13 @@ A review by itself cannot establish what Anne repairs. This option
 defaults off. It can add a group read on a full page and can omit
 valid actions with more complex wording.
 
+Suppose the introduction says Anne draws portraits. The next message
+denies that she repairs radios, but the writer files the repair anyway.
+When you ask what Anne draws, the reader checks the ranked repair claim
+against its own source. It can keep the portraits and omit the repair,
+including when you ask through the relationship in the introduction.
+This check leaves the stored claim and original messages intact.
+
 For a direct question such as “What does Anne Brown repair?” the
 same setting can withhold the answer if a current fact also says
 “Anne Brown does not repair radios.” Even an unfiled denial can make

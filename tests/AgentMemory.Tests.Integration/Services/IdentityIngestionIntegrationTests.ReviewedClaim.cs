@@ -51,8 +51,20 @@ public sealed partial class IdentityIngestionIntegrationTests
         bool supported, bool withContext) =>
         CheckConfirmedActivityAsync(actor, description, supported, withContext, directory: true);
 
+    [Theory]
+    [InlineData("", true, true)]
+    [InlineData(" never", false, true)]
+    [InlineData(" reportedly", false, true)]
+    [InlineData(", a local violinist,", true, false)]
+    [InlineData(" never", false, false)]
+    [InlineData(" reportedly", false, false)]
+    public Task Asking_about_an_earlier_action_cannot_validate_another_ranked_claim(
+        string description, bool supported, bool directory) =>
+        CheckConfirmedActivityAsync("Nina Keene", description, supported, withContext: false,
+            directory: directory, askEarlier: true);
+
     private async Task CheckConfirmedActivityAsync(string actor, string description, bool supported, bool withContext,
-        bool editHistory = false, bool directory = false)
+        bool editHistory = false, bool directory = false, bool askEarlier = false)
     {
         const string anchor = "Joan Heath", role = "cousin";
         string first = $"{anchor}'s {role} {actor} draws portraits.";
@@ -74,6 +86,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             });
         var vectors = Substitute.For<IEmbeddingOrchestrator>();
         vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            askEarlier && call.Arg<string>().StartsWith(actor, StringComparison.Ordinal) &&
+                call.Arg<string>().Contains("draws") ? new float[] { 0.6f, 0.8f, 0, 0 } :
             call.Arg<string>().StartsWith(actor, StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
         var authority = Substitute.For<IIdentityContextProvider>();
         if (directory)
@@ -206,6 +220,25 @@ public sealed partial class IdentityIngestionIntegrationTests
         var ranked = await Ask(true, true);
         var group = await Ask(true, false, "do");
         var two = await Ask(true, true, slots: 2);
+        if (askEarlier)
+        {
+            var earlierDirect = await Ask(false, true, "draw", slots: 2);
+            var earlierRelated = await Ask(true, true, "draw");
+            var onlySecond = await Ask(false, true, "draw", slots: 1);
+            var preferredEarlier = await Ask(false, true, "draw", slots: 2, priority: true);
+            using var checks = new FluentAssertions.Execution.AssertionScope();
+            MemoryContextFormatter.FormatRecallResult(preferredEarlier).Should().Contain("portraits");
+            MemoryContextFormatter.FormatRecallResult(earlierDirect).Should().Contain("portraits");
+            MemoryContextFormatter.FormatRecallResult(earlierRelated).Should().Contain("portraits");
+            if (!supported)
+            {
+                Exposed(earlierDirect).Should().BeFalse("the second action is unsupported even when another action was requested");
+                Exposed(earlierRelated).Should().BeFalse("the same check applies through the role");
+                Exposed(onlySecond).Should().BeFalse("a full page cannot exempt a ranked claim from verification");
+                Exposed(preferredEarlier).Should().BeFalse("preference cannot overrule the source");
+            }
+            else Exposed(onlySecond).Should().BeTrue("a valid independent search hit keeps its place");
+        }
         if (supported)
         {
             (Delivered(graph), Delivered(direct, false), Delivered(ranked), Delivered(group), Delivered(two))
