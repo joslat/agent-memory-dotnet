@@ -4152,6 +4152,17 @@ identity conflict on the recalled page: a claim whose subject decision
 still holds `POSSIBLE_SAME_AS` proposals, and a candidate's live subject
 claim with the same predicate key and another object key. Both turns
 are withheld from chat until the decision is resolved.
+`IdentityResolutionOptions.SeparateClaimDoubtFromIdentity` sets
+`ExactNameIgnoresClaimHedges` on the PERSON policy: `ClaimModality.Hedged`
+no longer holds the sole exact-name join, while `DoubtsIdentity`, the
+disputed-correction check and `IntroducesNamesake` still do. When the
+retirement check then declines a confirmed person's edit as hedged
+(`DoubtsEdit`), it writes `(new:Fact)-[:UNRESOLVED_UPDATE_OF]->(old:Fact)`
+under the same locks (`SubjectReplacementQueries.MarkUnresolvedUpdate`).
+`UnresolvedConflicts` and `ContestedFacts` also follow that relationship,
+in either direction. After every fact addition, one late filter
+(`WithholdUnresolvedClaimsAsync`) removes contested claims from the final
+facts of every route. The disabled path issues no extra read.
 
 `RecallOptions.AnswerFromGraphAnchor` adds a graph-anchored answer for
 person questions (`MemoryContextAssembler.AnchoredAnswerAsync`,

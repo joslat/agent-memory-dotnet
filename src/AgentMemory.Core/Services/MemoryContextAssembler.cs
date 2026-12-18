@@ -1439,6 +1439,23 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             }
         }
 
+        // Doubt kept with the claim (IdentityResolutionOptions.SeparateClaimDoubtFromIdentity): every fact addition is
+        // done, so no route can bring back a claim of an unresolved pair after this point.
+        if (_identity?.SeparateClaimDoubtFromIdentity == true && facts.Count > 0 && scope is { HasOwnerFilter: true })
+        {
+            var kept = await WithholdUnresolvedClaimsAsync(facts, scope.OwnerId!, Remaining(recallOpts.LatencyBudget, budgetClock),
+                cancellationToken).ConfigureAwait(false);
+            if (kept.Count != facts.Count)
+            {
+                var ids = kept.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+                estimatedChars -= ContextBudgetEstimator.EstimateChars(facts) - ContextBudgetEstimator.EstimateChars(kept);
+                facts = kept;
+                factScores = factScores.Where(s => ids.Contains(s.Fact.FactId)).ToArray();
+                if (recallOpts.IncludeDiagnostics)
+                    factRanked = BuildRankedItems(facts, factScores, static f => f.FactId);
+            }
+        }
+
         // 30.4. The deterministic tier: a point-read by owner, not a vector competition, so it cannot
         // be starved the way the sections above measurably are (an owner's own facts inside the global
         // top-60 averaged 7, minimum 1; one real question retrieved ZERO from a graph holding 504 of

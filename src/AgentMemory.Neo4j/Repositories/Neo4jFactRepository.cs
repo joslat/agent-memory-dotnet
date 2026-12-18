@@ -53,6 +53,7 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
     private readonly bool _checkRelativeCorrections;
     private readonly bool _requireExplicitSubjectCorrections;
     private readonly bool _retireTargetedCorrections;
+    private readonly bool _recordUnresolvedUpdates;
 
     /// <summary>37.1b: a shared (owner-less) fact is being written, so recall's shared search must not be skipped.</summary>
     private void NoteShared(IEnumerable<Fact> facts)
@@ -82,6 +83,8 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
             identity?.Value is { ConfirmPeopleByFamilyDeclaration: true, ConfirmPeopleByPreviousRole: true };
         _requireExplicitSubjectCorrections = memoryOptions?.Value.Extraction.RequireExplicitSubjectCorrections == true;
         _retireTargetedCorrections = memoryOptions?.Value.Extraction.RetireWriterTargetedCorrections == true;
+        _recordUnresolvedUpdates = _retireTargetedCorrections &&
+            identity?.Value is { LinkPeopleByExactName: true, SeparateClaimDoubtFromIdentity: true };
         _checkRelativeCorrections = _checkDirectCorrections && _requireExplicitSubjectCorrections &&
             identity?.Value.ConfirmPeopleByRelativeClause == true;
         _ownerFirstThreshold = memoryOptions?.Value.OwnerFirstVectorThreshold ?? 0;

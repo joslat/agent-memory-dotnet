@@ -221,7 +221,7 @@ internal static class IdentityPolicy
                 // A link made on the name alone waits when the statement is hedged or doubts who is meant: until the
                 // claim carries its modality, a hedged statement filed as asserted would read as a contradiction.
                 if (IntroducesNamesake(mention, context) ||
-                    policy.ExactNameIgnoresProximityCandidates && DoubtsNameOnlyLink(mention, context))
+                    policy.ExactNameIgnoresProximityCandidates && DoubtsNameOnlyLink(mention, context, policy.ExactNameIgnoresClaimHedges))
                     return new(IdentityDecisionKind.Pending, null, [id], rejectedIds, false, reasons);
                 reasons[id] = ExactNameSoleCandidate;
                 return new(IdentityDecisionKind.Confirmed, id, [], rejectedIds, false, reasons);
@@ -239,10 +239,14 @@ internal static class IdentityPolicy
         context.Sources.Any(s => context.SourceMessageIds.Contains(s.SourceId, StringComparer.Ordinal) &&
             PersonMentions.IntroducesNamesake(s.Text, mention.Name));
 
-    private static bool DoubtsNameOnlyLink(ExtractedEntity mention, EntityIdentityResolutionContext context) =>
+    // A hedge doubts the claim, not the person: with claimHedgesStayWithClaim it no longer holds the link, and the
+    // claim lifecycle keeps the doubt (a hedged edit never retires; the declined pair is recorded as unresolved).
+    private static bool DoubtsNameOnlyLink(ExtractedEntity mention, EntityIdentityResolutionContext context,
+        bool claimHedgesStayWithClaim) =>
         string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
         context.Sources.Any(s => context.SourceMessageIds.Contains(s.SourceId, StringComparer.Ordinal) &&
-            (Extraction.ClaimModality.Hedged(s.Text, mention.Name) || Extraction.ClaimModality.DoubtsIdentity(s.Text, mention.Name) ||
+            (!claimHedgesStayWithClaim && Extraction.ClaimModality.Hedged(s.Text, mention.Name) ||
+             Extraction.ClaimModality.DoubtsIdentity(s.Text, mention.Name) ||
              PersonMentions.DisputedCorrection(s.Text, mention.Name)));
 
     private static bool Complete(VerifiedIdentityKey key, EntityIdentityPolicy policy) =>

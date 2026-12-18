@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Keep doubt with the claim, not the person (opt-in).**
+  `IdentityResolutionOptions.SeparateClaimDoubtFromIdentity`, with
+  `LinkPeopleByExactName`, stops a hedged statement ("maybe",
+  "apparently", "if memory serves") from holding a name-only person link.
+  Doubt about what someone did is not doubt about who they are, so no
+  waiting copy of the person is left to block the next mention. Doubt
+  about who is meant, a disputed correction and a namesake introduction
+  still wait. A hedged correction still never retires the claim it
+  targets. With `RetireWriterTargetedCorrections` the declined pair is
+  recorded as an `UNRESOLVED_UPDATE_OF` relationship. Recall then
+  withholds both live claims from every route, and both turns from
+  recalled chat, until a later statement settles them. Recall makes one
+  more bounded read per request while the option is on. Off by default,
+  and with it off, stored data, prompts and reads are unchanged.
 - **Decide person links and corrections from evidence (opt-in).**
   `IdentityResolutionOptions.LinkPeopleByExactName` links a mention to
   the only stored person with exactly that full name. A differently named

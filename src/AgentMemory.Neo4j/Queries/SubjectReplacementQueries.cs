@@ -40,6 +40,19 @@ internal static class SubjectReplacementQueries
         LIMIT 3
         """;
 
+    // A correction of a confirmed person's claim that the claim lifecycle declined because its statement is hedged: the
+    // pair stays live and is recorded as unresolved, under the locks the check already holds. Recall withholds both
+    // claims while both are live. Idempotent for a retried write.
+    internal const string MarkUnresolvedUpdate = """
+        MATCH (current:Fact {id:$currentId, owner_id:$ownerId}), (prior:Fact {id:$priorId, owner_id:$ownerId})
+        WHERE current <> prior AND current.invalidated_at IS NULL AND prior.invalidated_at IS NULL
+          AND current.derivation_key IS NULL AND prior.derivation_key IS NULL
+          AND current.predicate_key = prior.predicate_key AND current.object_key <> prior.object_key
+        MERGE (current)-[r:UNRESOLVED_UPDATE_OF]->(prior)
+          ON CREATE SET r.owner_id = $ownerId, r.reason = 'hedged', r.created_at = datetime($now)
+        RETURN count(r) AS marked
+        """;
+
     // Ordinary upserts can replace source IDs without acquiring the identity lock.
     internal const string LockFacts = """
         MATCH (s:IdentityEvidenceScopeLock {owner_scope:$ownerScope, owner_id:$ownerId})

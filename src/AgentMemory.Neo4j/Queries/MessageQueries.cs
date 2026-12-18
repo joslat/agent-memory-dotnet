@@ -99,6 +99,10 @@ internal static class MessageQueries
                   -[:RESOLVES_TO]->(x:Entity {owner_id:$ownerId})<-[:POSSIBLE_SAME_AS]-(:IdentityDecision {owner_id:$ownerId})
                   <-[:DECIDED_BY]-(:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(g:Fact {owner_id:$ownerId})
             RETURN g
+          UNION
+            // A hedged edit of a confirmed person's claim, declined and recorded as unresolved (either side).
+            MATCH (h)-[:UNRESOLVED_UPDATE_OF]-(g:Fact {owner_id:$ownerId})
+            RETURN g
         }
         WITH m, h, g
         WHERE g <> h AND g.invalidated_at IS NULL AND g.derivation_key IS NULL
@@ -110,9 +114,18 @@ internal static class MessageQueries
     // The facts an unresolved identity conflict contradicts, by fact id (the fact side of UnresolvedConflicts).
     internal const string ContestedFacts = """
         UNWIND $ids AS id
-        MATCH (g:Fact {id:id, owner_id:$ownerId})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_fact_role:'Subject'})
-              -[:RESOLVES_TO]->(x:Entity {owner_id:$ownerId})<-[:POSSIBLE_SAME_AS]-(:IdentityDecision {owner_id:$ownerId})
-              <-[:DECIDED_BY]-(:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(h:Fact {owner_id:$ownerId})
+        MATCH (g:Fact {id:id, owner_id:$ownerId})
+        CALL (g) {
+            MATCH (g)-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding {identity_fact_role:'Subject'})
+                  -[:RESOLVES_TO]->(x:Entity {owner_id:$ownerId})<-[:POSSIBLE_SAME_AS]-(:IdentityDecision {owner_id:$ownerId})
+                  <-[:DECIDED_BY]-(:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(h:Fact {owner_id:$ownerId})
+            RETURN h
+          UNION
+            // A hedged edit of a confirmed person's claim, declined and recorded as unresolved (either side).
+            MATCH (g)-[:UNRESOLVED_UPDATE_OF]-(h:Fact {owner_id:$ownerId})
+            RETURN h
+        }
+        WITH g, h
         WHERE h <> g AND h.invalidated_at IS NULL AND h.derivation_key IS NULL
           AND h.predicate_key = g.predicate_key AND h.object_key <> g.object_key
         RETURN DISTINCT g.id AS id

@@ -98,6 +98,17 @@ public sealed class IdentityResolutionOptions
     public bool LinkPeopleByExactName { get; set; }
 
     /// <summary>
+    /// Opt-in, with <see cref="LinkPeopleByExactName"/>. Doubt about what a person did is not doubt about who they are: a
+    /// hedged statement ("maybe", "apparently", "if memory serves") no longer keeps a name-only person link waiting, so
+    /// no waiting copy of the person is left to block later mentions. The doubt stays with the claim. A hedged correction
+    /// never retires the claim it targets; with <see cref="ExtractionOptions.RetireWriterTargetedCorrections"/> the
+    /// declined pair is recorded as unresolved, and recall withholds both of its live claims, and every recalled turn
+    /// holding either, until a later statement settles it. Doubt about who is meant, a disputed correction and a namesake
+    /// introduction still keep the link waiting. Off by default.
+    /// </summary>
+    public bool SeparateClaimDoubtFromIdentity { get; set; }
+
+    /// <summary>
     /// LINK-FACT-ENDS; opt-in. A store-aware writer is shown a bounded set of stored entities, so a fact naming a stored
     /// person it was not shown reaches the store as text, with no identity decision on that name (on the strategy's
     /// measurements, a third of the named, held, unlinked mentions). When set, the extraction stage looks up each fact end
@@ -328,7 +339,11 @@ public sealed class IdentityResolutionOptions
         if (LinkPeopleByExactName)
         {
             var current = Policies.TryGetValue("PERSON", out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
-            Policies["PERSON"] = current with { JoinSoleExactNameCandidate = true, ExactNameIgnoresProximityCandidates = true };
+            Policies["PERSON"] = current with
+            {
+                JoinSoleExactNameCandidate = true, ExactNameIgnoresProximityCandidates = true,
+                ExactNameIgnoresClaimHedges = SeparateClaimDoubtFromIdentity
+            };
         }
         return this;
     }
@@ -392,4 +407,13 @@ public sealed record EntityIdentityPolicy
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool ExactNameIgnoresProximityCandidates { get; init; }
+
+    /// <summary>
+    /// With <see cref="ExactNameIgnoresProximityCandidates"/>: a statement that hedges a claim about the person no longer
+    /// keeps the name-only join waiting. Doubt about who is meant, a disputed correction and a namesake introduction still
+    /// do. Default false, and not written into stored decisions while false.
+    /// <see cref="IdentityResolutionOptions.SeparateClaimDoubtFromIdentity"/> sets it for people.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExactNameIgnoresClaimHedges { get; init; }
 }

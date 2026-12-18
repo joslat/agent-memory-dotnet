@@ -109,7 +109,8 @@ internal sealed record IdentityConfiguration
             foreach (var (type, policy) in new IdentityResolutionOptions
                          {
                              ConfirmPlacesAndThings = options.ConfirmPlacesAndThings, JoinExactNameThings = options.JoinExactNameThings,
-                             LinkPeopleByExactName = options.LinkPeopleByExactName
+                             LinkPeopleByExactName = options.LinkPeopleByExactName,
+                             SeparateClaimDoubtFromIdentity = options.SeparateClaimDoubtFromIdentity
                          }
                          .ApplyConversationalPolicies().Policies)
                 policies.TryAdd(type, policy with { ReviewContextRootedCandidates = contextRootedLookup && policy.ReviewContextRootedCandidates });

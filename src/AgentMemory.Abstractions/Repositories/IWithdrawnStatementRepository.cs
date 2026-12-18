@@ -47,9 +47,10 @@ internal interface IWithdrawnStatementRepository
         Task.FromResult<IReadOnlySet<string>>(new HashSet<string>(StringComparer.Ordinal));
 
     /// <summary>
-    /// The facts, of <paramref name="factIds"/>, that an unresolved identity conflict contradicts: a live claim whose
-    /// person still waits with the fact's subject among its candidates, with the same predicate and another value. Null
-    /// when the backend cannot tell.
+    /// The facts, of <paramref name="factIds"/>, that an unresolved conflict contradicts: a live claim whose person still
+    /// waits with the fact's subject among its candidates, with the same predicate and another value, or a live claim
+    /// paired with the fact as an unresolved update (a hedged edit the claim lifecycle declined). Null when the backend
+    /// cannot tell.
     /// </summary>
     Task<IReadOnlySet<string>?> ReadContestedFactsAsync(
         IReadOnlyList<string> factIds, string ownerId, TimeSpan? timeout, CancellationToken cancellationToken = default) =>

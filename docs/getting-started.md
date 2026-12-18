@@ -2009,6 +2009,18 @@ statement that is hedged or doubts who is meant ("maybe", "not sure",
 "not the same one"). A hedged claim filed as asserted would read as a
 contradiction, so such a link waits until the claim carries its modality.
 
+`SeparateClaimDoubtFromIdentity` (with `LinkPeopleByExactName`, set before
+`ApplyConversationalPolicies`) keeps that doubt with the claim instead.
+"Marta Quinn runs the bakery on Elm Street, apparently" links Marta Quinn,
+so the next plain mention of her is not blocked by a waiting copy. A
+statement that doubts who is meant, or introduces another person of the
+same name, still waits. A hedged correction ("I'm not sure, but maybe
+Marta Quinn runs the bakery on Oak Street") links the person but never
+retires the earlier claim. With `RetireWriterTargetedCorrections` the
+pair is recorded as unresolved, and recall leaves both claims out of every
+section, and both turns out of recalled chat, until a later statement
+settles it.
+
 `RetireWriterTargetedCorrections` lets a writer's `correct` or `replace` of
 a stored fact close it when:
 

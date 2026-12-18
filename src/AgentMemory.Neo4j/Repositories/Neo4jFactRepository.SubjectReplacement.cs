@@ -86,7 +86,21 @@ internal sealed partial class Neo4jFactRepository : ISubjectReplacementRepositor
             {
                 // The claim, not the wording, decides: the same confirmed person, the same predicate, an edit
                 // stated without doubt, and sources that are still the saved statements.
-                if (pair.Current.Predicate != pair.Prior.Predicate || DoubtsEdit(currentSubject, pair.Current)) return false;
+                if (pair.Current.Predicate != pair.Prior.Predicate) return false;
+                if (DoubtsEdit(currentSubject, pair.Current))
+                {
+                    // Doubt kept with the claim: the person is confirmed, the edit is not. Both claims stay live, and the
+                    // pair is recorded so recall can withhold it until a later statement settles it.
+                    if (_recordUnresolvedUpdates && !verifyOnly)
+                    {
+                        var marked = await runner.RunAsync(SubjectReplacementQueries.MarkUnresolvedUpdate, new
+                        {
+                            currentId = pair.Current.FactId, priorId = pair.Prior.FactId, ownerId, now
+                        }).ConfigureAwait(false);
+                        await marked.ToListAsync().ConfigureAwait(false);
+                    }
+                    return false;
+                }
                 var stated = await runner.RunAsync(SubjectReplacementQueries.Sources, new { ownerId, sources }).ConfigureAwait(false);
                 if ((await stated.SingleAsync().ConfigureAwait(false))["verified"].As<long>() != sources.Count) return false;
                 return await SupersedeAsync().ConfigureAwait(false);
