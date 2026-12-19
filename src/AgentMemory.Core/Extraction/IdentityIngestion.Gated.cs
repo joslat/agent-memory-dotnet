@@ -44,16 +44,33 @@ internal sealed partial class IdentityIngestion
         + "Answer with JSON only: {\"verdict\": \"same\" | \"different\" | \"unsure\", \"why\": \"one short sentence\"}";
 
     private async Task<IdentityResolutionPlan> ReadGatedAsync(ExtractedEntity mention, IdentityResolutionPlan plan, ExtractionWindow window,
-        string? owner, IdentityAdjudicationBudget budget, CancellationToken cancellationToken)
+        string? owner, IdentityAdjudicationBudget budget, CancellationToken cancellationToken, bool readerOnly = false)
     {
-        IdentityResolutionPlan Note(string diagnostic) => plan with { Diagnostics = [.. plan.Diagnostics, diagnostic] };
         var reference = mention.Reference!;
         var result = plan.Result;
-        if (result.Decision == IdentityDecisionKind.Confirmed)
+        // READ-RECORDS (readerOnly): a scanned name the writer never stated is confirmed by the reader's "same" alone; a rule's
+        // confirmation of it (an exact-name join) is read like a pending candidate, and anything but "same" leaves it unconfirmed.
+        var ruleConfirmed = readerOnly && result.Decision == IdentityDecisionKind.Confirmed;
+        IdentityResolutionPlan Note(string diagnostic) => ruleConfirmed
+            ? plan with
+            {
+                Result = result with { Decision = IdentityDecisionKind.Pending, ConfirmedEntityId = null,
+                    PendingEntityIds = [reference.EntityId], CanAdjudicate = false },
+                Diagnostics = [.. plan.Diagnostics, diagnostic],
+            }
+            : plan with { Diagnostics = [.. plan.Diagnostics, diagnostic] };
+        if (result.Decision == IdentityDecisionKind.Confirmed && !readerOnly)
             return Note(string.Equals(result.ConfirmedEntityId, reference.EntityId, StringComparison.Ordinal) ? "gated_agrees" : "gated_conflicts");
-        var allowed = result.PendingEntityIds.Except(result.RejectedEntityIds, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-        if (result.Decision != IdentityDecisionKind.Pending || !allowed.Contains(reference.EntityId)) return Note("gated_not_candidate");
-        if (!result.CanAdjudicate) return Note("gated_not_eligible");
+        if (ruleConfirmed)
+        {
+            if (!string.Equals(result.ConfirmedEntityId, reference.EntityId, StringComparison.Ordinal)) return Note("gated_conflicts");
+        }
+        else
+        {
+            var allowed = result.PendingEntityIds.Except(result.RejectedEntityIds, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+            if (result.Decision != IdentityDecisionKind.Pending || !allowed.Contains(reference.EntityId)) return Note("gated_not_candidate");
+            if (!result.CanAdjudicate) return Note("gated_not_eligible");
+        }
         var target = plan.Candidates.FirstOrDefault(candidate => candidate.Entity.EntityId == reference.EntityId);
         if (target is null) return Note("gated_not_candidate");
         // LINK-FACT-ENDS: a looked-up fact end inside another candidate's longer name is refused before the reader.
@@ -73,7 +90,7 @@ internal sealed partial class IdentityIngestion
         var evidence = new IdentityContextualResult(IdentityContextualVerdict.Same, target.Entity.EntityId,
             [new IdentityEvidenceQuote(source.SourceId, reference.Quote)]);
         if (!_configuration.PolicyFor(mention.Type).AllowContextualConfirmation)
-            return plan with
+            return ruleConfirmed ? Note("gated_same_requires_review") : plan with
             {
                 Result = result with { CanAdjudicate = false },
                 Diagnostics = [.. plan.Diagnostics, "gated_same_requires_review"], ContextualEvidence = evidence

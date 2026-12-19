@@ -120,6 +120,17 @@ public sealed class IdentityResolutionOptions
     public bool DecideStoredFactEnds { get; set; }
 
     /// <summary>
+    /// READ-RECORDS; opt-in, with <c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>. A name the scan finds in the
+    /// message, that fits live stored entities of the owner and that no decision of the turn covers, is kept today as an
+    /// unresolved-mention record and decided by nobody. When set, each such scanned record becomes an implied, gated
+    /// mention of its first candidate, which the gated reader decides: only its "same", under the type's policy, confirms
+    /// it as the turn's decision and leaves no record; anything else keeps the record as it was, never a new identity.
+    /// At most eight a turn (the record cap) and the gated reader's own budget. Needs the identity adjudicator (the
+    /// reader). Off by default: requests, decisions and records are unchanged.
+    /// </summary>
+    public bool ReadUnresolvedMentions { get; set; }
+
+    /// <summary>
     /// Observe a previously unseen person named only in quoted facts of a single user statement.
     /// The statement must directly identify the person as the holder of a role and describe one
     /// to four actions of that person. Coordinated actions require complete, matching quotes.

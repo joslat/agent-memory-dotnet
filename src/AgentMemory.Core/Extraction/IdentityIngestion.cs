@@ -68,7 +68,7 @@ internal sealed partial class IdentityIngestion
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
         MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
         IReadOnlyList<ExtractedFact>? facts = null, bool firstMention = false, bool revisions = false,
-        bool namedCorrection = false, bool relativeClause = false, bool allowContrast = false)
+        bool namedCorrection = false, bool relativeClause = false, bool allowContrast = false, bool readerOnly = false)
     {
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -206,7 +206,7 @@ internal sealed partial class IdentityIngestion
         else if (mention.Reference is { Gated: true })
         {
             budget ??= CreateAdjudicationBudget();
-            plan = await ReadGatedAsync(mention, plan, window, owner, budget, cancellationToken).ConfigureAwait(false);
+            plan = await ReadGatedAsync(mention, plan, window, owner, budget, cancellationToken, readerOnly).ConfigureAwait(false);
         }
         else plan = IdentityWriterReference.Apply(mention, plan, _configuration.PolicyFor(mention.Type),
             _configuration.DeferUncertainPersonReferences);

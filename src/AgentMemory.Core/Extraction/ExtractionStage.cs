@@ -598,6 +598,50 @@ internal sealed class ExtractionStage : IExtractionStage
                 _logger.LogWarning(ex, "Unresolved-mention records could not be read; the turn is written without them.");
                 SpanCounts.Add(resolutionActivity, "identity.unresolved_mention.failed");
             }
+            // READ-RECORDS (IdentityResolutionOptions.ReadUnresolvedMentions, opt-in): each scanned record is read by the gated
+            // reader against its first candidate. Only a confirmation becomes the turn's decision and drops the record; anything
+            // else keeps the record as it was. A failed read keeps the records still unread.
+            if (unresolvedMentions.Count > 0 && _identity!.ReadsUnresolvedMentions &&
+                AgentMemory.Core.Services.SharedScopes.WriteOwner(scope) is { Length: > 0 } recordOwner)
+            {
+                var remaining = new List<UnresolvedMention>(unresolvedMentions.Count);
+                for (var index = 0; index < unresolvedMentions.Count; index++)
+                {
+                    var record = unresolvedMentions[index];
+                    try
+                    {
+                        var reference = identityPlans.Count < _identity.MaxMentions
+                            ? await _identity.RecordReferenceAsync(record, recordOwner, cancellationToken).ConfigureAwait(false) : null;
+                        if (reference is null) { remaining.Add(record); continue; }
+                        var plan = await _identity.PlanAsync(reference, window, scope, cancellationToken, identityBudget, validFacts,
+                            readerOnly: true).ConfigureAwait(false);
+                        // Only the reader's own "same" confirms a scanned name; a rule's confirmation alone keeps the record.
+                        if (plan.Decision.Status != IdentityDecisionKind.Confirmed ||
+                            !plan.Decision.Diagnostics.Contains("gated_same", StringComparer.Ordinal))
+                        {
+                            SpanCounts.Add(resolutionActivity, "identity.unresolved_mention.read_kept");
+                            remaining.Add(record);
+                            continue;
+                        }
+                        SpanCounts.Add(resolutionActivity, "identity.unresolved_mention.read_same");
+                        var baseKey = plan.Decision.ObservationKey;
+                        var occurrence = identityOccurrences.GetValueOrDefault(baseKey);
+                        identityOccurrences[baseKey] = occurrence + 1;
+                        if (occurrence > 0) plan = IdentityIngestion.WithOccurrence(plan, occurrence);
+                        identityPlans.Add(plan);
+                        keptReferences?.Add(reference.Reference!.EntityId);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "An unresolved-mention record could not be read; it and the rest stay records.");
+                        SpanCounts.Add(resolutionActivity, "identity.unresolved_mention.read_failed");
+                        remaining.AddRange(unresolvedMentions.Skip(index));
+                        break;
+                    }
+                }
+                unresolvedMentions = remaining;
+            }
         }
 
         // 3. Confidence-filter facts.

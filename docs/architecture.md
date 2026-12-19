@@ -4164,6 +4164,16 @@ in either direction. After every fact addition, one late filter
 (`WithholdUnresolvedClaimsAsync`) removes contested claims from the final
 facts of every route. The disabled path issues no extra read.
 
+`IdentityResolutionOptions.ReadUnresolvedMentions` reads scanned
+unresolved-mention records after `UnresolvedAsync`. Each becomes an
+implied, gated mention of its first candidate
+(`IdentityIngestion.RecordReferenceAsync`, owner-checked by id) and is
+planned with `readerOnly`: `ReadGatedAsync` asks the reader even when a
+rule already confirmed the name, and turns any verdict other than "same"
+back into a pending plan. The extraction stage keeps the plan only when
+its diagnostics hold `gated_same`; otherwise the record stays. A failed
+read keeps the records not yet read.
+
 `RecallOptions.AnswerFromGraphAnchor` adds a graph-anchored answer for
 person questions (`MemoryContextAssembler.AnchoredAnswerAsync`,
 `GraphAnswer`). It runs only when search ranked no fact and

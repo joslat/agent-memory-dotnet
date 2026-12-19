@@ -116,6 +116,9 @@ if (identityValidation && Arms.DecideStoredFactEnds)
 if (args.Contains("--identity-link-by-name")) Arms.LinkPeopleByExactName = true;
 if (args.Contains("--identity-claim-doubt")) Arms.SeparateClaimDoubtFromIdentity = true;
 if (args.Contains("--retire-targeted-corrections")) Arms.RetireWriterTargetedCorrections = true;
+if (args.Contains("--identity-read-records")) Arms.ReadUnresolvedMentions = true;
+if (Arms.ReadUnresolvedMentions)
+    Console.WriteLine("READ-RECORDS: scanned unresolved-mention records are read by the gated reader (--identity-read-records).");
 if (Arms.LinkPeopleByExactName)
     Console.WriteLine("LINK-BY-NAME: a returning person links on the full name when no other holder has it (--identity-link-by-name).");
 if (Arms.SeparateClaimDoubtFromIdentity)

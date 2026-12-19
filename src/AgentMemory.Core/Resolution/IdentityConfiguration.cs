@@ -18,6 +18,8 @@ internal sealed record IdentityConfiguration
     public bool OfferRefusedWriterReferences { get; private init; }
     /// <summary>LINK-FACT-ENDS: <see cref="IdentityResolutionOptions.DecideStoredFactEnds"/>.</summary>
     public bool DecideStoredFactEnds { get; private init; }
+    /// <summary>READ-RECORDS: <see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>.</summary>
+    public bool ReadUnresolvedMentions { get; private init; }
     public bool ObserveQuotedRoleHolders { get; private init; }
     public bool ObserveQuotedFamilyIntroductions { get; private init; }
     public bool ObserveQuotedFamilyDeclarations { get; private init; }
@@ -122,6 +124,7 @@ internal sealed record IdentityConfiguration
             AdjudicatorMaxOutputTokens = options.AdjudicatorMaxOutputTokens, AdjudicationTimeout = options.AdjudicationTimeout,
             OfferRefusedWriterReferences = options.OfferRefusedWriterReferences,
             DecideStoredFactEnds = options.DecideStoredFactEnds,
+            ReadUnresolvedMentions = options.ReadUnresolvedMentions,
             ObserveQuotedRoleHolders = options.ObserveQuotedRoleHolders,
             ObserveQuotedFamilyIntroductions = options.ObserveQuotedFamilyIntroductions,
             ObserveQuotedFamilyDeclarations = options.ObserveQuotedFamilyDeclarations,

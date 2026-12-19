@@ -35,6 +35,27 @@ internal sealed partial class IdentityIngestion
     /// <summary>Whether records can be kept here: identity on, an entity store to fit names against, a backend that keeps them.</summary>
     internal bool KeepsUnresolvedMentions => Enabled && _fitting is not null && _repository!.SupportsUnresolvedMentions;
 
+    /// <summary>READ-RECORDS: whether scanned records are read (<see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>).</summary>
+    internal bool ReadsUnresolvedMentions => KeepsUnresolvedMentions && _configuration.ReadUnresolvedMentions && _reader is not null;
+
+    /// <summary>
+    /// READ-RECORDS: the gated reference a scanned record stands for, its said words pointing at its first candidate and
+    /// typed as that entity. Null for a record that is not a scan, or whose candidate is gone or not the owner's own.
+    /// </summary>
+    internal async Task<ExtractedEntity?> RecordReferenceAsync(UnresolvedMention record, string owner, CancellationToken cancellationToken)
+    {
+        if (!ReadsUnresolvedMentions || !string.Equals(record.Origin, ListedMention.ScanOrigin, StringComparison.Ordinal) ||
+            record.CandidateIds is not [var first, ..] || string.IsNullOrWhiteSpace(record.Said)) return null;
+        var entity = await _fitting!.GetByIdAsync(first, cancellationToken).ConfigureAwait(false);
+        if (entity is null || !string.Equals(entity.OwnerId, owner, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(entity.Type))
+            return null;
+        return new ExtractedEntity
+        {
+            Name = record.Said, Type = entity.Type, Confidence = 1,
+            Reference = new ExtractedEntityReference { EntityId = first, Quote = record.Said, Implied = true, Gated = true },
+        };
+    }
+
     private sealed record Draft(string Said, int Start, int End, string Canonical, string? Type, string? Pointer, string Origin,
         string? Code, IReadOnlyList<string> Candidates);
 

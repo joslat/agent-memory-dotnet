@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Read the scanned names nobody decided (opt-in).**
+  `IdentityResolutionOptions.ReadUnresolvedMentions`, with
+  `LlmExtractionOptions.MemoryWriterUnresolvedMentions` and an identity
+  adjudicator, sends each scanned unresolved-mention record to the gated
+  reader against its first fitting stored entity. Only the reader's own
+  "same" links the name and drops the record; a rule's join of a scanned
+  name is read like any candidate, and anything else keeps the record as
+  it was. No new entity is ever made. At most eight a turn, within the
+  reader's budget. Off by default, and with it off, requests, decisions
+  and records are unchanged.
+
 - **Keep doubt with the claim, not the person (opt-in).**
   `IdentityResolutionOptions.SeparateClaimDoubtFromIdentity`, with
   `LinkPeopleByExactName`, stops a hedged statement ("maybe",

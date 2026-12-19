@@ -2021,6 +2021,13 @@ pair is recorded as unresolved, and recall leaves both claims out of every
 section, and both turns out of recalled chat, until a later statement
 settles it.
 
+`ReadUnresolvedMentions` (with `MemoryWriterUnresolvedMentions` and an
+identity adjudicator) asks the gated reader about each scanned name that
+fits a stored entity while nothing in the turn decided it. "Bruno had
+lunch with Ana today" with one stored Ana, and no writer reference, is
+read against that Ana: the reader's "same" links it, and anything else
+leaves the record as it was. A name rule alone never links such a name.
+
 `RetireWriterTargetedCorrections` lets a writer's `correct` or `replace` of
 a stored fact close it when:
 

@@ -91,6 +91,13 @@ internal static class Arms
         new AgentMemory.Abstractions.Options.ExtractionOptions().RetireWriterTargetedCorrections;
 
     /// <summary>
+    /// READ-RECORDS: scanned unresolved-mention records are read by the gated reader against their first candidate
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.ReadUnresolvedMentions"/>; <c>--identity-read-records</c>).
+    /// </summary>
+    public static bool ReadUnresolvedMentions { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().ReadUnresolvedMentions;
+
+    /// <summary>
     /// AREAS-P1-FILE: each fact filed under its turn's decision whose name it says, for the store only
     /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.FileFactsByNameWord"/>; <c>--identity-file-by-name</c>).
     /// </summary>
@@ -239,6 +246,7 @@ internal static class Arms
                 o.FileFactsByNameWord = FileFactsByNameWord;
                 o.LinkPeopleByExactName = LinkPeopleByExactName;
                 o.SeparateClaimDoubtFromIdentity = SeparateClaimDoubtFromIdentity;
+                o.ReadUnresolvedMentions = ReadUnresolvedMentions;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -270,6 +278,7 @@ internal static class Arms
                 o.FileFactsByNameWord = FileFactsByNameWord;
                 o.LinkPeopleByExactName = LinkPeopleByExactName;
                 o.SeparateClaimDoubtFromIdentity = SeparateClaimDoubtFromIdentity;
+                o.ReadUnresolvedMentions = ReadUnresolvedMentions;
                 o.ApplyConversationalPolicies();
             }),
     ];
