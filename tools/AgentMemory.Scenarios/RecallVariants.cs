@@ -98,9 +98,14 @@ internal static class RecallVariants
         new("RP", 1, ["preferences", "reranker"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = true }),
         new("O", 1, ["no-judge"], o => o with { NamesakeLineJudge = false, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("OR", 1, ["no-judge", "reranker"], o => o with { NamesakeLineJudge = false, NamesakeLineJudgePreferences = false }),
-        // FACT-SELECT (--ask-select only): A with the selection reader choosing from the search's top 40.
+        // FACT-SELECT (--ask-select only): A with the selection reader choosing from the search's top 40, and from its top 60.
         .. select
-            ? new Variant[] { new("S", 1, ["selection"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 40, FactSelectionReader = true }) }
+            ? new Variant[]
+            {
+                new("S", 1, ["selection"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 40, FactSelectionReader = true }),
+                // Iteration 353: the measured pool for selection, +2 prompts over 40 on v10 and on v6, none lost.
+                new("S60", 1, ["selection", "pool-60"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true }),
+            }
             : [],
     ];
 

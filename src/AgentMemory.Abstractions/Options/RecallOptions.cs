@@ -104,11 +104,21 @@ public sealed record RecallOptions
     /// about a different person or thing that only shares a name. Recall keeps its picks, then fills to
     /// <see cref="MaxFacts"/> in the search's order, leaving the named ones out. On the real-writer v10 recordings (strategy
     /// iteration 351) the fact search's top 40 held 104 of 113 needed facts while recall delivered 90, and the cross-encoder
-    /// recovered 6 of them for 4 more namesake facts. <b>Opt-in, not yet measured.</b> Off (default), no adjudicator, no pool, a
+    /// recovered 6 of them for 4 more namesake facts. <b>Opt-in.</b> On the recorded real-writer stores (iterations 352 and 353,
+    /// development data), with the judge on and a pool of <see cref="DefaultFactSelectionPool"/>, prompts passed went 46 to 60 of 84 on
+    /// v10 and 24 to 30 of 42 on v6, with namesake facts shown 20 to 15 and 10 to 8; no prompt was lost. The reader does not replace the
+    /// judge: without it, passes fell below the judge alone on both sets. Off (default), no adjudicator, no pool, a
     /// spent latency budget, a question with no text, a failed call or a reply it cannot read: recall is exactly as without
     /// it (the scorer, when one is registered, or the search's order). One model call a question.
     /// </summary>
     public bool FactSelectionReader { get; init; }
+
+    /// <summary>
+    /// The measured pool for <see cref="FactSelectionReader"/>: 60. Set <see cref="FactRerankPool"/> to it with the reader on.
+    /// On the recorded v10 and v6 stores (strategy iteration 353) 60 passed 2 more prompts than 40 on each set, none lost,
+    /// with no more namesake facts shown.
+    /// </summary>
+    public const int DefaultFactSelectionPool = 60;
 
     /// <summary>
     /// How derived facts (the session accountant's counts and sums) are treated at recall.

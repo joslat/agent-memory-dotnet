@@ -61,14 +61,15 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
-    public void Asked_with_selection_the_areas_set_adds_S_as_A_with_the_reader_choosing_from_forty()
+    public void Asked_with_selection_the_areas_set_adds_S_and_S60_as_A_with_the_reader_choosing_from_forty_and_sixty()
     {
         var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
         var plan = RecallVariants.Areas(select: true);
         var a = RecallVariants.Options(plan.Single(v => v.Name == "A" && v.Asking == 1))(arm);
 
-        plan.Select(v => v.Asking == 2 ? v.Name + " again" : v.Name).Should().Equal("A", "A again", "P", "RP", "O", "OR", "S");
+        plan.Select(v => v.Asking == 2 ? v.Name + " again" : v.Name).Should().Equal("A", "A again", "P", "RP", "O", "OR", "S", "S60");
         RecallVariants.Options(plan.Single(v => v.Name == "S"))(arm).Should().Be(a with { FactRerankPool = 40, FactSelectionReader = true });
+        RecallVariants.Options(plan.Single(v => v.Name == "S60"))(arm).Should().Be(a with { FactRerankPool = 60, FactSelectionReader = true });
     }
 
     [Fact]
