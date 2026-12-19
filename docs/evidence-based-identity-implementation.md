@@ -1,8 +1,7 @@
 # Evidence-based identity: implementation and verification
 
 The optional `IOwnedMessageReader` capability checks the conversation owner before admitting
-recent or relevant chat in strict recall. This check is independent of person bindings and
-withdrawal filtering. The [owner isolation guide](getting-started.md#owner-isolation) covers
+recent or relevant chat in strict recall. This check is independent of person bindings. The [owner isolation guide](getting-started.md#owner-isolation) covers
 session IDs, missing attribution and custom providers.
 
 > **13 November 2026: full Bariloche acceptance reopened.** Candidate-source context and partial writer operations remain active corrections; see the [root-cause audit and bounded validation matrix](evidence-based-identity-root-cause-review.md). Earlier component/source-cut results are retained, not full-scenario acceptance.

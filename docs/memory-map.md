@@ -1,11 +1,5 @@
 # The Memory Map
 
-**Corrections in chat — BUILT and WIRED.** With withdrawal filtering enabled,
-an exact correction can omit the activity while keeping the words that
-distinguish a namesake. The disputed identity remains unresolved. The
-reader keeps the original text if the citation is partial, the activity
-is ambiguous or another withdrawal competes with it.
-
 **Strict chat recall — BUILT and WIRED.** In `StrictMultiTenant`, the Neo4j reader restricts
 recent and relevant chat to messages with a single matching conversation owner and session.
 Focused tests include two owners sharing a session ID, a higher-ranked disputed message,

@@ -1015,45 +1015,6 @@ stored under the mentor's own name. Enable this on the recall request.
 var options = RecallOptions.Default with { PersonDetails = true, MaxRelatedPersonFacts = 2 };
 ```
 
-This mode also supports questions like “Could you tell me what it is
-that Drew Wyatt’s sister repairs?” and “What kinds of things does Alma
-Park repair?” Use a full name. Allow at least two fact slots when the
-answer needs both the relationship and the activity.
-
-For example, “Which equipment does Drew Wyatt’s sister repair?” can
-retrieve two activities while omitting the relationship. The same
-source check covers simple activities under shared full names in that
-result. Identifying namesakes can require one extra directory read.
-It can hide an unverified activity even when the question parser cannot
-select an answer. Keep the default off if those bindings are unavailable.
-
-For “Which radios does Drew Wyatt’s sister repair?”, search may
-return the sister relationship alone or the repair activity alone.
-With live source verification and room for two facts, the reader
-can recover the missing half when both sources agree and the activity
-ends in “radios”. A different noun blocks the addition. The original
-ranked fact may still appear.
-
-Suppose the introduction says Anne draws portraits. The next message
-denies that she repairs radios, but the writer files the repair anyway.
-When you ask what Anne draws, the reader checks the ranked repair claim
-against its own source. It can keep the portraits and omit the repair,
-including when you ask through the relationship in the introduction.
-This check leaves the stored claim and original messages intact.
-
-For a direct question such as “What does Anne Brown repair?” the
-same setting can withhold the answer if a current fact also says
-“Anne Brown does not repair radios.” Even an unfiled denial can make
-the answer uncertain. A denial about a different object does not
-trigger this check. The check also covers a matching ranked hit for
-“Which radios does Anne Brown repair?” Neither claim is changed and chat can still show
-the original wording.
-
-For a question like “What does Jo Patel's sister play?”, allow at least
-two facts. When search returns the relationship plus another activity of
-Jo's sister, the same option can keep the role and select the requested
-activity if the entire group can be verified.
-
 The default related limit is zero. Choose 1–8 to spend spare context space on related subject facts.
 This needs the `identity-evidence` extension, an owner, a unique person and a live role fact
 with both ends bound. It covers simple English possessive questions. It skips historical

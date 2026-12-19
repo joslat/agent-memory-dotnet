@@ -528,53 +528,17 @@ names are reserved from module declarations. Parity delta: NET-only label `Unres
 
 ### Competing role claims in version 7
 
-An `IdentityRelationshipObservation` can represent a competing claim when a later message repeats
-the directed role and the actor's identity remains unverified. The claim has its own observation ID
-and provenance. The optional `identity_role_fact_id` references the original role fact, and
-`identity_role_root_id` references the single later message that supplied the competing assertion.
-
 Migration `0007_competing_role_claims.cypher` adds the composite indexes `identity_role_claim_fact`
-on `(owner_id, identity_role_fact_id)` for competition checks and `identity_role_claim_root` on
-`(owner_id, identity_role_root_id)` for replay checks. Existing observations require no backfill.
-The parity delta adds the superset properties `identity_role_fact_id` and `identity_role_root_id`.
-
-The competing claim inside the observation payload has its own version.
-Version 1 keeps the two full quotes. Version 2 includes `ActionQuoteStart`
-and `ActionQuoteEnd` for two citations meeting on the same actor name.
-The role and activity must cover the complete supported statement together.
-These are fields of the stored JSON. There is no additional graph property.
+on `(owner_id, identity_role_fact_id)` and `identity_role_claim_root` on `(owner_id, identity_role_root_id)`,
+and the parity delta adds those two properties. The migration stays, as every applied migration does, but
+nothing writes competing role claims any more: the sentence-shape rules that produced them were removed
+before release. Owner import refuses an export that carries competing-role records or marks.
 
 ### Repeated role receipt lookup in version 8
 
-An initial `IdentityDecisionRevision` for a recorded repeated role can carry the later source
-message ID in `identity_reassertion_root_id`. Migration `0008_repeated_role_receipts.cypher` adds
-the `identity_repeated_role_root` index on `(owner_id, identity_reassertion_root_id)`. The property
-locates candidate receipts after a source message or activity is removed. Readers verify the typed
-receipt marker and its original root before using it.
-
-The same lookup covers an explicit additional activity qualified by the
-repeated role. The first binding records the source. A verified live retry
-can populate a missing lookup for that addition. A conflicting value
-fails verification. After the activity is deleted, identity-aware ingestion
-can still find the receipt through the original decision and its first
-revision. This blocks an unverified retry and confers no withdrawal authority.
-Owner imports rebuild the property using the remapped source of the
-typed receipt. An older addition that lost both its binding and lookup
-before this check was available cannot be located by this route.
-
-A plain duplicate activity that preserves an earlier bound citation has
-no new binding. Its first decision revision records the message in the
-same lookup at creation. Repeat protection rejects a retry missing the
-original actor decision, including after deletion of the earlier fact.
-An existing unmarked decision cannot acquire this receipt by replay.
-The lookup grants neither an identity confirmation nor permission to
-withdraw an activity. Owner import derives it from the marked observation.
-
-The backfill considers first revisions with the receipt marker, a matching owner and scope along
-the decision and binding links, and a single unambiguous source among surviving subject bindings.
-It fills missing values and preserves existing values. A source message need not exist for the
-backfill. An older receipt whose bindings were already deleted cannot be attributed by this migration.
-The parity delta adds the superset property `identity_reassertion_root_id`.
+Migration `0008_repeated_role_receipts.cypher` adds the `identity_repeated_role_root` index on
+`(owner_id, identity_reassertion_root_id)`. The migration stays; the repeated-role receipts it indexed are
+no longer written or read, since the rules that recorded them were removed before release.
 
 ### Name filings (AREAS-P1-FILE, opt-in, no migration)
 
