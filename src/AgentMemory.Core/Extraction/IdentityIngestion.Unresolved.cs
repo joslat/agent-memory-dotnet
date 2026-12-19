@@ -248,7 +248,7 @@ internal sealed partial class IdentityIngestion
         var found = false;
         // The lookahead allows overlapping hits, so a separate first hit cannot hide a later hit inside the mention.
         foreach (var occurrence in Regex.EnumerateMatches(text, $"(?={WholeNamePattern(name)})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)))
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, IdentityPatterns.Timeout))
         {
             if (occurrence.Index < span.End && occurrence.Index + name.Length > span.Start) return false;
             found = true;
@@ -270,7 +270,7 @@ internal sealed partial class IdentityIngestion
             !Letter(text, start - 1) && !Letter(text, start + said.Length))
             return (start, start + said.Length);
         var match = Regex.Match(text, WholeNamePattern(said),
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
         return match.Success ? (match.Index, match.Index + match.Length) : null;
     }
 
@@ -304,12 +304,12 @@ internal sealed partial class IdentityIngestion
             .Where(word => !RecordSmallWords.Contains(word)).ToHashSet(StringComparer.Ordinal);
     }
 
-    private static readonly Regex RecordWord = new(@"[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}'’\-]*", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-    private static readonly Regex RecordPossessiveEnd = new(@"['’]s$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-    private static readonly Regex RecordPlaceItIsIn = new(@"\s+in\s+\p{Lu}.*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex RecordWord = new(@"[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}'’\-]*", RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
+    private static readonly Regex RecordPossessiveEnd = new(@"['’]s$", RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
+    private static readonly Regex RecordPlaceItIsIn = new(@"\s+in\s+\p{Lu}.*$", RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
     private static readonly Regex RecordPossessiveOwner = new(
         @"(?:\b(?:her|his|my|our|their|your|the)\s+)?(?:\b\p{Lu}[\p{L}\p{M}]*\.?\s+){0,3}[\p{L}\p{M}]+['’]s(?=\s|$)",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(50));
-    private static readonly Regex RecordProperWord = new(@"(?<![\p{L}\p{M}])\p{Lu}[\p{L}\p{M}]*", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, IdentityPatterns.Timeout);
+    private static readonly Regex RecordProperWord = new(@"(?<![\p{L}\p{M}])\p{Lu}[\p{L}\p{M}]*", RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
     private static readonly HashSet<string> RecordSmallWords = new(["the", "a", "an", "of", "and"], StringComparer.Ordinal);
 }

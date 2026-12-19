@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Fixed: a busy host could fail an identity write.** Identity's name
+  patterns (relation cues, unresolved-mention records, name filings, fact
+  ends, the gated reader's name checks, the identity policy) were each bound
+  to 50 ms a match, and a loaded machine reached that on an ordinary turn,
+  failing the whole ingestion. They now share one bound of one second; the
+  results are the same whenever no match runs out of time.
+
 - **A reader chooses recall's facts from a wider pool (opt-in).**
   `RecallOptions.FactSelectionReader`, with `FactRerankPool` above `MaxFacts`
   and an identity adjudicator registered, sends the fact search's pool and the

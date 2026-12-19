@@ -174,8 +174,8 @@ internal sealed partial class IdentityIngestion
         return JsonSerializer.Serialize(data);
     }
 
-    private static readonly Regex Possessive = new(@"\w['’]s\b", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-    private static readonly Regex LetterRun = new(@"\p{L}[\p{L}\p{M}]*", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex Possessive = new(@"\w['’]s\b", RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
+    private static readonly Regex LetterRun = new(@"\p{L}[\p{L}\p{M}]*", RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
 
     private static string KindGroup(string? type) => (type ?? "").ToUpperInvariant() switch
     {

@@ -3,6 +3,7 @@ using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
+using AgentMemory.Core.Resolution;
 
 namespace AgentMemory.Core.Extraction;
 
@@ -75,7 +76,7 @@ internal sealed partial class IdentityIngestion
     /// <summary>The words as the text says them, whole and in any case, or null.</summary>
     private static string? SaidWhole(string text, string words) =>
         words.Length == 0 ? null : Regex.Match(text, $@"(?<![\p{{L}}\p{{M}}]){Regex.Escape(words)}(?![\p{{L}}\p{{M}}])",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)) is { Success: true } match ? match.Value : null;
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, IdentityPatterns.Timeout) is { Success: true } match ? match.Value : null;
 
     private static bool HoldsWords(string text, string words) => SaidWhole(text, words) is not null;
 }

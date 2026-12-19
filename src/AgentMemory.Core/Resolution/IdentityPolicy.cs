@@ -33,7 +33,7 @@ internal static class IdentityPolicy
         System.Text.RegularExpressions.Regex.IsMatch(longer,
             $@"(?<![\p{{L}}\p{{M}}]){System.Text.RegularExpressions.Regex.Escape(name.Trim())}(?![\p{{L}}\p{{M}}])",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
-            TimeSpan.FromMilliseconds(50));
+            IdentityPatterns.Timeout);
 
     // candidatesFinal: whether the candidates are every candidate the decision will see. Only then may
     // EntityIdentityPolicy.JoinSoleExactNameCandidate (ER-JOIN-EXACT) confirm: the planner's first pass, before its approximate
@@ -375,7 +375,7 @@ internal static class IdentityPolicy
     }
 
     private static readonly System.Text.RegularExpressions.Regex ProperWord = new(@"(?<![\p{L}\p{M}])\p{Lu}[\p{L}\p{M}]*",
-        System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
     private static readonly HashSet<string> SmallNameWords = new(["the", "a", "an", "of", "and"], StringComparer.Ordinal);
 
     /// <summary>

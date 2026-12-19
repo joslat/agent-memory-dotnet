@@ -90,7 +90,7 @@ internal static class IdentityRelationCue
         var found = new HashSet<string>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(question)) return found;
         foreach (Match m in Regex.Matches(question, @"\b(?:my|our)\s+(?<a>[\p{L}-]+)(?:\s+(?<b>[\p{L}-]+))?",
-                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)))
+                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, IdentityPatterns.Timeout))
             Add(found, m);
         return found;
     }
@@ -140,7 +140,7 @@ internal static class IdentityRelationCue
                     $@"\b(?:his|her|their)\s+(?:[\p{{L}}-]+\s+)?(?<a>[\p{{L}}-]+)\s+{n}\b",
                 ]);
             foreach (var pattern in patterns)
-                foreach (Match m in Regex.Matches(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)))
+                foreach (Match m in Regex.Matches(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, IdentityPatterns.Timeout))
                     Add(found, m);
         }
         return found;

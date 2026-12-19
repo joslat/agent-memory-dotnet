@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using AgentMemory.Abstractions.Domain;
+using AgentMemory.Core.Resolution;
 
 namespace AgentMemory.Core.Extraction;
 
@@ -22,9 +23,9 @@ internal static class NameFilings
 
     private static readonly Regex Possessive = new(
         @"(?:\b(?:her|his|my|our|their|your|the)\s+)?(?:\b\p{Lu}[\p{L}\p{M}]*\.?\s+){0,3}[\p{L}\p{M}]+['’]s(?=\s)",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(50));
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, IdentityPatterns.Timeout);
 
-    private static readonly Regex PlaceItIsIn = new(@"\s+in\s+\p{Lu}.*$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex PlaceItIsIn = new(@"\s+in\s+\p{Lu}.*$", RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
 
     /// <summary>The words of a text: lower case, without accents or punctuation, longer than one letter, no small words.</summary>
     internal static HashSet<string> Words(string? text)
