@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Removed: unreleased opt-in `ExtractionOptions.RetireWriterTargetedCorrections`**
+  (with the hedge and identity-dispute checks and the same-subject
+  replacement path only it used). Measured on a recorded real-writer set it
+  retired no fact, left 19 superseded facts live and lost a prompt with the
+  evidence reader, so its code and tests are gone; the default path is
+  unchanged.
+
 - **Removed: unreleased opt-in exact-name person linking and claim-doubt
   separation** (`LinkPeopleByExactName`, `SeparateClaimDoubtFromIdentity`,
   `ExactNameIgnoresClaimHedges`, `ExactNameIgnoresProximityCandidates`),
@@ -32,8 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed 13 of 630 writes and nothing else, and the correction rules
   refused every correction, so stale facts stayed live), so their parsers,
   code and tests are gone; the default path is unchanged.
-  `RetireWriterTargetedCorrections` no longer needs the removed
-  same-subject options. None was ever released.
+  None was ever released.
 
 - **Removed: fourteen unreleased opt-in recall switches for people's actions**
   (`FocusPersonDetails`, `PersonActionOnly`, `VerifyRankedPersonActions`,
@@ -79,14 +85,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it was. No new entity is ever made. At most eight a turn, within the
   reader's budget. Off by default, and with it off, requests, decisions
   and records are unchanged.
-
-- **Decide corrections from evidence (opt-in).**
-  `ExtractionOptions.RetireWriterTargetedCorrections` lets a writer's
-  correction close the named fact when both facts belong to the same
-  confirmed person, keep the predicate and come from the owner's saved
-  statements, and the update judge approves. A hedged statement or a
-  disputed identity still keeps both facts. The option defaults off, and
-  stored decisions and recall are unchanged while it is off.
 
 - **Private evidence for stored conversation turns.** The opt-in
   `IdentityResolutionOptions.UseOwnerOnlyConversationEvidence` checks

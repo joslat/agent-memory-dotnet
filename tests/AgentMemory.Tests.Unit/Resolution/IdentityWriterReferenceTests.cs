@@ -71,31 +71,6 @@ public sealed class IdentityWriterReferenceTests
         return plan.Decision;
     }
 
-    [Theory]
-    [InlineData("I'm unsure who I meant. Lena Shaw repairs bicycles.", true)]
-    [InlineData("Maybe a correction. Lena Shaw repairs bicycles.", true)]
-    [InlineData("I'm not certain. Lena Shaw repairs bicycles.", true)]
-    [InlineData("We aren't confident about that. Lena Shaw repairs bicycles.", true)]
-    [InlineData("I am not sure. Correction: Lena Shaw repairs bicycles.", true)]
-    [InlineData("I might be mistaken. Lena Shaw repairs bicycles.", true)]
-    [InlineData("I am not sure about the price. Lena Shaw repairs bicycles.", false)]
-    [InlineData("She wasn't sure. Lena Shaw repairs bicycles.", false)]
-    [InlineData("I'm sure. Lena Shaw repairs bicycles.", false)]
-    [InlineData("I don't know the schedule. Lena Shaw repairs bicycles.", false)]
-    [InlineData("I might be thinking of the wrong cousin. Lena Shaw repairs bicycles.", true)]
-    [InlineData("I got the previous detail wrong. Lena Shaw repairs bicycles.", false)]
-    [InlineData("Maybe it will rain. Lena Shaw repairs bicycles.", false)]
-    [InlineData("My brother might call tomorrow. Lena Shaw repairs bicycles.", false)]
-    [InlineData("I could give you an update tomorrow. Lena Shaw repairs bicycles.", false)]
-    [InlineData("Which sister was this? Lena Shaw repairs bicycles.", true)]
-    [InlineData("Maybe my cousin needs help. Lena Shaw repairs bicycles.", false)]
-    [InlineData("Could you call my brother? Lena Shaw repairs bicycles.", false)]
-    [InlineData("Lena Shaw left. I might have confused the names. Lena Shaw repairs bicycles.", true)]
-    [InlineData("Maybe a different person. Let me check. Lena Shaw repairs bicycles.", false)]
-    [InlineData("I might be mistaken about the name. Lena Shawley repairs bicycles.", false)]
-    public void An_identity_disclaimer_on_the_adjacent_edit_can_qualify_a_named_claim(string text, bool disputed) =>
-        AgentMemory.Core.Memory.PersonMentions.DisputedCorrection(text, "Lena Shaw").Should().Be(disputed);
-
     [Fact]
     public async Task A_supported_writer_reference_confirms_when_the_type_policy_allows_contextual_confirmation()
     {

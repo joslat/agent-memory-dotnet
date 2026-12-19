@@ -27,16 +27,7 @@ internal sealed class ClosingPipeline(
             case ClosingProposal.EntityRetirement retirement:
                 return await entities.InvalidateAsync(retirement.TargetId, retirement.Scope, cancellationToken).ConfigureAwait(false);
             case ClosingProposal.FactClosing fact:
-                if (options.RetireWriterTargetedCorrections && fact.Source == ClosingSource.WriterNamed)
-                {
-                    if (fact.Scope is not { HasOwnerFilter: true, IncludeShared: false } ||
-                        fact.ExpectedFacts is not { } pair || pair.Prior.FactId != fact.TargetId ||
-                        pair.Current.FactId != fact.ReplacementId || facts is not ISubjectReplacementRepository guarded)
-                        return false;
-                    closed = await guarded.TryReplaceForSameSubjectAsync(pair, fact.Scope.OwnerId!,
-                        options.BitemporalChanges ? fact.Reason : null, fact.ChangedAtUtc, cancellationToken).ConfigureAwait(false);
-                }
-                else closed = options.BitemporalChanges
+                closed = options.BitemporalChanges
                     ? await facts.SupersedeAsync(fact.TargetId, fact.ReplacementId, fact.Reason, fact.ChangedAtUtc,
                         fact.Scope, cancellationToken).ConfigureAwait(false)
                     : await facts.SupersedeAsync(fact.TargetId, fact.ReplacementId, fact.Scope, cancellationToken).ConfigureAwait(false);

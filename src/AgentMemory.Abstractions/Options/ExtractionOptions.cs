@@ -338,17 +338,6 @@ public sealed class ExtractionOptions
     public double NamedClosingThreshold { get; set; } = 0.60;
 
     /// <summary>
-    /// Opt-in. Decides a writer's named correction of a person's fact from evidence about the claim rather than from the
-    /// wording of the correction. A correction retires the
-    /// stored fact it names when both facts are bound to the same confirmed person through their own identity decisions,
-    /// both are the owner's and still live, the new fact keeps the stored fact's predicate, its source states the edit
-    /// without doubting or disputing it, the update judge approves and the transaction rechecks the subjects and sources.
-    /// No sentence-shape check is applied. A hedged or disputed
-    /// statement, a different person, a different predicate or a rejected vote keeps both facts. Off by default.
-    /// </summary>
-    public bool RetireWriterTargetedCorrections { get; set; }
-
-    /// <summary>
     /// What a turn gets when the store-aware writer's call fails (<see cref="Services.IMemoryWriter"/>): true by
     /// default, the extractors write that turn as they would without a writer, so a model that is down, slow or answers
     /// without JSON costs the turn its writer, never its memory. The step down is logged as a warning, tagged on the

@@ -112,13 +112,10 @@ if (Arms.FileFactsByNameWord)
     Console.WriteLine("AREAS-P1-FILE: facts are filed under their turn's decision by the name they say (--identity-file-by-name; store only).");
 if (identityValidation && Arms.DecideStoredFactEnds)
     Console.WriteLine("LINK-FACT-ENDS: fact ends naming one live stored entity the writer was not shown are looked up for the gated reader (--identity-fact-ends).");
-// RETIRE-TARGETED, READ-RECORDS: opt-in identity and claim-lifecycle options, off unless named.
-if (args.Contains("--retire-targeted-corrections")) Arms.RetireWriterTargetedCorrections = true;
+// READ-RECORDS: opt-in identity option, off unless named.
 if (args.Contains("--identity-read-records")) Arms.ReadUnresolvedMentions = true;
 if (Arms.ReadUnresolvedMentions)
     Console.WriteLine("READ-RECORDS: scanned unresolved-mention records are read by the gated reader (--identity-read-records).");
-if (Arms.RetireWriterTargetedCorrections)
-    Console.WriteLine("RETIRE-TARGETED: the writer's correction retires the claim it names (--retire-targeted-corrections).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.

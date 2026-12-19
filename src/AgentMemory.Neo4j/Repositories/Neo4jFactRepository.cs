@@ -48,7 +48,6 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
     private readonly bool _filteredOwnerIndex;
     private readonly bool _exactVectorScores;
     private readonly bool _identityEventDetailsEnabled;
-    private readonly bool _retireTargetedCorrections;
 
     /// <summary>37.1b: a shared (owner-less) fact is being written, so recall's shared search must not be skipped.</summary>
     private void NoteShared(IEnumerable<Fact> facts)
@@ -71,7 +70,6 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
         _filteredOwnerIndex = neo4jOptions?.Value.FilteredVectorIndexes ?? false;
         _exactVectorScores = neo4jOptions?.Value.ExactVectorScores ?? false;
         _identityEventDetailsEnabled = neo4jOptions?.Value.Extensions.Contains("identity-evidence") ?? false;
-        _retireTargetedCorrections = memoryOptions?.Value.Extraction.RetireWriterTargetedCorrections == true;
         _ownerFirstThreshold = memoryOptions?.Value.OwnerFirstVectorThreshold ?? 0;
         _ownerRowCounts = ownerRowCounts;
         _sharedCorpus = sharedCorpus;

@@ -1138,17 +1138,7 @@ and does not manufacture a calendar key from an incomplete value. The optional L
 review/revocation and event evidence expansion remain unfinished. Registering a host provider does
 not activate those capabilities or change the default preset.
 
-### Evidence-based corrections and scanned names (opt-in)
-
-`RetireWriterTargetedCorrections` decides a correction from evidence about
-the claim instead of the wording of the sentence. It defaults off.
-
-```csharp
-services.Configure<MemoryOptions>(options =>
-{
-    options.Extraction.RetireWriterTargetedCorrections = true;
-});
-```
+### Scanned names (opt-in)
 
 `ReadUnresolvedMentions` (with `MemoryWriterUnresolvedMentions` and an
 identity adjudicator) asks the gated reader about each scanned name that
@@ -1156,23 +1146,6 @@ fits a stored entity while nothing in the turn decided it. "Bruno had
 lunch with Ana today" with one stored Ana, and no writer reference, is
 read against that Ana: the reader's "same" links it, and anything else
 leaves the record as it was. A name rule alone never links such a name.
-
-`RetireWriterTargetedCorrections` lets a writer's `correct` or `replace` of
-a stored fact close it when:
-
-- both facts are bound to the same confirmed person;
-- both are the owner's and still live;
-- the new fact keeps the stored fact's predicate;
-- the update judge approves;
-- the new statement is a saved message of the owner's conversation.
-
-The sentence shape of the correction is not checked, so
-"Sorry, my mistake: Marta Quinn runs the bakery on Oak Street"
-and "Marta Quinn runs the bakery on Oak Street, not Elm Street" both
-qualify. A hedged statement ("maybe", "might", "I'm not sure") or one that
-disputes who was meant keeps both facts. That check is an English word
-list and can only veto. The writer's operation and the judge decide that a
-correction was stated, so register a judge that reads the source.
 
 ### Dedicated identity model registration under qualification
 

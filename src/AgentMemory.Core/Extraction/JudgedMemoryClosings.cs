@@ -189,8 +189,6 @@ internal sealed class JudgedMemoryClosings
         var targets = new Dictionary<string, (Fact? NewFact, string Winner, string Loser, bool Correction, bool Edge)>(StringComparer.Ordinal);
         // Applied-once writes: each pair's verdict was taken before the store transaction, found again by this key.
         var verdictKeys = new Dictionary<string, string>(StringComparer.Ordinal);
-        var subjects = _options.RetireWriterTargetedCorrections
-            ? new Dictionary<string, SubjectReplacement>(StringComparer.Ordinal) : null;
         try
         {
             foreach (var item in namedFacts)
@@ -232,7 +230,6 @@ internal sealed class JudgedMemoryClosings
                 pairs.Add(new MemoryUpdatePair(key, NamedFactText(written), NamedFactText(stored)));
                 targets[key] = (written, written.FactId, stored.FactId, item.ReplacementIsCorrection, false);
                 verdictKeys[key] = VerdictKey(item);
-                subjects?.Add(key, new SubjectReplacement(stored, written, item.ReplacementIsCorrection));
             }
             foreach (var item in namedPreferences)
             {
@@ -285,10 +282,6 @@ internal sealed class JudgedMemoryClosings
                     new MemoryUpdateRequest(extraction.SourceText.Length > 0 ? extraction.SourceText : null, extraction.SourceSaidAtUtc ?? _clock.GetUtcNow(), pairs) { Named = true },
                     cancellationToken).ConfigureAwait(false);
             var closings = 0;
-            // An edge named by a fact has no fact-subject proof. Keep the whole set
-            // for that winner, including any mirrored statement, for explicit review.
-            var unproven = subjects is null ? null : targets.Values.Where(t => t.Edge && t.NewFact is not null)
-                .Select(t => t.Winner).ToHashSet(StringComparer.Ordinal);
             var closedOnce = new HashSet<string>(StringComparer.Ordinal);
             foreach (var (key, (newFact, winner, loser, correction, edge)) in targets)
             {
@@ -305,9 +298,6 @@ internal sealed class JudgedMemoryClosings
                         pair.NewMemory, pair.StoredMemory, probability);
                     continue;
                 }
-                // Applied-once writes require identity off, so they cannot provide a fresh decision.
-                if (newFact is not null && unproven is not null &&
-                    (unproven.Contains(winner) || extraction.PrejudgedNamedVerdicts is not null)) continue;
                 if (!closedOnce.Add(loser)) continue;
                 ClosingProposal proposal = edge
                     ? ClosingProposal.Relationship(loser, EdgeEnd(newFact, correction), scope, ClosingSource.WriterNamed, winner)
@@ -315,8 +305,6 @@ internal sealed class JudgedMemoryClosings
                     ? ClosingProposal.Fact(loser, winner, correction ? FactClosureReason.Correction : FactClosureReason.Change,
                         correction ? null : ChangedAt(newFact, _clock.GetUtcNow()), scope, ClosingSource.WriterNamed)
                     : ClosingProposal.Preference(loser, winner, scope, ClosingSource.WriterNamed);
-                if (subjects is not null && proposal is ClosingProposal.FactClosing change)
-                    proposal = change with { ExpectedFacts = subjects.GetValueOrDefault(key) };
                 var closed = await _closings.ApplyAsync(proposal, cancellationToken).ConfigureAwait(false);
                 if (closed)
                 {

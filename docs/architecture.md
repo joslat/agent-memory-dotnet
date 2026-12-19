@@ -2653,14 +2653,6 @@ It records `writer_reference_ambiguous` and skips automatic adjudication.
 Only people in the bounded candidate set participate. A missing target
 or an unsupported quote can still fall through to independent review.
 
-`ExtractionOptions.RetireWriterTargetedCorrections` retires a writer-targeted
-correction on evidence about the claim. The repository requires the same predicate,
-no hedge or identity dispute in the new fact's saved source, and the
-owner's saved statements for both facts. It then supersedes under the
-same lock. The hedge check (`ClaimModality`) and the identity-dispute
-check are vetoes only. The writer's operation and the update judge decide
-that a correction was stated.
-
 `IdentityResolutionOptions.ReadUnresolvedMentions` reads scanned
 unresolved-mention records after `UnresolvedAsync`. Each becomes an
 implied, gated mention of its first candidate

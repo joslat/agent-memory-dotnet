@@ -70,13 +70,6 @@ internal static class Arms
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().DecideStoredFactEnds;
 
     /// <summary>
-    /// RETIRE-TARGETED: the writer's correction retires the claim it names, on claim evidence
-    /// (<see cref="AgentMemory.Abstractions.Options.ExtractionOptions.RetireWriterTargetedCorrections"/>; <c>--retire-targeted-corrections</c>).
-    /// </summary>
-    public static bool RetireWriterTargetedCorrections { get; set; } =
-        new AgentMemory.Abstractions.Options.ExtractionOptions().RetireWriterTargetedCorrections;
-
-    /// <summary>
     /// READ-RECORDS: scanned unresolved-mention records are read by the gated reader against their first candidate
     /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.ReadUnresolvedMentions"/>; <c>--identity-read-records</c>).
     /// </summary>
@@ -142,7 +135,6 @@ internal static class Arms
         // ILC-13: coreference ("the cutover" after "the go-live") needs the turns just before; read-only context, never
         // extracted from. Four turns, as the option documents; the frozen gold reaches 12 of 13 same-session follow-ups at 3.
         options.Extraction.ExtractionContextTurns = 4;
-        options.Extraction.RetireWriterTargetedCorrections = RetireWriterTargetedCorrections;
         // REV4-1: recall for people is opt-in; the identity arms measure it.
         return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, NamesakeLineJudgePreferences = LineJudgePreferences, FactRerankPool = FactRerankPool, RelationshipsByBoundIdentity = RelationshipsById, NamesakeLineJudgeIdentity = LineJudgeIdentity, ResolveContestedNames = ResolveContested } };
     }
