@@ -199,16 +199,7 @@ internal static class IdentityPolicy
         // 16 and 0; places 126 and 2. The option sets it for things only: places failed the replay, events made a wrong join on
         // the paid v6 pair): the only candidate left for review has the mention's own type and exact name, a proper name. Every
         // record of that id must agree.
-        // A nominee from a nearby turn whose name is unrelated to the mention's says nothing about which named
-        // person is meant, so with ExactNameIgnoresProximityCandidates it is not counted as a rival here.
-        var rivals = policy.JoinSoleExactNameCandidate && policy.ExactNameIgnoresProximityCandidates
-            ? review.Where(id => !ProximityOnly(id)).ToList()
-            : review.ToList();
-        bool ProximityOnly(string id) =>
-            reasons.TryGetValue(id, out var why) && why == ContextRootedReview &&
-            candidates.Where(candidate => candidate.Entity.EntityId == id).ToList() is { Count: > 0 } records &&
-            records.All(candidate => !SameName(mention.Name, candidate.Entity.Name) &&
-                !HoldsName(candidate.Entity.Name, mention.Name) && !HoldsName(mention.Name, candidate.Entity.Name));
+        var rivals = review.ToList();
         if (candidatesFinal && !literal && policy.JoinSoleExactNameCandidate && rivals.Count == 1)
         {
             var id = rivals.Single();
@@ -218,10 +209,7 @@ internal static class IdentityPolicy
                     SameName(mention.Name, candidate.Entity.Name) && CandidateKind(candidate) == IdentitySubjectKind.Reference) &&
                 HasProperNameWord(mention.Name))
             {
-                // A link made on the name alone waits when the statement is hedged or doubts who is meant: until the
-                // claim carries its modality, a hedged statement filed as asserted would read as a contradiction.
-                if (IntroducesNamesake(mention, context) ||
-                    policy.ExactNameIgnoresProximityCandidates && DoubtsNameOnlyLink(mention, context, policy.ExactNameIgnoresClaimHedges))
+                if (IntroducesNamesake(mention, context))
                     return new(IdentityDecisionKind.Pending, null, [id], rejectedIds, false, reasons);
                 reasons[id] = ExactNameSoleCandidate;
                 return new(IdentityDecisionKind.Confirmed, id, [], rejectedIds, false, reasons);
@@ -238,16 +226,6 @@ internal static class IdentityPolicy
         string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
         context.Sources.Any(s => context.SourceMessageIds.Contains(s.SourceId, StringComparer.Ordinal) &&
             PersonMentions.IntroducesNamesake(s.Text, mention.Name));
-
-    // A hedge doubts the claim, not the person: with claimHedgesStayWithClaim it no longer holds the link, and the
-    // claim lifecycle keeps the doubt (a hedged edit never retires; the declined pair is recorded as unresolved).
-    private static bool DoubtsNameOnlyLink(ExtractedEntity mention, EntityIdentityResolutionContext context,
-        bool claimHedgesStayWithClaim) =>
-        string.Equals(mention.Type, "PERSON", StringComparison.OrdinalIgnoreCase) &&
-        context.Sources.Any(s => context.SourceMessageIds.Contains(s.SourceId, StringComparer.Ordinal) &&
-            (!claimHedgesStayWithClaim && Extraction.ClaimModality.Hedged(s.Text, mention.Name) ||
-             Extraction.ClaimModality.DoubtsIdentity(s.Text, mention.Name) ||
-             PersonMentions.DisputedCorrection(s.Text, mention.Name)));
 
     private static bool Complete(VerifiedIdentityKey key, EntityIdentityPolicy policy) =>
         policy.IdentityProperties.Count > 0 && !string.IsNullOrWhiteSpace(key.Namespace) &&

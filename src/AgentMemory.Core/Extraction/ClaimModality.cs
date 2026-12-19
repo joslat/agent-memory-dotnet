@@ -17,13 +17,6 @@ internal static class ClaimModality
         @"not (?:entirely |quite |completely |totally )?(?:sure|certain|confident)|" +
         @"(?:can['’]?t|cannot|don['’]?t|do not) (?:remember|recall))\b", Options | RegexOptions.IgnoreCase);
 
-    // Doubt about who is meant, as opposed to doubt about what they did.
-    private static readonly Regex IdentityCue = new(
-        @"\b(?:(?:someone|somebody) else|(?:another|other|different|second) (?:person|one|man|woman)|namesake|" +
-        @"(?:not|n['’]t)(?: \w+){0,4} (?:the|that) same|or (?:was|is) it|" +
-        @"mixed (?:them|him|her|the two|those two) up|misidentified|mistook|confus(?:ed|ing) (?:them|him|her|the two))\b",
-        Options | RegexOptions.IgnoreCase);
-
     // Lower case only: "May" is also a month.
     private static readonly Regex May = new(@"\bmay\b", Options);
 
@@ -32,12 +25,6 @@ internal static class ClaimModality
     /// name the whole text is read.
     /// </summary>
     internal static bool Hedged(string text, string name) => Reads(text, name, IsHedged);
-
-    /// <summary>
-    /// True when a sentence that names <paramref name="name"/>, or the sentence just before it, doubts which person is
-    /// meant: someone else, not the same one, mixed up. Correction words alone ("not", "wrong") are not identity doubt.
-    /// </summary>
-    internal static bool DoubtsIdentity(string text, string name) => Reads(text, name, IdentityCue.IsMatch);
 
     private static bool Reads(string text, string name, Func<string, bool> cue)
     {

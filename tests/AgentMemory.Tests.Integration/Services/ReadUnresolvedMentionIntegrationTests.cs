@@ -44,7 +44,7 @@ public sealed class ReadUnresolvedMentionIntegrationTests(Neo4jIntegrationFixtur
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private ServiceProvider Host(bool read, string verdict, bool linkByName = false)
+    private ServiceProvider Host(bool read, string verdict)
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton<INeo4jTransactionRunner>(fixture.TransactionRunner);
@@ -63,7 +63,6 @@ public sealed class ReadUnresolvedMentionIntegrationTests(Neo4jIntegrationFixtur
         services.Configure<IdentityResolutionOptions>(options =>
         {
             options.Enabled = true; options.MaxAdjudicationsPerIngestion = 2; options.ReadUnresolvedMentions = read;
-            options.LinkPeopleByExactName = linkByName;
             options.ApplyConversationalPolicies();
         });
         services.AddNeo4jAgentMemory(options =>
@@ -134,19 +133,6 @@ public sealed class ReadUnresolvedMentionIntegrationTests(Neo4jIntegrationFixtur
         (await Confirmed()).Should().NotContain("ana-own");
         (await Count("(u:UnresolvedMention {said: 'Ana', origin: 'scan'})")).Should().Be(1);
         (await Count("(e:Entity {name: 'Ana'})")).Should().Be(1, "a refused read never makes a new Ana");
-    }
-
-    [Fact]
-    public async Task A_rule_s_exact_name_join_never_confirms_a_scanned_name_the_reader_doubts()
-    {
-        using var host = Host(read: true, verdict: "different", linkByName: true); using var scope = host.CreateScope();
-        await Seed(scope.ServiceProvider);
-
-        await Ingest(scope.ServiceProvider);
-
-        ReadsOfAna().Should().Be(1, "the sole exact-name holder is read like any candidate");
-        (await Confirmed()).Should().NotContain("ana-own", "on a name the writer never stated, only the reader's \"same\" confirms");
-        (await Count("(u:UnresolvedMention {said: 'Ana', origin: 'scan'})")).Should().Be(1);
     }
 
     [Fact]

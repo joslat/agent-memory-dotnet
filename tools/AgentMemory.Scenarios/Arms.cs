@@ -70,20 +70,6 @@ internal static class Arms
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().DecideStoredFactEnds;
 
     /// <summary>
-    /// LINK-BY-NAME: a returning person links on the full name when no other holder has it
-    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.LinkPeopleByExactName"/>; <c>--identity-link-by-name</c>).
-    /// </summary>
-    public static bool LinkPeopleByExactName { get; set; } =
-        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().LinkPeopleByExactName;
-
-    /// <summary>
-    /// CLAIM-DOUBT: a hedge doubts the claim, not who is meant, with <see cref="LinkPeopleByExactName"/>
-    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.SeparateClaimDoubtFromIdentity"/>; <c>--identity-claim-doubt</c>).
-    /// </summary>
-    public static bool SeparateClaimDoubtFromIdentity { get; set; } =
-        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().SeparateClaimDoubtFromIdentity;
-
-    /// <summary>
     /// RETIRE-TARGETED: the writer's correction retires the claim it names, on claim evidence
     /// (<see cref="AgentMemory.Abstractions.Options.ExtractionOptions.RetireWriterTargetedCorrections"/>; <c>--retire-targeted-corrections</c>).
     /// </summary>
@@ -244,8 +230,6 @@ internal static class Arms
                 o.JoinExactNameThings = JoinExactNameThings;
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.FileFactsByNameWord = FileFactsByNameWord;
-                o.LinkPeopleByExactName = LinkPeopleByExactName;
-                o.SeparateClaimDoubtFromIdentity = SeparateClaimDoubtFromIdentity;
                 o.ReadUnresolvedMentions = ReadUnresolvedMentions;
                 o.ApplyConversationalPolicies();
             }),
@@ -276,8 +260,6 @@ internal static class Arms
                 o.JoinExactNameThings = JoinExactNameThings;
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.FileFactsByNameWord = FileFactsByNameWord;
-                o.LinkPeopleByExactName = LinkPeopleByExactName;
-                o.SeparateClaimDoubtFromIdentity = SeparateClaimDoubtFromIdentity;
                 o.ReadUnresolvedMentions = ReadUnresolvedMentions;
                 o.ApplyConversationalPolicies();
             }),

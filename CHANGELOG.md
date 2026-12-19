@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Removed: unreleased opt-in exact-name person linking and claim-doubt
+  separation** (`LinkPeopleByExactName`, `SeparateClaimDoubtFromIdentity`,
+  `ExactNameIgnoresClaimHedges`, `ExactNameIgnoresProximityCandidates`),
+  measured with a real model writer: on, they lost prompts and added
+  wrong-person facts and wrong merges, so their code and tests are gone; the
+  default path is unchanged.
+
 - **Removed: unreleased opt-in identity and correction rules built on
   sentence shapes** (`ObserveQuotedRoleHolders`,
   `ObserveQuotedFamilyIntroductions`, `ObserveQuotedFamilyDeclarations`,
@@ -73,31 +80,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reader's budget. Off by default, and with it off, requests, decisions
   and records are unchanged.
 
-- **Keep doubt with the claim, not the person (opt-in).**
-  `IdentityResolutionOptions.SeparateClaimDoubtFromIdentity`, with
-  `LinkPeopleByExactName`, stops a hedged statement ("maybe",
-  "apparently", "if memory serves") from holding a name-only person link.
-  Doubt about what someone did is not doubt about who they are, so no
-  waiting copy of the person is left to block the next mention. Doubt
-  about who is meant, a disputed correction and a namesake introduction
-  still wait. A hedged correction still never retires the claim it
-  targets. With `RetireWriterTargetedCorrections` the declined pair is
-  recorded as an `UNRESOLVED_UPDATE_OF` relationship. Recall then
-  withholds both live claims from every route until a later statement
-  settles them. Recall makes one
-  more bounded read per request while the option is on. Off by default,
-  and with it off, stored data, prompts and reads are unchanged.
-- **Decide person links and corrections from evidence (opt-in).**
-  `IdentityResolutionOptions.LinkPeopleByExactName` links a mention to
-  the only stored person with exactly that full name. A differently named
-  person nominated only by a nearby turn no longer blocks the link. A
-  hedged statement, or one that doubts who is meant, still waits.
+- **Decide corrections from evidence (opt-in).**
   `ExtractionOptions.RetireWriterTargetedCorrections` lets a writer's
   correction close the named fact when both facts belong to the same
   confirmed person, keep the predicate and come from the owner's saved
   statements, and the update judge approves. A hedged statement or a
-  disputed identity still keeps both facts. Both options default off, and
-  stored decisions and recall are unchanged while they are off.
+  disputed identity still keeps both facts. The option defaults off, and
+  stored decisions and recall are unchanged while it is off.
 
 - **Private evidence for stored conversation turns.** The opt-in
   `IdentityResolutionOptions.UseOwnerOnlyConversationEvidence` checks

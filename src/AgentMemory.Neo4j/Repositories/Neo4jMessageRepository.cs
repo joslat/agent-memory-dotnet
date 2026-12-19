@@ -15,24 +15,8 @@ using static AgentMemory.Neo4j.Repositories.Neo4jRecordMapper;
 
 namespace AgentMemory.Neo4j.Repositories;
 
-internal sealed partial class Neo4jMessageRepository : IMessageRepository, IContestedFactRepository, IOwnedMessageReader
+internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwnedMessageReader
 {
-    public async Task<IReadOnlySet<string>?> ReadContestedFactsAsync(
-        IReadOnlyList<string> factIds, string ownerId, TimeSpan? timeout, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (factIds.Count is 0 or > 64 || string.IsNullOrWhiteSpace(ownerId)) return null;
-        var ids = factIds.ToArray();
-        async Task<IReadOnlySet<string>?> ReadAsync(IAsyncQueryRunner runner)
-        {
-            var cursor = await runner.RunAsync(MessageQueries.ContestedFacts, new { ids, ownerId }).ConfigureAwait(false);
-            return (await cursor.ToListAsync(r => r["id"].As<string>()).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
-        }
-        return timeout is { } time
-            ? await _tx.ReadAsync(ReadAsync, time, cancellationToken).ConfigureAwait(false)
-            : await _tx.ReadAsync(ReadAsync, cancellationToken).ConfigureAwait(false);
-    }
-
     // Unscoped searches filter after the global vector candidate pool (metadata filters, forgotten messages), so
     // they over-fetch and then take `limit`. Session-scoped searches use an exact in-session query instead.
     private const int ScopedOverFetchFactor = 5;

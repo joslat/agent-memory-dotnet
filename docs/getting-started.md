@@ -1138,45 +1138,17 @@ and does not manufacture a calendar key from an incomplete value. The optional L
 review/revocation and event evidence expansion remain unfinished. Registering a host provider does
 not activate those capabilities or change the default preset.
 
-### Evidence-based person links and corrections (opt-in)
+### Evidence-based corrections and scanned names (opt-in)
 
-Two options decide a returning person and a correction from evidence about
-the claim instead of the wording of the sentence. Both default off.
+`RetireWriterTargetedCorrections` decides a correction from evidence about
+the claim instead of the wording of the sentence. It defaults off.
 
 ```csharp
-services.Configure<IdentityResolutionOptions>(options =>
-{
-    options.LinkPeopleByExactName = true;
-    // Hosts that set identity policies explicitly apply them again afterwards.
-    options.ApplyConversationalPolicies();
-});
 services.Configure<MemoryOptions>(options =>
 {
     options.Extraction.RetireWriterTargetedCorrections = true;
 });
 ```
-
-`LinkPeopleByExactName` links a mention to the only stored person with
-exactly that full name. A person nominated only because they appeared in
-a nearby turn, under an unrelated name, no longer counts as a rival. Two
-stored people with that name, a nominee whose name contains the mention or
-is contained in it, and a statement that introduces another person of the
-same name ("another Marta Quinn") still leave the decision open. So does a
-statement that is hedged or doubts who is meant ("maybe", "not sure",
-"not the same one"). A hedged claim filed as asserted would read as a
-contradiction, so such a link waits until the claim carries its modality.
-
-`SeparateClaimDoubtFromIdentity` (with `LinkPeopleByExactName`, set before
-`ApplyConversationalPolicies`) keeps that doubt with the claim instead.
-"Marta Quinn runs the bakery on Elm Street, apparently" links Marta Quinn,
-so the next plain mention of her is not blocked by a waiting copy. A
-statement that doubts who is meant, or introduces another person of the
-same name, still waits. A hedged correction ("I'm not sure, but maybe
-Marta Quinn runs the bakery on Oak Street") links the person but never
-retires the earlier claim. With `RetireWriterTargetedCorrections` the
-pair is recorded as unresolved, and recall leaves both claims out of every
-section until a later statement
-settles it.
 
 `ReadUnresolvedMentions` (with `MemoryWriterUnresolvedMentions` and an
 identity adjudicator) asks the gated reader about each scanned name that

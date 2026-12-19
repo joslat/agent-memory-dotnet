@@ -2660,21 +2660,6 @@ owner's saved statements for both facts. It then supersedes under the
 same lock. The hedge check (`ClaimModality`) and the identity-dispute
 check are vetoes only. The writer's operation and the update judge decide
 that a correction was stated.
-`IdentityResolutionOptions.LinkPeopleByExactName` sets
-`JoinSoleExactNameCandidate` and `ExactNameIgnoresProximityCandidates` on
-the PERSON policy. Nominees from nearby turns whose names are unrelated to
-the mention are then not counted as rivals for a sole exact-name join.
-`IdentityResolutionOptions.SeparateClaimDoubtFromIdentity` sets
-`ExactNameIgnoresClaimHedges` on the PERSON policy: `ClaimModality.Hedged`
-no longer holds the sole exact-name join, while `DoubtsIdentity`, the
-disputed-correction check and `IntroducesNamesake` still do. When the
-retirement check then declines a confirmed person's edit as hedged
-(`DoubtsEdit`), it writes `(new:Fact)-[:UNRESOLVED_UPDATE_OF]->(old:Fact)`
-under the same locks (`SubjectReplacementQueries.MarkUnresolvedUpdate`).
-`UnresolvedConflicts` and `ContestedFacts` also follow that relationship,
-in either direction. After every fact addition, one late filter
-(`WithholdUnresolvedClaimsAsync`) removes contested claims from the final
-facts of every route. The disabled path issues no extra read.
 
 `IdentityResolutionOptions.ReadUnresolvedMentions` reads scanned
 unresolved-mention records after `UnresolvedAsync`. Each becomes an

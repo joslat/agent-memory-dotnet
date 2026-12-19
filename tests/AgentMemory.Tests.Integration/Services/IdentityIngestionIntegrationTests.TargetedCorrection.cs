@@ -13,9 +13,9 @@ using AI = Microsoft.Extensions.AI;
 namespace AgentMemory.Tests.Integration.Services;
 
 /// <summary>
-/// A returning person named in full links on name evidence, and a writer's correction of that person's stored fact
-/// retires it on evidence about the claim, whatever words the speaker used. Doubt, a namesake or a different predicate
-/// keeps both facts.
+/// A returning person the writer cites by the stored entity's label links on that reference, and with
+/// RetireWriterTargetedCorrections a writer's correction of that person's stored fact retires it on evidence about the
+/// claim, whatever words the speaker used. An uncited person, doubt, a namesake or a different predicate keeps both facts.
 /// </summary>
 public sealed partial class IdentityIngestionIntegrationTests
 {
@@ -30,7 +30,7 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("namesake", true, true, true, false)]
     [InlineData("other-predicate", true, true, true, false)]
     [InlineData("declined", true, true, true, false)]
-    public async Task A_targeted_correction_retires_its_fact_on_claim_evidence(string mode, bool linkByName,
+    public async Task A_targeted_correction_retires_its_fact_on_claim_evidence(string mode, bool cites,
         bool retireTargeted, bool expectLinked, bool expectRetired)
     {
         string first = $"{Sibling} introduced me to his sister {Coach}, who coaches the chess club.";
@@ -52,6 +52,14 @@ public sealed partial class IdentityIngestionIntegrationTests
             CREATE (c)-[:HAS_MESSAGE]->(:Message {id:'turn-3', role:'user', content:$correction,
                 conversation_id:c.id, session_id:'scenario', timestamp:datetime()})
             """, new { correction }));
+        // The writer cites the stored person by its label when the test says so, as a store-aware writer does.
+        object Person(string context)
+        {
+            var label = Regex.Match(context, @"(?m)^(E[0-9]+): " + Regex.Escape(Coach) + @"\b");
+            return cites && label.Success
+                ? new { op = "add", kind = "entity", text = Coach + " (PERSON)", quote = Coach, @ref = label.Groups[1].Value }
+                : ObserveName(Coach);
+        }
         static AI.ChatResponse Reply(object[] ops) =>
             new(new AI.ChatMessage(AI.ChatRole.Assistant, JsonSerializer.Serialize(new { ops })));
         int calls = 0;
@@ -68,12 +76,12 @@ public sealed partial class IdentityIngestionIntegrationTests
                 if (calls == 1)
                     return Reply([ObserveName(Sibling), ObserveName(Coach),
                         ObserveFact($"{Sibling} | sister | {Coach}", first), ObserveFact($"{Coach} | coaches | the chess club", first)]);
-                if (calls == 2) return Reply([ObserveName(Coach), ObserveFact($"{Coach} | runs | the bakery on Elm Street", later)]);
+                if (calls == 2) return Reply([Person(context), ObserveFact($"{Coach} | runs | the bakery on Elm Street", later)]);
                 // The writer targets the stored fact in every mode, a mistaken writer included.
                 var stored = Regex.Match(context, @"(?m)^(F[0-9]+): " + Regex.Escape($"{Coach} | runs | the bakery on Elm Street"));
                 targeted = stored.Success;
                 lastContext = context;
-                return Reply([ObserveName(Coach), new
+                return Reply([Person(context), new
                 {
                     op = stored.Success ? "correct" : "add", id = stored.Success ? stored.Groups[1].Value : null,
                     kind = "fact", text = $"{Coach} | {predicate} | the bakery on Oak Street", quote = correction
@@ -103,11 +111,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                     o.Extraction.BitemporalChanges = true;
                     o.Extraction.RetireWriterTargetedCorrections = retireTargeted;
                 });
-                services.Configure<IdentityResolutionOptions>(o =>
-                {
-                    o.LinkPeopleByExactName = linkByName;
-                    o.ApplyConversationalPolicies();
-                });
+                services.Configure<IdentityResolutionOptions>(o => o.ApplyConversationalPolicies());
             });
 #pragma warning restore AMGATE001
         await using var write = host.CreateAsyncScope();

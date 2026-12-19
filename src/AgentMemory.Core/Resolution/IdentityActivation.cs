@@ -40,9 +40,6 @@ internal sealed class IdentityActivation : IMemoryTierSource
 
     internal bool OwnerOnlyConversationEvidence => _options.Value.UseOwnerOnlyConversationEvidence;
 
-    internal bool LinkPeopleByExactName => _options.Value.LinkPeopleByExactName;
-    internal bool SeparateClaimDoubtFromIdentity => _options.Value is { LinkPeopleByExactName: true, SeparateClaimDoubtFromIdentity: true };
-
     /// <summary>
     /// The same decision for a writer whose switch is already known, without building the writer: what the extraction
     /// options use while they are being built.

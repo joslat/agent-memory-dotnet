@@ -112,17 +112,11 @@ if (Arms.FileFactsByNameWord)
     Console.WriteLine("AREAS-P1-FILE: facts are filed under their turn's decision by the name they say (--identity-file-by-name; store only).");
 if (identityValidation && Arms.DecideStoredFactEnds)
     Console.WriteLine("LINK-FACT-ENDS: fact ends naming one live stored entity the writer was not shown are looked up for the gated reader (--identity-fact-ends).");
-// LINK-BY-NAME, CLAIM-DOUBT, RETIRE-TARGETED: the opt-in identity and claim-lifecycle options, off unless named.
-if (args.Contains("--identity-link-by-name")) Arms.LinkPeopleByExactName = true;
-if (args.Contains("--identity-claim-doubt")) Arms.SeparateClaimDoubtFromIdentity = true;
+// RETIRE-TARGETED, READ-RECORDS: opt-in identity and claim-lifecycle options, off unless named.
 if (args.Contains("--retire-targeted-corrections")) Arms.RetireWriterTargetedCorrections = true;
 if (args.Contains("--identity-read-records")) Arms.ReadUnresolvedMentions = true;
 if (Arms.ReadUnresolvedMentions)
     Console.WriteLine("READ-RECORDS: scanned unresolved-mention records are read by the gated reader (--identity-read-records).");
-if (Arms.LinkPeopleByExactName)
-    Console.WriteLine("LINK-BY-NAME: a returning person links on the full name when no other holder has it (--identity-link-by-name).");
-if (Arms.SeparateClaimDoubtFromIdentity)
-    Console.WriteLine("CLAIM-DOUBT: a hedge doubts the claim, not who is meant (--identity-claim-doubt).");
 if (Arms.RetireWriterTargetedCorrections)
     Console.WriteLine("RETIRE-TARGETED: the writer's correction retires the claim it names (--retire-targeted-corrections).");
 var identityFullScenario = args.Contains("--identity-full-scenario");

@@ -34,24 +34,6 @@ public sealed class ClaimModalityTests
     public void A_hedged_statement_is_hedged(string text) =>
         ClaimModality.Hedged(text, Name).Should().BeTrue();
 
-    [Theory]
-    [InlineData("I'm not sure it was the same Ilse Varga.")]
-    [InlineData("Not the same Ilse Varga, though. She teaches violin.")]
-    [InlineData("It was someone else, not Ilse Varga, who teaches violin.")]
-    [InlineData("Ilse Varga, or was it her cousin, teaches violin.")]
-    [InlineData("I may have mixed them up. Ilse Varga teaches violin.")]
-    public void Doubt_about_who_is_meant_is_read_as_identity_doubt(string text) =>
-        ClaimModality.DoubtsIdentity(text, Name).Should().BeTrue();
-
-    [Theory]
-    [InlineData("Ilse Varga teaches violin, not cello.")]
-    [InlineData("Sorry, my mistake: Ilse Varga teaches violin.")]
-    [InlineData("The Ilse Varga I mentioned teaches violin.")]
-    [InlineData("That same coach, Ilse Varga, teaches violin.")]
-    [InlineData("I was wrong earlier. Ilse Varga teaches violin.")]
-    public void A_plain_or_corrected_statement_does_not_doubt_the_person(string text) =>
-        ClaimModality.DoubtsIdentity(text, Name).Should().BeFalse();
-
     [Fact]
     public void A_statement_without_the_name_is_read_whole() =>
         ClaimModality.Hedged("Maybe she teaches at the conservatory.", Name).Should().BeTrue();
