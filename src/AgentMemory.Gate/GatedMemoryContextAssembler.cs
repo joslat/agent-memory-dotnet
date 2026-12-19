@@ -100,38 +100,15 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
                 "floor (fallback)", NoJudge, 0);
         }
         var options = Wide(request.Options, o);
-        bool capture = o is { Mode: MemoryGateMode.Judge, JudgeVerifiedPersonAnswers: true } &&
-            options is { PersonActionOnly: true, VerifyRankedPersonActions: true, ValidTime: ValidTimeMode.Current,
-                MaxPersonDetailFacts: > 0, MaxRelatedPersonFacts: > 0 };
-        var wide = await _inner.AssembleContextAsync(request with
-        {
-            Options = options, CapturePersonAnswer = capture,
-            CaptureActivityExcerpt = capture && o.OmitRejectedPersonActivity && options is { VerifyPersonActionSources: true }
-        }, cancellationToken).ConfigureAwait(false);
+        var wide = await _inner.AssembleContextAsync(request with { Options = options }, cancellationToken).ConfigureAwait(false);
         var candidates = GateCandidates.Of(wide);
         if (o.Mode == MemoryGateMode.Everything)
             return Mark(wide, o, span, "everything", null, [.. candidates.Select(c => Item(c, null, kept: true))], "", 0);
-        var group = capture ? VerifiedAnswerGroup.Create(wide, candidates) : null;
-        // A narrow request can drop the pair before judging. Keep the
-        // source check for any independent activities still on the page.
-        var sourceCheck = group;
-        if (wide.VerifiedPersonAnswer is not null) wide = wide with { VerifiedPersonAnswer = null };
-        // A two-fact answer needs two slots. Apply the limit only to a
-        // proven group. Direct and unrelated searches must still run wide.
-        if (group is not null && group.Count > Requested(request.Options).MaxFacts)
-        {
-            wide = group.WithoutAnswer(wide);
-            candidates = GateCandidates.Of(wide);
-            group = null;
-            if (sourceCheck?.HasIndependentActivities != true) sourceCheck = null;
-        }
         // What core found, for companion searches that look with it (Extensibility 0.13 §K4, S2), before they are awaited.
         request.Companions?.OfferCoreCandidates([.. candidates.Select(c => c.Candidate.Text)]);
         // Companions get their own wait, bounded like the judge: a slow module search costs its own items, never the core
         // judgement (sharing the judge's timeout would have sent core memories to the floor).
         var companions = await CompanionsAsync(request, candidates, o.Timeout, cancellationToken).ConfigureAwait(false);
-        if (group is not null) candidates = group.ShareDecision(candidates);
-        var offered = group is null ? candidates : candidates.DistinctBy(c => c.Candidate.Key).ToArray();
         if (candidates.Count == 0 && companions.Count == 0)
             return Mark(wide, o, span, "judge", null, [], "", 0);
 
@@ -144,14 +121,10 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
             // The System One gate keeps its own deadline (o.Timeout) and returns what its judges answered by then: it is given
             // a moment past it to blend. Any other gate is cancelled at the deadline, and recall takes the floor.
             timeout.CancelAfter(_gate is SystemOneMemoryGate ? o.Timeout + DeadlineGrace : o.Timeout);
-            // Retrieval can join several user messages. Judge an offered
-            // answer against the turn that identified the relationship.
-            // The planner and the conversation must agree on that turn.
-            string turn = group is not null && !string.IsNullOrWhiteSpace(request.Question)
-                ? request.Question : request.Query;
+            string turn = request.Query;
             var gateRequest = new MemoryGateRequest(
                 turn, Conversation(wide, turn), _clock?.GetUtcNow() ?? DateTimeOffset.UtcNow,
-                [.. offered.Select(c => c.Candidate), .. companions]);
+                [.. candidates.Select(c => c.Candidate), .. companions]);
             companionsSent = companions.Count;
             var baseline = _gate.DecideAsync(gateRequest, timeout.Token);
             var decision = o.CompoundQuestions
@@ -170,19 +143,14 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
                 .Order(StringComparer.Ordinal)
                 .ToList();
             var floorKept = new HashSet<string>(StringComparer.Ordinal);
-            var floorFacts = sourceCheck is null ? floorKept : new HashSet<string>(StringComparer.Ordinal);
-            bool floorGroup = false;
             if (floorTypes.Count > 0)
             {
-                var floorRequest = group is null ? request : request with { CapturePersonAnswer = true };
-                var floorContext = await _inner.AssembleContextAsync(floorRequest, cancellationToken).ConfigureAwait(false);
-                floorGroup = group?.MatchesFloor(floorContext) == true;
+                var floorContext = await _inner.AssembleContextAsync(request, cancellationToken).ConfigureAwait(false);
                 foreach (var e in GateCandidates.Of(floorContext))
                     if (floorTypes.Contains(e.Candidate.MemoryType, StringComparer.Ordinal))
-                        (e.Candidate.MemoryType == "semantic" ? floorFacts : floorKept).Add(e.ItemId);
-                sourceCheck?.CheckIndependentFloor(floorContext, floorFacts);
+                        floorKept.Add(e.ItemId);
                 _logger.LogInformation("Memory gate: no judge answered {Types} in time; {Count} of their memories are the similarity floor's.",
-                    string.Join(", ", floorTypes), floorKept.Count + (sourceCheck is null ? 0 : floorFacts.Count));
+                    string.Join(", ", floorTypes), floorKept.Count);
             }
             var unanswered = candidates.Count(c => !decision.Probabilities.ContainsKey(c.Candidate.Key)
                 && !floorTypes.Contains(c.Candidate.MemoryType, StringComparer.Ordinal));
@@ -191,44 +159,23 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
                     unanswered, candidates.Count);
             // Each memory is held to its own bar when the gate set one (one judge alone, measured at a bar of its own).
             double Bar(string key) => decision.Thresholds is { } bars && bars.TryGetValue(key, out var bar) ? bar : o.Threshold;
-            // Group decisions apply only inside RelevantFacts. Another
-            // section can use the same persistent ID for a different item.
             var kept = new HashSet<string>(StringComparer.Ordinal);
-            var keptFacts = sourceCheck is null ? kept : new HashSet<string>(StringComparer.Ordinal);
-            HashSet<string> Selection(GateCandidates.Entry c) => c.Candidate.MemoryType == "semantic" ? keptFacts : kept;
             foreach (var c in candidates)
             {
                 bool include = decision.Probabilities.TryGetValue(c.Candidate.Key, out var score)
                     ? score >= Bar(c.Candidate.Key)
-                    : floorTypes.Contains(c.Candidate.MemoryType, StringComparer.Ordinal) &&
-                        (group?.Includes(c) == true ? floorGroup :
-                            (c.Candidate.MemoryType == "semantic" ? floorFacts : floorKept).Contains(c.ItemId));
-                if (include) Selection(c).Add(c.ItemId);
+                    : floorTypes.Contains(c.Candidate.MemoryType, StringComparer.Ordinal) && floorKept.Contains(c.ItemId);
+                if (include) kept.Add(c.ItemId);
             }
-            // A partial vote may keep only an independent activity.
-            // A type-wide fallback already checked the group on a fresh page.
-            if (sourceCheck is not null)
-                await sourceCheck.RecheckAsync(keptFacts, group is not null && decision.Probabilities.ContainsKey(group.QuestionKey),
-                    timeout.Token, cancellationToken).ConfigureAwait(false);
             List<MemoryGateTraceItem> items = [.. candidates.Select(c => Item(c,
-                decision.Probabilities.TryGetValue(c.Candidate.Key, out var p) ? p : null, Selection(c).Contains(c.ItemId)))];
+                decision.Probabilities.TryGetValue(c.Candidate.Key, out var p) ? p : null, kept.Contains(c.ItemId)))];
             _logger.LogInformation("Memory gate: kept {Kept} of {Offered} memories at P >= {Threshold} (judged by {Judges} in {Ms} ms).",
                 items.Count(i => i.Kept), items.Count, o.Threshold, decision.AnsweredBy, watch.ElapsedMilliseconds);
             List<(string Key, object Value)> more =
                 [(RecallCompanions.JudgedByMetadataKey, decision.AnsweredBy), ("gate.ms", (int)watch.ElapsedMilliseconds)];
             if (decision.Late.Count > 0) more.Add(("gate.late", string.Join("+", decision.Late)));
             if (floorTypes.Count > 0) more.Add(("gate.floorTypes", string.Join(",", floorTypes)));
-            var selected = GateCandidates.Keep(wide, kept, keptFacts);
-            if (o.OmitRejectedPersonActivity && group is not null &&
-                (group.Count == 2 || group.Count == 3 && options is
-                    { IncludeRelatedActivities: true, IncludeAdditivePersonActions: true }) &&
-                options is { VerifyPersonActionSources: true, Scope: { HasOwnerFilter: true, IncludeShared: false } scope } &&
-                decision.Probabilities.TryGetValue(group.QuestionKey, out var vote) && vote is >= 0 and <= 1 &&
-                Bar(group.QuestionKey) is >= 0 and <= 1 && vote < Bar(group.QuestionKey))
-            {
-                selected = group.ExcerptActivity(wide, selected, request, scope.OwnerId!, out int copies);
-                if (copies != 0) more.Add(("gate.activityExcerpts", copies));
-            }
+            var selected = GateCandidates.Keep(wide, kept);
             var result = WithDeadline(
                 Mark(selected, o, span, "judge", null, items, decision.AnsweredBy, watch.ElapsedMilliseconds, [.. more]),
                 span, decision.Late, floorTypes);
@@ -356,8 +303,6 @@ public sealed class GatedMemoryContextAssembler : IMemoryContextAssembler
             MinSimilarityScore = 0,
             MinTraceSimilarityScore = 0,
             MaxFacts = Math.Max(basis.MaxFacts, n),
-            SuppressLiteralActivitySet = basis.SuppressLiteralActivitySet || basis.IncludeAdditivePersonActions &&
-                (basis.MaxFacts < 3 || o.Mode == MemoryGateMode.Judge && !o.JudgeVerifiedPersonAnswers),
             MaxEntities = Math.Max(basis.MaxEntities, n),
             MaxPreferences = Math.Max(basis.MaxPreferences, n),
             MaxRelevantMessages = Math.Max(basis.MaxRelevantMessages, n),

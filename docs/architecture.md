@@ -1712,19 +1712,6 @@ what that means for it — for most, the query is never issued at all rather tha
 | Trace outcomes in context (§3.4.1.5) | `ContextFormatOptions.IncludeTraceOutcomes` | `false` | brings `ProcedureTrustClause` with it |
 | Schema extensions (§4.3.1) | `Neo4jOptions.Extensions` | empty set | empty is the base schema, byte-identical |
 | Compound-question judging | `MemoryGateOptions.CompoundQuestions` | `false` | Same candidate pool, at most three additional focuses; no planner resolution or extra calls/prompt/metadata changes when off; development comparison did not qualify promotion |
-| Joint relevance for a verified person answer | `MemoryGateOptions.JudgeVerifiedPersonAnswers` | `false` | One semantic question for an explicitly verified relationship and its activities. Only batches offering such a group use a nonblank `RecallRequest.Question` as the current turn for judging, recent-turn exclusion and compound planning. Retrieval keeps the full query. Off adds no evidence collection, reads or calls and preserves judge and prompt bytes. |
-| Excerpt a declined activity in chat | `MemoryGateOptions.OmitRejectedPersonActivity` | `false` | Requires joint judging and live source checks. Off skips excerpt checks and changes no calls, queries, decisions or prompt bytes. |
-
-**Judging a connected person answer.** With the option enabled in Judge
-mode, the gate requests a transient record of a verified answer from
-the wide read. The current owner-only `PersonActionOnly` path requires
-ranked verification, a positive person detail limit and a positive
-related limit. Core records a relationship and the activities proved by
-its scoped graph read. It compares each member with the final selected
-copy after ranking and removal, including owner, validity and citation.
-Only one occurrence per member may survive. The gate checks these
-references in the final fact section and consumes the record in process.
-The record is internal and never sent to the judge or a remote client.
 
 The semantic question contains a JSON object with the dated relationship
 and an array of dated activities. One score applies to all of them. A group
@@ -1750,30 +1737,6 @@ prompt through this check.
 There is no lock during delivery, general contradiction inference or
 independent edit to recalled chat.
 
-If a semantic type receives no scores, the normal recall must independently
-return the same complete verified group before it can pass the type fallback.
-If another semantic candidate has a score, an unanswered group stays out.
-A failed gate still uses the original full fallback. Direct single
-answers remain individual. A focused additive answer always includes
-its role, even for a named actor. The grouped decision does not govern
-projected contexts, unverified search hits,
-as-of recall or subsequent per-item rendering policies. The ordinary
-threshold has no measured calibration for a joint question.
-
-Chat is independent by default. With `OmitRejectedPersonActivity` and
-`RecallOptions.VerifyPersonActionSources`, a valid below-threshold vote
-on one relationship and one activity can also shorten the activity's
-cited message in recalled chat. The explicit owner must match the user
-and both facts. Recent and relevant copies must agree on the live user
-turn in this session. A whole-message quote must match a single literal
-statement by the named actor, optionally qualified by that relationship
-or prefixed with “Correction: ”. A single exact “who” clause can also
-be shortened when the remainder asserts the same verified relationship
-in full. No other clause may follow. The returned copies keep the original
-subject and a visible […] in place of the activity. They lose their
-embeddings. Ordering, scores and the stored conversation stay intact.
-The count in `gate.activityExcerpts` covers the copies actually shortened.
-
 For an explicit “same” reference with `ConfirmPeopleByPreviousRole`,
 Core can attach the original message and its subject boundary to a single
 verified pair. This evidence stays in process. It requires separate
@@ -1785,16 +1748,6 @@ and preserves the original offsets across spaces in the action. A looser
 reference such as “the uncle I mentioned” cannot supply this boundary.
 The gate requests it only with the excerpt policy enabled. No extra
 storage read or model call is needed.
-
-With `IncludeAdditivePersonActions` enabled, a rejected focused group can
-also have two same-verb activities. Both cited statements must be present
-in the original recall, with distinct source IDs, agreeing copies, the
-same owner and conversation and strict timestamp order. Check the full
-user statements against the relationship and the two different objects.
-The later one must say “also”. If either check fails, keep both texts.
-Otherwise excerpt only the two cited activity endings in the retained
-messages. The introduction and any additional activities remain intact.
-This step adds no reads or judge requests.
 
 The judge sees the original recall before this step. This changes neither
 the episodic decision nor what a host supplies separately as history.
@@ -2388,7 +2341,6 @@ and parent/source links, with item, JSON-body byte and deadline limits. No schem
 new router or native injection change. Off adds no services/cache/tools/reads and preserves existing
 wire bytes. See [contracts and limitations](coding-service.md#optional-evidence-preview-and-expansion).
 
-
 ### Experimental module migration sources
 
 The held `AgentMemory.Extensibility.Neo4j` adapter can inspect embedded migration sources as PE data;
@@ -2406,7 +2358,6 @@ store projection; assembly metadata inspection executes no module code. Explicit
 declarations are not capability probes. Published core packages gain no held-SDK dependencies. See
 [embedded migration source discovery](extensions/modules.md#embedded-migration-source-discovery).
 
-
 ### Persisted-turn observer boundary
 
 Derived Agent Framework adapters can opt into `OnTurnPersistedAsync` through
@@ -2416,7 +2367,6 @@ they do not repeat storage or infer provider-ID mappings. Observation defaults o
 source projection or extra clock read. Callback failure does not prevent core extraction; cancellation
 propagates. Owner claims still require the observer's real isolation policy. Scheduling and module
 activation are not granted by this hook. See [the seam contract](extensions/modules.md#persisted-turn-adapter-seam).
-
 
 The experimental Agent Framework module adapter now has explicit
 `AddAgentMemoryFrameworkModuleIngestion` activation. Its scoped handler consumes the base provider's
@@ -2458,7 +2408,6 @@ compiler request after restoring owner/store scope. It neither adds owner author
 recall or write clocks. Invalid serialized state refuses module compilation, and the no-module path
 returns before reading those keys. [Contract](extensions/modules.md#native-session-read-times).
 
-
 ### Experimental module ingestion diagnostics
 
 `ModuleIngestion` owns ingestion/replay activities on the existing Abstractions diagnostics source.
@@ -2477,7 +2426,6 @@ shared-ledger attribution, durable-intent execution and repeat no-op behavior. N
 migration operation is introduced. [Migration contract](extensions/modules.md#module-migration-telemetry).
 Native trace acceptance remains separate work.
 
-
 The supported Agent Framework admission seam also permits two-stage item handling:
 `AdmitMemoryItem` returns an immutable provider/category-bound decision; `RenderAdmittedItems`
 escapes a selected subset without re-evaluating the policy. The existing direct rendering path
@@ -2486,13 +2434,11 @@ admission before optional judging and exact byte measurement, without publishing
 granting SDK friend access, or enabling a gate from DI alone.
 [Contract and current limits](extensions/modules.md#admission-before-module-selection).
 
-
 Resolution-bound module compilation also validates returned contributor/section identities against
 the frozen descriptor and stamps a metadata binding. Typed item provenance carries stored version
 and source references without granting authority. Explicit bounded candidate projection uses this
 binding; legacy/core rendering and judge activation are unchanged. No framework, gate provider or
 Neo4j dependency is added to the SDK. [Contract](extensions/modules.md#bound-module-candidates-and-provenance).
-
 
 Explicit module selection is framework-independent: the SDK consumes compiler-bound candidates,
 requires host admission/rendering, and optionally calls the existing IMemoryGate abstraction.
@@ -2500,7 +2446,6 @@ It deduplicates record identities, retains origins, validates complete keyed dec
 whole-item/exact UTF-8 allowances. Stage receipts distinguish admission and actual judge attempts.
 Core context stays opaque. Native activation requires explicit registration; host scope ownership
 and in-flight draining must precede timeout returns. [Contract](extensions/modules.md#explicit-module-selection).
-
 
 `AddAgentMemoryFrameworkModuleSelection` composes that SDK selector with the actual native provider.
 A scoped ModuleTurnSelection lazily resolves the configured gate and optional result observer under
@@ -2575,7 +2520,6 @@ review corrections. Review/revocation, RELATED_TO endpoint ownership, event-plac
 expansion and final combined/model-quality acceptance remain unfinished.
 No release/default rollout or complete reversibility follows from the accepted initial increments.
 
-
 ### Explicit identity review boundary (under qualification)
 
 `IdentityReviewRequest` is a separate host-authorized operation from initial ingestion and
@@ -2600,7 +2544,6 @@ Ordinary reads do no additional work.
 
 The first backend passes129 Neo4j decision/ingestion cases, including subsequent writes,
 rollback and concurrency. Both later stale-proposal regressions now pass with the correction; portability and final relevant consumer qualification remain open.
-
 
 ### Event details through decision-owned support
 
@@ -2667,21 +2610,6 @@ holder record per candidate on the name page. If a candidate disappears or retur
 more than once, the resolver skips that name. It can still resolve other names with
 complete evidence from the same read.
 
-**Requiring a supported action.** For a question seeking one present action,
-`PersonActionOnly` replaces normal person expansion with a bounded evidence
-check after search, reranking and budgeting. It requires live person details
-and an owner-only scope. A direct answer needs one current subject fact for
-the requested verb. A positive related allowance also permits one verified
-role and its answer together. The same store check validates both bindings.
-The reader matches the entire subject, including either a possessive or
-“the role of NAME”. It recognizes simple “what does” questions and limited
-embedded forms such as “Do you know what NAME teaches?”. A trailing “now”,
-“currently”, “nowadays”, “at present” or “these days” qualifies the request.
-The reader removes the time phrase only from its internal action lookup.
-Ordinary retrieval still sees the complete question. This check does not
-infer what someone is doing at this instant. It cannot determine
-the meaning of arbitrary paraphrases or withdrawals written in prose.
-
 A display name spelling out a role cannot stand in for the relationship.
 With ranked verification enabled, a full name, its role and a nearby
 activity inside a longer request can flag a ranked pair for the same
@@ -2690,27 +2618,6 @@ results. The check can withhold an unsupported match. It cannot retrieve
 a missing answer, apply priority or infer extra constraints from the
 rest of the question. It handles a possessive or “the role of name”
 and a single intervening adverb. Other wording can escape this check.
-
-On the current owner-only verification path a complete request such as
-“Could you remind me what Jo Patel's mentor teaches?” can instead use
-the normal role and action proof. A generic object such as “which things”
-can introduce the question. A specific item or a longer claim cannot
-authorize that lookup. Without a recognized activity, an explicit ranked
-role matching the full source name can trigger one bounded name check for
-the holder's ranked actions. The reader withholds ambiguous actions when
-two people share the holder's name, the directory is incomplete, the
-lookup fails or its deadline expires. Caller cancellation still propagates.
-An independent mention of the holder's name prevents this fallback.
-For this ambiguity check, full source names can differ in accents or
-horizontal spacing. Punctuation and sentence breaks still matter. The
-reader folds a copy of the role phrase only to locate a possible conflict.
-This spelling comparison cannot authorize a fact or a relationship lookup.
-If another part of the question names one of the returned activities,
-only matching activities enter this check. A verb far from the role can
-narrow what to verify but cannot identify the actor or add an answer.
-The relationship and other people's hits keep their positions relative to
-one another. It can miss aliases, names absent from the directory or a
-relationship omitted by ranking. This check never adds facts.
 
 The reader counts ordinary facts and action additions together against
 `MaxFacts`. A direct action needs one remaining slot. A relationship
@@ -2756,33 +2663,6 @@ including any unrelated or outdated material they already contain. It uses
 the same bounded name and detail reads and at most one related read, with no
 extra model call. No extra reads, filtering or prompt changes occur by default.
 
-**Withheld activity pairs in current chat.** A ranking tie can withhold two
-different activities without proving either one false. With
-`RecallOptions.OmitUnverifiedActivityPair` enabled, strict owner-only
-person action recall can also omit both literal endings from recalled chat.
-It requires the exact named family relationship on the ranked page, the
-requested verb, two excluded objects for its holder, no third answer and
-no graph additions. The question must specify one activity. This is a
-context policy. It never authorizes a link, update or withdrawal.
-
-With diagnostics enabled, the operation sets
-`RelevantFacts.Diagnostics.UnverifiedActivityPairOmitted` only after
-the owned copies have been shortened. It records an assembly decision
-before downstream gating. A later gate may remove an excerpt. The
-signal does not imply a shared identity, a contradiction or an empty
-store. It adds no query, model call or prompt text and is omitted from
-the default JSON representation when false.
-
-With both options on, the same checks can run when a turn contains
-the full name and literal activity ending but the subject cannot be
-isolated for an excerpt. If only the relationship verifies and both
-owner copies match, the assembler leaves both turns intact and sets
-`RelevantFacts.Diagnostics.UnverifiedActivityPairVisible`. Neither flag
-is a safety certificate. A missing source, changed ending or failed
-verification leaves both flags false. A later gate can still remove a
-message. Without diagnostics, the additional check is skipped. The
-visible flag is absent from the default JSON representation when false.
-
 The check runs on the final message page after withdrawal processing,
 before projection and any downstream gate. Each activity must cite a
 different whole user turn on the combined recent and relevant page.
@@ -2812,13 +2692,6 @@ option defaults off with no additional queries or prompt changes. When
 enabled it can add one bounded live check of three facts and one
 owned message read.
 
-**Verifying the sources of a selected action.** With current, owner-only
-person action recall, `VerifyPersonActionSources` can extend
-`VerifyRankedPersonActions` to the final set of person facts. This
-includes graph additions, the directly verified hit and activities
-selected through a relationship. A role can be missing from the ranked
-page even when an activity on that page belongs to its holder.
-
 When no facts rank, the named person's newest details can fill the page
 before the requested relationship appears. For an explicit single-action
 question about one known role, require one uniquely named and confirmed
@@ -2828,13 +2701,6 @@ route, one additional read follows the source's subject bindings. Reject
 overflow before filtering, at the 65th binding. Require a single live
 candidate for the exact canonical role and reapply the whole question
 and name checks. The lookup cannot authorize an answer by itself.
-
-On either full-page path the related action read still checks competitors
-and withdrawals across both endpoints, including claims with no binding.
-Recheck names after a successful read, then verify the selected sources.
-An approved group still needs its post-vote proof. This fallback leaves
-ranked hits, direct requests, literal object constraints, broad requests
-and additive mode alone. An exhausted latency budget withholds the pair.
 
 On a recognized family question with a specific activity verb, a full
 ranked page can hide an unfiled role. For example, the reader may know
@@ -2878,27 +2744,6 @@ as “portable radios”. The construction “what kind of” also requires a
 describing word. A reference through a role must retain both the role
 and activity before the pair can be passed to a relevance judge. A
 missing match yields neither item. The original question stays intact.
-
-When one fact ranks and there is still space, a literal role question
-can also complete a partial answer. The first hit must be the requested
-relationship or a matching activity. Only one graph traversal may supply
-the missing half. It checks the current names again and the reader then
-verifies both original sources. The pair must include the same ranked
-fact. That hit keeps its position. A failed noun match blocks the
-addition and confers no authority to discard an independent hit. A
-joint relevance vote still requires the full check after the vote.
-
-The noun check can add the same graph reads as a generic request.
-It cannot establish membership in a broader category, distinguish
-different meanings of a word or repair an ambiguous link. With
-`CompleteRankedPersonPair` enabled, a full page of two activities
-by the same person can also use this check. Only one must match the
-requested verb, and its object must meet the literal restriction.
-The existing pair proof must independently verify both activities
-before exchanging the other one for the missing relationship. Keep
-the requested activity in its original form. The noun check is not
-a general relevance filter. An incompatible ranked result can still
-appear when the literal check declines to make an exchange.
 
 For an English possessive or “role of” reference, a simple full-name
 activity may enter through ranking alone, even for an unrecognized
@@ -2957,58 +2802,6 @@ and ranked evidence agree, carry its ID and the verb to the same live
 check. This fallback can only withhold the existing hit. It cannot add
 an answer or decide whether an object belongs to a requested category.
 
-**Actions after an identity review.** In current owner-only
-`PersonActionOnly` recall with `VerifyRankedPersonActions` and
-`VerifyPersonActionSources`, enable `VerifyReviewedPersonActions` to
-check an explicitly confirmed actor's action against the live statement.
-Confirming the actor leaves the action to be proved. The review version,
-chosen identity, source text and whole quote must agree. A simple English
-action must follow the full name, optionally separated by a short
-description in paired delimiters. One reviewed target can carry earlier
-read-only context. The reader locates the single target by its source ID
-and checks it against the current user message. The review identifies
-the person. Earlier context cannot supply the action or act as an
-automatic identity confirmation. A narrow question can also retain an
-answer after a separate reference to the person. The grouped reader
-requires the original introduction, a later statement and a complete
-set of supported activities, even when search already filled the page.
-When the first statement declares only the family relationship, a single
-later action can qualify independently under `ConfirmPeopleByFamilyDeclaration`.
-The reader requires the directed declaration, a current directory match or
-an explicit review of the later actor, and an affirmative statement of the
-activity. It rereads both messages and bindings together before returning
-the pair. This path cannot qualify a second activity or authorize an edit.
-For grouped answers that depend on directory matches, the last graph
-statement repeats each bounded exact lookup. It must find the same
-candidate IDs, names, types and evidence versions. An additional holder of a key can
-invalidate the answer even when the original holder has not changed.
-This can add a bounded group read or withhold a ranked activity. There
-is no new model call or identity write. Off by default, with no additional
-matching, reads or prompt changes when disabled.
-
-**Completing a ranked pair.** In the same live-source configuration,
-`CompleteRankedPersonPair` lets the reader use a full fact page for a
-question about a related person's action. If search supplies two actions
-by the holder and omits the role, the reader can exchange the other action
-for the missing relationship. The requested hit retains its identity and
-score. Both actions must match the verified activity set for the same
-unique introduction. The check accounts for all names, the selected
-verb and competing facts. Unrelated hits are ineligible for replacement.
-One slot and enough characters must be available after the exchange.
-This option is independent of `PrioritizeVerifiedPersonAction`. It defaults
-off and then adds no queries or changes to ranking or the prompt.
-
-With `IncludeRelatedActivities` and `IncludeAdditivePersonActions` also
-enabled, a full page can lose one activity during live source verification.
-For a focused question through a role, the reader remembers a successful
-single-action proof while it checks the original ranking. The page must
-contain only distinct activities by the same holder, one of which answers
-the question. The ordinary source check must independently veto exactly
-one other activity. The unfiled-role check still runs. A missing link can
-use that empty slot only if it fits the remaining character budget.
-No surviving activity changes rank or loses its slot. This recovery
-requires projection features to be off so the gate can see the pair.
-
 Before appending the link, the reader repeats the selected-source batch,
 the directed action lookup and the bounded name check. The gate can then
 judge the pair together. Other retained activities keep individual votes.
@@ -3020,35 +2813,6 @@ source IDs and quote range. Independent activities still need a live
 source check when the pair exceeds the caller's limit or a vote is
 missing. These checks cover facts. Chat excerpts still
 follow the separate message rules.
-
-With `VerifyPersonActionSources` and `ConfirmPeopleByFamilyDeclaration`
-active, both ranking options can use a separate family introduction.
-Each later activity must independently identify the person through that
-same declaration. The complete group check covers the activity that
-would leave the prompt as well as the requested one. The second name
-lookup must still resolve both endpoints. For a question naming the
-actor, priority can retain or recover the requested action alone. For
-a question naming the role, the relationship must also fit. A change
-to either source blocks this exchange. Ordinary ranking and existing
-checks of individual hits still apply when the exchange fails.
-
-**Verifying actions already in search.** `VerifyRankedPersonActions` is a
-separate opt-in for the owner-only, live `PersonActionOnly` path with a
-positive related allowance. Historical recall ignores it because present
-bindings cannot verify earlier assignments. If the requested role and an apparent
-action by its holder rank independently, the reader sets the action aside
-and uses its space for the same bounded evidence check. The ranked role
-and the action must both match the independently read evidence. If the
-check fails or several actions compete, the reader omits those matching
-actions. It keeps supported roles and unrelated hits in order, preserves scores
-and never fills the freed space with a different claim. This check can
-withhold a valid action. The source can be named by a unique alias returned
-by the same owner-scoped person lookup. Without such evidence the check
-only recognizes the literal source name. It requires the exact holder spelling
-and a recognized verb form. If budgeting trimmed other items, the check
-still applies to a surviving pair but cannot add facts. It cannot detect
-a mistaken confirmed assignment or edit
-messages. When disabled it performs no matching, reads or prompt changes.
 
 When only activities rank for a question about a recognized role, the
 reader can check the owner's names and person details even with a full
@@ -3135,20 +2899,6 @@ for an addition or reorder the search results.
 This only affects the facts in current context. It neither changes the
 identity decision nor removes original messages from the conversation.
 
-**Choosing between two activities by a named person.** An additional
-opt-in, `PrioritizeVerifiedPersonAction`, applies to specific activity
-questions on the current owner-only verified path. A literal full name
-and an unrelated ranked activity by that person can trigger a check even
-when the fact slots are full. A complete detail page must contain one
-incoming personal role and a single answer. The same independent store
-read used for broad activities verifies the introduction, subject bindings,
-whole source statements and all current actions. A second name page must
-still identify both endpoints uniquely. Unbound competing claims, withdrawals,
-changed evidence or a timeout prevent substitution. Once this check
-requests the entire set, a failed proof also withholds the requested
-hit if it was ranked. An ordinary subject binding alone cannot override
-that failure.
-
 The reader keeps other people's results and the order and scores of retained
 hits. It removes only verified nonmatching actions by this actor. A missing
 answer can use their space as an unscored fact if it fits. No substitution
@@ -3167,31 +2917,6 @@ missing activity may replace a different verified one within the budget.
 An unresolved rival still prevents selection. The complete set is proof
 only. This option never expands the broad activity allowance.
 
-**Two objects for the same activity.** `IncludeAdditivePersonActions`
-requires current owner-only person action recall, `IncludeRelatedActivities`,
-`VerifyRankedPersonActions` and `VerifyPersonActionSources`. It defaults
-off. Off issues no additional read and preserves ranking and prompt bytes.
-With it enabled, a named actor or a directed role can nominate a group for
-an additional bounded read. The introduction supplies one relationship
-and a different activity, or a standalone family declaration when
-`ConfirmPeopleByFamilyDeclaration` is enabled. On the role-reference path both
-later decisions must independently cite the same original declaration
-and pass the live checks on both endpoints. Each later activity must have
-its own confirmation against that introduction and repeat the same name
-and role. The first is a plain assertion or a verified activity inside
-a relative clause. Only a typed receipt matching both parts of the
-sentence can establish that earlier activity. The next user message must say
-“also” immediately before the same verb and give a distinct object.
-
-For a standalone family declaration and `VerifyReviewedPersonActions`,
-two independent current directory matches can instead establish the
-actor. Both source messages must name that person in full. The first
-must assert the exact activity and the second must use “also” before
-the same verb. Neither a review of just one name nor two unqualified
-bindings can establish this pair. Recheck the same actor, both decisions,
-the order of the two statements and the two exact quotations on group
-selection and again when the judge checks the retained answer.
-
 The store checks the live sources in one owned conversation and session,
 strict timestamp order and no intervening turn between the two returns.
 Both checks of the complete set verify the receipts and order. Each pass
@@ -3208,51 +2933,6 @@ budget is insufficient, the group is withheld. For a focused role question
 without a ranked link, a matching ranked action must qualify as the unique
 answer or join a verified group. For broad role questions, repeated
 ranked activities with the same verb also require the group proof.
-
-On an empty ranked page with at least three fact slots and space for two
-related activities, a literal object question can trigger the same bounded
-group read. For a named actor or a directed role, verify the full group
-before testing the noun. Both objects must end in that noun. A question
-asking for a kind also requires a modifier on each object. If only one
-member qualifies, withhold the set. A second bounded route read checks
-the conversation order again after validating the citations. Projected
-pages skip this expansion. A judging gate must keep the set together
-with `JudgeVerifiedPersonAnswers`. Widening the candidate pool cannot
-override the original three-slot minimum. The ranked pair and unrestricted
-paths keep their previous rules.
-
-For a focused role question with `CompleteRankedPersonPair` enabled,
-three ranked activities can fill the page while omitting the relationship.
-If two of the three required facts and one different activity from the
-same verified group are present, the missing fact may replace that
-different activity. The missing fact can be the relationship or one of
-the two answers. Only
-its cost can be reclaimed. Keep all three in the final live check so that
-a failed exchange can retain the unrelated activity if still valid. No
-exchange is allowed with match-quality annotation or a truncated page.
-With `CompleteRankedPersonPair` enabled, a two-slot question restricted
-by an object noun retains the requested role and verb even if both hits
-match the verb. The bounded person and role lookup can then identify
-both as activities of the requested holder. Withhold both in that case.
-The relationship cannot fit with them, and matching a noun cannot
-authorize a choice between conflicting accounts. A different verb or
-unrelated holder does not trigger this refusal.
-This option does not filter chat history.
-
-**Complete activities for one relationship.** When `PersonDetails`,
-`PersonActionOnly` and `IncludeRelatedActivities` are enabled, a broad
-question like “What does Jo Patel's sister do?” can request all supported
-activities together. This requires owner-only current recall. In the
-“role of name” form, the word “currently” immediately before “do” or
-“does” could be part of a longer name. The reader declines that broad
-request instead of following a relationship from the shorter name. The initial
-ranked list can be empty or contain a subset of the role and activities.
-Each ranked item must still match its final graph evidence, including
-source IDs, quote offsets and trust. Search order and scores stay intact.
-The reader counts the whole group of two to eight actions against the
-related-fact limit. Only missing items consume additional characters
-and fact slots. If any hit is unrelated, evidence changed or the entire
-answer cannot fit, nothing is added. Graph additions have no search score.
 
 The final related-person query checks the complete live set, competing
 claims, both bindings of the role, each activity binding and its current
@@ -3289,15 +2969,6 @@ and can decline valid answers. It does not repair earlier assignments or
 edit transcript text. The option defaults off, with no change to query
 text, reads or formatted results when disabled.
 
-**Selecting one person's details.** Live recall can opt into `RecallOptions.FocusPersonDetails`
-when person enrichment is enabled. The assembler records just the IDs appended by
-the person lookup. They remain in the full pool through value handover, namesake
-filtering and budget selection. When a single owned subject has current evidence for
-a simple present action question, the assembler can omit unrelated additions for
-that subject. It preserves the original search hits, other subjects and their scores.
-Action matching uses the same predicate rules as focused related facts below. A
-location question also requires a stored residence or workplace relation.
-
 Ambiguity, another spelling in the pool, a qualified competing predicate, a missing
 match or an open request keeps the usual expansion. The selector skips role routes,
 dated sections, truncation, fan-out reports, the namesake line judge and historical
@@ -3314,15 +2985,6 @@ either end stops the read. The option never follows a second hop. It leaves scor
 reranking of direct facts intact and adds only facts that fit the remaining character budget.
 No lookup runs by default, on historical paths, with the namesake filter enabled, or when
 an unambiguous supported role cannot be identified. No extra embedding or model call runs.
-
-With `FocusRelatedPersonFacts`, the existing role parser keeps the final verb inside
-Core. After the store verifies the route, current values are reconciled across bound
-spellings. Conflicting current values for a single-valued relation veto that addition.
-Before spending the related fact allowance, Core matches the complete predicate against
-the verb, a regular English third-person form or a present scalar relation from the read
-vocabulary. A historical surface cannot match solely by belonging to the same family.
-A missing match adds nothing. The direct result is untouched. This live-only filter
-defaults to false and adds no store read, model request or change to prompt bytes when off.
 
 **Writer replacements and identity.** A writer can name an existing memory
 that a new fact replaces or corrects. Even a high update score and a matching
@@ -3368,16 +3030,6 @@ This concerns when the user spoke. A correction can still refer to
 a claim with a future effective date. A reference to a
 relative needs the separate proof of that relationship. The judge may
 still approve an invalid proposal. The final store check can refuse it.
-
-**Directory-confirmed actions.** The same opt-in
-`VerifyReviewedPersonActions` check applies to a returning actor
-confirmed by a host key. It checks the original decision's stored
-revalidation result, then repeats the exact lookup with the original
-policy against current owner-only evidence. Both checks must uniquely
-confirm the same ID by key. A name match, key in model output, conflicting
-key, missing evidence or later assignment cannot substitute. The
-activity needs its own live source and complete assertion. A short
-description is allowed under the same rules as a human review.
 
 For a focused direct request, other ranked simple activities with the
 same full name and a different verb also enter the live source check.
@@ -3613,16 +3265,6 @@ same lock as the closing decision. The message naming the target must
 be strictly earlier than the replacement. Equal or missing timestamps
 and delayed older corrections leave the target open.
 
-With `VerifyPersonActionSources`, strict current recall of corrections
-identified by a direct role or activity also checks both people, other entity types
-and competing roles. Three additional bounded reads serve the whole
-selected batch. Incomplete name pages or more than 64 live role claims
-across the requested predicates prevent verification. This affects
-selected facts. A user message can remain visible as conversation.
-For direct role corrections these extra checks require identity storage,
-prior fact confirmation and writer role qualification on the reading
-host as well. Keep them enabled when reading previously qualified facts.
-
 On a sole, fully cited role assertion with the original subject binding,
 the correction filter preserves an additive “also” before the omitted
 action. The actor proof ends before this word. The displayed excerpt
@@ -3740,29 +3382,6 @@ remaining latency budget. Unavailable proof, a timeout or a store failure
 keeps the original. As-of and resolved period reads keep the transcript.
 Source quotes and the namesake line judge independently reread raw sources,
 so either option disables excerpts for that request.
-
-**Budget for a role and one answer.** With `PrioritizeRelatedPair`, a bounded
-built-in oldest-first budget can keep the role together with a verified answer.
-This requires a unique source and holder, an owner, focused related facts and a
-related limit of one. Only optional facts for the source can compete for space.
-The existing lookup runs once before truncation, even if the role would have been
-dropped. It checks all direct competitors. If the pair fits but the whole set
-doesn't, reserve both estimated costs and truncate the other additions within
-the remainder. Preserve the usual ordering when everything fits. A failed
-lookup or insufficient space leaves ordinary truncation in control.
-Original search results, mixed sections, namesake handling, enabled working
-memory or reranking, historical recall and other budget strategies keep their
-existing paths. The flag defaults to false with no extra reads or prompt changes.
-
-**Two holders of a role name.** With `ResolveRelatedByBinding` and
-`FocusRelatedPersonFacts`, a unique subject can lead to two to four people who
-share the role holder's name. The reader sends the whole set to the store. Only the
-live role's object binding can choose the target. Each person must have the literal
-name and current evidence under the same owner. The role decisions must still be
-at their initial revision. A separate confirmation must support each live subject
-detail, and none of its source messages can occur on the role. The reader withholds
-the route if any of those details fails that check, so a competing fact cannot be
-filtered out before current values are reconciled.
 
 The contested route requires a single direct role fact, no dated facts and no
 other retained message, entity, preference, trace, graph or working memory context.
@@ -3979,25 +3598,17 @@ activity format is unchanged. The two forms are mutually exclusive.
 There is no inferred activity or additional relationship. A correction
 must still target a separate verified activity and pass the update judge.
 
-The option adds a source check before owned fact writes, a withdrawal
-check for standalone declarations, and bounded verification reads on a
-match or retry. A verified activity retry returns its original result.
-An altered operation or a withdrawn target cannot be written back as a
-fresh activity by replaying the old extraction. Strict current action
-recall checks the live role and both original bindings, with three
-additional batch reads for names, types and competing roles. If the
-later writer also names the source, recheck that full-name decision
-in one more batch. Recover the decision ID using the same owner,
-single message and plain PERSON observation as the full-name scan.
-Require an unchanged first revision confirming the original source
-with the same user statement. Revoking the confirmation can introduce
-a second live person. Retiring that observation cannot restore the
-withdrawn evidence. The same check applies to writes, correction,
-replay and a broad read. A reference that omitted the source has
-no such confirmation and uses the separate adjacency proof. A broad
-question can return one verified activity when that is the whole set.
-Use `VerifyRankedPersonActions` and `VerifyPersonActionSources` together.
-Ordinary similarity retrieval does not give this source guarantee.
+The option adds a source check before owned fact writes, a withdrawal check
+for standalone declarations, and bounded verification reads on a match or
+retry. A verified activity retry returns its original result. An altered
+operation or a withdrawn target cannot be written back as a fresh activity by
+replaying the old extraction. Recover the decision ID using the same owner,
+single message and plain PERSON observation as the full-name scan. Require an
+unchanged first revision confirming the original source with the same user
+statement. Revoking the confirmation can introduce a second live person.
+Retiring that observation cannot restore the withdrawn evidence. A reference
+that omitted the source has no such confirmation and uses the separate
+adjacency proof.
 
 **A named actor with an embedded activity.** The opt-in
 `ConfirmPeopleByRelativeClause` path accepts one undated writer addition
@@ -4010,17 +3621,12 @@ A prior standalone declaration needs `ConfirmPeopleByFamilyDeclaration`.
 The exact statement reserves this decision for stored evidence. A
 model vote cannot supply the missing relationship.
 
-The receipt keeps the complete sentence. A live check validates
-both ends of the relationship, the embedded activity, the original
-evidence and current ownership. A merge collision rolls back. The
-source index protects verified retries even after a fact is deleted.
-Disabling admission adds no matcher, query or prompt bytes. Previously
-stored receipts still require verification. The receipt cannot authorize
-a replacement. With additive recall, a separate statement can explicitly
-add a second object as described above. If the gate rejects the complete
-pair and rejection excerpts are enabled, both citations must match.
-For the embedded activity the excerpt preserves the original name and
-the relationship after the clause. Stored messages remain whole.
+The receipt keeps the complete sentence. A live check validates both ends of
+the relationship, the embedded activity, the original evidence and current
+ownership. A merge collision rolls back. The source index protects verified
+retries even after a fact is deleted. Disabling admission adds no matcher,
+query or prompt bytes. Previously stored receipts still require verification.
+The receipt cannot authorize a replacement.
 
 **Replacing a previously verified embedded activity.** In the strict
 writer path, a separate, literal “Correction: ” statement may correct
@@ -4174,20 +3780,6 @@ back into a pending plan. The extraction stage keeps the plan only when
 its diagnostics hold `gated_same`; otherwise the record stays. A failed
 read keeps the records not yet read.
 
-`RecallOptions.AnswerFromGraphAnchor` adds a graph-anchored answer for
-person questions (`MemoryContextAssembler.AnchoredAnswerAsync`,
-`GraphAnswer`). It runs only when search ranked no fact and
-`ReadPersonActionAsync` added and removed nothing, so the ranked routes
-keep their checks. It reads the owner's people and names, the confirmed
-people the question names uniquely, and their identity-bound facts
-(`GetNamedPersonDetailsAsync`: no pending proposal, no name similarity).
-It follows at most one possessive hop through the anchor's own
-relationship fact. It selects claims that share a stemmed content word
-with the question. One guard read (`MessageQueries.ContestedFacts`) drops
-a claim that an undecided same-name claim contradicts. The question
-grammar (`PersonAction`, `LiteralObject`) and the activity-shape rule
-(`SimpleObject`) are not used on this route.
-
 The declaration, activity and correction must be consecutive user
 messages. An intervening assistant reply also breaks this chain.
 Recording a new assertion and closing the old one remain separate
@@ -4244,13 +3836,10 @@ Stored messages and superseded facts remain available for audit.
 
 Verify both bindings, any earlier action, both full quotes and the
 relationship again under the write lock. The option adds no inferred
-relationship or model call. Grouped recall and strict current selection
-recheck the earlier statement. Under `VerifyPersonActionSources`, one
-batched conversation lookup and the three checks of names, entity types
-and competing roles cover these indirect references. When an activity is
-withdrawn, omit the exact withdrawn clause from chat only if the binding
-and the complete original statement still match. The option defaults
-off. When disabled it adds no matching, read, prompt or decision change.
+relationship or model call. When an activity is withdrawn, omit the exact
+withdrawn clause from chat only if the binding and the complete original
+statement still match. The option defaults off. When disabled it adds no
+matching, read, prompt or decision change.
 
 **Reciprocal family references.** With prior-fact confirmation and
 `ConfirmPeopleByReciprocalRole`, one new action can refer to an earlier
@@ -4476,16 +4065,6 @@ original words and context. A confirmation, further reviews, missing
 witness or conflicting owner cannot authorize this excerpt. The exact
 terminal activity can then be omitted from both message copies. Keeping
 the role wording makes no claim that the two people are the same.
-
-With current ranked person verification and repeated-role preservation,
-an unfamiliar lowercase predicate of two full names can trigger a separate
-lookup when the question names its holder or source and predicate. One
-batch checks up to 64 ranked IDs against live competing observations. An
-exact dispute vetoes that fact and brings the holder's ranked actions into
-the ordinary subject check. An unavailable lookup withholds the possible
-links without using the unverified spelling to reject other activities.
-A read-only host can make this check without running a writer. An unfamiliar
-word never creates a new traversal route.
 
 The observation stays outside general and period relationship projections
 and cannot authorize automatic closings. Current role verification, related

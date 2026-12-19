@@ -9,16 +9,6 @@ namespace AgentMemory.Neo4j.Repositories;
 
 internal sealed partial class Neo4jIdentityDecisionRepository : IWriterRevisionStore
 {
-    internal static PersonQualifier.RoleReference? ReturnedRole(IdentityDecision actor, string text, Fact fact)
-    {
-        if (!actor.Diagnostics.Contains(WriterRevision.Receipt) && !actor.Diagnostics.Contains(QualifiedByReciprocal) &&
-            !actor.Diagnostics.Contains(QualifiedByPrevious) &&
-            !actor.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause))
-            return PersonQualifier.NamedRole(text, fact.Subject, fact.Predicate, fact.Object);
-        return ReadContextualSnapshots(actor, out var proof) is not null && proof?.ByRole is { } role &&
-            role.Matches(text, fact.Subject, fact.Predicate, fact.Object, proof.Revision) ? role : null;
-    }
-
     // After the judge returns, the subject check holds the fact locks.
     // Both activity citations must still match. The subject check alone
     // cannot detect a change to the quote metadata on either fact.

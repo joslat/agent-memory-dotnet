@@ -83,34 +83,6 @@ public sealed class MemoryGateOptions
     public int WideLimit { get; set; } = 50;
 
     /// <summary>
-    /// In Judge mode, ask one relevance question for a verified current person
-    /// relationship and the activities it supports. Requires owner-only
-    /// PersonActionOnly recall with ranked verification and no projection.
-    /// With strict source verification an accepted group needs a final
-    /// store check after the vote. Each fact still consumes its own slot.
-    /// When a verified group is offered, the gate and any compound planner
-    /// use a nonblank RecallRequest.Question for the current turn of the
-    /// entire batch. The joined retrieval query is unchanged.
-    /// Off by default with no extra
-    /// evidence collection, queries, calls or changes to judge input or output.
-    /// </summary>
-    public bool JudgeVerifiedPersonAnswers { get; set; }
-
-    /// <summary>
-    /// In joint Judge mode with live source verification, elide an explicitly
-    /// rejected activity from exact single-statement copies in recalled chat.
-    /// An exact relative clause can be omitted while preserving the actor
-    /// and the complete relationship that follows it.
-    /// With previous-role confirmation, the verified boundary can also
-    /// preserve an explicit “same” reference and the returning name.
-    /// When additive recall is enabled this can excerpt both statements of
-    /// an explicitly rejected same-verb pair, only with both citations.
-    /// Leaves stored messages and the judge's input unchanged. Off by default
-    /// with no excerpt checks, queries, calls or changes to the prompt.
-    /// </summary>
-    public bool OmitRejectedPersonActivity { get; set; }
-
-    /// <summary>
     /// The judges' deadline. The judges are asked at once; at the deadline the gate keeps whoever answered: each memory type
     /// is judged by the judges that answered it in time (both blended, or one alone at its own
     /// <see cref="SystemOneEndpoint.Threshold"/>), a memory type no judge answered in time takes the similarity floor's

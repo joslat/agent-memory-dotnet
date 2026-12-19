@@ -475,9 +475,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         IReadOnlyList<T> items,
         IReadOnlyList<MemoryContextRankedItem> ranked,
         double minimumScore,
-        bool timedOut = false,
-        bool activityPairOmitted = false,
-        bool activityPairVisible = false)
+        bool timedOut = false)
     {
         // Scores come from the ranked items, which exist only when the provider could supply them.
         // An unscoreable section reports null rather than a placeholder: zero is a real score.
@@ -489,11 +487,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         }
 
         return new MemoryContextSectionDiagnostics(
-            searched, requestedLimit, items.Count, top, low, minimumScore, timedOut)
-        {
-            UnverifiedActivityPairOmitted = activityPairOmitted,
-            UnverifiedActivityPairVisible = activityPairVisible
-        };
+            searched, requestedLimit, items.Count, top, low, minimumScore, timedOut);
     }
 
     /// <summary>
@@ -1106,25 +1100,15 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (recallOpts.MaxRelatedPersonFacts is < 0 or > 8)
             throw new ArgumentOutOfRangeException(nameof(request), "Related person fact cap must be between 0 and 8.");
         RelatedRequest? route = null;
-        var onlyPersonAdditions = false;
-        HashSet<string>? personAdditions = null;
-        if (period is null && includeMemory && !recallOpts.PersonActionOnly && PersonDetailsOn(recallOpts))
+        if (period is null && includeMemory && PersonDetailsOn(recallOpts))
         {
             // These fallbacks also cover a name page that could not be completed
             // and a valid route whose direct fact did not survive selection.
             if (recallOpts.MaxRelatedPersonFacts > 0) RelatedOutcome("no_single_source");
-            var originalCount = facts.Count;
-            (facts, personSubjects, resolved, route, _) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
-                recallOpts, recallOpts.ResolveRelatedByBinding && recallOpts.FocusRelatedPersonFacts,
-                scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+            (facts, personSubjects, resolved, route) = await ExpandPersonDetailsAsync(facts, lookAhead, prospective, request.Question ?? request.Query,
+                recallOpts, scope, cancellationToken, Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
             if (route is not null)
-            {
                 RelatedOutcome("route_filtered");
-                onlyPersonAdditions = originalCount == 0;
-            }
-            else if (recallOpts.FocusPersonDetails && resolved is null && scope.HasOwnerFilter && facts.Count > originalCount &&
-                !recallOpts.NamesakeLineJudge && lookAhead.Ids.Count == 0 && prospective.IsEmpty)
-                personAdditions = facts.Skip(originalCount).Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
         }
 
         // SPEECH-RELATION-RECALL: one hop from a recalled connection to the owner, by a relation the question names, to
@@ -1240,53 +1224,10 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 reserved = LookAheadChars(lookAhead);
             }
 
-            // A complete answer can cost less than the optional subject details
-            // that would otherwise crowd it out. Keep all competitors for the
-            // verified read, then let the usual budget choose among the extras.
-            Fact[]? reservedPair = null;
-            if (recallOpts.PrioritizeRelatedPair && onlyPersonAdditions &&
-                route is { PossibleTargets: null, TargetId: not null } &&
-                recallOpts is { FocusRelatedPersonFacts: true, MaxRelatedPersonFacts: 1, MaxConnectionFacts: 0,
-                    MaxRelationships: 0, NamesakeFilter: false, NamesakeLineJudge: false } &&
-                budget.TruncationStrategy == TruncationStrategy.OldestFirst &&
-                ResolveStrategy(budget.TruncationStrategy) is OldestFirstTruncationStrategy &&
-                scope.HasOwnerFilter && facts.Count > 1 && factScores.Count == 0 && fanOutReport is null &&
-                lookAhead.Ids.Count == 0 && prospective.IsEmpty && !_options.WorkingMemory.Enabled &&
-                recentMessages.Count == 0 && relevantMessages.Count == 0 && entities.Count == 0 &&
-                preferences.Count == 0 && traces.Count == 0 && graphRagItems.Count == 0 &&
-                !_rerankers.Any(reranker => reranker.IsEnabled) &&
-                facts.FirstOrDefault(f => f.FactId == route.FactId) is { } link &&
-                facts.All(f => f.OwnerId == scope.OwnerId && string.Equals(f.Subject, link.Subject, StringComparison.OrdinalIgnoreCase)))
-            {
-                var room = ResolveMaxChars(budget) - ContextBudgetEstimator.EstimateItemChars(link);
-                var answer = await ReadRelatedAsync(route, facts, lookAhead, prospective, scope,
-                    request.Question ?? request.Query, 1, room, true, Remaining(recallOpts.LatencyBudget, budgetClock),
-                    cancellationToken).ConfigureAwait(false);
-                route = null; // Only one lookup, including on an unsupported or withdrawn answer.
-                if (answer is [var detail])
-                {
-                    if (ContextBudgetEstimator.EstimateChars(facts) <=
-                        ResolveMaxChars(budget) - ContextBudgetEstimator.EstimateItemChars(detail))
-                        facts = [.. facts, detail];
-                    else
-                    {
-                        reservedPair = [link, detail];
-                        reserved += ContextBudgetEstimator.EstimateChars(reservedPair);
-                        facts = facts.Where(f => f.FactId != link.FactId).ToArray();
-                    }
-                }
-            }
             (recentMessages, relevantMessages, entities, preferences, facts, traces, graphRagContext, truncated) =
                 ApplyBudget(budget, recentMessages, relevantMessages, entities, preferences, facts, traces, graphRagContext, reserved);
-            if (reservedPair is not null) facts = [.. reservedPair, .. facts];
             truncated |= lookAheadTrimmed;
         }
-
-        // Retain every competitor through the handover, namesake check and
-        // budget. A fan-out may have attached its own evidence to a detail.
-        if (personAdditions is not null && fanOutReport is null && !truncated)
-            facts = FocusNamedDetails(request.Question ?? request.Query, facts, personAdditions, personSubjects,
-                scope.OwnerId!, _clock.GetUtcNow());
 
         // R4. SurvivedBudget is MEASURED here, after truncation, rather than predicted before it. The
         // two counts were previously the same variable computed pre-budget -- one number reported as
@@ -1361,75 +1302,14 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             }
         }
 
-        Fact[]? verifiedAnswer = null;
-        RankedRoleCheck? answerCheck = null;
-        (IReadOnlyList<Fact> Ranked, Fact[] Removed)? excludedActivities = null;
-        if (recallOpts.PersonActionOnly && period is null && includeMemory && PersonDetailsOn(recallOpts) &&
-            (!truncated || recallOpts.VerifyRankedPersonActions) && fanOutReport is null)
-        {
-            var (additions, removed) = await ReadPersonActionAsync(request.Question ?? request.Query, facts,
-                lookAhead, prospective, recallOpts, scope,
-                truncated ? 0 : ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead),
-                budgetClock, request.CapturePersonAnswer ? (role, actions, proof) =>
-                {
-                    verifiedAnswer = [role, .. actions];
-                    answerCheck = proof;
-                } : null,
-                cancellationToken).ConfigureAwait(false);
-            // With nothing ranked and nothing the question checks could add, answer from the graph anchor.
-            if (recallOpts.AnswerFromGraphAnchor && !truncated && facts.Count == 0 && additions.Count == 0 &&
-                removed.Length == 0 && lookAhead.Ids.Count == 0 && prospective.IsEmpty)
-                additions = await AnchoredAnswerAsync(request.Question ?? request.Query, recallOpts, scope,
-                    ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead),
-                    Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
-            if (removed.Length > 0)
-            {
-                if (recallOpts.OmitUnverifiedActivityPair && recallOpts.VerifyPersonActionSources &&
-                    recallOpts.VerifyRankedPersonActions && recallOpts.IncludeRelatedActivities &&
-                    removed.Length == 2 && additions.Count == 0 && currentAt is not null &&
-                    !projectionOpts.AttachSourceQuotes && !recallOpts.NamesakeLineJudge && !recallOpts.NamesakeFilter &&
-                    scope is { HasOwnerFilter: true, IncludeShared: false })
-                    excludedActivities = (facts, removed);
-                var ids = removed.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
-                var retained = facts.Where(f => !ids.Contains(f.FactId)).ToArray();
-                estimatedChars -= ContextBudgetEstimator.EstimateChars(facts) - ContextBudgetEstimator.EstimateChars(retained);
-                facts = retained;
-                if (recallOpts.IncludeDiagnostics)
-                    factRanked = BuildRankedItems(facts, factScores, static f => f.FactId);
-            }
-            if (additions.Count > 0)
-            {
-                facts = [.. facts, .. additions];
-                estimatedChars += ContextBudgetEstimator.EstimateChars(additions);
-            }
-        }
-
         // The direct evidence must survive reranking and the caller's budget. Only
         // spare room may be spent on a related person. Never bypass a namesake filter.
-        if (route?.PossibleTargets is not null &&
-            (recentMessages.Count != 0 || relevantMessages.Count != 0 || entities.Count != 0 ||
-             preferences.Count != 0 || traces.Count != 0 || graphRagItems.Count != 0 ||
-             !string.IsNullOrEmpty(graphRagContext) || recallOpts.MaxRelationships != 0 ||
-             recallOpts.NamesakeLineJudge || fanOutReport is not null || truncated))
-        {
-            RelatedOutcome("mixed_context");
-            route = null;
-        }
-        if (route?.PossibleTargets is not null && _workingMemory is not null && !string.IsNullOrWhiteSpace(scope.OwnerId))
-        {
-            workingMemoryRead ??= Observed(_workingMemory.GetAsync(scope.OwnerId, cancellationToken));
-            if (!string.IsNullOrWhiteSpace((await workingMemoryRead.ConfigureAwait(false))?.Text))
-            {
-                RelatedOutcome("mixed_context");
-                route = null;
-            }
-        }
         if (route is not null && !recallOpts.NamesakeFilter && scope.HasOwnerFilter &&
             facts.Any(f => f.FactId == route.FactId))
         {
             var space = ResolveMaxChars(budget) - estimatedChars - LookAheadChars(lookAhead);
             var additions = await ReadRelatedAsync(route, facts, lookAhead, prospective, scope, request.Question ?? request.Query,
-                recallOpts.MaxRelatedPersonFacts, space, recallOpts.FocusRelatedPersonFacts,
+                recallOpts.MaxRelatedPersonFacts, space,
                 Remaining(recallOpts.LatencyBudget, budgetClock),
                 cancellationToken).ConfigureAwait(false);
             if (additions.Count > 0)
@@ -1480,19 +1360,6 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             estimatedChars += ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages) - charsBefore;
         }
 
-        bool activityPairOmitted = false;
-        bool activityPairVisible = false;
-        if (excludedActivities is { } pair && scope?.OwnerId is { } activityOwner && _messages is IOwnedMessageReader reader &&
-            _longTerm is LongTermMemoryService { RelatedPeople: { } sourceCheck })
-        {
-            var before = ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages);
-            (recentMessages, relevantMessages, activityPairOmitted, activityPairVisible) =
-                await OmitActivityCopiesAsync(request, activityOwner, pair.Ranked, pair.Removed, recentMessages, relevantMessages,
-                    sourceCheck, reader, _clock, Remaining(recallOpts.LatencyBudget, budgetClock), recallOpts.IncludeDiagnostics,
-                    cancellationToken).ConfigureAwait(false);
-            estimatedChars += ContextBudgetEstimator.EstimateChars(recentMessages) + ContextBudgetEstimator.EstimateChars(relevantMessages) - before;
-        }
-
         // 30.2. After truncation AND after reranking, so projection describes exactly the items that
         // reach the prompt in the order they will be rendered. Null unless a feature is enabled.
         var projection = await ProjectAsync(
@@ -1527,10 +1394,6 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             AssembledAtUtc = _clock.GetUtcNow(),
             QueryEmbeddingUnavailable = queryEmbeddingUnavailable,
             Projection = projection,
-            VerifiedPersonAnswer = verifiedAnswer is not null && projection is null &&
-                scope is { HasOwnerFilter: true, IncludeShared: false }
-                ? AnswerForGate(verifiedAnswer, facts, scope.OwnerId!, answerCheck, recallOpts.LatencyBudget, budgetClock,
-                    request.CaptureActivityExcerpt, recentMessages, relevantMessages) : null,
             SeparatesSharedKnowledge = SharedBudgetFor(scope, _options.SharedRecallBudget) is not null,
             RelevantRelationships = new MemoryContextSection<RecalledRelationship> { Items = relationships },
             WorkingMemoryBlock = workingMemory?.Text,
@@ -1580,7 +1443,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 RankedItems = factRanked,
                 Diagnostics = recallOpts.IncludeDiagnostics
                     ? Diagnose(vectorSearchRan && recallOpts.MaxFacts > 0,
-                        recallOpts.MaxFacts, facts, factRanked, minScore, droppedFacts, activityPairOmitted, activityPairVisible)
+                        recallOpts.MaxFacts, facts, factRanked, minScore, droppedFacts)
                     : null
             },
             SimilarTraces = new MemoryContextSection<ReasoningTrace>

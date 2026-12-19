@@ -140,24 +140,6 @@ public sealed partial class IdentityIngestionIntegrationTests
         Func<Task> mismatch = () => stage.PersistAsync(changed, Scope.OwnerId);
         await mismatch.Should().ThrowAsync<MemoryIngestionException>();
 
-        async Task Withheld()
-        {
-            await using var read = host.CreateAsyncScope();
-            foreach (string who in new[] { holder, $"{source}'s {role}" })
-            {
-                string query = $"What does {who} sketch?";
-                var answer = await read.ServiceProvider.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
-                {
-                    UserId = Scope.OwnerId!, SessionId = "another", Question = query, Query = query, QueryEmbedding = [],
-                    Options = new RecallOptions { Scope = Scope, PersonDetails = true, PersonActionOnly = true,
-                        IncludeRelatedActivities = true, VerifyRankedPersonActions = true, ValidTime = ValidTimeMode.Current,
-                        MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxFacts = 3,
-                        MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false }
-                });
-                answer.Context.RelevantFacts.Items.Should().BeEmpty();
-            }
-        }
-        await Withheld();
         if (roleFirst)
         {
             var owners = services.GetRequiredService<IMemoryOwnerDataService>();
@@ -204,8 +186,7 @@ public sealed partial class IdentityIngestionIntegrationTests
             review.CurrentDecision.Status.Should().Be(remaining.Length == 0 ? IdentityDecisionKind.New : IdentityDecisionKind.Pending);
             review.CurrentDecision.ConfirmedEntityId.Should().BeNull();
             (await decisions.GetRelationshipObservationAsync(claimId, Scope.OwnerId))!.EndedAtUtc.Should().BeNull();
-            await Withheld();
-        }
+            }
         if (roleFirst)
         {
             var replacement = await store.UpsertAsync(new Fact
@@ -221,6 +202,5 @@ public sealed partial class IdentityIngestionIntegrationTests
         await stale.Should().ThrowAsync<MemoryIngestionException>();
         (await store.GetByIdAsync(fact.FactId))!.InvalidatedAtUtc.Should().NotBeNull();
         (await store.GetByIdAsync(original.FactId))!.SourceMessageIds.Should().Equal("turn-1");
-        await Withheld();
     }
 }

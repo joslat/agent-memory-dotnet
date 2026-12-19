@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Removed: fourteen unreleased opt-in recall switches for people's actions**
+  (`FocusPersonDetails`, `PersonActionOnly`, `VerifyRankedPersonActions`,
+  `VerifyPersonActionSources`, `OmitUnverifiedActivityPair`,
+  `CompleteRankedPersonPair`, `AnswerFromGraphAnchor`,
+  `VerifyReviewedPersonActions`, `PrioritizeVerifiedPersonAction`,
+  `IncludeRelatedActivities`, `IncludeAdditivePersonActions`,
+  `FocusRelatedPersonFacts`, `PrioritizeRelatedPair` and
+  `ResolveRelatedByBinding`, with the gate options
+  `MemoryGateOptions.JudgeVerifiedPersonAnswers` and
+  `OmitRejectedPersonActivity` and the diagnostics
+  `UnverifiedActivityPairOmitted` and `UnverifiedActivityPairVisible` that
+  only they used). Measured with a real model writer on two conversation
+  sets, turning them on gained no prompt, so their code and tests are gone;
+  the default recall is unchanged. None was ever released.
+
 - **Fixed: a busy host could fail an identity write.** Identity's name
   patterns (relation cues, unresolved-mention records, name filings, fact
   ends, the gated reader's name checks, the identity policy) were each bound
@@ -69,15 +84,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   candidate's live claim with the same predicate and another value. Both
   options default off, and stored decisions and recall are unchanged
   while they are off.
-- **Answer person questions from the graph (opt-in).**
-  `RecallOptions.AnswerFromGraphAnchor` answers a person question when
-  search ranks nothing and the question checks add nothing. It anchors on
-  the one confirmed person the question names, and follows a possessive
-  only through that person's own stored relationship. It returns the
-  live, identity-bound claims that share a word with the question. It uses
-  no question grammar or activity-shape rule. A claim contradicted by an
-  undecided same-name claim is left out, and anything unclear adds
-  nothing. Off by default, with no read or prompt change while off.
 
 - **Keep independent role proof when a writer cites the actor.** With
   strict corrections and writer references enabled, an explicit citation
@@ -204,11 +210,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   activities. The optional gate excerpt keeps the relationship if
   the judge declines the pair.
 
-- **Recover a missing relationship after filtering.** With strict
-  source checks, additive activity recall and `CompleteRankedPersonPair`
-  enabled, the reader can fill a slot freed by a rejected activity.
-  Other activities retain separate votes and are checked for changed
-  citations before delivery.
 - **Keep the evidence behind repeated activities.** With repeated role
   preservation enabled, a plain duplicate activity can no longer erase
   the citation that showed two activities were independent. A skipped
@@ -245,28 +246,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the deleted activity by omitting the actor. Owner imports rebuild the
   lookup using the new source ID.
 
-- **Explicit additions after family introductions.** Strict additive
-  recall can now verify two activities against a standalone family
-  declaration when enabled. With `CompleteRankedPersonPair` it can
-  replace a third activity by the same person with the missing relationship
-  or either missing answer on a full three-fact page.
-
-- **Competing activities on a full page.** With strict additive recall
-  and `CompleteRankedPersonPair` enabled, a role question restricted by
-  an object noun can withhold two competing answers when their
-  relationship cannot fit alongside them.
-
-- **Rejected activities in chat.** With additive recall, joint judgments
-  and `OmitRejectedPersonActivity` enabled, an explicit refusal can
-  shorten both cited activities in recalled chat. Both statements must
-  match. The original conversation and judge inputs stay intact.
-
-- **Explicit additions in person recall.** With
-  `RecallOptions.IncludeAdditivePersonActions` and strict current activity
-  recall enabled, Neo4j can return two activities with the same verb when
-  the second statement explicitly adds another object. Both citations and
-  the relationship must fit. Off by default.
-
 - **Explicit corrections for same-subject facts.** With
   `ExtractionOptions.RequireExplicitSubjectCorrections` enabled, Neo4j
   keeps both facts when a writer and judge propose a correction without
@@ -302,11 +281,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   relatives again. The store rejects tool calls, changed identity evidence
   and activities that were not yet current at the correction.
 
-- **Directory-confirmed activities.** With `VerifyReviewedPersonActions`
-  and live source checks enabled, a verified person key can support
-  connected activity answers. The reader rechecks the key and what the
-  source actually says. It can withhold a previously ranked activity.
-
 - **Corrections that name the old value.** With role-qualified replacements
   enabled, a verified person ID can no longer let a writer retire the wrong
   activity after a recognized object withdrawal. The store checks the
@@ -329,17 +303,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   verification enabled, ranked pair completion and activity priority can now
   use a relationship stated before either activity. Both actions still need
   their own current evidence.
-
-- **Current activity questions.** Enable `RecallOptions.OmitUnverifiedActivityPair`
-  to shorten recalled chat when both ranked activities for the requested
-  relative were withheld and a live check verifies only the relationship.
-  The two citations may be split across recent and relevant chat or
-  appear together in just one section. All copies must agree. This
-  hides both unsupported endings, including a possible correction.
-  It leaves stored history unchanged and defaults off. Requested fact
-  diagnostics can also report `UnverifiedActivityPairVisible` when
-  both excluded activities remain in chat after a live check. This
-  check can add reads on pairs that could not safely be shortened.
 
 - **Correcting the last statement about a named relative.** With
   full-name mentions, family declarations, previous-role confirmation
@@ -435,18 +398,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   description can stay in recent and relevant messages when the action
   following it was corrected. Stored history remains unchanged.
 
-- **Reviewed identities.** `RecallOptions.VerifyReviewedPersonActions`
-  can check the action separately from a confirmed person match and
-  retain supported descriptions in related answers. It defaults off.
-
-- **Connected recall.** `RecallOptions.CompleteRankedPersonPair` can
-  exchange another verified activity by the same person for a missing
-  relationship on a full result page. It defaults off.
-
-- **Person recall.** Enable `RecallOptions.VerifyPersonActionSources` to
-  recheck selected person actions against cited messages and supporting
-  facts. This includes ranked results and graph additions. It defaults off.
-
 - **Person identity.** `IdentityResolutionOptions.DeferBarePersonActions`
   can leave a name and a single action for review before calling a
   contextual adjudicator. It defaults off.
@@ -466,22 +417,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   off and requires two new people. A later identity match still needs its own
   supporting evidence.
 
-- **Connected recall.** Enable `MemoryGateOptions.JudgeVerifiedPersonAnswers`
-  to ask one relevance question for a verified person relationship and
-  its activities in current, owner-only recall. The group must fit the
-  requested fact limit. Each member keeps its own rank and trace entry.
-
-- **Chat selection.** `MemoryGateOptions.OmitRejectedPersonActivity`
-  can excerpt a declined activity from copies of its original statement
-  in recent and relevant messages. It defaults off and requires joint
-  judging and live source verification. Stored messages stay unchanged.
-
 - **Person identity.** With `ConfirmPeopleByPriorFact`, a later explicit
   relationship can identify someone introduced in a description such as
-  “Mila Ray (Nina Hart’s cousin) fixes clocks.” Both original facts need
-  a full citation. With `VerifyRankedPersonActions`, a role question can
-  exclude activities attributed to a shared name even when search missed
-  the relationship.
+  “Mila Ray (Nina Hart’s cousin) fixes clocks.” Both original facts need a
+  full citation.
 
 - **Chat corrections.** With withdrawal filtering enabled, a corrected
   activity can leave a namesake’s entire qualifying description visible
@@ -495,15 +434,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Repeated relationships.** With both prior-fact and repeated-role
   verification enabled, a competing role and activity that lack complete
   quote ranges fail together when the exact role already exists.
-
-- **Current person recall.** With `VerifyRankedPersonActions` enabled,
-  Neo4j also checks a ranked relationship between two full names when
-  the question identifies the role or its holder. An open endpoint or
-  a missing source can withhold the relationship even in a one-fact result.
-  Ranked activities under the holder's name also need a supported subject,
-  even if the question asks about a different activity. This batch
-  also withholds hits whose original statement is missing or has changed
-  under the same message ID.
 
 - **Person identity.** Read-only turns accompanying a self-contained
   introduction or return no longer prevent prior-fact verification and
@@ -561,22 +491,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   When withdrawal filtering is enabled, matching full quotes let the
   reader keep the description while omitting the withdrawn activity.
 
-- **Person recall.** Enable `PrioritizeVerifiedPersonAction` alongside
-  ranked action verification to prefer a requested activity over another
-  one by the same person. A question can name that person directly or
-  through a relationship already found by search. This requires current evidence for the
-  relationship that introduced them and for both activities. A failed
-  group check can withhold the requested hit from a direct answer. Defaults off.
-
-- **Connected recall.** Enable `IncludeRelatedActivities` with current
-  person-action recall to return a verified relationship and a complete
-  group of activities when all fit. Previously ranked facts keep their
-  positions and count only once against the budget. Several activities
-  from separate messages can each use a prior-fact confirmation against
-  the same original relationship and activity. A broad question where “currently”
-  could be part of the name after “of” no longer adds activities from a
-  shorter name. The option defaults off.
-
 - **Person recall.** Ranked action verification also checks an existing
   relationship and activity inside a longer request when the named role
   and matching action are together in the question.
@@ -585,18 +499,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name even if the verb appears elsewhere. A direct question with a
   separated verb can also trigger a namesake check on matching activities.
 
-- **Person recall.** Enable `VerifyRankedPersonActions` with related
-  `PersonActionOnly` recall to check an activity against its role even
-  when search found both facts. The check covers unique aliases for the
-  person in the question and pairs that survive context trimming.
-  When another supported activity by the same person also ranks, a
-  complete group check can keep the requested answer in its original slot.
-  A direct question about a named person's activity can also withhold
-  an unverified match, even when it occupies the only fact slot.
-  The check also covers conversational requests that put the name
-  and activity together outside the usual question pattern.
-  Unverified matches are omitted from the fact section. The option defaults off.
-
 - **Person identity.** The new `DeferUncertainPersonReferences` option can
   keep a writer’s full-name reference from assigning a fact to a known
   person when the current message questions, denies or quotes the claim
@@ -604,10 +506,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The check also runs before a contextual model can decide a pending
   person supplied without a stored reference. The option defaults off
   and does not remove the fact.
-
-- **Connected recall.** With `PersonActionOnly` enabled, a question can end
-  in “now”, “currently”, “at present” or “nowadays” without the reader losing
-  the requested action.
 
 - **Current conversation excerpts.** `OmitWithdrawnStatements` can now
   retain a qualifying clause or a still-current role verbatim while marking
@@ -631,18 +529,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fact or change which participant the decision applies to.
   A live name conflict with another entity type under the same owner now
   blocks automatic placement and replay without rewriting earlier decisions.
-
-- **Connected recall.** With `PersonActionOnly` enabled, a verified
-  relationship or activity found by search can now be completed with
-  the missing fact even alongside unrelated results. The reader preserves
-  the ranked facts and checks the relationship independently. Direct and related action
-  additions must fit within `MaxFacts` as well as the character budget.
-  Both action-only paths that follow a relationship skip additions if
-  the final binding read finds different supporting evidence or a
-  recognized withdrawal filed separately for either person under the
-  same owner. Competing roles and actions can also prevent additions
-  when filed separately under a known alias. The reader checks for
-  spelling changes and expiry during the read.
 
 - **Quoted role holders.** When `ObserveQuotedRoleHolders` is enabled,
   skip the extra person observation for common institutional names, a
@@ -668,13 +554,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accepts an independently confirmed source and checks that both quoted facts
   refer to the same occurrence of a new person's name.
 
-- **Person action questions.** The opt-in `PersonActionOnly` recall option
-  can add a single supported action, including its verified role when
-  needed. It skips uncertain additions and preserves ordinary search results.
-
-- **Related person recall.** With action filtering enabled, the new opt-in
-  `ResolveRelatedByBinding` can follow a verified role to an independently
-  confirmed detail even when several people have the same name.
 - **Contested names.** Recall now skips a contested name if any of its holders
   are missing or duplicated in the follow-up read.
 - **Repeated facts.** Neo4j identity reads now skip earlier bindings when a later
@@ -702,17 +581,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The store-aware writer checks quoted fact endpoints in both ordinary and relationship syntax.
   Optional unresolved-mention recording can retain two distinct full names that share a word
   and counts filtered proposals on the resolution trace.
-- **Direct person recall.** The optional `FocusPersonDetails` setting can omit unrelated
-  person details when a simple action question has a matching subject fact. Existing
-  search hits and open-ended questions keep their usual evidence. Off by default.
-- **Related person recall.** With person details enabled, `MaxRelatedPersonFacts` can add
-  live subject facts from one person reached through a named role in a recalled fact.
-  Requires owned identity bindings in Neo4j. Sampled recall spans report a fixed
-  outcome code for this optional lookup. Set `FocusRelatedPersonFacts` to match
-  the requested action before spending those slots. Both options are off by default.
-  With the related limit set to one, opt in to `PrioritizeRelatedPair` to keep
-  the role and its focused answer together when optional person details compete
-  for space under the built-in oldest-first budget.
+- **Related person recall.** With person details enabled,
+  `MaxRelatedPersonFacts` can add live subject facts from one person reached
+  through a named role in a recalled fact. Requires owned identity bindings
+  in Neo4j. Sampled recall spans report a fixed outcome code for this
+  optional lookup.
 
 - **Historical fact recall** is available through `MemoryOptions.ResolveHistoricalPeriods`
   with the built-in Neo4j services. A completed calendar period can include successive states,
@@ -2645,11 +2518,9 @@ compatible; Recommended is opt-in.
   with frozen module/provider identity, metadata fingerprint and known outcomes. Preserve cancellation,
   opt-outs and replay behavior; exclude memory/source content and raw exception text from tags.
 
-
 - Experimental Agent Framework modules: preserve explicit session read times through native context
   compilation with `WithModuleReadTime`; refuse malformed saved selections instead of retrieving
   current module data. Core recall and writes remain unchanged.
-
 
 - Add an independent Commitments memory-package example and NuGet consumer verification on .NET 8/9/10.
   V1/v2 exercise structured user teaching, shared views and optional priority-reason metadata without
@@ -2678,7 +2549,6 @@ compatible; Recommended is opt-in.
 - Add explicit experimental Agent Framework module-ingestion registration with captured persisted
   sources, fresh background scopes and ordered fallback; add declared-view contributors with typed
   omission outcomes. Automatic module writes remain off without explicit registration.
-
 
 - Add an opt-in protected persisted-turn callback for derived Agent Framework providers. It carries
   actual storage-returned sources before core role filtering, preserves default off-path behavior,
@@ -2725,7 +2595,6 @@ compatible; Recommended is opt-in.
   hashes and bounded quote-aware parsing. An internal compiler validates composite schema shapes,
   scoped backfills, namespace ownership and script ordering using shared SDK naming rules and additive
   lint. Explicit handwritten execution is available; explicit operator CLI wiring is available.
-
 
 ### Security
 
@@ -4655,7 +4524,6 @@ so moving from `text-embedding-ada-002` to `BAAI/bge-m3` is a rebuild, not a con
   per-kind prompt overrides now **fails at startup naming the property**, because one unified prompt
   cannot express four per-kind prompts and ignoring them silently is the worse outcome.
 
-
 ## [1.3.0] - 2026-07-19
 
 ### Added
@@ -5460,7 +5328,6 @@ NuGet package IDs are permanent once published.
 [0.1.0-preview.3]: https://github.com/joslat/agent-memory-dotnet/compare/v0.1.0-preview.2...v0.1.0-preview.3
 [0.1.0-preview.2]: https://github.com/joslat/agent-memory-dotnet/compare/v0.1.0-preview.1...v0.1.0-preview.2
 [0.1.0-preview.1]: https://github.com/joslat/agent-memory-dotnet/releases/tag/v0.1.0-preview.1
-
 
 Evidence-based ingestion wiring (implementation in progress): configure
 `services.Configure<IdentityResolutionOptions>(o => o.Enabled = true)` and enable the

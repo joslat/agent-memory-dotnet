@@ -40,35 +40,6 @@ internal static class IdentityEvidenceQueries
         RETURN e.id AS id ORDER BY toLower(e.name), e.type, e.created_at, id LIMIT $sentinelLimit
         """;
 
-    // A new holder of the same key need not change the original holder's
-    // version. Check the complete bounded set again in the statement that
-    // returns the live role, activity, and their original messages.
-    // A normal entity update can change its policy kind without changing
-    // the evidence revision. Compare the candidate name and type as well.
-    // One lookup per independently confirmed activity, at most eight.
-    // Bind the same indexed candidate query to each lookup in turn.
-    private static readonly string MatchingDirectory = """
-        UNWIND $directory AS lookup
-        CALL (lookup) {
-        """ + "\n" + ExactCandidates.Replace("CALL ()", "CALL (lookup)", StringComparison.Ordinal)
-            .Replace("$", "lookup.", StringComparison.Ordinal) + """
-            WITH e LIMIT $sentinelLimit
-            RETURN collect(e {.id, .name, .type, version:coalesce(e.identity_evidence_version, 0)}) AS observed
-        }
-        WITH lookup, observed, lookup.expectedVersions AS expected
-        WHERE size(observed) = size(expected) AND all(item IN observed WHERE item IN expected)
-
-        """;
-
-    internal static readonly string CheckExactVersions = MatchingDirectory +
-        "WITH count(*) AS checked WHERE checked = size($directory)\n";
-
-    // A selected page may include unrelated hits. Veto the decisions
-    // that changed individually instead of rejecting the whole page.
-    internal static string WithCurrentDirectory(string statement) =>
-        "CALL () {\n" + MatchingDirectory + "RETURN collect(lookup.decision) AS currentDirectory\n}\n" +
-        "CALL () {\n" + statement + "\n}\nRETURN *";
-
     /// <summary>
     /// ER-OWNER-CROWDING: the whole store's index gives a pool of <c>$poolLimit</c> hits that is filtered to this scope only
     /// afterwards, so on a store shared by many owners the other owners' entities can fill the pool and leave this owner's

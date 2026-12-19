@@ -153,20 +153,6 @@ public sealed partial class IdentityIngestionIntegrationTests
         else decision.ConfirmedEntityId.Should().Be(actor.EntityId);
         var filed = await store.GetPersonDetailsAsync([actor.EntityId], [], 8, Scope);
         filed.Any(f => f.FactId == activity.FactId).Should().Be(!flat);
-        const string question = "What does June Cook's sister repair?";
-        var answer = await memory.RecallAsync(new RecallRequest
-        {
-            UserId = Scope.OwnerId, SessionId = "elsewhere", Query = question, Question = question,
-            Options = new RecallOptions
-            {
-                Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
-                VerifyRankedPersonActions = true, VerifyPersonActionSources = true, VerifyReviewedPersonActions = true,
-                CompleteRankedPersonPair = true, ValidTime = ValidTimeMode.Current, MaxFacts = 2,
-                MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0, MaxRelationships = 0,
-                MaxEntities = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false, MinSimilarityScore = 0
-            }
-        });
-        answer.Context.RelevantFacts.Items.Any(f => f.FactId == activity.FactId).Should().Be(!flat);
     }
 
     [Theory]

@@ -399,38 +399,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await store.FindByTripleAsync(actor, spoken, anchor, Scope)).Should().BeNull();
         await using var reader = host.CreateAsyncScope();
         var memory = reader.ServiceProvider.GetRequiredService<IMemoryService>();
-        async Task<RecallResult> Ask(bool through, bool ranked, string verb = "repair", int slots = 3)
-        {
-            string target = through ? $"{anchor}'s {role}" : actor;
-            string q = $"What does {target} {verb}?";
-            return await memory.RecallAsync(new RecallRequest
-            {
-                UserId = Scope.OwnerId, SessionId = "clean", Query = q, Question = q,
-                QueryEmbedding = ranked ? [0, 1, 0, 0] : [],
-                Options = new RecallOptions
-                {
-                    Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
-                    VerifyRankedPersonActions = true, VerifyPersonActionSources = true, CompleteRankedPersonPair = true,
-                    VerifyReviewedPersonActions = true,
-                    ValidTime = ValidTimeMode.Current, MaxFacts = slots,
-                    MaxRelatedPersonFacts = 2, MaxRelevantMessages = 0, MaxRecentMessages = 0,
-                    MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
-                    MinSimilarityScore = 0
-                }
-            });
-        }
-        bool Delivered(RecallResult result, bool through = true)
-        {
-            var facts = result.Context.RelevantFacts.Items;
-            var prompt = MemoryContextFormatter.FormatRecallResult(result);
-            return facts.Any(f => f.FactId == current.FactId) && prompt.Contains("radios") &&
-                (!through || facts.Any(f => f.FactId == relation.FactId) && prompt.Contains(actor));
-        }
-        bool Exposed(RecallResult result) => MemoryContextFormatter.FormatRecallResult(result).Contains("radios");
         if (mode == "growing") await ExtendConversation(0);
-        (Delivered(await Ask(false, true), false), Delivered(await Ask(true, false)),
-            Delivered(await Ask(true, true)), Delivered(await Ask(true, true, slots: 2)),
-            Delivered(await Ask(true, false, "do"))).Should().Be((true, true, true, true, true));
         if (mode == "late-insert") await Intervene("assistant");
         else if (mode == "late-delete") (await store.DeleteAsync(current.FactId, Scope)).Should().BeTrue();
         else if (mode == "late-withdrawn") (await store.InvalidateAsync(relation.FactId, Scope)).Should().BeTrue();
@@ -450,7 +419,6 @@ public sealed partial class IdentityIngestionIntegrationTests
             Func<Task> retry = () => save.PersistAsync(next with { FilteredFacts = [change], RawFacts = [change] }, Scope.OwnerId);
             await retry.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
             (await store.FindByTripleAsync(actor, "repairs", "ovens", Scope)).Should().BeNull();
-            Delivered(await Ask(true, true)).Should().BeTrue();
             return;
         }
         else if (mode == "late-edit")
@@ -516,8 +484,5 @@ public sealed partial class IdentityIngestionIntegrationTests
             Func<Task> retry = () => save.PersistAsync(next, Scope.OwnerId);
             await retry.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
         }
-        (Exposed(await Ask(false, true)), Exposed(await Ask(true, false)), Exposed(await Ask(true, true)),
-            Exposed(await Ask(true, true, slots: 2)), Exposed(await Ask(true, false, "do")))
-            .Should().Be((false, false, false, false, false));
     }
 }

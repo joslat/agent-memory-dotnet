@@ -118,35 +118,25 @@ public sealed partial class IdentityIngestionIntegrationTests
                 QueryEmbedding = chat ? [1, 0, 0, 0] : [],
                 Options = new RecallOptions
                 {
-                    Scope = Scope, PersonDetails = true, PersonActionOnly = true, OmitWithdrawnStatements = true,
-                    VerifyRankedPersonActions = true, IncludeRelatedActivities = true, ValidTime = ValidTimeMode.Current,
+                    Scope = Scope, PersonDetails = true, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
                     MaxFacts = 3, MaxRelatedPersonFacts = 2, MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
                     MaxRelationships = 0, MaxEntities = 0, MaxTraces = 0, MaxPreferences = 0, EventDetails = false
                 }
             });
         }
-        var direct = await Ask(false, "repair");
-        var related = await Ask(true, "repair");
-        var whole = await Ask(true, "do");
         bool joined = decision.Status == IdentityDecisionKind.Confirmed && decision.ConfirmedEntityId == target;
-        var outcome = (people.Count, endpoints, joined, await Filed(target, newest),
-            direct.Context.RelevantFacts.Items.Any(f => f.FactId == newest.FactId),
-            related.Context.RelevantFacts.Items.Any(f => f.FactId == newest.FactId));
+        var outcome = (people.Count, endpoints, joined, await Filed(target, newest));
         if (!enabled && supplied != "both" && (description || supplied != "anchor"))
         {
             // These are the individually observed losses from the previous implementation.
             bool hadActor = supplied == "actor";
             bool hadAnchor = supplied == "anchor";
-            outcome.Should().Be((ops.Count - 2, (hadAnchor, hadActor, hadActor), false, false, !hadActor, false));
+            outcome.Should().Be((ops.Count - 2, (hadAnchor, hadActor, hadActor), false, false));
             return;
         }
-        outcome.Should().Be((2, (true, true, true), true, true, true, true));
+        outcome.Should().Be((2, (true, true, true), true, true));
         origin.Should().NotBe(target);
         decision.ContextualEvidence!.Citations.Select(q => q.SourceId).Should().BeEquivalentTo(["turn-1", "turn-2"]);
-        direct.Context.RelevantFacts.Items.Select(f => f.FactId).Should().Equal(newest.FactId);
-        related.Context.RelevantFacts.Items.Select(f => f.FactId).Should().BeEquivalentTo([relation.FactId, newest.FactId]);
-        whole.Context.RelevantFacts.Items.Select(f => f.FactId).Should().BeEquivalentTo([relation.FactId, original.FactId, newest.FactId]);
-        MemoryContextFormatter.FormatRecallResult(whole).Should().Contain(actor).And.Contain("murals").And.Contain("radios");
         await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
             MATCH (c:Conversation {id:'conversation'}), (a:Message {id:'turn-1'}), (b:Message {id:'turn-2'})
             SET c.session_id='scenario', a.embedding=[1.0,0.0,0.0,0.0], b.embedding=[1.0,0.0,0.0,0.0]
@@ -168,8 +158,6 @@ public sealed partial class IdentityIngestionIntegrationTests
                 section.Items.Single(m => m.MessageId == "turn-2").Content.Should().NotContain("radios");
                 section.Items.Single(m => m.MessageId == "turn-3").Content.Should().Contain("lamps");
             }
-            MemoryContextFormatter.FormatRecallResult(corrected).Should().Contain("lamps").And.Contain("murals").And.NotContain("radios");
-            corrected.Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == newest.FactId);
         }
         (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-2"))!.Content.Should().Be(later);
         (await Filed(target, original)).Should().BeTrue();

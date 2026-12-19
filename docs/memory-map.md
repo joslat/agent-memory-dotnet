@@ -111,30 +111,14 @@ message must repeat the exact full name and assert a new action. The
 reader still needs the supporting fact and introduction. This covers
 literal references. It does not resolve pronouns or infer occupations.
 
-**Withholding an unverified activity pair from chat — WIRED, opt-in.**
-For a current question about a named person's relative,
-`OmitUnverifiedActivityPair` can omit the two competing activity endings
-from all visible copies in recent and relevant chat. It requires strict
-source verification, both user citations somewhere on the combined page,
-agreement across copies and a live check that supports only the relationship.
-This can hide useful evidence too. It leaves both stored statements intact
-and does not decide which is correct. Requested fact diagnostics expose
-`UnverifiedActivityPairOmitted` when the assembler shortens the pair.
-When both cited turns still contain the name and activity, the same
-policy can flag an unexcerpted pair with `UnverifiedActivityPairVisible`.
-The flags describe assembly before any later gate. A missing flag does
-not certify the chat. The effect on answer quality in an independent
-workload remains unmeasured.
-
 **Recognizing the opposite side of a family role — WIRED, opt-in.**
 With prior-fact confirmation and the full-name scan,
-`ConfirmPeopleByReciprocalRole` can link a new activity when the actor
-names the other person in a short English family description. The earlier
-role and activity, both identities and the second reference must still be
-supported. A competing holder or conflicting reverse fact blocks the match.
-The reader can recheck that evidence with `VerifyPersonActionSources`.
-Integration tests cover this path. Its effect on general identity recall
-and final answer quality remains unmeasured.
+`ConfirmPeopleByReciprocalRole` can link a new activity when the actor names
+the other person in a short English family description. The earlier role and
+activity, both identities and the second reference must still be supported. A
+competing holder or conflicting reverse fact blocks the match. Integration
+tests cover this path. Its effect on general identity recall and final answer
+quality remains unmeasured.
 
 **Preserving the source of a repeated activity — WIRED, opt-in.**
 With `PreserveRepeatedRoles` and `ConfirmPeopleByPriorFact`, a plain
@@ -222,17 +206,13 @@ the update belongs to. Unrecognized wording can still leave no proposal.
 General impact on linking and recall is unmeasured.
 
 **Activity in a named relative clause — BUILT and WIRED, opt-in.**
-`ConfirmPeopleByRelativeClause` can file an activity from “Mina Ward,
-who paints murals, is the cousin of Joel Frost.” Both names and the
-relationship must already have independent support. The writer must
-supply the literal activity. With additive recall, an immediately
-following explicit addition can bring both activities into the same
-answer. If the gate declines that pair, optional chat excerpts preserve
-the relationship. With strict writer corrections an explicit, separate
-correction can replace a single previous activity. Current owner-only
-recall needs withdrawal omission enabled to hide the retired clause.
-Pronoun resolution remains outside this path. General coverage and
-accuracy are unmeasured.
+`ConfirmPeopleByRelativeClause` can file an activity from “Mina Ward, who
+paints murals, is the cousin of Joel Frost.” Both names and the relationship
+must already have independent support. The writer must supply the literal
+activity. With strict writer corrections an explicit, separate correction can
+replace a single previous activity. Current owner-only recall needs withdrawal
+omission enabled to hide the retired clause. Pronoun resolution remains
+outside this path. General coverage and accuracy are unmeasured.
 
 **An explicit reference to the same relative — BUILT and WIRED, opt-in.**
 `ConfirmPeopleByPreviousRole` can verify an explicit return such as
@@ -429,105 +409,6 @@ Both references need independent support. In current recall, withdrawal
 omission can keep the reminder or relationship description while dropping
 the obsolete activity from recent and relevant messages.
 
-**One supported person action — BUILT and WIRED, opt-in.** For narrow
-present-action questions, `PersonActionOnly` can add a single current detail
-or a verified role and detail together. A question can end in a present
-time phrase such as “now”. If search supplies just one side of a
-verified pair, the reader can add the missing role or activity without
-repeating the ranked fact or removing other hits. The addition must
-fit both the character budget and `MaxFacts`. A change to the relationship
-evidence observed in the final binding read prevents adding the action.
-So does a recognized withdrawal filed separately under the same owner
-and a known spelling of either person. Competing claims for the same
-role or action can block the addition even without a verified binding.
-A change to either person's known names or a fact expiring during the
-read can also prevent the addition. The check can suppress a valid
-answer. A fact already returned by search can still appear.
-When the reader cannot verify an answer, it skips person enrichment.
-It cannot remove unrelated search results or
-obsolete conversation history. See [eligibility and costs](architecture.md).
-
-**Keeping a connected answer together — BUILT and WIRED, opt-in.**
-`MemoryGateOptions.JudgeVerifiedPersonAnswers` lets the gate ask one
-relevance question about a verified relationship and its activities.
-Each fact keeps its own slot. A direct question still asks about the
-individual activity. Scripted decisions with Neo4j demonstrated both
-the split under individual selection and the joint selection behaviour.
-With a verified group on the page, the gate and optional compound planner
-read the current question separately from a joined retrieval query.
-Scripted decisions exercise both acceptance and rejection with earlier
-questions about the same person.
-Live source verification also rechecks the approved facts after the vote.
-A stored invalidation of either member during judgment removes both from
-selected facts. The gate rechecks both names, the same relationship and
-the supporting activities. A new namesake, competing role or separately
-recorded withdrawal can veto the answer. This check leaves chat copies
-alone and covers only conflicts the lookup recognizes.
-Live model quality and latency remain unmeasured. Projected recall
-and downstream formatting policies stay separate.
-
-**Cited activity in recalled chat · BUILT and WIRED, opt-in.**
-By default a rejected activity may still appear in chat. With joint
-judging, live source checks and `MemoryGateOptions.OmitRejectedPersonActivity`,
-an explicit rejection of one verified pair can excerpt the activity
-from its exact, fully quoted user statement in recent and relevant
-messages. This includes a single literal “who” clause followed by the
-verified relationship. With previous-role confirmation, a verified
-“same” reference before or after the name can also keep its subject
-while a rejected action is omitted. A focused addition can also be excerpted after a joint refusal
-when both single-statement citations agree with the verified activities
-and their order. A broader answer remains outside this rule.
-The judge's conversation and candidate text stay unchanged. A scripted
-Neo4j test checks the rendered prompt and unchanged stored history.
-Other turns, paraphrases and independently supplied history can still
-repeat the answer. An incorrect rejection can also hide useful evidence.
-
-**Live evidence for person actions · BUILT and WIRED, opt-in.**
-`VerifyPersonActionSources` rechecks a selected activity's identity
-evidence even when a narrow question retrieves just that action.
-In current person action recall it can also recognize an embedded
-object question and a request for the kinds of things a person acts
-on. This requires the full subject and a matching current activity.
-It cannot infer a missing link from the question.
-With no ranked facts and a full person page, a specific action question
-can recover an older bound role. Both the role and activity must still
-be verified and fit together. A crowded page cannot justify a choice
-between relatives. More than 64 outgoing subject bindings blocks the
-lookup of a hidden role.
-With an empty ranked page the same opt-in checks can restrict a new
-graph answer to a literal noun. “Which clocks” can find “wall clocks”.
-If only the relationship or matching activity ranks, a role question
-can add the missing half when both are verified and fit. The noun alone
-cannot resolve a person or choose one of two competing answers.
-This also works when the question ends in a simple present-time
-qualifier such as “now”. It still requires a verified current fact.
-Matching a whole final word is limited to simple objects. It does not
-establish a broader category. With the opt-in pair check it can help
-restore the missing relationship on a two-activity page. Existing
-ranked hits can still include items outside the requested category.
-On an explicit English role question, the check also covers simple
-activities under shared full names that ranked without the relationship.
-It can withhold an activity with a pending subject even if the verb
-was not recognized. It cannot resolve the pending identity or decide
-whether a different, independently supported person answers the question.
-For recognized family questions with a specific verb, a stored relationship
-that did not rank can veto a matching activity. Both identities must still
-have current evidence, and the activity must belong to the same person.
-This only checks existing claims. An absent relationship supplies no veto,
-and the reader cannot reconstruct a missing answer from names alone.
-An edit to the introduction can invalidate an otherwise current answer.
-This does not prevent stale wording in message history. Whole-source
-checks can also withhold a valid answer after a harmless edit.
-
-**Action evidence after review · BUILT and WIRED, opt-in.**
-`VerifyReviewedPersonActions` checks the statement behind an action
-after a reviewer identifies the actor. A short description can separate
-the name and action. The grouped reader also checks a full ranked page.
-It can keep a reviewed activity extracted with earlier read-only turns
-when the single target statement independently supports the activity.
-This narrow English check can omit genuine claims. It cannot resolve
-unreviewed names or remove old wording from chat history.
-
 With family declarations also enabled, a broad question about a relative
 can retrieve one independently verified activity even when the introduction
 contained just the relationship. The later claim must have its own live
@@ -564,142 +445,6 @@ current key and quoted assertion must agree. A denial or another
 person's action can be withheld even if search ranked the fact.
 This is limited to supported English statements. It does not infer a
 directory key, join an unresolved actor or screen the conversation.
-
-**Completing a ranked pair · BUILT and WIRED, opt-in.**
-`CompleteRankedPersonPair` can exchange a second activity by the same
-person for the relationship needed to explain a selected action. It
-requires the complete activity evidence and current source checks. It
-cannot supply missing identity evidence or fit two facts into one slot.
-With additive activity recall enabled, it can also use a slot that live
-source checks have just freed on a page of the holder's activities.
-The requested activity must already have a unique proof. The relationship
-and the surviving citations are checked again. An independent activity
-has its own vote even if it shares the source of the relationship.
-Controlled Neo4j tests cover two and three slots, including withdrawal
-during a vote. This case assumes a correct identity decision.
-With family declarations enabled, both this option and
-`PrioritizeVerifiedPersonAction` can verify a pair of separately
-filed activities against an earlier relationship statement. A controlled
-Neo4j test exercises two ranking orders for the same two activities.
-This tests selection given correct filings. It does not measure how
-often a writer recognizes a returning person.
-
-**Checking ranked actions — BUILT and WIRED, opt-in.** With
-`VerifyRankedPersonActions` and the related action path enabled, the reader
-can withhold a matching activity when search found both facts independently
-and the graph cannot verify the pair. It recognizes a unique stored alias
-for the source and checks a pair that survives truncation. It can miss valid
-answers and cannot repair incorrect assignments or old conversation text.
-The activity must name the holder using the spelling in the role.
-If only activities rank, the reader can still withhold a matching action
-when the stored relationship identifies a name shared by multiple people.
-An activity from the original introduction can stay if both facts
-still identify the same person in the same complete statement.
-This depends on finding the relationship and the conflict within the
-owner's lookup limits.
-For recognized relationships between two full names, a question about the
-role or holder also triggers a Neo4j check on the relationship itself.
-An unresolved endpoint or lost source can withhold the role and an answer
-that depends on it. This does not restore an earlier source replaced by
-a later write or decide whether competing people are the same person.
-The same check covers ranked activities under that holder's name. Each
-needs a current subject with its own evidence even when its verb differs
-from the question. This check depends on the relationship appearing in search.
-The original target text for each binding must still match its current
-message in full. An edit that leaves the old quote intact can therefore
-remove a ranked hit. Historical decisions without that text can lose
-coverage. Ordinary messages are unchanged.
-If a second activity by the same person ranks alongside the answer, a
-successful check of the complete group keeps both activities in place.
-A named role with an adjacent activity inside a longer request can
-trigger verification of ranked results without allowing expansion.
-When the question names a ranked role without an adjacent verb, a
-shared holder name can still cause ambiguous activities to be withheld.
-With verification enabled a complete request for a specific activity
-can also use the verified relationship and answer together.
-For a direct question giving a full name and specific activity, the
-reader can also withhold a matching ranked claim when its assignment
-is unresolved. This includes a single ranked hit. With Neo4j a unique
-direct hit must also retain its original user statement, even without
-a ranked relationship. A changed target or a missing original can
-withhold a valid answer. An adjacent activity
-can trigger verification in a conversational request even when its
-wording cannot trigger an expansion. Messages and the
-review queue are unchanged.
-When a ranked relationship names the holder, accent differences or
-extra horizontal spaces in a question can still trigger the ambiguity
-check. That check can only withhold a disputed activity.
-For a direct request, a verb after a modifier, a direct infinitive or a
-short follow-up with a pronoun can trigger a namesake check. A matching
-word in an unrelated object or another person's clause is insufficient
-on its own. This can withhold a disputed activity. It cannot establish
-who performed it.
-
-**Prioritizing a named activity — BUILT and WIRED, opt-in.** With
-`PrioritizeVerifiedPersonAction` and ranked action verification, a current
-answer may take a slot occupied by a different activity of the same person.
-This requires a provable introduction through a personal relationship,
-current bindings, original user statements and a specific request. The
-question can use the full name or a relationship already in the ranked
-results. The latter requires space for both the role and the activity.
-If the complete check for a named person fails, the requested hit can
-be withheld even if a subject binding remains. Other people's facts
-and the messages stay in place. It cannot fill a
-missing binding or guarantee that the entire context is relevant.
-
-**Explicit additions — BUILT and WIRED, opt-in.** With strict live source
-checks and related activities enabled, `IncludeAdditivePersonActions` can
-return both objects when a user explicitly adds a second activity using
-“also” on the next turn. Each action can cite the original introduction
-by name and role. After a standalone family declaration, two exact
-statements that name the person can also qualify when reviewed action
-checks are enabled and each has an independent current directory match.
-The relationship and both activities must fit together.
-When a judge explicitly rejects that group, the optional excerpt check
-can also shorten both full-name statements in retained chat. Both
-originals remain stored.
-A literal object restriction on a question with no ranked hits can
-return the set when both activities satisfy that restriction. There is
-no inference of category membership or partial selection from this set.
-A broad question also requires room for any activity in the introduction.
-On a full three-fact page, `CompleteRankedPersonPair` can exchange one
-other verified activity by that person for the missing relationship or answer.
-With `CompleteRankedPersonPair`
-also enabled, a two-slot role question about a specific object type can
-withhold two competing activities even when the role did not rank.
-This does not resolve implicit
-changes, modify filing or remove messages from the chat. General gains
-are unmeasured.
-
-**Broad activity questions — BUILT and WIRED, opt-in.** For a question about
-what a relative does, `IncludeRelatedActivities` can add a complete group
-of current activities. It requires an unambiguous relationship, exact user
-statements and room for every activity. A later statement needs explicit
-identity confirmation, or its own verified reference to the original
-introduction. The automatic path supports up to seven later messages,
-all independently confirmed against the original role and activity.
-One incomplete proof prevents adding the group. A role or activity already selected
-by search can contribute once the whole group is independently verified.
-The reader skips broad expansion if removing “currently” could shorten
-the name after “of”. Unverified writer references, unrelated search hits and unsupported wording can leave the question
-unanswered. General coverage is unmeasured.
-
-**Selecting a named person's details — BUILT and WIRED, opt-in.** With
-`FocusPersonDetails` enabled, a simple present action question can omit unrelated
-details supplied by person enrichment. The original search results stay in place.
-The option deals with a single named subject. Paraphrases and questions with no
-supported answer can still bring back unrelated facts. General impact is unmeasured.
-
-**Following a named person's role — BUILT and WIRED, opt-in.** For a simple question about
-someone's mentor, for example, live recall can use a visible role fact and two verified
-endpoint bindings to reach the mentor's own facts. Set `PersonDetails = true` and
-`MaxRelatedPersonFacts` from 1 to 8. This route needs the role recorded as a directed fact.
-An edge alone, a shared name or an unconfirmed suggestion cannot supply the answer.
-The controlled integration test covers a correction. Sampled recall spans expose a
-[route outcome](architecture.md) without names or question text. With
-`FocusRelatedPersonFacts` enabled, a question's verb narrows the related facts before
-the limit applies. A vocabulary match alone cannot authorize a hop. The filter can miss
-paraphrases, and direct items can still include unrelated facts. General recall impact is unmeasured.
 
 **Writer replacement by subject — BUILT.** When enabled, the Neo4j writer
 path requires a current, independently resolved subject on each side of an
@@ -748,18 +493,6 @@ to off. It covers recent and relevant message copies. Original records,
 historical reads, independently supplied chat history and other context
 sections remain intact. Rewordings and ambiguous provenance can still
 surface obsolete text. This feature offers no erasure guarantee.
-
-**Space for a connected answer — BUILT.** With `PrioritizeRelatedPair`, a
-fact-only lookup can prefer a verified role and its single requested detail
-over unrelated additions about the source when both fit. This needs a focused
-relationship lookup, no original search hits and a bounded oldest-first budget.
-The switch is off by default. General recall impact is unmeasured.
-
-**Same-name role holders — BUILT.** In an isolated fact context, the optional
-`ResolveRelatedByBinding` read can distinguish people with the same full spelling
-when the relationship and a separately confirmed detail identify the same person.
-It cannot establish a missing relationship or confirm an open proposal. It adds
-no identity or fact to the graph. General recall impact is unmeasured.
 
 **Contested names — BUILT.** The optional question resolver skips a shared name
 when the second read returns missing or duplicate holder records. This prevents a
@@ -2750,7 +2483,6 @@ ownership/intent ledger. Empty schema composition makes no database calls. Real 
 bootstrap-only operation, repeat/roll-forward, competing claims, hash/shape refusal and crash recovery.
 CLI commands are wired; explicit module writes now enforce first-write readiness; no module is activated automatically. See [module application](extensions/modules.md#explicit-module-schema-application).
 
-
 Embedded module migration discovery is **BUILT** as an experimental metadata-only API in the held
 Neo4j adapter. Its internal compiler has unit coverage for resource bounds, full-source hashes, exact
 composite range/uniqueness shapes, owned namespaces, scoped backfills and conflicting ownership.
@@ -2762,12 +2494,10 @@ source loading, optional byte pins and explicit store/actor selection. Runtime a
 unfinished; no automatic application or host capability probing is claimed.
 [Contract and limits](extensions/modules.md#embedded-migration-source-discovery).
 
-
 **Module proposal admission - BUILT, composed explicitly with the record store.** The held SDK validates and
 freezes typed proposals without model/database calls. Unit coverage exercises ownership, exact scalar
 bounds, source-ID membership, relationship shape and explicit shared-provider selection. Accepted
 source IDs undergo actual owner/session membership verification in the explicit held Neo4j store; explicit framework ingestion has separate real-Neo4j acceptance below; proposal checks alone make no coding-memory quality claim. [Contract](extensions/modules.md#typed-proposals-and-pure-admission).
-
 
 **Module ingestion orchestration - BUILT, explicitly composable with the held Neo4j record store.** Explicitly
 bound providers run after owner resolution, in dependency order with awaited batch commits. Reports
@@ -2776,14 +2506,12 @@ owner/request/metadata and reuses the write clock without provider calls. Contro
 tests cover these mechanics; separate fresh-Neo4j tests exercise transactional writes. Native framework-write acceptance covers inline/background delivery and fresh-session retrieval (below).
 [Execution and limits](extensions/modules.md#ordered-ingestion-and-recorded-replay).
 
-
 **Neo4j module record writes - BUILT / MEASURED in isolated integration tests.** Explicit store calls
 verify actual source owner/session/role/content, migration readiness, locked key versions, copied
 provenance and scoped live links. Tests cover concurrent writers, transaction rollback, shared writes,
 merge chasing, ambiguous targets and refusal of inconsistent record owners or backward history clocks.
 These tests establish storage behavior, not coding usefulness. Scoped reads/views, required-anchor filtering and explicitly enabled framework ingestion are implemented. Existing hosts gain no automatic
 module writes. [Write contract and limits](extensions/modules.md#transactional-neo4j-module-writes).
-
 
 **Runtime view restrictions - BUILT / MEASURED in isolated Neo4j tests.** Typed key, relationship-target
 and reduced-limit arguments use the shared view/reader. Target predicates resolve scoped identities
@@ -2808,7 +2536,6 @@ current/system-time versions and required anchors before limiting results. Share
 uses the same reader and returns exact records/provenance plus invariant rendered text. Unsupported
 valid-time requests remain NotApplicable. Real Neo4j tests cover dependency refusal, typed filters,
 ordering and history; existing hosts do not automatically use these APIs. Declared-view contributors and native adapter ingestion have isolated Neo4j acceptance; complete runtime lifecycle and effectiveness remain unverified. [Read/view contract](extensions/modules.md#scoped-module-reads-and-shared-views).
-
 
 **Persisted-turn observer seam - BUILT / WIRED / MEASURED in isolated integration tests.** Derived Agent
 Framework providers may opt into actual storage-returned source messages, owner/store identity and
@@ -2837,7 +2564,6 @@ into module compilation. Contract tests cover actual provider invocation, identi
 clearing, serialization and malformed-state refusal. This does not time-pin core recall, backdate writes,
 or prove model effectiveness. [Contract](extensions/modules.md#native-session-read-times).
 
-
 **Experimental module ingestion telemetry - BUILT / WIRED; listener-unit verification.** Explicit
 module ingestion and replay emit module/provider-bound activities on the shared AgentMemory source,
 with known outcome counts, cancellation and nested store activity. Unit checks cover identity freezing,
@@ -2858,14 +2584,12 @@ repeat no-op outcomes are tested; assessment counts do not claim newly modified 
 integration check passed, as did native package trace acceptance across primary, negative and retained-data upgrade scenarios. Repeat Apply is observed as read-only.
 [Contract](extensions/modules.md#module-migration-telemetry).
 
-
 **Two-stage adapter admission - BUILT; adapter-seam unit verification.** Derived Agent Framework
 adapters can admit untrusted items once, select them, and render with the existing escaping/wrapper.
 Cross-provider/category reuse is refused. Tests cover strict/default and stateful custom policies,
 repeat measurement without policy calls, and unchanged direct-rendering output. The explicit native
 selection registration below consumes this seam; the seam itself does not activate judging or budgets.
 [Contract](extensions/modules.md#admission-before-module-selection).
-
 
 **Bound module candidate projection - BUILT; deterministic contract tests.** The compiler stamps
 metadata identity and rejects relabeled contributions. Views carry typed stored-version/source
@@ -2874,7 +2598,6 @@ Tests cover unrelated modules, version changes, mutable source lists, ordinal-on
 unselected-tail access. The selector/native registration below adds duplicate handling, optional judging
 and shared output budgets; safe deadlines remain unfinished. [Contract](extensions/modules.md#bound-module-candidates-and-provenance).
 
-
 **Explicit SDK module selection - BUILT; deterministic contract tests.** The caller supplies host
 admission/rendering and can explicitly enable an existing IMemoryGate. Duplicate records retain
 all origins; conflicts are omitted. Complete finite scores, final negative decisions, bounded
@@ -2882,7 +2605,6 @@ outage fallback, whole-item UTF-8 limits and stage receipts are covered. Unicode
 zero output budgets are exercised. Explicit native wiring is available below; safe deadlines/draining and real-service
 selection acceptance remain unfinished; no relevance-quality improvement is claimed.
 [Contract](extensions/modules.md#explicit-module-selection).
-
 
 **Native module selection - BUILT / WIRED; deterministic adapter tests.** Explicit registration
 connects the SDK selector to the provider's actual admission and rendering. Configured-gate opt-in,
@@ -2926,7 +2648,6 @@ delivery acceptance remain unfinished. Model registration alone does not enable 
 The core ingestion owns its transaction; no model runs inside it. Writer-named closings remain
 a separate post-commit best-effort consequence, so their failure can leave older Facts live.
 
-
 ### Identity review qualification checkpoint
 
 **BUILT / narrowly WIRED:** the opt-in Neo4j decision repository supports explicit confirm,
@@ -2939,7 +2660,6 @@ pass on net10. These are separate from the older complete-root and focused-runti
 Broader concurrency/fault/subsequent-write checks, native ownership export/import, event to
 undated place/presence expansion and full current acceptance remain open. These four tests
 do not close the identity goal or establish perfect identity precision.
-
 
 ### Event details through decision-owned support
 

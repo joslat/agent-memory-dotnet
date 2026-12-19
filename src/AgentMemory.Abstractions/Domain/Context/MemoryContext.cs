@@ -301,26 +301,4 @@ public sealed record MemoryContext
     /// The caller applies its own threshold and bounds; core memories here were kept by the gate's own rule as before.
     /// </summary>
     public IReadOnlyDictionary<string, double>? CompanionDecisions { get; init; }
-
-    // References to the exact selected role followed by its verified activities.
-    // Only the in-process gate consumes this transient evidence.
-    internal IReadOnlyList<Fact>? VerifiedPersonAnswer { get; init; }
-}
-
-// The boundary belongs to this exact recalled message in this one answer.
-// Only presentation can use it. It supplies no identity or update authority.
-internal sealed record ActivityExcerpt(Message Source, int SubjectEnd);
-
-// Keep the one-shot gate's source check attached to the exact selected
-// members. No service or delegate is part of the serialized context.
-internal sealed class LivePersonAnswer(Fact[] members, IReadOnlyList<Fact> independent,
-    Func<bool, CancellationToken, Task<Fact[]>> verify, ActivityExcerpt? excerpt = null)
-    : System.Collections.ObjectModel.ReadOnlyCollection<Fact>(members)
-{
-    // Other activities keep their own relevance votes. They may still
-    // share a citation with the answer and need the same live read.
-    internal IReadOnlyList<Fact> Independent { get; } = independent;
-    internal ActivityExcerpt? Excerpt { get; } = excerpt;
-    internal Task<Fact[]> RefusedAsync(bool checkAnswer, CancellationToken cancellationToken = default) =>
-        verify(checkAnswer, cancellationToken);
 }

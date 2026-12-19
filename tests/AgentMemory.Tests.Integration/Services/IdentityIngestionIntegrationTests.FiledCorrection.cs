@@ -729,7 +729,6 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Should().Contain(f => f.FactId == prior.FactId);
         if (checkGate)
         {
-            await CheckReturnVote(source, role, priorName, first, later);
             return;
         }
         if (variant == "redirect")
@@ -970,31 +969,6 @@ public sealed partial class IdentityIngestionIntegrationTests
             return;
         }
         var filed = (await store.GetPersonDetailsAsync([id], [], 8, Scope)).Any(f => f.FactId == current.FactId);
-        await using var read = host.CreateAsyncScope();
-        var memory = read.ServiceProvider.GetRequiredService<IMemoryService>();
-        async Task<RecallResult> Ask(bool throughRole, bool ranked = false, bool chat = false, bool broad = false)
-        {
-            string target = throughRole ? $"{source}'s {role}" : actor;
-            string q = broad ? $"What does {target} do?" : $"What does {target} repair?";
-            return await memory.RecallAsync(new RecallRequest
-            {
-                UserId = Scope.OwnerId, SessionId = chat ? "scenario" : "other", Query = q, Question = q,
-                QueryEmbedding = chat ? [1, 0, 0, 0] : ranked ? [0, 1, 0, 0] : [],
-                Options = new RecallOptions
-                {
-                    Scope = Scope, PersonDetails = true, PersonActionOnly = true, IncludeRelatedActivities = true,
-                    VerifyRankedPersonActions = true, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
-                    IncludeAdditivePersonActions = additional, CompleteRankedPersonPair = additional,
-                    VerifyReviewedPersonActions = additional,
-                    VerifyPersonActionSources = embedded || additional || declaration || activity || mode.Contains("reverse", StringComparison.Ordinal) ||
-                        mode.StartsWith("scope-", StringComparison.Ordinal),
-                    MaxFacts = resume ? 2 : 3, MaxRelatedPersonFacts = 2,
-                    MaxRelevantMessages = chat ? 4 : 0, MaxRecentMessages = chat ? 4 : 0,
-                    MaxEntities = 0, MaxRelationships = 0, MaxPreferences = 0, MaxTraces = 0, EventDetails = false,
-                    MinSimilarityScore = 0
-                }
-            });
-        }
         if (variant is not null)
         {
             closed.Should().Equal(prior.FactId);
@@ -1011,19 +985,9 @@ public sealed partial class IdentityIngestionIntegrationTests
             };
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync(mutation,
                 new { prior = prior.FactId, current = current.FactId, owner = Scope.OwnerId }));
-            var guarded = await Ask(true, true, true);
-            foreach (var section in new[] { guarded.Context.RecentMessages, guarded.Context.RelevantMessages })
-            {
-                section.Items.Should().NotContain(m => m.MessageId == "turn-2");
-                section.Items.Should().Contain(m => m.MessageId == "turn-1" && m.Content == first);
-            }
-            MemoryContextFormatter.FormatRecallResult(guarded).Should().NotContain("radios");
             (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-2"))!.Content.Should().Be(later);
             return;
         }
-        bool Present(RecallResult result) => result.Context.RelevantFacts.Items.Any(f => f.FactId == current.FactId);
-        var direct = await Ask(false);
-        var related = await Ask(true);
         if (mode == "additional-mixed")
             await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
                 MATCH (f:Fact {owner_id:$owner})
@@ -1033,11 +997,8 @@ public sealed partial class IdentityIngestionIntegrationTests
                     WHEN $current THEN [1.0,0.0,0.0,0.0]
                     ELSE [0.8,0.6,0.0,0.0] END
                 """, new { owner = Scope.OwnerId, intro = original.FactId, prior = prior.FactId, current = current.FactId }));
-        var chatResult = await Ask(true, true, true);
-        var prompt = MemoryContextFormatter.FormatRecallResult(chatResult);
         var result = (offered, proposal.ReplacesId == prior.FactId, written.ConfirmedEntityId == id,
-            filed, old.InvalidatedAtUtc is not null, Present(direct), Present(related),
-            prompt.Contains("lamps") && prompt.Contains(amend ? "repairs radios" : "radios") == (mode == "change"));
+            filed, old.InvalidatedAtUtc is not null);
         (await store.GetByIdAsync(relationship.FactId))!.SourceMessageIds.Should().Equal("turn-1");
         (await store.GetByIdAsync(original.FactId))!.SourceMessageIds.Should().Equal("turn-1");
         old.SourceMessageIds.Should().Equal("turn-2");
@@ -1055,11 +1016,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 offered.Should().BeTrue();
                 proposal.ReplacesId.Should().Be(prior.FactId);
                 proposal.ReplacementIsCorrection.Should().BeTrue();
-                foreach (var (route, answer) in new[] { ("graph", related), ("ranked", await Ask(true, true)), ("chat", chatResult) })
-                    answer.Context.RelevantFacts.Items.Select(f => f.FactId).Should().HaveCount(3, $"expected the full {route} group")
-                        .And.Contain([relationship.FactId, prior.FactId, current.FactId]);
             }
-            prompt.Should().Contain("radios").And.Contain("lamps");
             var links = await fixture.TransactionRunner.ReadAsync(async runner =>
             {
                 var cursor = await runner.RunAsync("MATCH (:Fact {id:$id})-[:SUPERSEDED_BY]->(f) RETURN f.id AS id",
@@ -1179,9 +1136,6 @@ public sealed partial class IdentityIngestionIntegrationTests
                     await replay.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
                     if (mode == "additional-retire") (await store.GetByIdAsync(current.FactId))!.InvalidatedAtUtc.Should().NotBeNull();
                     if (mode == "additional-deleted") (await store.GetByIdAsync(current.FactId)).Should().BeNull();
-                    foreach (var answer in new[] { await Ask(true), await Ask(true, true) })
-                        answer.Context.RelevantFacts.Items.Select(f => f.FactId)
-                            .Should().NotContain(current.FactId, "a complete group needs all three live statements");
                 }
             }
             (await store.GetByIdAsync(prior.FactId))!.InvalidatedAtUtc.Should().BeNull();
@@ -1189,7 +1143,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         }
         if (shouldClose)
         {
-            result.Should().Be((true, true, true, true, true, true, true, true));
+            result.Should().Be((true, true, true, true, true));
             old.InvalidatedReason.Should().Be(mode == "change" ? "change" : "correction");
             (old.ValidUntil is not null).Should().Be(mode == "change");
             var links = await fixture.TransactionRunner.ReadAsync(async runner =>
@@ -1200,42 +1154,13 @@ public sealed partial class IdentityIngestionIntegrationTests
             });
             links.Should().Equal(current.FactId);
             if (activity)
-            {
-                var all = await Ask(true, broad: true);
-                all.Context.RelevantFacts.Items.Select(f => f.FactId)
-                    .Should().BeEquivalentTo([relationship.FactId, original.FactId, current.FactId]);
                 written.ContextualEvidence!.Citations.Select(c => c.Quote).Should().Equal(correction, first);
-            }
-            foreach (bool through in new[] { false, true })
-            {
-                var withChat = through ? chatResult : await Ask(false, true, true);
-                foreach (var section in new[] { withChat.Context.RecentMessages, withChat.Context.RelevantMessages })
-                {
-                    section.Items.Single(m => m.MessageId == "turn-1").Content.Should().Be(first);
-                    section.Items.Single(m => m.MessageId == "turn-2").Content.Should().Be(mode == "change" ? later :
-                        embedded ? $"{actor}, […], is the {role} of {source}." :
-                        $"{priorName} […]");
-                    section.Items.Single(m => m.MessageId == "turn-3").Content.Should().Be(correction);
-                }
-                foreach (var answer in new[] { through ? related : direct, await Ask(through, true), withChat })
-                {
-                    Present(answer).Should().BeTrue();
-                    if (through) answer.Context.RelevantFacts.Items.Should().Contain(f => f.FactId == relationship.FactId);
-                    answer.Context.RelevantFacts.Items.Should().NotContain(f => f.FactId == prior.FactId);
-                    var formatted = MemoryContextFormatter.FormatRecallResult(answer);
-                    formatted.Should().Contain("lamps");
-                    // Retain the literal withdrawal in chat, never the old assertion.
-                    formatted.Contains("radios").Should().Be((mode == "change" || amend) && ReferenceEquals(answer, withChat));
-                    if (amend) formatted.Should().NotContain("repairs radios");
-                }
-            }
             (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-2"))!.Content.Should().Be(later);
         }
         else
         {
             old.InvalidatedAtUtc.Should().BeNull();
             (written.ConfirmedEntityId == id, filed).Should().Be((shouldJoin, shouldJoin));
-            if (!shouldJoin) Present(related).Should().BeFalse();
         }
         if (shouldJoin)
         {
@@ -1268,8 +1193,6 @@ public sealed partial class IdentityIngestionIntegrationTests
             if (mode == "declaration-unrelated")
             {
                 await RevokeSource(second);
-                foreach (var through in new[] { false, true })
-                    Present(await Ask(through, true)).Should().BeTrue();
                 return;
             }
             if (amendment == "after-shape")
@@ -1336,10 +1259,6 @@ public sealed partial class IdentityIngestionIntegrationTests
                         """,
                     _ => throw new InvalidOperationException()
                 }, new { owner = Scope.OwnerId, source }));
-                foreach (var through in new[] { false, true })
-                foreach (var ranked in new[] { false, true })
-                    Present(await Ask(through, ranked)).Should().BeFalse();
-                Present(await Ask(true, broad: true)).Should().BeFalse();
                 Func<Task> replay = () => save.PersistAsync(third, Scope.OwnerId);
                 await replay.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
                 return;
@@ -1347,8 +1266,6 @@ public sealed partial class IdentityIngestionIntegrationTests
             if (mode == "declaration-retired-source")
             {
                 await RevokeSource(third);
-                foreach (var through in new[] { false, true })
-                    Present(await Ask(through, true)).Should().BeFalse();
                 return;
             }
             if (mode is "reverse-revoked" or "declaration-source")
@@ -1361,8 +1278,6 @@ public sealed partial class IdentityIngestionIntegrationTests
                 }, Scope.OwnerId);
                 Func<Task> revoked = () => save.PersistAsync(third, Scope.OwnerId);
                 await revoked.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
-                foreach (var through in new[] { false, true })
-                    MemoryContextFormatter.FormatRecallResult(await Ask(through, true)).Should().NotContain("lamps");
                 return;
             }
             if (mode.StartsWith("activity-live-", StringComparison.Ordinal) || mode.StartsWith("scope-live-", StringComparison.Ordinal))
@@ -1380,17 +1295,6 @@ public sealed partial class IdentityIngestionIntegrationTests
                         """, new { owner = Scope.OwnerId, source, type = mode.EndsWith("-rival", StringComparison.Ordinal) ? "PERSON" : "ORGANIZATION" }));
                 Func<Task> disputed = () => save.PersistAsync(third, Scope.OwnerId);
                 await disputed.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
-                foreach (var through in new[] { false, true }) Present(await Ask(through, true)).Should().BeFalse();
-                if (mode == "scope-live-ordinary")
-                {
-                    // Reopen a pre-existing, canonical correction without the optional writer feature.
-                    await using var earlier = Host(conversationalPolicies: true, fullNameMentions: true,
-                        configure: s => s.Configure<IdentityResolutionOptions>(o => o.ConfirmPeopleByPriorFact = true));
-                    await using var scope = earlier.CreateAsyncScope();
-                    var reader = (IRelatedPersonRepository)scope.ServiceProvider.GetRequiredService<IFactRepository>();
-                    var live = await reader.ReadLivePersonHitsAsync([], [current.FactId], Scope.OwnerId!, DateTimeOffset.UtcNow);
-                    live.Should().ContainSingle(f => f.FactId == current.FactId);
-                }
                 return;
             }
             if (mode is "activity-withdrawn" or "declaration-revoke")
@@ -1398,7 +1302,6 @@ public sealed partial class IdentityIngestionIntegrationTests
                 (await store.InvalidateAsync(original.FactId, Scope)).Should().BeTrue();
                 Func<Task> ungrounded = () => save.PersistAsync(third, Scope.OwnerId);
                 await ungrounded.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
-                foreach (var through in new[] { false, true }) Present(await Ask(through, true)).Should().BeFalse();
                 return;
             }
             if (shouldClose)
@@ -1414,10 +1317,6 @@ public sealed partial class IdentityIngestionIntegrationTests
                 Func<Task> withdrawn = () => save.PersistAsync(third, Scope.OwnerId);
                 await withdrawn.Should().ThrowAsync<AgentMemory.Abstractions.Exceptions.MemoryIngestionException>();
                 (await store.GetByIdAsync(current.FactId))!.InvalidatedAtUtc.Should().NotBeNull();
-                var after = await Ask(true, true, true);
-                foreach (var section in new[] { after.Context.RecentMessages, after.Context.RelevantMessages })
-                    section.Items.Single(m => m.MessageId == "turn-3").Content.Should().NotContain("lamps");
-                MemoryContextFormatter.FormatRecallResult(after).Should().NotContain("lamps");
                 (await services.GetRequiredService<IMessageRepository>().GetByIdAsync("turn-3"))!.Content.Should().Be(correction);
             }
         }

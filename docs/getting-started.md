@@ -591,46 +591,6 @@ that type. Only when no judge answered anything is the whole recall the floor. A
 it is asked again on the next turn. The trace (`MemoryGateTrace.LateJudges`, `FloorTypes`) and the `memory.gate` span
 (`memory.gate.late`, `memory.gate.floor_types`) say who was late and which types took the floor.
 
-For questions about an activity through a relationship, you can set
-`gate.JudgeVerifiedPersonAnswers = true` in the same registration.
-Use current owner-only recall with `PersonDetails`, `PersonActionOnly`,
-`VerifyRankedPersonActions`, a positive `MaxRelatedPersonFacts` and
-enough room for every fact. Leave projection disabled. For example, a
-question about a cousin's activity can present the relationship and the
-activity to the judge together. The judge may keep or reject the whole
-answer. Direct single answers and unrelated memories keep individual decisions.
-When you combine user messages for retrieval, set `RecallRequest.Question`
-to the turn you are answering. The Agent Framework provider already does
-this. If a verified group reaches the judge, its whole batch uses this
-question and excludes matching copies from the prior turns. A blank or
-absent question falls back to `Query`. Retrieval still uses the full query.
-The change is opt-in. Test your judge's calibration on the combined input.
-With `VerifyPersonActionSources = true`, an accepted group costs extra
-reads to check its sources, names and the original relationship. Withdrawals,
-a new namesake, a competing role or a change to the supporting activities
-can exclude the group even if its original facts still exist. The trace
-can therefore show a positive vote for an excluded group.
-
-If an explicitly rejected activity keeps reappearing in recalled chat,
-you can also set `gate.OmitRejectedPersonActivity = true`. Set
-`VerifyPersonActionSources = true` on recall and use an explicit
-owner-only scope matching the user. For a single verified relationship
-and activity, this can replace the activity with […] in copies of the
-exact cited statement from this session. It preserves stored history.
-For example, rejecting the activity in “Mina Ward, who paints murals,
-is the cousin of Joel Frost.” leaves “Mina Ward […] is the cousin of
-Joel Frost.” in both retained chat copies.
-With `ConfirmPeopleByPreviousRole`, the same settings can shorten
-“That same uncle, Rob Vale, draws landscapes.” to “That same uncle,
-Rob Vale, […]” after an explicit rejection of the verified pair.
-With `IncludeAdditivePersonActions` enabled, the same refusal can shorten
-both statements in an additive answer with exactly two activities.
-Both citations must be present and consistent. For two plain names
-confirmed by the directory, the shortened copies retain the full names.
-Groups with more activities keep their original messages.
-The default keeps all of the original text. Leave it off when recent
-chat must be verbatim or your judge often rejects useful answers.
-
 What the Recommended preset adds to the Conversational preset:
 
 - **Automatic query splitting is off** (`FanOut.Enabled = false`). The gate judges candidates for
@@ -906,7 +866,6 @@ For explicit bounded evidence tools, configure the optional coding-host `evidenc
 all defaults and limits. It is independent of diagnostics and durable capture, and remains disabled
 by default. Native coding hooks continue ordinary recall.
 
-
 ### Experimental module migration inputs
 
 The held module adapter supports explicit generated and handwritten migrations. Constructing or
@@ -918,7 +877,6 @@ module code or establish publisher trust. The operator CLI also accepts `modules
 resolution are checked before migration database calls. See
 [module application and recovery](extensions/modules.md#explicit-module-schema-application).
 
-
 ### Experimental module record store
 
 The held Neo4j module adapter offers explicit `Neo4jModuleStore` construction from a transaction runner,
@@ -927,7 +885,6 @@ module's store binding when constructing `ModuleIngestion`; no default host serv
 Run explicit module migration application first, including any reported `PendingBookkeeping`
 constraint. Writes refuse pending schema work and never apply DDL. Enable `module-bookkeeping` only
 when requesting schema-owner reporting for SDK ledger/key shapes. Module ingestion callbacks, scoped reads and shared views are explicitly configured below. See [module writes](extensions/modules.md#transactional-neo4j-module-writes).
-
 
 ### Experimental module ingestion
 
@@ -959,7 +916,6 @@ remain NotApplicable. See [native session read times](extensions/modules.md#nati
 See [module ingestion and views](extensions/modules.md#explicit-agent-framework-module-ingestion-and-views)
 for lifetime, isolation and shutdown requirements. Dynamic loading requires the separate runtime
 lifecycle support; this registration alone does not provide it.
-
 
 Owned ingestion requires a conversation already associated with that owner and session. The trusted
 host should create it through `IShortTermMemoryService.AddConversationAsync(conversationId, sessionId,
@@ -1004,7 +960,6 @@ not resolve a catalog or authorize a publisher. The parameterless registration p
 compiler, including when a resolution happens to be present in DI. See the
 [module compiler contract](extensions/modules.md#module-compiler-telemetry) for outcomes and opt-outs.
 
-
 ### Experimental native module selection
 
 Hosts using resolution-bound memory modules can opt into `AddAgentMemoryFrameworkModuleSelection`
@@ -1022,7 +977,6 @@ owner keys remain unchanged. Owner IDs themselves are unchanged. Apply migration
 require null owner_id, and writes fail closed on foreign pre-upgrade key collisions. The migration
 does not reconstruct provenance already mixed by an earlier collision. Source and integration
 qualification of this correction remain in progress.
-
 
 ### Evidence-based identity is on by default (2.2)
 
@@ -1061,42 +1015,6 @@ stored under the mentor's own name. Enable this on the recall request.
 var options = RecallOptions.Default with { PersonDetails = true, MaxRelatedPersonFacts = 2 };
 ```
 
-For a single action such as “What does the coach of Jo Patel teach?”,
-use `RecallOptions.Default with { Scope = MemoryScope.For(userId, false),
-PersonDetails = true, PersonActionOnly = true, MaxRelatedPersonFacts = 1 }`.
-This limits the person lookup to one supported answer. With zero related
-facts it can still answer a direct question. Use it only when the question
-asks for one present action, for example “What does Jo Patel's mentor
-teach now?” A broad request or uncertain match can yield
-no added facts. Ordinary search results and recent messages remain visible.
-
-If search can return both the role and an activity under the same name,
-add `VerifyRankedPersonActions = true` to those options. This asks the
-reader to verify the pair even when both facts already fit. It can leave
-out the activity if the evidence is incomplete. A known, unique alias for
-the person in the question can identify the source. It leaves messages alone.
-With the Neo4j identity store, this setting also checks a ranked relationship
-between two full names if you ask about the role or name its holder directly.
-Even a single search hit can disappear when one end is unresolved or the
-supporting message has been withdrawn. If search also finds other activities
-under the holder's name, the reader checks each activity's subject in the
-same request, even when you asked about a different verb. Keep the original
-messages and identity revisions with their owner after a data transfer.
-To check the cited introduction even for a narrow question, set
-`VerifyPersonActionSources = true` together with
-`VerifyRankedPersonActions` in current owner-only person action recall.
-This optional check can hide a selected activity if an earlier message
-was edited or a supporting fact was withdrawn. It uses up to two bounded
-database reads for the selected evidence, plus up to two batch reads for
-reciprocal family references. It leaves chat unchanged.
-
-For a question such as “What does Dana Page's sister repair?” allow
-at least two slots in both `MaxFacts` and `MaxPersonDetailFacts`, and
-set `MaxRelatedPersonFacts` to at least one. With no ranked facts and
-additive mode off, a full person page can still yield a verified pair.
-Finding an older link can add one lookup. A successful full-page read
-also checks the names again. Both facts must fit the character budget.
-
 This mode also supports questions like “Could you tell me what it is
 that Drew Wyatt’s sister repairs?” and “What kinds of things does Alma
 Park repair?” Use a full name. Allow at least two fact slots when the
@@ -1115,27 +1033,6 @@ With live source verification and room for two facts, the reader
 can recover the missing half when both sources agree and the activity
 ends in “radios”. A different noun blocks the addition. The original
 ranked fact may still appear.
-
-If search fills two slots with a person's activities, the question
-“What does Nina's cousin repair?” can still need the fact naming the
-cousin. With the live source checks above, set
-`CompleteRankedPersonPair = true` to let a verified relationship
-replace one other verified activity by the same person. This requires
-room for both facts. It defaults off and can add graph reads.
-With `IncludeRelatedActivities` and `IncludeAdditivePersonActions` also
-enabled, a page of that person's activities can regain the relationship
-when live checks reject one other activity. The requested fact must
-already be present. The reader checks the sources and names again.
-Leave projection features off to use this recovery.
-
-For applications that review person matches, set
-`VerifyReviewedPersonActions = true` with the same live source checks.
-For example, after a reviewer identifies the musician in “Anne Brown,
-a local musician, repairs radios.” the action can be used in a related
-answer if the reader also verifies the introduction and activity set.
-A review by itself cannot establish what Anne repairs. This option
-defaults off. It can add a group read on a full page and can omit
-valid actions with more complex wording.
 
 With `ConfirmPeopleByFamilyDeclaration` enabled, an introduction such as
 “Anne Brown is Jo Green’s cousin.” can stand on its own. After a separate
@@ -1167,57 +1064,6 @@ trigger this check. The check also covers a matching ranked hit for
 “Which radios does Anne Brown repair?” Neither claim is changed and chat can still show
 the original wording.
 
-If your application supplies verified person keys, this setting also
-checks returning actors against the current directory evidence in the
-store. It can recover a related activity from a fully quoted statement.
-An unsupported statement can disappear from ranked results even when
-the ID matches. Each verification can add up to two reads per keyed
-decision for up to eight decisions and one further group read.
-This setting does not filter chat messages.
-
-If search returns only activities for a role question, the reader can
-check names and person details even when the fact section is full.
-When the matching relationship points to a name shared by two people,
-it can leave out activities that could answer the question under that name.
-An activity in the same statement as the relationship can survive one
-additional check of both facts and the original person.
-This verification compares the full source text with the original decision
-record. Even a small in-place edit can cause the ranked fact to be withheld.
-The same source check applies to a single direct ranked answer such as
-“What does Jo Patel teach?” even when no relationship is returned. This
-can add one Neo4j read. It leaves unrelated search results and chat alone.
-A request such as “I forgot what Jo Patel's mentor teaches” can trigger
-verification when the role and answer already appear in search. It cannot
-use that wording to retrieve a missing activity.
-With current, owner-only verification, “Could you remind me what Jo
-Patel's mentor teaches?” can retrieve a missing pair after checking it.
-If several people share the mentor's name, even a question without a
-clear verb may cause the reader to withhold their activities.
-For this check, a question about “Jo   Patel’s mentor” or “Jó Patel’s
-mentor” can flag the same disputed activity as “Jo Patel’s mentor”.
-If another activity by the same person also ranks, the reader can check
-the whole group and keep every verified hit in its original position.
-With a positive person detail allowance, the same option checks a direct
-question like “What does Mila Ray play?” even if a single activity has
-already filled the fact budget. Two people named Mila Ray can cause that
-activity to be omitted until the assignment can be verified.
-Even “What does Mila Ray like to play?” can trigger a namesake check
-on a ranked activity. This wording alone cannot add an answer.
-“Does Mila Ray know what Ian plays?” does not trigger that check for
-Mila's activities. The verb belongs to Ian.
-The same safeguard can apply to “Please remind me what Mila Ray plays.”
-In that form it only checks a result already found by search. It cannot
-retrieve a missing answer.
-
-If a question like “What does Mila Ray play?” has room for only one
-fact and search returns her other activity, also set
-`PrioritizeVerifiedPersonAction = true`. Keep `PersonActionOnly`,
-`PersonDetails` and `VerifyRankedPersonActions` enabled, use a current
-owner-only scope and positive person and related fact limits. The reader
-can replace the unrelated activity if the stored relationship introducing
-Mila and all her activities can still be verified. Leave match quality
-annotations off for this option. Other people and messages keep their slots.
-
 For a question like “What does Jo Patel's sister play?”, allow at least
 two facts. When search returns the relationship plus another activity of
 Jo's sister, the same option can keep the role and select the requested
@@ -1232,73 +1078,6 @@ the whole user statements and their source IDs.
 To start with “Lara Nash is Jo Patel's sister.” instead, enable
 `ConfirmPeopleByFamilyDeclaration` when writing and reading. Both
 later messages must independently establish the link to that introduction.
-
-For “What does Jo Patel's sister repair?”, use current owner-only recall
-with `PersonDetails`, `PersonActionOnly`, `VerifyRankedPersonActions`,
-`VerifyPersonActionSources`, `IncludeRelatedActivities` and
-`IncludeAdditivePersonActions` enabled. Allow at least two related facts
-and three fact slots for both activities and the relationship. A broad
-question also needs room for any activity in the introduction. This opt-in can add
-database reads. A second statement alone does not establish coexistence.
-
-With `ConfirmPeopleByFamilyDeclaration` and `VerifyReviewedPersonActions`
-also enabled, a standalone family relationship can support two actions
-when the directory confirms the actor in each one. For example, after
-“Ana Patel is Jo Patel's sister.” the consecutive user messages
-“Ana Patel repairs radios.” and “Ana Patel also repairs lamps.” can
-answer the repair question together. Neither name alone is sufficient.
-
-With no ranked hits, “Which clocks does Jo Patel's sister repair?” can
-return the relationship and both “wall clocks” and “desk clocks”.
-Both objects must match the requested noun. A query for kinds of
-clocks requires both objects to include a modifier as well. Use an
-unprojected page and, in judge mode, enable `JudgeVerifiedPersonAnswers`
-so the gate evaluates the set together.
-With `CompleteRankedPersonPair` enabled, if both repairs and painting
-take up all three slots, the relationship can replace painting for the
-focused repair question. If the relationship already ranked and one of
-the repairs is missing, that repair can replace painting instead. The
-complete group still has to pass verification.
-If you also enable `CompleteRankedPersonPair`, a question such as
-“Which clocks does Jo Patel's sister repair?” can trigger a lookup
-of the role holder. With only two slots, two competing repair facts
-for that holder are withheld because their relationship cannot fit.
-On this strict current path you may also ask “Which clocks does Jo
-Patel's sister repair now?” The final noun must still match the
-verified object. This does not filter every ranked fact by category.
-
-For “What does Jo Patel's sister do?”, use an owner-only scope with
-`ValidTime = ValidTimeMode.Current`, `PersonDetails = true`,
-`PersonActionOnly = true`, `IncludeRelatedActivities = true`,
-`MaxRelatedPersonFacts = 2` and `MaxFacts = 3`. That allows the role
-and two verified activities. For a time qualifier, ask “What does
-Jo Patel's sister currently do?” or “What does the sister of Jo Patel
-do now?” This keeps the qualifier separate from the name.
-The initial message must introduce the
-holder and at least one action. Preserve whole-message source quotes.
-Later actions normally need an explicit identity review. For a second
-activity, a message such as “Lara Nash, who builds boats, also carves
-spoons.” can qualify if the initial statement introduced Lara Nash as
-Jo Patel's sister and said she builds boats. This requires a stored
-confirmation from `ConfirmPeopleByPriorFact` at ingestion. Recall
-rechecks the original evidence before adding the group.
-For three activities, allow at least three related facts and four fact
-slots. A third message can identify Lara through the original role or
-the first activity. Each later activity needs its own confirmation from
-that introduction. For a professional role each message must repeat the
-role. If one confirmation no longer holds, the group is skipped.
-Search may already have returned one or more of these facts. The reader
-verifies them and adds only the remaining items, preserving the original
-rank. The option defaults off. If an unrelated hit competes or the set is
-incomplete or too large, the reader keeps ordinary search results without
-adding a partial answer.
-
-For a direct question like “What does Jo Patel teach?”, set
-`RecallOptions.Default with { PersonDetails = true, FocusPersonDetails = true }`.
-If the extra person facts include the requested action, recall can leave out
-unrelated additions such as a hobby. Search hits stay in place. Broad requests
-and questions without a clear match keep the usual details. This option defaults
-to false and works independently of the related fact limit.
 
 The default related limit is zero. Choose 1–8 to spend spare context space on related subject facts.
 This needs the `identity-evidence` extension, an owner, a unique person and a live role fact
@@ -1490,28 +1269,6 @@ reader cannot verify the sentence, it returns the original. Use the
 ordinary history APIs for the complete transcript. An application can
 still send its own copy of the conversation independently of recall.
 
-If two people have the same name, a role can sometimes identify which one supplied
-the detail. For a live, facts-only request, use
-`options with { FocusRelatedPersonFacts = true, ResolveRelatedByBinding = true }`.
-Keep `MaxRelatedPersonFacts` positive. The role must be the only direct fact, and
-the other person's detail needs a separate confirmation from a different message.
-An unresolved rival, mixed context or changed name page can prevent expansion.
-This option defaults to false and does not change stored identities.
-
-To spend those slots only on the action named in the question, use
-`options with { FocusRelatedPersonFacts = true }`. For “Where does Jo Patel's mentor live?”
-this can keep a current residence and skip an unrelated recommendation. A verb with no
-supported predicate adds no details. This setting defaults to false. It leaves the direct
-facts in place and has no effect when the related limit is zero.
-
-For a fact-only lookup with a tight character or token budget, use
-`options with { PersonDetails = true, MaxRelatedPersonFacts = 1, FocusRelatedPersonFacts = true, PrioritizeRelatedPair = true }`.
-When the only items competing for space are optional details about one person,
-the built-in oldest-first strategy can keep the role and one verified answer
-together. This may read the related facts earlier, even when the role would
-have been trimmed. It leaves original search results alone. This option is off
-by default and requires working memory and rerankers to be disabled.
-
 On a sampled `memory.recall.total` activity, inspect
 `memory.recall.related_person.outcome` to distinguish a question the reader cannot parse,
 a missing role, an empty store result and a detail that reached the context.
@@ -1546,7 +1303,6 @@ model failure or cancellation can leave the new facts committed and the older fa
 A missing commit acknowledgement does not start that follow-up; retry uses stable source keys.
 This composition and the split lock-acquisition correction are currently awaiting compilation
 and their dedicated regression runs; no final delivery claim is made here.
-
 
 ### Explicit host identity evidence
 
@@ -1724,13 +1480,12 @@ and omit the withdrawn assertion from recalled chat.
 
 For a family role described from the other person's perspective, enable
 `IdentityResolutionOptions.ConfirmPeopleByReciprocalRole` alongside
-`ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.
-For example, “Joan Heath's daughter Dana Page draws portraits.” followed by
-“Dana Page, whose mother is Joan Heath, repairs radios.” can connect the
-repair activity to Dana. Joan's second mention must independently resolve
-to the same person. A competing child can prevent this match. The option
-defaults off, adds database checks and needs no additional model call.
-Use the live source checks above for ranked person action questions.
+`ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`. For example,
+“Joan Heath's daughter Dana Page draws portraits.” followed by “Dana Page,
+whose mother is Joan Heath, repairs radios.” can connect the repair activity
+to Dana. Joan's second mention must independently resolve to the same person.
+A competing child can prevent this match. The option defaults off, adds
+database checks and needs no additional model call.
 
 If you also use a contextual adjudicator, set
 `IdentityResolutionOptions.PreservePriorFactOnAgreement = true` together
@@ -1766,55 +1521,48 @@ The original relationship keeps its source. Its write outcome is
 This option leaves the role's mention count and confidence unchanged.
 
 If a later user message repeats only the activity with the same named
-relationship, the writer may propose it as a new fact. For a single
-fully quoted, undated assertion, these options also protect the original
-person binding and its source. Check the fact outcome for `Skipped`
-and `MemoryErrorCodes.FactCitationPreserved`. The user message stays
-available. Use the independent identity decision to see whether the
-new reference was resolved. There is no fact ID on this outcome.
-With `DeferUncertainPersonReferences`, this protection also covers
-tentative or pending references to a person by full name. If another
-person with the same name does the same activity, the citation check
-can cost one additional lookup. The earlier fact keeps its source.
-Use the new message and decision to review the second person. No
-second fact is stored under the shared key. An identical retry of
-the same skipped observation stays skipped after the older activity
-is deleted or superseded.
-Keep the actor on retries. With repeat protection on, an attempt to
-drop that observation or retrofit a skipped activity onto an earlier
-entity-only decision fails the write.
-If the source is confirmed but the holder remains pending or separate,
-an eligible repeat produces a relationship observation and a fresh activity.
-This can use the same two overlapping quotes. The activity belongs to
-the new observation until the holder is settled. A fully quoted simple
-possessive with an unfamiliar relationship word can preserve an existing
-claim without making that word available for automatic linking.
-For current owner-only recall, enable `OmitWithdrawnStatements` to omit
-a corrected terminal activity from supported disputed statements in chat.
-If the original observation still matches the full user message and the
-activity is the only filed fact, the reader can also keep a short
-description before the corrected action in both message sections.
-The original history remains available. Use `VerifyRankedPersonActions`
-with person action recall to check search hits for a live dispute, even
-when the relationship word is unfamiliar. These checks are independent.
-For this pair of operations, incomplete quote ranges on an existing role
-or the proposed activity outside that verified overlap cause the whole write to fail. Supply the complete
+relationship, the writer may propose it as a new fact. For a single fully
+quoted, undated assertion, these options also protect the original person
+binding and its source. Check the fact outcome for `Skipped` and
+`MemoryErrorCodes.FactCitationPreserved`. The user message stays available.
+Use the independent identity decision to see whether the new reference was
+resolved. There is no fact ID on this outcome. With
+`DeferUncertainPersonReferences`, this protection also covers tentative or
+pending references to a person by full name. If another person with the same
+name does the same activity, the citation check can cost one additional
+lookup. The earlier fact keeps its source. Use the new message and decision to
+review the second person. No second fact is stored under the shared key. An
+identical retry of the same skipped observation stays skipped after the older
+activity is deleted or superseded. Keep the actor on retries. With repeat
+protection on, an attempt to drop that observation or retrofit a skipped
+activity onto an earlier entity-only decision fails the write. If the source
+is confirmed but the holder remains pending or separate, an eligible repeat
+produces a relationship observation and a fresh activity. This can use the
+same two overlapping quotes. The activity belongs to the new observation until
+the holder is settled. A fully quoted simple possessive with an unfamiliar
+relationship word can preserve an existing claim without making that word
+available for automatic linking. For current owner-only recall, enable
+`OmitWithdrawnStatements` to omit a corrected terminal activity from supported
+disputed statements in chat. If the original observation still matches the
+full user message and the activity is the only filed fact, the reader can also
+keep a short description before the corrected action in both message sections.
+The original history remains available. For this pair of operations,
+incomplete quote ranges on an existing role or the proposed activity outside
+that verified overlap cause the whole write to fail. Supply the complete
 current statement for both and retry. The failed write stores no activity.
-Apply the identity-evidence migrations through v8 before enabling this
-option. Once a repeat is verified, retry the same two operations. After
-deleting the activity, replaying that message with a shorter list of facts
-also fails. A new statement needs its own message ID. The upgrade can only
-index earlier repeats whose subject bindings still exist.
+Apply the identity-evidence migrations through v8 before enabling this option.
+Once a repeat is verified, retry the same two operations. After deleting the
+activity, replaying that message with a shorter list of facts also fails. A
+new statement needs its own message ID. The upgrade can only index earlier
+repeats whose subject bindings still exist.
 
-Keep the relationship outcome's
-`PersistedId` to inspect the separate claim with
-`IIdentityDecisionRepository.GetRelationshipObservationAsync` or to end it
-through `IRelationshipRepository.EndAsync` in the exact owner scope. The
-claim prevents a verified answer through that role while it remains live.
-Use ranked verification for current person recall. Chat text is unchanged.
-This option is off by default. It requires the ordinary atomic identity
-writer. Retry a recorded pair with both original operations. Changed retries,
-closed roles or an existing activity can cause the write to roll back.
+Keep the relationship outcome's `PersistedId` to inspect the separate claim
+with `IIdentityDecisionRepository.GetRelationshipObservationAsync` or to end
+it through `IRelationshipRepository.EndAsync` in the exact owner scope. Chat
+text is unchanged. This option is off by default. It requires the ordinary
+atomic identity writer. Retry a recorded pair with both original operations.
+Changed retries, closed roles or an existing activity can cause the write to
+roll back.
 
 To keep a distinction such as “Another Lena Park repairs bicycles” for later
 review, enable `IdentityResolutionOptions.RetainDistinctPersonMentions`.
@@ -1902,12 +1650,6 @@ relationship, also enable `ConfirmPeopleByFamilyDeclaration`.
 The new switch defaults off. Keep it on for exact retries. A deleted
 activity cannot be recreated by retrying its original message.
 
-If the user then says “Mina Ward, the cousin of Joel Frost, also paints
-portraits.”, use the additive recall options and allow at least three
-facts for the relationship and both activities. With
-`OmitRejectedPersonActivity`, a gate rejection of that verified pair
-can hide both activities in recalled chat. The stored text stays intact.
-
 To correct a single embedded activity, enable
 `QualifyWriterReplacementsByRole` and `RequireExplicitSubjectCorrections`
 in the extraction options and configure an update judge. Have the writer
@@ -1916,43 +1658,12 @@ target the exact previous fact when the next user turn says, for example,
 For current owner-only recall also enable `OmitWithdrawnStatements`.
 Otherwise historical chat can still include the earlier activity.
 
-For a later reference to this person, use the stored relationship.
-Enable `IdentityResolutionOptions.ConfirmPeopleByFamilyDeclaration`
-with `ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.
-The next user message can say “Ivy Green, Mira Stone’s sister, repairs
-radios.” Keep both names and the whole action in the quote. The option
-defaults off. It adds verification reads and a retry check to owned fact
-writes. For current answers use owner-only person action recall with
-`VerifyRankedPersonActions` and `VerifyPersonActionSources`. Keep
-`IncludeRelatedActivities` on for questions about the relationship.
-
-When you want the agent to abstain on a pair of unverified activities,
-you can also set `RecallOptions.OmitUnverifiedActivityPair = true`.
-Use an explicit owner and session, current person action recall and the
-verification options above. If both competing activities were removed
-from the fact list, the reader can check all three facts again. When
-only the family relationship verifies and both subjects can be isolated,
-it shortens the two cited user
-turns wherever they appear in recent and relevant messages. You can set
-either message limit to zero. Both turns must still appear on the combined
-page and all copies must agree. A lone turn stays intact. The original
-conversation stays untouched.
-This option defaults off. Leave it off when your agent needs to reason
-over both unverified claims or the wording of a possible correction.
-
-With `IncludeDiagnostics = true`, check
-`result.Context.RelevantFacts.Diagnostics?.UnverifiedActivityPairOmitted == true`
-to distinguish this omission from an empty search. The host can ask
-for clarification. The flag says neither which activity is current nor
-whether both claims describe the same person.
-
-If `result.Context.RelevantFacts.Diagnostics?.UnverifiedActivityPairVisible == true`,
-both excluded activities were still in chat at assembly. Consider asking
-which person the speaker meant before passing the context to an answer
-model. This warning adds no text to the prompt. With diagnostics enabled,
-checking a pair that could not be shortened can also cost a live evidence
-check and an owned message lookup. A later gate may remove a message.
-Both flags can be absent when evidence is incomplete.
+For a later reference to this person, use the stored relationship. Enable
+`IdentityResolutionOptions.ConfirmPeopleByFamilyDeclaration` with
+`ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`. The next user
+message can say “Ivy Green, Mira Stone’s sister, repairs radios.” Keep both
+names and the whole action in the quote. The option defaults off. It adds
+verification reads and a retry check to owned fact writes.
 
 For a writer that sometimes omits a new person from its entity list, you can
 enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
@@ -1978,7 +1689,6 @@ scopes as the decision/facts, does not stamp an existing confirmed target or rea
 and does not manufacture a calendar key from an incomplete value. The optional LLM adjudicator,
 review/revocation and event evidence expansion remain unfinished. Registering a host provider does
 not activate those capabilities or change the default preset.
-
 
 ### Evidence-based person links and corrections (opt-in)
 
@@ -2062,21 +1772,6 @@ live claim with the same predicate and another value. The stored facts
 and messages are unchanged. Once the decision no longer waits, the rule
 no longer applies.
 
-`RecallOptions.AnswerFromGraphAnchor` answers a person question from the
-graph instead of from its wording. It is used with `PersonActionOnly`,
-when search ranks nothing and the person-question checks add nothing.
-The question must name exactly one confirmed person. A possessive
-("Dev Marsh's aunt", "the aunt of Dev Marsh") follows that person's own
-stored relationship with that word to one confirmed person. The answer is
-that person's live claims that share a word with the question ("Which
-shop does Dev Marsh's aunt run?" finds "Kira Holt runs the bakery on Mill
-Lane"), or all of them when the question asks only what the person does.
-A claim that an undecided same-name claim contradicts is left out.
-Anything unclear adds nothing: a synonym of the stored verb, an inverse
-relationship, or two people named without a possessive. Current valid
-time and an owner-only scope only.
-
-
 ### Dedicated identity model registration under qualification
 
 The LLM package provides `AddIdentityAdjudication(clientFactory, maxInFlight: 8)` for an explicitly
@@ -2090,7 +1785,6 @@ AllowContextualConfirmation policy can propose confirmation. Durable source/cand
 has deterministic unit/live acceptance; real-model quality remains unmeasured. See the
 [implementation checkpoints](evidence-based-identity-implementation.md).
 Registering this adapter alone does not enable identity or change a preset.
-
 
 With an explicitly registered singleton identity-model client, a review-only configuration is:
 
@@ -2117,7 +1811,6 @@ fresh authorized source messages, unchanged candidates and no deterministic cont
 persistence. Exact quotes do not guarantee a model's conclusion; use the review-only default
 until the application's model and corpus are qualified. See the implementation page for the
 actual passing checkpoints, unfinished review lifecycle and model-quality limitations.
-
 
 ### Explicit identity review (under qualification)
 

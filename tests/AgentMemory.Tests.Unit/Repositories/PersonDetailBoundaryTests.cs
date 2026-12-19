@@ -106,63 +106,6 @@ public sealed class PersonDetailBoundaryTests
     }
 
     [Fact]
-    public async Task Ranked_relations_need_an_owner_an_enabled_store_and_a_bounded_set_before_reading()
-    {
-        var (off, offTx) = Create(false);
-        var now = DateTimeOffset.UtcNow;
-        var link = new Fact { FactId = "link", Subject = "Mia Vale", Predicate = "coach", Object = "Tess Rowe",
-            OwnerId = "owner", Confidence = 1, CreatedAtUtc = now };
-        (await off.ReadIntroducedActivitiesAsync(link, "person", ["a"], "owner", now)).Should().BeEmpty();
-        (await off.ReadSettledPersonHitsAsync(["a"], [], "owner", now)).Should().BeEmpty();
-        (await off.ReadLivePersonHitsAsync([], ["a"], "owner", now)).Should().BeEmpty();
-        (await off.ReadContestedRoleIdsAsync(["a"], "owner", now)).Should().BeEmpty();
-        (await off.ReadUnfiledRoleActionsAsync([link], link.Subject, "aunt", "owner", now, ReviewedActionCheck.Single))
-            .Should().BeEmpty();
-        offTx.ReceivedCalls().Should().BeEmpty();
-        var (on, onTx) = Create();
-        (await on.ReadUnfiledRoleActionsAsync([link], link.Subject, "aunt", " ", now, ReviewedActionCheck.Single))
-            .Should().BeEmpty();
-        (await on.ReadUnfiledRoleActionsAsync([link], link.Subject, "aunt", "else", now, ReviewedActionCheck.Single))
-            .Should().BeEmpty();
-        (await on.ReadUnfiledRoleActionsAsync([link], link.Subject, "coach", "owner", now, ReviewedActionCheck.Single))
-            .Should().BeEmpty();
-        (await on.ReadUnfiledRoleActionsAsync([], link.Subject, "aunt", "owner", now, ReviewedActionCheck.Single))
-            .Should().BeEmpty();
-        (await on.ReadUnfiledRoleActionsAsync(Enumerable.Repeat(link, 65).ToArray(), link.Subject, "aunt", "owner", now,
-            ReviewedActionCheck.Single)).Should().BeEmpty();
-        await on.Invoking(r => r.ReadUnfiledRoleActionsAsync([link], link.Subject, "aunt", "owner", now,
-            ReviewedActionCheck.Single, new CancellationToken(true))).Should().ThrowAsync<OperationCanceledException>();
-        (await on.ReadSettledPersonHitsAsync([], [], "owner", now)).Should().BeEmpty();
-        (await on.ReadLivePersonHitsAsync([], [], "owner", now)).Should().BeEmpty();
-        (await on.ReadLivePersonHitsAsync(["role"], ["role"], "owner", now)).Should().BeEmpty();
-        (await on.ReadLivePersonHitsAsync([], ["a"], " ", now)).Should().BeEmpty();
-        (await on.ReadLivePersonHitsAsync(["role"], Enumerable.Range(0, 64).Select(i => "a" + i).ToArray(), "owner", now))
-            .Should().BeEmpty();
-        await on.Invoking(r => r.ReadLivePersonHitsAsync([], ["a"], "owner", now, cancellationToken: new CancellationToken(true)))
-            .Should().ThrowAsync<OperationCanceledException>();
-        (await on.ReadIntroducedActivitiesAsync(link, "person", [], "owner", now)).Should().BeEmpty();
-        (await on.ReadIntroducedActivitiesAsync(link, "person", ["a"], "other", now)).Should().BeEmpty();
-        (await on.ReadIntroducedActivitiesAsync(link, "person", [link.FactId], "owner", now)).Should().BeEmpty();
-        (await on.ReadIntroducedActivitiesAsync(link, " ", ["a"], "owner", now)).Should().BeEmpty();
-        (await on.ReadIntroducedActivitiesAsync(link, "person", Enumerable.Range(0, 64).Select(i => "a" + i).ToArray(),
-            "owner", now)).Should().BeEmpty();
-        await on.Invoking(r => r.ReadIntroducedActivitiesAsync(link, "person", ["a"], "owner", now, new CancellationToken(true)))
-            .Should().ThrowAsync<OperationCanceledException>();
-        (await on.ReadContestedRoleIdsAsync([], "owner", now)).Should().BeEmpty();
-        (await on.ReadContestedRoleIdsAsync(["a"], " ", now)).Should().BeEmpty();
-        (await on.ReadContestedRoleIdsAsync(Enumerable.Range(0, 65).Select(i => i.ToString()).ToArray(),
-            "owner", now)).Should().BeEmpty();
-        await on.Invoking(r => r.ReadContestedRoleIdsAsync(["a"], "owner", now, new CancellationToken(true)))
-            .Should().ThrowAsync<OperationCanceledException>();
-        (await on.ReadSettledPersonHitsAsync(["a"], [], " ", now)).Should().BeEmpty();
-        (await on.ReadSettledPersonHitsAsync(["role"], Enumerable.Range(0, 64).Select(i => "a" + i).ToArray(), "owner", now))
-            .Should().BeEmpty();
-        await on.Invoking(r => r.ReadSettledPersonHitsAsync(["a"], [], "owner", now, new CancellationToken(true)))
-            .Should().ThrowAsync<OperationCanceledException>();
-        onTx.ReceivedCalls().Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Out_of_range_inputs_fail_before_a_query()
     {
         var (repository, tx) = Create();

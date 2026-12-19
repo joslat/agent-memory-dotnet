@@ -169,43 +169,6 @@ internal static class SubjectReplacementQueries
               -[:HAS_MESSAGE]->(m:Message {id:$currentId})
         """ + "\n" + Adjacent + "\nRETURN count(*)=1 AS adjacent";
 
-    // The same two keyed decisions must still describe one subject. The
-    // order comes from the live user messages, never fact rank or creation.
-    internal static string WithOrderedActivities(string statement) => $$"""
-        UNWIND $activityIds AS firstId
-        WITH firstId, head([id IN $activityIds WHERE id <> firstId]) AS secondId, head($roleIds) AS roleId
-        WHERE size($roleIds)=1
-        MATCH (a:Fact {id:firstId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(p:Message)
-              <-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message)
-              <-[:EXTRACTED_FROM]-(b:Fact {id:secondId, owner_id:$ownerId}),
-              (c)-[:HAS_MESSAGE]->(i:Message)<-[:EXTRACTED_FROM]-(link:Fact {id:roleId, owner_id:$ownerId})
-        {{ActivityOrder}}
-          AND link.source_message_ids=[i.id] AND COUNT { (link)-[:EXTRACTED_FROM]->() }=1
-          AND size(p.content)<=2048 AND size(m.content)<=2048
-          AND a.source_message_ids=[p.id] AND b.source_message_ids=[m.id]
-          AND a.subject=b.subject AND a.predicate=b.predicate AND a.object<>b.object
-          AND a.invalidated_at IS NULL AND b.invalidated_at IS NULL
-        MATCH (a)-[:HAS_IDENTITY_BINDING]->(x:IdentityFactBinding {identity_fact_role:'Subject'})
-              -[:RESOLVES_TO]->(actor:Entity {owner_id:$ownerId})<-[:RESOLVES_TO]-
-              (y:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(b)
-        WHERE x.identity_source_ids=[p.id] AND y.identity_source_ids=[m.id]
-          AND EXISTS {
-              MATCH (link)-[:HAS_IDENTITY_BINDING]->(holder:IdentityFactBinding {identity_fact_role:'Object'})
-                    -[:RESOLVES_TO]->(actor)
-              WHERE holder.owner_id=$ownerId AND holder.owner_scope=$ownerScope AND holder.identity_source_ids=[i.id]
-          }
-          AND x.identity_decision_id <> y.identity_decision_id
-          AND all(n IN [x,y] WHERE n.owner_id=$ownerId AND n.owner_scope=$ownerScope
-              AND n.identity_decision_id IN [lookup IN $directory | lookup.decision])
-        WITH a, b, p, m LIMIT 2
-        WITH collect({first:a.id, second:b.id, prior:p.content, added:m.content}) AS ordered
-        WHERE size(ordered)=1
-        CALL () {
-          {{statement}}
-        }
-        RETURN *
-        """;
-
     // Lock the proposed predecessor before checking its versioned subject
     // binding, citation and position between introduction and addition.
     internal const string ReadAdditionBase = AdditionBase + "\n" + AdditionEvidence +
@@ -291,41 +254,5 @@ internal static class SubjectReplacementQueries
         RETURN m.id AS root,m.content AS text,f.id AS fact,f.object AS value,f.metadata AS metadata,
                role.metadata AS introduction, next.id AS binding,update.id AS decision,update.identity_record_json AS payload
         LIMIT 2
-        """;
-
-    // A direct correction can supply a single activity only while the
-    // actual supersession, its actor and both source statements still agree.
-    internal const string KeyedCorrections = """
-        WITH selected.id AS id, [entry IN checked | entry.decision] AS keys
-        MATCH (old:Fact {owner_id:$ownerId})-[:SUPERSEDED_BY]->(f:Fact {id:id, owner_id:$ownerId})
-        WHERE f.invalidated_at IS NULL AND old.invalidated_reason='correction' AND old.invalidated_at<=datetime($now)
-          AND old.subject=f.subject AND old.predicate=f.predicate AND old.object<>f.object
-          AND COUNT { (old)-[:SUPERSEDED_BY]->() }=1 AND COUNT { ()-[:SUPERSEDED_BY]->(f) }=1
-        MATCH (old)-[:EXTRACTED_FROM]->(p:Message)<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
-              -[:HAS_MESSAGE]->(m:Message)<-[:EXTRACTED_FROM]-(f)
-        """ + "\n" + Adjacent + "\n" + """
-          AND p.role='user' AND m.role='user' AND p.invalidated_at IS NULL AND m.invalidated_at IS NULL
-          AND size(p.content)<=2048 AND size(m.content)<=2048
-          AND old.source_message_ids=[p.id] AND f.source_message_ids=[m.id]
-          AND COUNT { (old)-[:EXTRACTED_FROM]->() }<=64 AND COUNT { (f)-[:EXTRACTED_FROM]->() }=1
-        MATCH (old)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Subject'})
-              -[:RESOLVES_TO]->(actor:Entity {owner_id:$ownerId})<-[:RESOLVES_TO]-
-              (target:IdentityFactBinding {identity_fact_role:'Subject'})<-[:HAS_IDENTITY_BINDING]-(f),
-              (b)-[:DECIDED_BY]->(d:IdentityDecision)-[:HAS_IDENTITY_REVISION]->(revision:IdentityDecisionRevision)
-        WHERE target.identity_decision_id IN keys AND target.identity_source_ids=[m.id]
-          AND b.identity_decision_id=d.id AND b.identity_source_ids=[p.id] AND b.identity_observed_surface=old.subject
-          AND COUNT { (old)-[:HAS_IDENTITY_BINDING]->() } <= 64
-          AND COUNT {
-            MATCH (old)-[:HAS_IDENTITY_BINDING]->(other:IdentityFactBinding {identity_fact_role:'Subject'})
-            WHERE coalesce(size(other.identity_source_ids), 0) = 0
-               OR any(source IN other.identity_source_ids WHERE source IN old.source_message_ids)
-          } = 1
-          AND COUNT { (b)-[:RESOLVES_TO]->() }=1 AND COUNT { (b)-[:DECIDED_BY]->() }=1
-          AND all(n IN [b,target,d,revision] WHERE n.owner_id=$ownerId AND n.owner_scope=$ownerScope)
-          AND d.identity_revision=1 AND revision.identity_revision=1 AND revision.identity_record_json=d.identity_record_json
-          AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() } AND size(d.identity_record_json)<=65536
-        WITH old, d, b, actor, target, p, m LIMIT 2
-        RETURN collect({prior:old {.*, embedding:null}, payload:d.identity_record_json, binding:b.id, actor:actor.id,
-            decision:target.identity_decision_id, previous:p.content, text:m.content}) AS corrections
         """;
 }

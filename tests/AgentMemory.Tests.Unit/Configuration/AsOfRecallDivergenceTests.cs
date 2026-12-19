@@ -126,26 +126,8 @@ public sealed class AsOfRecallDivergenceTests
         "MaxConnectionFacts",
         // Only current decisions can establish both ends of a live person's role.
         "MaxRelatedPersonFacts",
-        // Only selects within the current, verified role read above.
-        "FocusRelatedPersonFacts",
-        // A pair can only be reserved after verifying the current holder and a live detail.
-        "PrioritizeRelatedPair",
-        // The live pair reservation is excluded when current working memory is enabled.
-        // A reconstruction of past beliefs has no such current owner block or reservation.
-        "WorkingMemory",
-        "ResolveRelatedByBinding",
-        "FocusPersonDetails",
-        "PersonActionOnly",
-        // Today's bindings cannot verify or suppress an activity ranked in a historical snapshot.
-        "VerifyRankedPersonActions",
-        "VerifyPersonActionSources",
-        "IncludeRelatedActivities",
-        "OmitUnverifiedActivityPair",
         // A later withdrawal must never rewrite the conversation seen at a prior instant.
         "OmitWithdrawnStatements",
-        // The graph answer reads today's confirmed people and their live, identity-bound claims; it has no point-in-time
-        // form, so inside a reconstruction it would add the present. Live path only.
-        "AnswerFromGraphAnchor",
         // RECALL-NAMESAKE-LEAK, live path only. What an entity is known as is read from its facts and messages as they are now,
         // so inside a reconstruction of March it could drop an item by a role learned later. Recorded here until those reads
         // take the two clocks.

@@ -88,27 +88,6 @@ public sealed record MemoryContextSectionDiagnostics(
     bool TimedOut = false)
 {
     /// <summary>
-    /// On the relevant facts section, the assembler also shortened both
-    /// unverified activity claims in the recalled chat. A later gate may
-    /// remove those excerpts. This does not identify a person, choose a
-    /// current value or imply that the two claims contradict each other.
-    /// False unless both the omission policy and diagnostics are enabled.
-    /// Adds no reads, model calls or prompt text.
-    /// </summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool UnverifiedActivityPairOmitted { get; init; }
-
-    /// <summary>
-    /// On the relevant facts section, both excluded activity sources still
-    /// appeared in recalled chat at assembly. Only the relationship verified.
-    /// A later gate may remove them. This establishes neither identity nor
-    /// truth. False also covers unchecked or incomplete evidence. Requires
-    /// the omission policy and diagnostics. Adds no prompt text or model call.
-    /// </summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool UnverifiedActivityPairVisible { get; init; }
-
-    /// <summary>
     /// This section was abandoned because the recall latency budget expired (rank 13).
     /// </summary>
     /// <remarks>

@@ -180,17 +180,6 @@ internal sealed partial class Neo4jIdentityDecisionRepository : IRepeatedRoleSto
     private static bool WholeQuote(Fact fact, string text) => SourceQuoteMetadata.SameWholeQuote(fact.Metadata,
         new Dictionary<string, object> { [SourceQuoteMetadata.StartKey] = 0, [SourceQuoteMetadata.EndKey] = text.Length });
 
-    internal static bool MatchesRepeatedActivity(IdentityDecision original, Fact fact)
-    {
-        if (!original.EvidenceJson.Contains("repeatedRole", StringComparison.Ordinal)) return true;
-        using var receipt = System.Text.Json.JsonDocument.Parse(original.EvidenceJson);
-        if (!receipt.RootElement.TryGetProperty("repeatedRole", out _)) return true;
-        return ReadContextualSnapshots(original, out var proof) is not null &&
-            proof is { Reassertion: { } claim, ByRole: { } named } &&
-            original.Observation.Name == fact.Subject && fact.Predicate == named.Predicate && fact.Object == named.Value &&
-            claim.MatchesActivity(fact);
-    }
-
     // Both binding endpoints and their original message are read alongside
     // the corrected fact. Only a backend receipt can authorize a split.
     internal static bool ConfirmsWithdrawnRole(IRecord row, string ownerId, string text, WithdrawnStatement action)

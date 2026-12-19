@@ -21,13 +21,12 @@ internal sealed partial class MemoryContextAssembler
     /// values treats them as one subject (REV2-5).
     /// </summary>
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyDictionary<string, string> Subjects,
-        QuestionResolution? Resolved, RelatedRequest? Route, IReadOnlyList<PersonMentions.Person>? Names)> ExpandPersonDetailsAsync(
+        QuestionResolution? Resolved, RelatedRequest? Route)> ExpandPersonDetailsAsync(
         IReadOnlyList<Fact> facts, LookAheadResult lookAhead, ProspectiveDueResult due, string question, RecallOptions options,
-        bool resolveByBinding, MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining,
-        bool optionalRead = false)
+        MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining)
     {
         var none = (facts, (IReadOnlyDictionary<string, string>)new Dictionary<string, string>(StringComparer.Ordinal),
-            (QuestionResolution?)null, (RelatedRequest?)null, (IReadOnlyList<PersonMentions.Person>?)null);
+            (QuestionResolution?)null, (RelatedRequest?)null);
         if (!PersonDetailsOn(options) || options.MaxFacts <= 0 || options.MaxPersonDetailFacts == 0 || string.IsNullOrWhiteSpace(question))
             return none;
         if (options.MaxPersonDetailFacts is < 0 or > 64)
@@ -51,9 +50,6 @@ internal sealed partial class MemoryContextAssembler
                 PersonMentions.MaxPeopleRead, scope, token)).ConfigureAwait(false);
             if (page.BoundReached || page.People.Any(person => !person.Complete)) return none;
             known = page.People.Select(person => new PersonMentions.Person(person.EntityId, person.Surfaces)).ToArray();
-            // A complete directory can distinguish a non-person subject from
-            // a known but ambiguous person even when no detail is eligible.
-            none.Item5 = known;
             var candidates = PersonMentions.Candidates(question, known);
             // R9-QUESTION-RESOLVE: the names today's rule names nobody by; none unless the option is on.
             var contested = options.ResolveContestedNames ? PersonMentions.Contested(question, known) : [];
@@ -74,16 +70,10 @@ internal sealed partial class MemoryContextAssembler
                 (resolved, var added) = await ResolveContestedAsync(question, contested, named, excluded, options, scope, token).ConfigureAwait(false);
                 details = [.. details, .. added];
             }
-            if (named.Count == 0 && resolved?.Chosen.Count is null or 0) return (facts, none.Item2, resolved, null, known);
+            if (named.Count == 0 && resolved?.Chosen.Count is null or 0) return (facts, none.Item2, resolved, null);
         }
         catch (OperationCanceledException) when (expiry is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested)
         {
-            return none;
-        }
-        catch (Exception error) when (optionalRead && error is not OperationCanceledException)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            _logger.LogWarning(error, "Checking priority for a named activity failed. Keeping the ranked facts.");
             return none;
         }
         cancellationToken.ThrowIfCancellationRequested();
@@ -99,72 +89,12 @@ internal sealed partial class MemoryContextAssembler
         foreach (var id in named.Concat(resolved?.Chosen.Keys ?? []))
         {
             var spellings = PersonMentions.OwnSpellings(known, id);
-            // A detail under a shared alias can contradict the requested action.
-            // Never drop that spelling before deciding whether there is one answer.
-            if (options.PersonActionOnly &&
-                known.Where(p => p.Id == id).SelectMany(p => p.Surfaces).Except(spellings).Any()) return none;
             foreach (var surface in spellings)
                 subjects.TryAdd(MemoryTripleCanonicalizer.CanonicalValue(surface), id);
         }
         var route = options.MaxRelatedPersonFacts > 0 && named.Count == 1 && resolved is null
-            ? FindRelatedPerson(question, named[0], known, widened, resolveByBinding, options.PersonActionOnly) : null;
-        if (options.PersonActionOnly && route?.TargetId is not null)
-        {
-            route = WithActionScope(route, subjects.Keys, known, options);
-            if (route is null) return none;
-        }
-        return (widened, subjects, resolved, route, known);
-    }
-
-    // A retraction under any known spelling of either endpoint can
-    // veto an action. No spelling can authorize the relationship.
-    private static RelatedRequest? WithActionScope(RelatedRequest route, IEnumerable<string> sources,
-        IReadOnlyList<PersonMentions.Person> known, RecallOptions options)
-    {
-        var holderKeys = known.Where(p => p.Id == route.TargetId).SelectMany(p => p.Surfaces)
-            .Select(MemoryTripleCanonicalizer.CanonicalValue).Distinct(StringComparer.Ordinal).ToArray();
-        var check = new PersonActionScope(route.Action, sources.ToArray(), holderKeys)
-        {
-            VerifyReviewedActions = options.VerifyReviewedPersonActions && options.VerifyPersonActionSources &&
-                options.VerifyRankedPersonActions && options.ValidTime == ValidTimeMode.Current
-        };
-        if (check.SubjectKeys.Count > 64 || check.SubjectKeys.Any(key => key.Length == 0)) return null;
-        return route with { ActionScope = check };
-    }
-
-    // Narrow only the extra, unscored subject facts. With an unsupported
-    // question or no positive evidence, retain the original expansion.
-    private static IReadOnlyList<Fact> FocusNamedDetails(string question, IReadOnlyList<Fact> facts,
-        HashSet<string> added, IReadOnlyDictionary<string, string> subjects, string ownerId, DateTimeOffset now)
-    {
-        var words = question.Trim().TrimEnd('?').ToLowerInvariant()
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length < 4 || words[0] is not ("what" or "where") || words[1] != "does" ||
-            !words[^1].All(char.IsLetter) || subjects.Values.Distinct(StringComparer.Ordinal).Skip(1).Any())
-            return facts;
-        var name = string.Join(' ', words[2..^1]);
-        if (!subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(name))) return facts;
-        bool IsSubject(Fact f) => f.OwnerId == ownerId && string.Equals(f.Subject, name, StringComparison.OrdinalIgnoreCase);
-        if (facts.Any(f => !IsSubject(f) && subjects.ContainsKey(MemoryTripleCanonicalizer.CanonicalValue(f.Subject))))
-            return facts;
-        var extras = facts.Where(f => added.Contains(f.FactId) && IsSubject(f)).ToArray();
-        if (extras.Length < 2 || extras.Any(f => f.InvalidatedAtUtc is not null || f.CreatedAtUtc > now ||
-            (f.ValidFrom ?? f.OccurredOn ?? f.CreatedAtUtc) > now || f.ValidUntil <= now)) return facts;
-        var action = words[^1];
-        var matched = FocusRelated(action, name, extras, facts, now);
-        if (matched.Count == 0 || matched.Count == extras.Length) return facts;
-        // A bare action says nothing about where it happened. Only the two
-        // stored place relations are specific enough for a location question.
-        if (words[0] == "where" && matched.Any(f =>
-            MemoryRelationCardinality.Relation(f.Predicate) is not ("works at" or "lives in"))) return facts;
-        var omit = extras.ExceptBy(matched.Select(f => f.FactId), f => f.FactId, StringComparer.Ordinal).ToArray();
-        var thirdPerson = PersonActionEvidence.ThirdPerson(action);
-        // A qualified predicate can supply the answer or withdraw it. Retain the
-        // full context whenever we cannot separate it from the matched verb.
-        if (omit.Any(f => MemoryTripleCanonicalizer.Canonical(f.Predicate).Split(' ')
-            .Any(w => w == action || w == thirdPerson || w is "not" or "no" or "never"))) return facts;
-        var ids = omit.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
-        return facts.Where(f => !ids.Contains(f.FactId)).ToArray();
+            ? FindRelatedPerson(question, named[0], known, widened) : null;
+        return (widened, subjects, resolved, route);
     }
 
     /// <summary>

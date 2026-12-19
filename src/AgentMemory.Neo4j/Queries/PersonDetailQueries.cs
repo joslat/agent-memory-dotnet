@@ -7,173 +7,6 @@ namespace AgentMemory.Neo4j.Queries;
 /// </summary>
 internal static class PersonDetailQueries
 {
-    // Start from the confirmed source. Bound raw adjacency before filtering,
-    // just as the subsequent related-action proof does. A second possible
-    // role or a truncated search cannot identify a unique candidate.
-    internal const string BoundRole = $$"""
-        MATCH (p:Entity {id:$sourceId, owner_id:$ownerId})
-        WHERE toUpper(p.type)='PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS NULL
-        CALL (p) {
-            MATCH (p)<-[:RESOLVES_TO]-(b:IdentityFactBinding {identity_fact_role:'Subject'})
-                  <-[:HAS_IDENTITY_BINDING]-(f:Fact)
-            WITH b, f LIMIT 65
-            RETURN collect({binding:b, fact:f}) AS claims
-        }
-        WITH claims WHERE size(claims) <= 64
-        UNWIND claims AS item
-        WITH item.binding AS b, item.fact AS f
-        MATCH (b)-[:DECIDED_BY]->(d:IdentityDecision)
-        WHERE f.predicate_key=$role AND f.owner_id=$ownerId AND f.invalidated_at IS NULL
-          AND f.created_at <= datetime($now) AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
-          AND coalesce(f.valid_from, f.occurred_on, f.created_at) <= datetime($now)
-          AND b.identity_decision_id=d.id AND b.owner_scope=$ownerScope AND d.owner_scope=$ownerScope
-          AND b.owner_id=$ownerId AND d.owner_id=$ownerId AND {{IdentityDecisionQueries.CurrentBinding}}
-          AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
-        WITH DISTINCT f LIMIT 2
-        RETURN f {.*,embedding:null} AS f
-        """;
-
-    // A role can fall outside the ranked page and outside both people's
-    // details. Match only the requested direction and the actual ranked
-    // subjects. Never use an unresolved role as positive evidence.
-    public const string MatchingActionRoles = """
-        UNWIND $ids AS id
-        MATCH (a:Fact {id:id, owner_id:$ownerId})
-        MATCH (r:Fact {owner_id:$ownerId, owner_key:a.owner_key, subject_key:$subject, object_key:a.subject_key})
-        WHERE r.predicate_key IN $predicates AND r.invalidated_at IS NULL AND r.derivation_key IS NULL
-          AND r.created_at<=datetime($now)
-          AND coalesce(r.valid_from,r.occurred_on,r.valid_from_inferred,r.created_at)<=datetime($now)
-          AND (r.valid_until IS NULL OR r.valid_until>datetime($now))
-          AND NOT EXISTS { (r)-[:SUPERSEDED_BY]->() }
-        RETURN DISTINCT id, r.id AS link LIMIT 65
-        """;
-
-    internal const string ContestedRoles = $$"""
-        UNWIND $ids AS id
-        MATCH (f:Fact {id:id, owner_id:$ownerId})
-        WHERE {{CompetingRoleGuard.BeforeRole}}f{{CompetingRoleGuard.AfterRole}}
-        RETURN DISTINCT f.id AS id
-        """;
-
-    // A hit on the relationship itself can bypass the walk to the holder.
-    // Check both endpoint decisions against the CURRENT sources of the hit.
-    // An unrelated incoming proposal about the same name does not invalidate
-    // an existing binding. An open proposal on either binding's own decision does.
-    // Activities under the same spelling independently require a settled
-    // subject. An object binding cannot substitute for that subject.
-    public const string SettledPersonHits = $$"""
-        UNWIND ($roleIds + $activityIds) AS id
-        MATCH (f:Fact {id:id, owner_id:$ownerId})
-        WHERE f.invalidated_at IS NULL AND f.created_at <= datetime($now)
-          AND coalesce(f.valid_from, f.occurred_on, f.valid_from_inferred, f.created_at) <= datetime($now)
-          AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
-          AND COUNT { (f)-[:HAS_IDENTITY_BINDING]->() } <= 64
-          AND size(f.source_message_ids) <= 64 AND COUNT { (f)-[:EXTRACTED_FROM]->() } <= 64
-          AND (NOT f.id IN $roleIds OR NOT {{CompetingRoleGuard.BeforeRole}}f{{CompetingRoleGuard.AfterRole}})
-        MATCH (f)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)
-        WHERE {{IdentityDecisionQueries.CurrentBinding}}
-          AND (f.id IN $roleIds OR b.identity_fact_role = 'Subject')
-        WITH f, collect(b) AS bindings, CASE WHEN f.id IN $roleIds THEN 2 ELSE 1 END AS needed
-        WHERE size(bindings) = needed
-        UNWIND bindings AS binding
-        MATCH (binding)-[:DECIDED_BY]->(d:IdentityDecision),
-              (binding)-[:RESOLVES_TO]->(p:Entity {owner_id:$ownerId})
-        WHERE all(n IN [binding,d] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
-          AND binding.identity_decision_id = d.id AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
-          AND size(binding.identity_source_ids) <= 64
-          AND COUNT { (binding)-[:DECIDED_BY]->() } = 1 AND COUNT { (binding)-[:RESOLVES_TO]->() } = 1
-          AND binding.identity_observed_surface = CASE binding.identity_fact_role
-              WHEN 'Subject' THEN f.subject WHEN 'Object' THEN f.object END
-          AND toUpper(p.type) = 'PERSON' AND p.invalidated_at IS NULL AND p.merged_into IS NULL
-        MATCH (d)-[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {identity_revision:1})
-        WHERE v.owner_id = $ownerId AND v.owner_scope = $ownerScope
-          AND COUNT { (d)-[:HAS_IDENTITY_REVISION]->(:IdentityDecisionRevision {identity_revision:1}) } = 1
-          AND size(v.identity_record_json) <= 65536
-        WITH f, needed, binding, p, d, v,
-             [(f)-[:EXTRACTED_FROM]->(m:Message)<-[:HAS_MESSAGE]-(c:Conversation {user_id:$ownerId})
-              WHERE m.id IN binding.identity_source_ids AND m.role = 'user' AND m.invalidated_at IS NULL
-                AND m.timestamp <= datetime($now) AND m.conversation_id = c.id
-                AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1
-              | {id:m.id, text:m.content}] AS roots
-        WHERE size(roots) = size(binding.identity_source_ids)
-          AND all(source IN binding.identity_source_ids WHERE single(root IN roots WHERE root.id = source))
-          AND reduce(chars = 0, root IN roots | chars + size(root.text)) <= 65536
-        WITH f, needed, count(DISTINCT binding.identity_fact_role) AS slots, count(DISTINCT p.id) AS people,
-             count(DISTINCT d.id) AS decisions, collect({decision:d.id, observation:v.identity_record_json,
-                 surface:binding.identity_observed_surface, roots:roots, person:p.id, slot:binding.identity_fact_role}) AS evidence
-        WHERE slots = needed AND people = needed AND decisions = needed
-        RETURN f {.*, embedding:null} AS f, evidence
-        """;
-
-    // The first pass only discovers which sources and prior actions to
-    // recheck. The final statement reads the decision again with its binding.
-    public const string SelectedPersonDecisions = """
-        UNWIND $ids AS id
-        MATCH (f:Fact {id:id, owner_id:$ownerId})-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)
-              -[:DECIDED_BY]->(d:IdentityDecision {owner_id:$ownerId, owner_scope:$ownerScope})
-        WHERE b.owner_id=$ownerId AND b.owner_scope=$ownerScope
-          AND size(d.identity_record_json) <= 65536
-          AND (b.identity_fact_role='Subject' OR id IN $roleIds)
-        RETURN DISTINCT d.identity_record_json AS payload LIMIT 129
-        """;
-
-    public const string LivePersonHits = $$"""
-        CALL () {
-          UNWIND $sources AS s
-          MATCH (c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message {id:s.id})
-          WHERE m.content=s.text AND m.role='user' AND m.invalidated_at IS NULL
-            AND m.timestamp <= datetime($now) AND m.conversation_id=c.id
-            AND COUNT { ()-[:HAS_MESSAGE]->(m) }=1
-          RETURN collect({i:s.index, seconds:m.timestamp.epochSeconds, nanos:m.timestamp.nanosecond}) AS live
-        }
-        CALL () {
-          {{SettledPersonHits}}
-        }
-        WITH f, evidence, live
-        UNWIND evidence AS e
-        MATCH (d:IdentityDecision {id:e.decision, owner_id:$ownerId, owner_scope:$ownerScope})
-        WHERE size(d.identity_record_json) <= 65536
-        WITH f, evidence, live, collect(e {.*, latest:d.identity_record_json, version:d.identity_revision}) AS checked
-        WHERE size(checked)=size(evidence)
-        RETURN f, checked, live
-        """;
-
-    // An unfiled denial can contest the requested activity, never prove
-    // a different actor. Keep the check in the source verification read.
-    private const string DirectGuard = """
-        CALL (f) {
-          MATCH (claim:Fact)
-          USING INDEX claim:Fact(subject_key, object_key, predicate_key, owner_key)
-          WHERE f.id = $directId AND claim.subject_key = f.subject_key AND claim.object_key = f.object_key
-            AND claim.predicate_key IN $denials AND claim.owner_key = f.owner_key
-            AND claim.owner_id = $ownerId
-          WITH claim LIMIT 65
-          RETURN count(*) <= 64 AND count(CASE WHEN claim.invalidated_at IS NULL
-            AND claim.created_at <= datetime($now)
-            AND coalesce(claim.valid_from, claim.occurred_on, claim.valid_from_inferred, claim.created_at) <= datetime($now)
-            AND (claim.valid_until IS NULL OR claim.valid_until > datetime($now))
-            THEN 1 END) = 0 AS unopposed
-        }
-        WITH * WHERE unopposed
-        RETURN *
-        """;
-
-    internal const string DirectHits = "CALL () {\n" + LivePersonHits + "\n}\n" + DirectGuard;
-    internal const string DirectHitsWithCorrections = "CALL () {\n" + LivePersonHitsWithCorrections + "\n}\n" + DirectGuard;
-
-    // Keep the correction edge, its sources and the selected activity in
-    // the same read. A staged role proof must never outlive a retraction.
-    internal const string LivePersonHitsWithCorrections = $$"""
-        CALL () {
-          {{LivePersonHits}}
-        }
-        WITH f AS selected, checked, live
-        CALL (selected, checked) {
-          {{SubjectReplacementQueries.KeyedCorrections}}
-        }
-        RETURN selected AS f, checked, live, corrections
-        """;
-
     /// <summary>
     /// RECALL-NAMESAKE-LEAK: who each recalled fact (bound by identity, or linked by ABOUT) and message (MENTIONS) is about,
     /// live and in scope, with each entity's facts that say what it is and, for the caller's own entities only, up to four
@@ -243,147 +76,7 @@ internal static class PersonDetailQueries
     // The question names X. Only the fact already in context can establish X -> Y.
     // Inspect bounded adjacency lists, including competing claims outside the recalled
     // page. Refuse an incomplete list. No similarity or owner-wide name lookup here.
-    internal static readonly string Related = RelatedQuery(false);
-    internal static readonly string RelatedByBinding = RelatedQuery(true);
-    internal static readonly string RelatedAction = RelatedQuery(false, includeRole: true);
-    internal static readonly string RelatedActivities = RelatedQuery(false, includeRole: true, activities: true);
-    internal static readonly string RelatedWithDeclaration = RelatedActivities.Replace(
-        "size(details) >= 2", "size(details) >= 1", StringComparison.Ordinal);
-
-    // Check the retired claim in the same read as the current actor, role and activity.
-    internal static readonly string RelatedAfterCorrection = $$"""
-        CALL () {
-          {{RelatedWithDeclaration}}
-        }
-        CALL (details, proofs) {
-          WITH details[0] AS selected, [p IN proofs WHERE p.id = details[0].id | p] AS checked
-          {{SubjectReplacementQueries.KeyedCorrections}}
-        }
-        RETURN *
-        """;
-
-    // Follow the object edge once. The caller supplies no preferred person. Refuse an open proposal,
-    // an unowned or missing holder, or a detail that merely shares the role's original observation.
-    private const string ContestedObject = """
-          AND y.id IN $targetIds AND y.id <> $sourceId AND toLower(y.name) = toLower(link.object)
-          AND td.identity_revision = 1 AND sd.identity_revision = 1
-          AND NOT EXISTS { (:IdentityDecision)-[:POSSIBLE_SAME_AS]->(y) }
-          AND all(holder IN $targetIds WHERE EXISTS {
-            MATCH (person:Entity {id:holder, owner_id:$ownerId})
-            WHERE toUpper(person.type) = 'PERSON' AND person.invalidated_at IS NULL AND person.merged_into IS NULL
-              AND toLower(person.name) = toLower(link.object)
-              AND NOT EXISTS { (:IdentityDecision)-[:POSSIBLE_SAME_AS]->(person) }
-              AND EXISTS {
-                MATCH (person)<-[:RESOLVES_TO]-(proof:IdentityFactBinding)<-[:HAS_IDENTITY_BINDING]-(live:Fact),
-                      (proof)-[:DECIDED_BY]->(decision:IdentityDecision)
-                WHERE live.owner_id = $ownerId AND live.invalidated_at IS NULL
-                  AND proof.owner_scope = $ownerScope AND decision.owner_scope = $ownerScope
-                  AND proof.owner_id = $ownerId AND decision.owner_id = $ownerId
-                  AND proof.identity_fact_role IN ['Subject','Object'] AND live.derivation_key IS NULL
-                  AND live.created_at <= datetime($now)
-                  AND coalesce(live.valid_from, live.occurred_on, live.created_at) <= datetime($now)
-                  AND (live.valid_until IS NULL OR live.valid_until > datetime($now))
-                  AND proof.identity_decision_id = decision.id
-                  AND size(proof.identity_source_ids) > 0
-                  AND all(source IN proof.identity_source_ids WHERE source IN live.source_message_ids)
-                  AND NOT EXISTS { (decision)-[:POSSIBLE_SAME_AS]->() } }
-          })
-        """;
-
-    // Keep every live competitor until the reader has checked the entire bounded result.
-    private const string IndependentDetail =
-        ", (d <> td AND d.identity_target_snapshot IS NOT NULL " +
-        "AND none(source IN f.source_message_ids WHERE source IN link.source_message_ids)) AS independent";
-
-    // Project the relationship just once, even with a full page of details.
-    // Preserve the order used by ordinary related reads.
-    private const string DetailOrder = " ORDER BY f.created_at DESC, f.predicate, f.object, f.id";
-    private const string RoleAndDetails = "WITH link, f" + DetailOrder + """
-
-        WITH link, collect(f {.*,embedding:null}) AS details
-        // A withdrawal at either endpoint can arrive under another predicate
-        // or spelling, without modifying the role or acquiring a binding.
-        WHERE size($vetoSubjectKeys) <= 64 AND link.subject_key IN $sourceKeys
-          AND link.object_key IN $holderKeys
-        CALL (link) {
-            MATCH (claim:Fact)
-            USING INDEX claim:Fact(subject_key, object_key, predicate_key, owner_key)
-            WHERE claim.subject_key IN $vetoSubjectKeys AND claim.object_key IS NOT NULL
-              AND claim.predicate_key IS NOT NULL AND claim.owner_key = link.owner_key
-              AND claim.owner_id = $ownerId
-            WITH claim LIMIT 65
-            RETURN collect(claim) AS claims
-        }
-        WITH link, details, claims WHERE size(claims) <= 64 AND link IN claims
-        WITH link, details, [s IN claims WHERE s.invalidated_at IS NULL
-              AND s.created_at <= datetime($now)
-              AND coalesce(s.valid_from, s.occurred_on, s.created_at) <= datetime($now)
-              AND (s.valid_until IS NULL OR s.valid_until > datetime($now)) | s] AS active
-        // A second assertion can contest the role under another spelling.
-        // Only bound details can supply an answer. Keep other holder predicates
-        // for the same action conflict check without returning their values.
-        WHERE all(s IN active WHERE s.predicate IS NOT NULL AND size(s.predicate) > 0 AND size(s.predicate) <= 128)
-          AND none(s IN active WHERE s <> link AND s.subject_key IN $sourceKeys AND s.predicate_key = link.predicate_key)
-        // The name page preceded this read. A changed set would mean that
-        // the search for competing claims missed a spelling at one endpoint.
-        MATCH (source:Entity {id:$sourceId, owner_id:$ownerId}), (holder:Entity {id:$targetId, owner_id:$ownerId})
-        WHERE all(p IN [source,holder] WHERE p.invalidated_at IS NULL AND p.merged_into IS NULL
-            AND size(coalesce(p.aliases, [])) <= 64 AND size(coalesce(p.identity_surfaces, [])) <= 64)
-
-        """;
-
-    private const string RoleProjection = """
-        RETURN link {.id, .owner_id, .subject, .predicate, .object, .confidence, .created_at,
-            .valid_from, .valid_until, .occurred_on, .invalidated_at, .valid_from_precision,
-            .valid_until_precision, .occurred_on_precision, .source_message_ids, .metadata} AS role, details,
-            [source.name] + coalesce(source.aliases, []) + coalesce(source.identity_surfaces, []) AS sourceNames,
-            [holder.name] + coalesce(holder.aliases, []) + coalesce(holder.identity_surfaces, []) AS holderNames,
-            [s IN active | s.predicate] AS predicates,
-            [s IN active WHERE s.subject_key IN $holderKeys AND none(d IN details WHERE d.id = s.id)
-               | s.predicate] AS unverified
-        """;
-
-    // Broad questions require the entire group and the original actor evidence
-    // for every binding. Read only the live revision and a single owned user
-    // source per fact. Return no partial group on overflow or incomplete proof.
-    private const string ActivityProofs = """
-        WITH link, details, active, source, holder
-        WHERE size(details) >= 2 AND size(details) <= 8 AND source.name = link.subject AND holder.name = link.object
-          AND all(p IN [source,holder] WHERE toUpper(p.type) = 'PERSON'
-              AND NOT EXISTS { (:IdentityDecision)-[:POSSIBLE_SAME_AS]->(p) })
-          AND all(detail IN details WHERE detail.subject = link.object AND detail.subject_key IN $holderKeys
-              AND any(s IN active WHERE s.id = detail.id))
-          AND all(s IN active WHERE NOT s.subject_key IN $holderKeys OR any(detail IN details WHERE s.id = detail.id))
-        CALL (link, details) {
-            MATCH (link)-[:EXTRACTED_FROM]->(intro:Message)
-            UNWIND [link.id] + [item IN details | item.id] AS factId
-            MATCH (claim:Fact {id:factId, owner_id:$ownerId})-[:EXTRACTED_FROM]->(m:Message)
-                  <-[:HAS_MESSAGE]-(conversation:Conversation {user_id:$ownerId}),
-                  (claim)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(p:Entity {owner_id:$ownerId}),
-                  (b)-[:DECIDED_BY]->(d:IdentityDecision)-[:HAS_IDENTITY_REVISION]->(revision:IdentityDecisionRevision)
-            WHERE m.role = 'user' AND m.invalidated_at IS NULL AND size(m.content) <= 2048
-              AND m.timestamp <= datetime($now) AND m.conversation_id = conversation.id
-              AND COUNT { ()-[:HAS_MESSAGE]->(m) } = 1 AND COUNT { (claim)-[:EXTRACTED_FROM]->() } = 1
-              AND claim.source_message_ids = [m.id] AND b.identity_source_ids = [m.id]
-              AND b.identity_observed_surface = CASE b.identity_fact_role WHEN 'Subject' THEN claim.subject
-                  WHEN 'Object' THEN claim.object END
-              AND coalesce(claim.valid_from, claim.occurred_on, claim.valid_from_inferred, claim.created_at) <= datetime($now)
-              AND COUNT { (claim)-[:HAS_IDENTITY_BINDING]->() } = CASE WHEN claim = link THEN 2 ELSE 1 END
-              AND COUNT { (b)-[:DECIDED_BY]->() } = 1 AND COUNT { (b)-[:RESOLVES_TO]->() } = 1
-              AND b.identity_decision_id = d.id AND NOT EXISTS { (d)-[:POSSIBLE_SAME_AS]->() }
-              AND all(n IN [b,d,revision] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
-              AND revision.identity_revision = d.identity_revision AND revision.identity_record_json = d.identity_record_json
-              AND size(d.identity_record_json) <= 32768
-            WITH claim, b, d, p, m, intro LIMIT 11
-            RETURN collect({id:claim.id, slot:b.identity_fact_role, entity:p.id, decision:d.id,
-                binding:b.id, later:m.timestamp > intro.timestamp, snapshot:d.identity_target_snapshot,
-                payload:d.identity_record_json, version:d.identity_revision, message:m.id, text:m.content}) AS proofs
-        }
-        WITH link, details, active, source, holder, proofs
-        WHERE size(proofs) = size(details) + 2
-        """;
-
-    private static string RelatedQuery(bool byBinding, bool includeRole = false, bool activities = false) => $$"""
+    internal static readonly string Related = $$"""
         MATCH (x:Entity {id:$sourceId, owner_id:$ownerId}), (link:Fact {id:$factId, owner_id:$ownerId})
         WHERE toUpper(x.type) = 'PERSON' AND x.invalidated_at IS NULL AND x.merged_into IS NULL
           AND link.derivation_key IS NULL AND link.predicate_key IS NOT NULL AND link.owner_key IS NOT NULL
@@ -429,23 +122,23 @@ internal static class PersonDetailQueries
         MATCH (a)-[:DECIDED_BY]->(sd:IdentityDecision),
               (link)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Object'}),
               (b)-[:DECIDED_BY]->(td:IdentityDecision),
-              (b)-[:RESOLVES_TO]->(y:Entity {{(byBinding ? "{owner_id:$ownerId}" : "{id:$targetId, owner_id:$ownerId}")}})
+              (b)-[:RESOLVES_TO]->(y:Entity {id:$targetId, owner_id:$ownerId})
         WHERE toUpper(y.type) = 'PERSON' AND y.invalidated_at IS NULL AND y.merged_into IS NULL
           AND size(b.identity_source_ids) > 0 AND all(source IN b.identity_source_ids WHERE source IN link.source_message_ids)
           AND a.identity_decision_id = sd.id AND b.identity_decision_id = td.id
           AND all(n IN [a,b,sd,td] WHERE n.owner_id = $ownerId AND n.owner_scope = $ownerScope)
           AND NOT EXISTS { (sd)-[:POSSIBLE_SAME_AS]->() }
           AND NOT EXISTS { (td)-[:POSSIBLE_SAME_AS]->() }
-          AND COUNT { (a)-[:RESOLVES_TO]->() } = 1 AND COUNT { (b)-[:RESOLVES_TO]->() } = 1{{(byBinding ? "\n" + ContestedObject : "")}}
+          AND COUNT { (a)-[:RESOLVES_TO]->() } = 1 AND COUNT { (b)-[:RESOLVES_TO]->() } = 1
         CALL (y) {
             MATCH (y)<-[:RESOLVES_TO]-(c:IdentityFactBinding {identity_fact_role:'Subject'})
                   <-[:HAS_IDENTITY_BINDING]-(f:Fact)
             WITH c, f LIMIT 65
             RETURN collect({binding:c, fact:f}) AS details
         }
-        WITH link, details{{(byBinding ? ", td" : "")}} WHERE size(details) <= 64
+        WITH link, details WHERE size(details) <= 64
         UNWIND details AS item
-        WITH link, item.binding AS c, item.fact AS f{{(byBinding ? ", td" : "")}}
+        WITH link, item.binding AS c, item.fact AS f
         MATCH (c)-[:DECIDED_BY]->(d:IdentityDecision)
         WHERE c.identity_decision_id = d.id AND c.owner_id = $ownerId AND d.owner_id = $ownerId
           AND c.owner_scope = $ownerScope AND d.owner_scope = $ownerScope
@@ -460,8 +153,7 @@ internal static class PersonDetailQueries
           AND f.invalidated_at IS NULL AND f.created_at <= datetime($now)
           AND coalesce(f.valid_from, f.occurred_on, f.created_at) <= datetime($now)
           AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
-        {{(activities ? RoleAndDetails + ActivityProofs + "\n" + RoleProjection + ", proofs" :
-            includeRole ? RoleAndDetails + RoleProjection : "RETURN f {.*,embedding:null} AS f" + (byBinding ? IndependentDetail : "") + DetailOrder)}}
+        RETURN f {.*,embedding:null} AS f ORDER BY f.created_at DESC, f.predicate, f.object, f.id
         """;
 
     /// <summary>

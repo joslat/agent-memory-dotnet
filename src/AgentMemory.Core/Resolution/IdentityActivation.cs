@@ -40,10 +40,6 @@ internal sealed class IdentityActivation : IMemoryTierSource
 
     internal bool OwnerOnlyConversationEvidence => _options.Value.UseOwnerOnlyConversationEvidence;
 
-    // A read-only host can inspect an existing dispute without a writer.
-    internal bool CheckRepeatedRoles => _storage && _options.Value is
-        { Enabled: not false, ConfirmPeopleByPriorFact: true, PreserveRepeatedRoles: true };
-
     internal bool CheckPriorFacts => _storage && _options.Value is
         { Enabled: not false, ConfirmPeopleByPriorFact: true };
 
