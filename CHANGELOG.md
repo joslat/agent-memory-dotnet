@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Removed: unreleased opt-in identity and correction rules built on
+  sentence shapes** (`ObserveQuotedRoleHolders`,
+  `ObserveQuotedFamilyIntroductions`, `ObserveQuotedFamilyDeclarations`,
+  `ObserveRoleHoldersForConfirmedSources`, `ConfirmPeopleByPriorFact`,
+  `ConfirmPeopleByRelativeClause`, `ConfirmPeopleByReciprocalRole`,
+  `ConfirmPeopleByPreviousRole`, `ConfirmPeopleByFamilyDeclaration`,
+  `PreservePriorFactOnAgreement`, `PreserveRepeatedRoles`,
+  `DeferUncertainPersonReferences` and `DeferBarePersonActions` on
+  `IdentityResolutionOptions`; `RequireSameSubjectForWriterReplacements`,
+  `RequireExplicitSubjectCorrections`, `DeferCorrectionsForPendingSubjects`
+  and `QualifyWriterReplacementsByRole` on `ExtractionOptions`;
+  `OmitWithdrawnStatements` on `RecallOptions`; with the
+  `MemoryWriterReadFamilyDeclarations` writer option, the
+  `CorrectionNeedsIdentityReview` outcome flag and the
+  `MEMORY_FACT_CITATION_PRESERVED` code that only they used). Measured with a
+  real model writer, turning them on gained no prompt (the parser options
+  changed 13 of 630 writes and nothing else, and the correction rules
+  refused every correction, so stale facts stayed live), so their parsers,
+  code and tests are gone; the default path is unchanged.
+  `RetireWriterTargetedCorrections` no longer needs the removed
+  same-subject options. None was ever released.
+
 - **Removed: fourteen unreleased opt-in recall switches for people's actions**
   (`FocusPersonDetails`, `PersonActionOnly`, `VerifyRankedPersonActions`,
   `VerifyPersonActionSources`, `OmitUnverifiedActivityPair`,
@@ -61,8 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still wait. A hedged correction still never retires the claim it
   targets. With `RetireWriterTargetedCorrections` the declined pair is
   recorded as an `UNRESOLVED_UPDATE_OF` relationship. Recall then
-  withholds both live claims from every route, and both turns from
-  recalled chat, until a later statement settles them. Recall makes one
+  withholds both live claims from every route until a later statement
+  settles them. Recall makes one
   more bounded read per request while the option is on. Off by default,
   and with it off, stored data, prompts and reads are unchanged.
 - **Decide person links and corrections from evidence (opt-in).**
@@ -73,184 +95,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ExtractionOptions.RetireWriterTargetedCorrections` lets a writer's
   correction close the named fact when both facts belong to the same
   confirmed person, keep the predicate and come from the owner's saved
-  statements, and the update judge approves. It replaces the
-  sentence-shape checks. A hedged statement or a disputed identity still
-  keeps both facts. With `OmitWithdrawnStatements`, recalled chat cuts
-  a retired sole claim by its own words when they occur once inside its
-  saved quote, wherever it sits in the sentence, and keeps the rest of
-  the turn. Otherwise it drops the claim through its saved quote and
-  keeps the person's name. While a name-only link waits, recalled chat withholds both turns
-  of a conflicting pair: a claim whose person is undecided, and a
-  candidate's live claim with the same predicate and another value. Both
-  options default off, and stored decisions and recall are unchanged
-  while they are off.
-
-- **Keep independent role proof when a writer cites the actor.** With
-  strict corrections and writer references enabled, an explicit citation
-  of the person who acted no longer blocks the existing role check from
-  confirming that person. The check runs again without the writer's choice
-  and must select the same stored person. A retry of a stored correction
-  must now return the cited reference unchanged; a missing, implied or
-  redirected person reference is rejected.
-- **Defer conflicting person references.** With uncertain-reference
-  checks enabled, a writer’s citation of another candidate’s full name
-  can no longer confirm the proposed person. A disclaimer immediately
-  before a proposed correction can also keep the identity open for review.
-- **Return two independently verified activities together.** With
-  additive recall and reviewed source checks enabled, a standalone family
-  relationship can connect two consecutive statements about the same
-  directory-confirmed person when the second explicitly adds an activity.
-- **Retrieve an explicitly corrected activity.** With strict corrections
-  and live reviewed-action checks, a single activity can use the verb
-  in the replacement sentence after a correction label. The reader
-  checks the actual supersession and both source statements.
-- **Recover a verified activity after a separate family introduction.**
-  With family declarations and reviewed action checks enabled, a broad
-  question about a relative can retrieve a single later activity confirmed
-  by its own statement and a directory match or owner review.
-  Grouped answers recheck directory evidence after a judge's vote. A
-  changed key or a new competing match can withhold the entire answer.
-- **Keep a writer's paired fact and relationship consistent.**
-  Strict subject corrections now require both approvals and a live
-  identity projection for both versions. A missing vote, changed
-  source or unresolved person leaves both earlier records open.
-  Other writer operations remain independent.
-- **Keep a correction from retiring a fact as a change over time.**
-  With strict subject corrections enabled, Neo4j refuses a writer's
-  proposed change when the stored user statement explicitly corrects
-  an earlier claim. The new fact and the previous record both remain.
-- **Check other ranked activities by the same person.** With live
-  source and reviewed action checks enabled, asking about one activity
-  can no longer excuse a different unsupported activity under the same
-  full name. A verified answer from the introduction can keep its place
-  when the other claim fails verification.
-- **Complete a related answer when one fact ranks.** With strict
-  person-action verification enabled, a question naming a specific
-  object can recover the missing relationship or matching activity.
-  Both sources and the current identities must agree.
-- **Verify explicit corrections that contrast two objects.** With strict
-  role-based corrections enabled, a user can name the actor and correct
-  the preceding activity without repeating a verified family role. This
-  requires three consecutive user messages and a unique relationship.
-  The old assertion is omitted from filtered chat. The retraction stays
-  intact while the replacement is current. If the replacement is later
-  withdrawn, filtering can omit the whole contrast from both chat sections.
-
-- **Answer a specific question about two verified activities.** With
-  additive person recall enabled and no ranked hits, direct and related
-  questions can return the relationship and both activities when both
-  explicitly match the requested noun. A partial match stays withheld.
-
-- **Keep a rejected returning activity out of recalled chat.** With
-  previous-role confirmation and the optional joint gate's excerpt policy,
-  a verified “same” reference now keeps the person's name and role while
-  omitting the rejected action from both retained chat copies. The
-  original conversation and the judge's input are unchanged.
-
-- **Keep quoted actions consistent through correction and recall.** With
-  previous-role verification enabled, an extra space between the verb
-  and object could break a returning relative’s link. A withdrawn action
-  could also remain in chat. Both checks now use the original quotation
-  and preserve its exact boundaries.
-
-- **Apply each judge’s threshold when combining question parts.** The
-  experimental compound gate could lose a valid approval or admit a
-  refused fact when different judges answered. The fixed-pool comparison
-  now applies the same thresholds to its original and combined results.
-
-- **Keep rejected activities out of cited relative clauses.** The opt-in
-  gate can now omit a rejected activity from a single verified statement
-  in both chat sections while preserving the actor and relationship.
-  The stored message stays intact.
-
-- **Judge verified person answers against the current turn.** With joint
-  judgment enabled, offering a verified relationship and activity now uses
-  the explicit current question for the gate and its compound planner.
-  Earlier user messages still contribute to retrieval.
-
-- **Respect denials with punctuated family names.** The opt-in family
-  declaration and uncertain-reference checks now recognize internal
-  hyphens and apostrophes on either participant when checking proposed
-  facts and confirmations. The original name spelling must match.
-
-- **Respect denials on ranked person answers.** A question naming the
-  object or embedding a direct question could leave a disputed activity
-  in ranked facts. Under strict current person-action verification the
-  same denial check now covers that hit. Chat remains unchanged.
-
-- **Check disputed activities on direct recall.** With ranked, source
-  and reviewed action verification enabled, a current denial matching
-  the owner, subject, action and object can withhold a direct answer
-  even when the denial has no person binding. Both facts remain stored.
-
-- **Keep the requested object on current activity questions.** The
-  strict reader now accepts a trailing present qualifier on questions
-  such as “Which clocks does Jo Patel's sister repair now?” It still
-  checks the exact noun, the relationship and the underlying sources.
-
-- **Check uncertain family claims before filing.** When both local
-  family declaration reading and uncertain-reference deferral are on,
-  ingestion can reject a writer's positive family fact even if its
-  quote omits the denial. An unsupported confirmation also leaves the
-  existing fact's confidence and mention count unchanged. The original
-  message remains available.
-
-- **Correct a previously verified embedded activity.** A separate strict
-  writer correction can replace a single adjacent claim after both
-  messages, the role and the target pass verification. With withdrawal
-  omission enabled, recalled chat can keep the surrounding relationship
-  and omit the retired activity. Incomplete proof withholds the message.
-
-- **Link an activity in a relative clause.** Enable
-  `ConfirmPeopleByRelativeClause` with prior-fact confirmation and
-  full-name references to use a previously filed family relationship
-  when the user names both people and describes the actor with “who”.
-  The option defaults off. It grants no correction authority.
-  With additive recall, a second explicit addition can return both
-  activities. The optional gate excerpt keeps the relationship if
-  the judge declines the pair.
-
-- **Keep the evidence behind repeated activities.** With repeated role
-  preservation enabled, a plain duplicate activity can no longer erase
-  the citation that showed two activities were independent. A skipped
-  fact reports `MEMORY_FACT_CITATION_PRESERVED`.
-- **Activity omissions in recall diagnostics.** When requested, fact
-  diagnostics now report when both unverified activity endings were
-  omitted from chat. The signal carries no claim text or identifiers.
-- **Connected recall on a full person page.** With strict source checks
-  enabled, a current single-action question can still reach an older
-  relationship when newer details fill the page and no facts ranked.
-  The relationship and activity must pass the live checks and fit together.
-- **Strict writer corrections.** Skip the update vote when a single new
-  fact has a directory-confirmed subject and its verified source lacks
-  a correction lead. The store still checks any proposed retirement.
-
-- **Current evidence after joint relevance decisions.** With joint judging
-  and strict source verification enabled, the gate rechecks approved facts
-  before returning them. A relationship or activity withdrawn during the
-  vote can no longer survive in the selected group. A new namesake,
-  competing role, separate denial or changed set of supporting activities
-  can also veto the group while the original facts remain live.
-
-- **Named corrections after a verified return.** With previous-role
-  confirmation and family declarations enabled, a writer correction
-  naming both people can follow a verified activity that identifies
-  the same relative by role and full name. Neo4j checks all three
-  statements and the separate source identity before closing the old fact.
-
-- **A writer can mislabel an addition as a correction.** With explicit
-  subject corrections and role qualification enabled, Neo4j can file a
-  second, explicitly added activity under the verified person. Both facts
-  stay active. This requires two independently verified sources and a
-  common family introduction. Identity-aware retries cannot recreate
-  the deleted activity by omitting the actor. Owner imports rebuild the
-  lookup using the new source ID.
-
-- **Explicit corrections for same-subject facts.** With
-  `ExtractionOptions.RequireExplicitSubjectCorrections` enabled, Neo4j
-  keeps both facts when a writer and judge propose a correction without
-  a supported withdrawal in the user's statement. Requires same-subject
-  checks and bitemporal changes. Off by default.
+  statements, and the update judge approves. A hedged statement or a
+  disputed identity still keeps both facts. Both options default off, and
+  stored decisions and recall are unchanged while they are off.
 
 - **Private evidence for stored conversation turns.** The opt-in
   `IdentityResolutionOptions.UseOwnerOnlyConversationEvidence` checks
@@ -258,301 +105,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   identity candidates throughout the turn. This lets the public service
   use owner-only relationship proofs without a custom isolation policy.
 
-- **Local family declarations.** With event identities, the built-in
-  writer can skip a chat completion for a standalone user declaration
-  about two new people. Enable `MemoryWriterReadFamilyDeclarations`
-  and `ObserveQuotedFamilyDeclarations` together. The write requires
-  the original user evidence and both identity bindings. Fact embeddings
-  still use the host's provider.
-
-- **A relative's activity in a full result page.** With strict source
-  verification enabled, an independently supported activity can no
-  longer stand in for a current family relationship with an unresolved
-  endpoint just because search left the relationship out.
-
-- **Omitted people in a standalone family declaration.** The opt-in
-  `ObserveQuotedFamilyDeclarations` setting can recover one or both
-  new people from a single fully quoted relationship fact. Owned writes
-  check for an earlier capture and reject conflicting retries.
-
-- **Corrections after a named return.** With previous-role confirmation,
-  standalone declarations and role-qualified replacements enabled,
-  an exact withdrawal can follow an activity that explicitly names both
-  relatives again. The store rejects tool calls, changed identity evidence
-  and activities that were not yet current at the correction.
-
-- **Corrections that name the old value.** With role-qualified replacements
-  enabled, a verified person ID can no longer let a writer retire the wrong
-  activity after a recognized object withdrawal. The store checks the
-  earlier value and the new assertion in the same conversation. It also
-  refuses a correction of the preceding statement if the source message
-  has a future timestamp.
-
-- **Pending corrections.** With same-subject checks enabled, opt into
-  `ExtractionOptions.DeferCorrectionsForPendingSubjects` to skip an
-  update judgment while the new fact's subject is unresolved. The
-  .NET persistence outcome reports `CorrectionNeedsIdentityReview`.
-  The earlier fact remains open.
-
-- **Reviewed activities.** Live source verification can retain an action
-  after a reviewer confirms the person, even when the extractor also
-  saw earlier messages for context. Only the target statement can prove
-  the action.
-
-- **Selecting a relative's activity.** With family declarations and live source
-  verification enabled, ranked pair completion and activity priority can now
-  use a relationship stated before either activity. Both actions still need
-  their own current evidence.
-
-- **Correcting the last statement about a named relative.** With
-  full-name mentions, family declarations, previous-role confirmation
-  and role-based writer corrections enabled, a speaker can correct
-  an activity without repeating the old value. Verify both people and
-  the preceding claim before judging and again before closure.
-- **Corrections to a relative's activity.** With role-based writer
-  corrections enabled, an admission about a specific activity can
-  precede a fully named family assertion. The two verbs must agree.
-  Closing the old fact still requires independent evidence for both
-  statements and an approved update.
-- **Names in consecutive messages.** With family declarations and
-  previous-role confirmation enabled together, an explicit return to
-  the named relationship can qualify a full-name action. This includes
-  a speaker identifying the relative they just mentioned. Both endpoint
-  confirmations must remain valid. A directory match no longer bypasses
-  the scope of a verb-specific correction under the same writer checks.
-
-- **Returning relatives.** Optional family confirmation can use a
-  declaration that names one relative, including “has a cousin named …”.
-  With previous-role confirmation, an explicit reference such as “that
-  cousin I just mentioned” must still give the full name and pass the
-  checks for competing relatives and original user statements.
-
-- **Current activity questions.** On an empty ranked page, strict person
-  action recall can check an explicit object noun against one verified
-  activity. A question about a relative also requires the relationship.
-  With the ranked pair option, this can also recover a missing relationship
-  when two verified activities by the same person filled both slots.
-
-- **Family relationship evidence.** Opt in to `ConfirmPeopleByFamilyDeclaration`
-  with prior-fact confirmation to use a fully cited relationship between
-  two people as evidence for a later explicitly named activity. The first
-  statement can contain the relationship alone. With `ConfirmPeopleByPreviousRole`
-  the very next user message can refer back to the same relative by full
-  name and role. Use strict current person recall to recheck the evidence.
-  A revoked full-name confirmation stays withdrawn even if the second
-  person with that name later leaves the live graph.
-  With both options and role-based writer corrections, the writer can
-  correct a fully named activity by quoting an explicit withdrawal of
-  the old value and a new activity naming the same relative and role.
-
-- **Family introductions.** A first, fully quoted description such as
-  “a sister of” or “an uncle of” can establish a named family relationship
-  for opt-in observation and later verification. Repeating an indefinite
-  description cannot identify an existing person.
-
-- **Person corrections.** With role-based writer replacements enabled,
-  a separate correction announcement can precede a fully named action.
-  For this wording, only the immediately preceding message in the same
-  owned conversation and session can supply the fact to withdraw.
-
-- **Person recall.** With live source verification enabled, current
-  action questions can include an embedded request or ask what kinds
-  of things a named person or relative works on. The reader still
-  requires evidence for the person, the activity and any relationship.
-
-- **Person identity.** `IdentityResolutionOptions.ConfirmPeopleByPreviousRole`
-  can verify a full name referring explicitly to the same relative in
-  the preceding message. It requires prior-fact confirmation and is off
-  by default.
-
-- **Person corrections.** With role-based writer replacements enabled,
-  a marked correction can identify the actor through the original
-  activity. The store still requires both verified people, the earlier
-  role and the separate action in their original statement. These
-  writer revisions can close only facts from earlier user messages.
-
-- **Person identity.** Quoted role capture and prior-fact confirmation
-  now recognize “The sister of A is B, who …” when both people are named
-  in full. A clause following the other person still cannot identify B.
-
-- **Person recall.** With live source verification enabled, a ranked
-  activity under a shared full name on an English role question must pass
-  its subject check even when the relationship did not rank or the
-  requested verb differed. This covers simple activity statements.
-
-- **Person corrections.** With both role-based replacement and reciprocal
-  confirmation enabled, an explicitly marked correction can refer to the
-  other side of a family relationship. Withdrawal omission also covers
-  activities following a verified reminder.
-
-- **Activity reminders.** Prior-fact confirmation can use an earlier
-  action repeated in a reminder question when the following statement
-  names the same person in full. This option remains off by default.
-
-- **Returning people.** With prior-fact confirmation enabled, the new
-  `IdentityResolutionOptions.ConfirmPeopleByReciprocalRole` option can
-  use a verified family relationship described from the other person's
-  perspective. It defaults off and creates no inverse fact.
-
-- **Corrected chat.** With `OmitWithdrawnStatements` enabled, a verified
-  description can stay in recent and relevant messages when the action
-  following it was corrected. Stored history remains unchanged.
-
-- **Person identity.** `IdentityResolutionOptions.DeferBarePersonActions`
-  can leave a name and a single action for review before calling a
-  contextual adjudicator. It defaults off.
-
-- **Connected recall.** `IdentityResolutionOptions.PreservePriorFactOnAgreement`
-  can keep the earlier role and activity proof alongside a contextual
-  confirmation so verified recall can use the new action. It defaults off.
-
-- **Writer corrections.** `ExtractionOptions.QualifyWriterReplacementsByRole`
-  can file a quoted replacement on a person identified by earlier, independent
-  evidence. The existing update judge and same-subject checks still govern
-  closure. The option defaults to off.
-
-- **Person identity.** `IdentityResolutionOptions.ObserveQuotedFamilyIntroductions`
-  can recover either or both missing names when the writer supplies a fully
-  quoted family relationship and an action by the named relative. It defaults
-  off and requires two new people. A later identity match still needs its own
-  supporting evidence.
-
-- **Person identity.** With `ConfirmPeopleByPriorFact`, a later explicit
-  relationship can identify someone introduced in a description such as
-  “Mila Ray (Nina Hart’s cousin) fixes clocks.” Both original facts need a
-  full citation.
-
-- **Chat corrections.** With withdrawal filtering enabled, a corrected
-  activity can leave a namesake’s entire qualifying description visible
-  while the identity decision remains open.
-
 - **Strict chat recall.** In `StrictMultiTenant`, recent and relevant messages require a
   matching conversation owner and session. Unattributed or disputed messages are omitted.
   Custom message stores and short-term services need `IOwnedMessageReader` to supply
   these sections in strict mode. Other modes keep session-only chat retrieval.
-
-- **Repeated relationships.** With both prior-fact and repeated-role
-  verification enabled, a competing role and activity that lack complete
-  quote ranges fail together when the exact role already exists.
-
-- **Person identity.** Read-only turns accompanying a self-contained
-  introduction or return no longer prevent prior-fact verification and
-  connected recall. Each new fact cites only its own target message.
-
-- **Person identity.** Enable `PreserveRepeatedRoles` alongside
-  `ConfirmPeopleByPriorFact` to preserve an established relationship's
-  original citation when a writer repeats it alongside a new activity.
-  Two precise quotes may cover the statement if they overlap exactly
-  on the holder's full name in a verified possessive role description.
-  The new decision records the repetition without increasing the
-  relationship's mention count or confidence.
-  With a confirmed source and an unresolved or separate holder, a
-  qualifying repeat now yields a separate relationship observation.
-  This also works for two exact quotes meeting on a single full name.
-  A fully quoted possessive can protect an earlier claim even when the
-  role word cannot be used to identify a person.
-  The original citation survives and the disputed role cannot verify
-  an answer while the competing claim is live. Apply the identity-evidence
-  migrations through v8. Retrying the same message with fewer operations
-  after deleting a verified repeat's activity now fails. The upgrade needs
-  a surviving subject binding to protect an earlier repeat.
-
-- **Namesake citations.** With `PreserveRepeatedRoles`,
-  `ConfirmPeopleByPriorFact` and `DeferUncertainPersonReferences`,
-  a single fully quoted activity add for a pending person can no
-  longer replace the bound source of an identical activity by a
-  namesake. The new observation stays available for review.
-
-- **Namesake protection.** With ranked person verification enabled,
-  variations in accents and horizontal spacing in a question about a
-  relationship can still flag a disputed activity.
-
-- **Current recall.** With `OmitWithdrawnStatements` enabled, a relationship
-  and a separately stated activity can share a whole-message quote. The
-  reader can omit either withdrawn sentence while keeping the other
-  verbatim and preserving the original transcript. When only the activity
-  was filed on this message, an exact full quote can still let the reader
-  omit that activity without changing the separate relationship sentence.
-  With repeated-role preservation, a disputed holder can keep its exact
-  description when a corrected activity shares the name. Ranked person
-  verification also checks unfamiliar relationship words against stored
-  disputes before presenting the relationship as a fact.
-
-- **Ranked person verification.** Keep unrelated search hits when a
-  question uses an activity word as a noun or asks what another person
-  does. A direct infinitive can still trigger the namesake check.
-  When enabled, verification also checks the original source for a
-  unique direct answer even when no relationship is ranked.
-
-- **Person identity.** With `ConfirmPeopleByPriorFact` enabled, a full
-  name and a role in parentheses, between dashes or at the start of
-  the statement can identify an established person. Common modifiers
-  misread as actions can prevent confirmation or reuse of the evidence.
-  When withdrawal filtering is enabled, matching full quotes let the
-  reader keep the description while omitting the withdrawn activity.
-
-- **Person recall.** Ranked action verification also checks an existing
-  relationship and activity inside a longer request when the named role
-  and matching action are together in the question.
-  A complete request about a named relationship can retrieve a verified
-  pair. A ranked role can trigger a check for people sharing the holder's
-  name even if the verb appears elsewhere. A direct question with a
-  separated verb can also trigger a namesake check on matching activities.
-
-- **Person identity.** The new `DeferUncertainPersonReferences` option can
-  keep a writer’s full-name reference from assigning a fact to a known
-  person when the current message questions, denies or quotes the claim
-  or attributes a simple activity to another named person.
-  The check also runs before a contextual model can decide a pending
-  person supplied without a stored reference. The option defaults off
-  and does not remove the fact.
-
-- **Current conversation excerpts.** `OmitWithdrawnStatements` can now
-  retain a qualifying clause or a still-current role verbatim while marking
-  the withdrawal of the main action. This works with separate source
-  quotes that overlap exactly on the role holder’s name. It also keeps names that a later
-  description may need. The option remains off by default.
-
-- **Person identity.** The opt-in `IdentityResolutionOptions.ConfirmPeopleByPriorFact`
-  can file a new activity under an existing person when the user identifies
-  them by a previously recorded action or explicitly names both people
-  in the same verified relationship. Neo4j checks both user messages and
-  the original subject binding before accepting the link. A full-name
-  reference to the other person must agree with the stored role. A role introduction
-  can share the subject of that action or appear in a separate sentence.
-  Its live bindings must agree with the text. The same check applies when
-  replaying earlier experimental receipts. A later statement may identify
-  the person with a description on either side of the name.
-  An explicit occupation such as coach can describe a pair of existing
-  people without supplying a new person's type.
-  Replaying automatic confirmation by prior fact cannot attach a second
-  fact or change which participant the decision applies to.
-  A live name conflict with another entity type under the same owner now
-  blocks automatic placement and replay without rewriting earlier decisions.
-
-- **Quoted role holders.** When `ObserveQuotedRoleHolders` is enabled,
-  skip the extra person observation for common institutional names, a
-  matching name or alias on a live non-person under the same owner, and
-  recognized alternatives or conditions in a single action. Existing
-  facts remain available.
-
-- **Writer corrections.** Set `Extraction.RequireSameSubjectForWriterReplacements`
-  to require fresh identity evidence for both facts before the writer can
-  replace one with another. The option defaults to off.
-
-- **Current conversation excerpts.** `RecallOptions.OmitWithdrawnStatements`
-  can replace a withdrawn user statement with `[…]` in current, owner-only
-  Neo4j recall. It can preserve a second current fact from the same turn
-  when the two sentences are independently supported. It defaults to off
-  and keeps the original transcript intact.
-
-- **Quoted actions.** The opt-in role observer can file up to four
-  coordinated actions under a single newly named person when the writer
-  quotes the full assertion on every fact.
-
-- **Role holders.** The additional opt-in `ObserveRoleHoldersForConfirmedSources`
-  accepts an independently confirmed source and checks that both quoted facts
-  refer to the same occurrence of a new person's name.
 
 - **Contested names.** Recall now skips a contested name if any of its holders
   are missing or duplicated in the follow-up read.
@@ -573,14 +129,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `IdentityResolutionOptions.RetainDistinctPersonMentions` to preserve an
   explicit distinction from a quoted fact as a pending identity. This can prevent
   later updates from going to the original namesake. Off by default.
-- Added `IdentityResolutionOptions.ObserveQuotedRoleHolders` for a new person
-  named in two facts of one fully quoted role statement. This includes an action
-  attributed to the same person through “who” or “and”. A previously known
-  person can be the source of the role when confirmed independently and
-  backed by an earlier live fact. The option defaults off.
-  The store-aware writer checks quoted fact endpoints in both ordinary and relationship syntax.
-  Optional unresolved-mention recording can retain two distinct full names that share a word
-  and counts filtered proposals on the resolution trace.
 - **Related person recall.** With person details enabled,
   `MaxRelatedPersonFacts` can add live subject facts from one person reached
   through a named role in a recalled fact. Requires owned identity bindings

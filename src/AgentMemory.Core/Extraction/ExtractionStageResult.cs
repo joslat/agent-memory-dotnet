@@ -10,16 +10,11 @@ namespace AgentMemory.Core.Extraction;
 internal sealed record ExtractionStageResult
 {
     public ExtractionPath Path { get; init; }
-    public IReadOnlyList<(string FactId, string RelationshipId)> PairedReplacements { get; init; } = [];
-    public bool RelativeClause { get; init; }
     public OwnedTurnEvidence? OwnedTurn { get; init; }
     /// <summary>Side-effect-free original observations and proposed identity decisions, present only in the opt-in mode.</summary>
     public IReadOnlyList<IdentityDecisionWrite> IdentityPlans { get; init; } = Array.Empty<IdentityDecisionWrite>();
 
     // Kept out of ordinary entity preparation until the live source and roster are rechecked.
-    public IdentityDecisionWrite? QuotedHolder { get; init; }
-    public FamilyIntroduction? FamilyIntroduction { get; init; }
-    public SourceFamilyDeclaration? LocalDeclaration { get; init; }
     public IdentityDecisionWrite? DistinctPerson { get; init; }
 
     /// <summary>Frozen original relationship claims with optional decision-owned endpoint support.</summary>
@@ -62,10 +57,6 @@ internal sealed record ExtractionStageResult
     /// <summary>Preserves explicit source visibility even when no entity mention was extracted.</summary>
     public bool IdentityIncludeSharedSources { get; init; }
 
-    // Both names and the whole writer operation were present in one user turn.
-    // The store independently verifies the prior statement and source bindings.
-    internal bool NamedRoleCorrection { get; init; }
-
     public IReadOnlyList<string> SourceMessageIds { get; init; } = Array.Empty<string>();
 
     /// <summary>What the extracted turns said, for a judge on the write path (41.06); empty when nothing was extracted.</summary>
@@ -91,9 +82,6 @@ internal sealed record ExtractionStageResult
     /// (<see cref="ExtractedFact.ReplacesId"/>), each confirmed by the update judge, and asks the judge about nothing else.
     /// </summary>
     public bool WrittenByWriter { get; init; }
-
-    /// <summary>Apply the same source check to the stored fact once the proposed identifier resolves.</summary>
-    internal bool CheckFamilyConfirmations { get; init; }
 
     /// <summary>Stored facts the writer said the turn says again, subject to reinforcement checks.</summary>
     public IReadOnlyList<string> ConfirmedFactIds { get; init; } = Array.Empty<string>();

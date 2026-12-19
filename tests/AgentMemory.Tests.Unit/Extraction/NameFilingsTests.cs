@@ -125,7 +125,7 @@ public sealed class NameFilingsTests
     {
         var (ingestion, store) = Ingestion(on: false);
 
-        await ingestion.BindFactsAsync([Plan("d1", "Ana Ruiz", "ana")], Persisted(Fact("f1", "Ana", "brought", "cake")), "owner", null);
+        await ingestion.BindFactsAsync([Plan("d1", "Ana Ruiz", "ana")], Persisted(Fact("f1", "Ana", "brought", "cake")), "owner");
 
         await store.DidNotReceiveWithAnyArgs().SaveNameFilingsAsync(default!, default, default);
     }
@@ -141,110 +141,9 @@ public sealed class NameFilingsTests
             .Returns(call => call.Arg<IdentityDecisionWrite>().Decision);
 
         await ingestion.BindFactsAsync([Plan("d1", "Ana Ruiz", "ana")],
-            Persisted(Fact("f1", "Ana Ruiz", "brought", "cake"), Fact("f2", "user", "met", "Ana at the market")), "owner", null);
+            Persisted(Fact("f1", "Ana Ruiz", "brought", "cake"), Fact("f2", "user", "met", "Ana at the market")), "owner");
 
         writes.Should().ContainSingle().Which.Bindings.Select(b => (b.FactId, b.Role)).Should().Equal(("f1", IdentityFactRole.Subject));
         Pairs(saved!).Should().Equal(("f1", "d1"), ("f2", "d1"));
-    }
-
-    [Theory]
-    [InlineData(true, "f1", false, true)]
-    [InlineData(false, "f1", false, false)]
-    [InlineData(true, "f2", false, false)]
-    [InlineData(true, "f1", true, false)]
-    [InlineData(true, null, false, false)]
-    public async Task Only_the_saved_subject_on_the_proposed_correction_can_defer_judging(
-        bool pending, string? correctionId, bool asObject, bool defer)
-    {
-        var (ingestion, store) = Ingestion(on: false);
-        var plan = Plan("d1", "Ana Ruiz", "ana", confirmed: pending ? "target" : null);
-        var bound = Plan("d1", "Ana Ruiz", "ana", confirmed: pending ? null : "target").Decision;
-        store.SaveAsync(Arg.Any<IdentityDecisionWrite>(), "owner", Arg.Any<CancellationToken>()).Returns(bound);
-        var fact = asObject ? Fact("f1", "user", "met", "Ana Ruiz") : Fact("f1", "Ana Ruiz", "repairs", "radios");
-
-        var result = await ingestion.BindFactsAsync([plan], Persisted(fact), "owner", correctionId);
-
-        (result is { Status: IdentityDecisionKind.Pending, ConfirmedEntityId: null }).Should().Be(defer);
-        result.Should().BeSameAs(correctionId == "f1" && !asObject ? bound : null);
-        await store.Received(1).SaveAsync(Arg.Any<IdentityDecisionWrite>(), "owner", Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public void Deferral_requires_one_owned_writer_correction_with_the_same_root_and_no_other_closings()
-    {
-        var item = new ExtractedFact
-        {
-            Subject = "Ana Ruiz", Predicate = "repairs", Object = "radios", SourceRole = "user",
-            ReplacementIsCorrection = true, ReplacesId = "old"
-        };
-        var input = new ExtractionStageResult
-        {
-            WrittenByWriter = true, Path = ExtractionPath.Writer, SourceMessageIds = ["m1"],
-            RawFacts = [item], FilteredFacts = [item]
-        };
-        var prepared = new PreparedEmbeddings(new Dictionary<string, Entity>(), [new(item, [])], [], []);
-        var written = Fact("new", item.Subject, item.Predicate, item.Object) with { OwnerId = "owner" };
-        var facts = Persisted(written);
-        string? Check(ExtractionStageResult data, PreparedEmbeddings batch, FactPersistenceResult result) =>
-            IdentityIngestion.CorrectionForReview(data, batch, result, "owner");
-        string? Other(ExtractedFact other) => Check(input with { RawFacts = [other], FilteredFacts = [other] },
-            prepared with { Facts = [new(other, [])] }, facts);
-
-        Check(input, prepared, facts).Should().Be("new");
-        Check(input with { RawFacts = [item, item] }, prepared, facts).Should().BeNull();
-        Check(input with { ConfirmedFactIds = ["other"] }, prepared, facts).Should().BeNull();
-        Check(input with { IdentityIncludeSharedSources = true }, prepared, facts).Should().BeNull();
-        Check(input, prepared, Persisted(written with { OwnerId = "other" })).Should().BeNull();
-        Check(input, prepared, Persisted(written with { Object = "cameras" })).Should().BeNull();
-        Check(input, prepared, Persisted(written with { SourceMessageIds = ["m1", "m2"] })).Should().BeNull();
-        Other(item with { SourceRole = "assistant" }).Should().BeNull();
-        Other(item with { AlsoReplacesIds = ["second"] }).Should().BeNull();
-        Other(item with { ReplacesId = " " }).Should().BeNull();
-        Other(item with { ReplacementIsCorrection = false }).Should().BeNull();
-    }
-
-    [Fact]
-    public void An_early_refusal_needs_the_exact_independently_identified_statement()
-    {
-        const string text = "Ana Ruiz repairs lamps.";
-        var fact = Fact("new", "Ana Ruiz", "repairs", "lamps") with { OwnerId = "owner" };
-        var decision = Plan("d", "Ana Ruiz", "ana", confirmed: "target").Decision;
-        var fragment = new IdentitySourceFragment { SourceId = "m1", OriginIds = ["m1"], Text = text };
-        var context = decision.Context with
-        {
-            Sources = [fragment],
-            VerifiedKeys = [new() { Namespace = "staff", Authority = "directory", SourceId = "employee:1",
-                Values = new Dictionary<string, string> { ["employee"] = "1" } }]
-        };
-        decision = decision with
-        {
-            Observation = decision.Observation with { OwnerId = "owner", SourceMessageIds = ["m1"] },
-            Context = context
-        };
-        bool Skip(EntityIdentityResolutionContext source) =>
-            WriterRevision.UnmarkedCorrection(decision with { Context = source }, fact, text);
-        Skip(context).Should().BeTrue();
-        Skip(context with { VerifiedKeys = [] }).Should().BeFalse();
-        Skip(context with { Sources = [] }).Should().BeFalse();
-        Skip(context with { Sources = [fragment, fragment] }).Should().BeFalse();
-        Skip(context with { Sources = [fragment with { Text = "Correction: " + text }] }).Should().BeFalse();
-        Skip(context with { Sources = [fragment with { OriginIds = ["other"] }] }).Should().BeFalse();
-        Skip(context with { SourceMessageIds = ["other"] }).Should().BeFalse();
-        WriterRevision.UnmarkedCorrection(decision, fact with { OwnerId = "elsewhere" }, text).Should().BeFalse();
-        WriterRevision.UnmarkedCorrection(decision, fact with { Subject = "Ana Lee" }, text).Should().BeFalse();
-        WriterRevision.UnmarkedCorrection(decision, fact, "Correction: " + text).Should().BeFalse();
-    }
-
-    [Fact]
-    public void Ordinary_outcomes_omit_the_optional_correction_signal()
-    {
-        new Abstractions.Options.ExtractionOptions().DeferCorrectionsForPendingSubjects.Should().BeFalse();
-        var outcome = new IngestionItemOutcome
-        {
-            Kind = MemoryItemKind.Fact, Stage = IngestionStage.Persistence, Status = IngestionItemStatus.Succeeded
-        };
-        System.Text.Json.JsonSerializer.Serialize(outcome).Should().NotContain(nameof(outcome.CorrectionNeedsIdentityReview));
-        System.Text.Json.JsonSerializer.Serialize(outcome with { CorrectionNeedsIdentityReview = true })
-            .Should().Contain("\"CorrectionNeedsIdentityReview\":true");
     }
 }

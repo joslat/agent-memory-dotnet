@@ -40,14 +40,8 @@ internal sealed class IdentityActivation : IMemoryTierSource
 
     internal bool OwnerOnlyConversationEvidence => _options.Value.UseOwnerOnlyConversationEvidence;
 
-    internal bool CheckPriorFacts => _storage && _options.Value is
-        { Enabled: not false, ConfirmPeopleByPriorFact: true };
-
     internal bool LinkPeopleByExactName => _options.Value.LinkPeopleByExactName;
     internal bool SeparateClaimDoubtFromIdentity => _options.Value is { LinkPeopleByExactName: true, SeparateClaimDoubtFromIdentity: true };
-    internal bool CheckPreviousRole => CheckPriorFacts && _options.Value.ConfirmPeopleByPreviousRole;
-    internal bool CheckFamilyDeclarations => CheckPriorFacts && _options.Value.ConfirmPeopleByFamilyDeclaration;
-    internal bool CheckRelativeClauses => CheckPriorFacts && _options.Value.ConfirmPeopleByRelativeClause;
 
     /// <summary>
     /// The same decision for a writer whose switch is already known, without building the writer: what the extraction

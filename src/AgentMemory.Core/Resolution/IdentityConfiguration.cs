@@ -20,20 +20,7 @@ internal sealed record IdentityConfiguration
     public bool DecideStoredFactEnds { get; private init; }
     /// <summary>READ-RECORDS: <see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>.</summary>
     public bool ReadUnresolvedMentions { get; private init; }
-    public bool ObserveQuotedRoleHolders { get; private init; }
-    public bool ObserveQuotedFamilyIntroductions { get; private init; }
-    public bool ObserveQuotedFamilyDeclarations { get; private init; }
-    public bool ObserveRoleHoldersForConfirmedSources { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
-    public bool ConfirmPeopleByPriorFact { get; private init; }
-    public bool ConfirmPeopleByReciprocalRole { get; private init; }
-    public bool ConfirmPeopleByPreviousRole { get; private init; }
-    public bool ConfirmPeopleByRelativeClause { get; private init; }
-    public bool ConfirmPeopleByFamilyDeclaration { get; private init; }
-    public bool PreservePriorFactOnAgreement { get; private init; }
-    public bool PreserveRepeatedRoles { get; private init; }
-    public bool DeferUncertainPersonReferences { get; private init; }
-    public bool DeferBarePersonActions { get; private init; }
     /// <summary>AREAS-P1-FILE: <see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
     public bool FileFactsByNameWord { get; private init; }
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
@@ -125,20 +112,7 @@ internal sealed record IdentityConfiguration
             OfferRefusedWriterReferences = options.OfferRefusedWriterReferences,
             DecideStoredFactEnds = options.DecideStoredFactEnds,
             ReadUnresolvedMentions = options.ReadUnresolvedMentions,
-            ObserveQuotedRoleHolders = options.ObserveQuotedRoleHolders,
-            ObserveQuotedFamilyIntroductions = options.ObserveQuotedFamilyIntroductions,
-            ObserveQuotedFamilyDeclarations = options.ObserveQuotedFamilyDeclarations,
-            ObserveRoleHoldersForConfirmedSources = options.ObserveRoleHoldersForConfirmedSources,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
-            ConfirmPeopleByPriorFact = options.ConfirmPeopleByPriorFact,
-            ConfirmPeopleByReciprocalRole = options.ConfirmPeopleByReciprocalRole,
-            ConfirmPeopleByPreviousRole = options.ConfirmPeopleByPreviousRole,
-            ConfirmPeopleByRelativeClause = options.ConfirmPeopleByRelativeClause,
-            ConfirmPeopleByFamilyDeclaration = options.ConfirmPeopleByFamilyDeclaration,
-            PreservePriorFactOnAgreement = options.PreservePriorFactOnAgreement,
-            PreserveRepeatedRoles = options.PreserveRepeatedRoles,
-            DeferUncertainPersonReferences = options.DeferUncertainPersonReferences,
-            DeferBarePersonActions = options.DeferBarePersonActions,
             FileFactsByNameWord = options.FileFactsByNameWord,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };

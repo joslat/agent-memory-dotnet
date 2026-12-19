@@ -45,7 +45,7 @@ public sealed class IdentityWriterReferenceTests
     private async Task<IdentityDecision> Plan(ExtractedEntityReference? reference, IdentityCandidate[] found,
         bool allowContextualConfirmation = true, bool withModel = true, string type = "EVENT", string text = CurrentText,
         IIdentityDecisionRepository? store = null, string name = EventName, string[]? aliases = null, IdentityCandidate[]? approximate = null,
-        bool deferUncertain = false, IdentityAdjudicationBudget? budget = null)
+        IdentityAdjudicationBudget? budget = null)
     {
         var candidates = Substitute.For<IIdentityCandidateProvider>();
         candidates.Capabilities.Returns(new IdentityCandidateCapabilities { BoundedReads = true, CalendarValueLookup = true, VerifiedKeyLookup = true });
@@ -61,7 +61,6 @@ public sealed class IdentityWriterReferenceTests
         embeddings.EmbedEntityAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<float>());
         var ids = Substitute.For<IIdGenerator>(); ids.GenerateId().Returns("temporary");
         var options = new IdentityResolutionOptions { Enabled = true, MaxCandidates = 4, MaxAdjudicationsPerIngestion = withModel ? 2 : 0 };
-        if (deferUncertain) options.DeferUncertainPersonReferences = true;
         options.Policies[type] = new() { AllowContextualConfirmation = allowContextualConfirmation };
         var ingestion = new IdentityIngestion(IdentityConfiguration.Capture(options), TimeProvider.System,
             candidates, store, embeddings, ids, adjudicator: withModel ? _model : null);
@@ -71,47 +70,6 @@ public sealed class IdentityWriterReferenceTests
             MemoryScope.For("bruna", false), default, budget);
         return plan.Decision;
     }
-
-    [Theory]
-    [InlineData("May Chen", "May Chen called.", false)]
-    [InlineData("Said Azar", "Said Azar buys fruit.", false)]
-    [InlineData("May Chen", "May Chen may leave.", true)]
-    [InlineData("Nadia Perez", "Nobody saw Dr. Nadia Perez arrive.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called, allegedly.", true)]
-    [InlineData("Nadia Perez", "The sign reads 'open'. Nadia Perez called.", false)]
-    [InlineData("Nadia Perez", "The players’ bench is here. Nadia Perez called.", false)]
-    [InlineData("Nadia Perez", "Nadia Perez? No idea.", true)]
-    [InlineData("Nadia Perez", "I am not sure whether NÁDIA PÉREZ called.", true)]
-    [InlineData("Nadia Perez", "What did Nadia Perez-Soto say? Nadia Perez called.", false)]
-    [InlineData("Nadia Perez", "Could Nadia Perez have called？", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called？", true)]
-    [InlineData("Nadia M. Perez", "Did Nadia M. Perez call?", true)]
-    [InlineData("Nadia Perez", "I was told Nadia Perez called.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called the project “Atlas”.", false)]
-    [InlineData("Nadia Perez", "They named 'Nadia Perez' in a play.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez said the lease was ready.", false)]
-    [InlineData("Nadia Perez", "A witness said Nadia Perez called.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called, but I couldn’t answer.", false)]
-    [InlineData("Nadia Perez", "I couldn’t confirm Nadia Perez called.", true)]
-    [InlineData("Nadia Perez", "Nobody else called, but Nadia Perez called.", false)]
-    [InlineData("Nadia Perez", "Nadia Perez called, but that was false.", true)]
-    [InlineData("Nadia Perez", "I doubt Nadia Perez called, but I answered.", true)]
-    [InlineData("Nadia Perez", "What if Nadia Perez called, but I didn't hear?", true)]
-    [InlineData("Nadia Perez", "Nadia Perez sends postcards. I meant a different person.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called. She isn't the one who works here.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called. I may have mixed them up.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called. The one I mentioned collects coins.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called. That was only an example.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called. I don't think that was true.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called, but I didn't mean my supervisor.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called. Someone else collects coins.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called. I went to another shop.", false)]
-    [InlineData("Nadia Perez", "Nadia Perez called. I enjoyed our conversation.", false)]
-    [InlineData("Nadia Perez", "Nadia Perez called. Someone else picked up the phone.", true)]
-    [InlineData("Nadia Perez", "Nadia Perez called. I didn't have time to answer.", false)]
-    [InlineData("Nadia Perez", "Nadia Perez called. What did I miss?", false)]
-    public void Uncertain_person_check_respects_names_and_sentence_boundaries(string name, string text, bool expected) =>
-        AgentMemory.Core.Memory.PersonMentions.UncertainReference(text, name).Should().Be(expected);
 
     [Theory]
     [InlineData("I'm unsure who I meant. Lena Shaw repairs bicycles.", true)]
@@ -137,172 +95,6 @@ public sealed class IdentityWriterReferenceTests
     [InlineData("I might be mistaken about the name. Lena Shawley repairs bicycles.", false)]
     public void An_identity_disclaimer_on_the_adjacent_edit_can_qualify_a_named_claim(string text, bool disputed) =>
         AgentMemory.Core.Memory.PersonMentions.DisputedCorrection(text, "Lena Shaw").Should().Be(disputed);
-
-    [Theory]
-    [InlineData("May Reed is Ollie Said’s sister.", false)]
-    [InlineData("May Reed is not Ollie Said’s sister.", true)]
-    [InlineData("Is May Reed Ollie Said’s sister", true)]
-    [InlineData("May Reed is Ollie Said’s sister. Scratch that.", true)]
-    [InlineData("May Reed is Ollie Said’s sister. That was false.", true)]
-    [InlineData("May Reed is Ollie Said’s sister. I booked a ticket. Scratch that.", false)]
-    [InlineData("May Reed is Ollie Said’s sister. Did May Reed meet another May Reed?", false)]
-    [InlineData("May Reed is Ollie Said’s sister. I wrote “May Reed” in a card.", false)]
-    [InlineData("I read “May Reed is Ollie Said’s sister.”", true)]
-    [InlineData("If May Reed is Ollie Said's sister, call me.", true)]
-    [InlineData("May Reed is Ollie Said's sister, but I cannot visit.", false)]
-    [InlineData("Maybe May Reed is Ollie Said's sister.", true)]
-    public void Family_uncertainty_checks_the_named_pair_in_its_own_statement(string text, bool expected) =>
-        AgentMemory.Core.Memory.PersonMentions.UncertainFamilyAssertion(text, "Ollie Said", "May Reed").Should().Be(expected);
-
-    [Theory]
-    [InlineData("Kim O'Neil", "Leah Cook", true)]
-    [InlineData("Kim O’Neil", "Jean-Luc Cook", true)]
-    [InlineData("Kim Cole", "Mary-Anne Cook", true)]
-    [InlineData("Kim Cole", "Leah D'Arcy", true)]
-    [InlineData("Kim -Cole", "Leah Cook", false)]
-    [InlineData("Kim Cole-", "Leah Cook", false)]
-    [InlineData("Kim Cole", "Leah D''Arcy", false)]
-    [InlineData("Kim Cole", "Leah D-’Arcy", false)]
-    [InlineData("Kim", "Leah D'Arcy", false)]
-    [InlineData("Kim Cole", "Leah's Cook", false)]
-    public void Family_denials_can_veto_punctuated_names_without_making_them_identity_evidence(
-        string source, string holder, bool veto)
-    {
-        string statement = $"{holder} is {source}'s sister.";
-        string denied = $"{holder} is not {source}'s sister.";
-        FamilyIntroduction.UncertainClaim(denied, source, "sister", holder).Should().Be(veto);
-        FamilyIntroduction.UncertainClaim(statement, source, "sister", holder).Should().BeFalse();
-        FamilyIntroduction.UncertainClaim(denied, source, "neighbor", holder).Should().BeFalse();
-        FamilyIntroduction.UncertainClaim(denied, source, "sister", holder + "son").Should().BeFalse();
-        PersonQualifier.DeclaresFamily(statement, source, "sister", holder).Should().BeFalse();
-    }
-
-    [Fact]
-    public void A_denial_cannot_use_stripped_punctuation_to_match_a_different_spelling()
-    {
-        FamilyIntroduction.UncertainClaim("May Reed is not Kim ONeil's sister.", "Kim O'Neil", "sister", "May Reed")
-            .Should().BeFalse();
-        FamilyIntroduction.UncertainClaim("May Reed is not Kim Lee's sister.", "Kim Lee-Jones", "sister", "May Reed")
-            .Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData("Leon D’Arcy is not Lena Rose’Owens’s uncle.", false)]
-    [InlineData("Leon D’Arcy is not Lena Rose'Stone's uncle.", false)]
-    [InlineData("O'Leon D’Arcy is not Lena Rose's uncle.", false)]
-    [InlineData("O’Leon D’Arcy is not Lena Rose's uncle.", false)]
-    [InlineData("Leon D’Arcy is Lena Rose's uncle. Leon D’Arcy is not Lena Rose'Owens's uncle.", false)]
-    [InlineData("Leon D’Arcy is not Lena Rose's uncle.", true)]
-    [InlineData("Leon D’Arcy is not Lena Rose’s uncle.", true)]
-    [InlineData("'Leon D’Arcy is Lena Rose's uncle.'", true)]
-    [InlineData("‘Leon D’Arcy is Lena Rose’s uncle.’", true)]
-    public void Family_veto_distinguishes_name_continuations_from_possessives_and_quotes(string text, bool veto) =>
-        FamilyIntroduction.UncertainClaim(text, "Lena Rose", "uncle", "Leon D’Arcy").Should().Be(veto);
-
-    [Fact]
-    public async Task Unreferenced_person_with_spent_budget_preserves_the_budget_diagnostic()
-    {
-        var target = Candidate("held", "Nadia Perez", "PERSON");
-        var decision = await Plan(null, [target], type: "PERSON", text: "Did Nadia Perez call?",
-            name: target.Entity.Name, deferUncertain: true, budget: new IdentityAdjudicationBudget(0));
-        decision.Status.Should().Be(IdentityDecisionKind.Pending);
-        decision.Diagnostics.Should().Contain("contextual_call_budget").And.NotContain("writer_reference_uncertain_source");
-        _modelCalls.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Unreferenced_person_without_adjudication_keeps_the_same_diagnostics()
-    {
-        var target = Candidate("held", "Nadia Perez", "PERSON");
-        Task<IdentityDecision> Read(bool guard) => Plan(null, [target], withModel: false, type: "PERSON",
-            text: "Did Nadia Perez call?", name: target.Entity.Name, deferUncertain: guard);
-        var before = await Read(false);
-        var after = await Read(true);
-        after.Status.Should().Be(IdentityDecisionKind.Pending);
-        after.Diagnostics.Should().Equal(before.Diagnostics);
-        after.PendingEntityIds.Should().Equal(before.PendingEntityIds);
-        _modelCalls.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(true, "Did Nadia Perez call?", false)]
-    [InlineData(true, "Nadia Perez never called.", false)]
-    [InlineData(true, "If Nadia Perez called, tell me.", false)]
-    [InlineData(true, "A witness claimed that Nadia Perez called.", false)]
-    [InlineData(true, "Nadia Perez called.", true)]
-    [InlineData(false, "Did Nadia Perez call?", true)]
-    public async Task Unreferenced_person_requires_a_certain_source_before_adjudication(bool guard, string text, bool ask)
-    {
-        var target = Candidate("held", "Nadia Perez", "PERSON");
-        var decision = await Plan(null, [target], type: "PERSON", text: text,
-            name: target.Entity.Name, deferUncertain: guard);
-        _modelCalls.Should().Be(ask ? 1 : 0);
-        decision.Status.Should().Be(IdentityDecisionKind.Pending);
-        decision.PendingEntityIds.Should().Equal("held");
-        decision.Diagnostics.Should().Contain(ask ? "contextual_uncertain" : "writer_reference_uncertain_source");
-    }
-
-    [Fact]
-    public async Task Uncertain_person_check_is_off_by_default()
-    {
-        var target = Candidate("held", "Nadia Perez", "PERSON");
-        var decision = await Plan(new() { EntityId = "held", Quote = target.Entity.Name }, [target],
-            type: "PERSON", text: "If Nadia Perez called, tell me.", name: target.Entity.Name);
-        decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
-        decision.Diagnostics.Should().Contain("writer_reference_confirmed");
-    }
-
-    [Theory]
-    [InlineData("Did Nadia Perez call?")]
-    [InlineData("I didn't say Nadia Perez called.")]
-    [InlineData("Nadia Perez never called.")]
-    [InlineData("If Nadia Perez called, tell me.")]
-    [InlineData("Imagine Nadia Perez called.")]
-    [InlineData("A witness claimed that Nadia Perez called.")]
-    [InlineData("They wrote “Nadia Perez called.”")]
-    [InlineData("They wrote \"An update. Nadia Perez called. End of story.\"")]
-    [InlineData("Nadia Perez called. Did Nadia Perez leave?")]
-    [InlineData("It wasn't Nadia Perez who called.")]
-    [InlineData("Nadia Perez might have called.")]
-    [InlineData("Nadia Perez, a different Nadia from the one here, called.")]
-    public async Task Uncertain_person_reference_cannot_confirm_or_ask_again(string text)
-    {
-        var target = Candidate("held", "Nadia Perez", "PERSON");
-        _model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            _modelCalls++;
-            return """{"decision":"same","candidateId":"held","evidence":[{"sourceId":"current","quote":"Nadia Perez"}]}""";
-        });
-        foreach (var (implied, gated) in new[] { (false, false), (true, false), (true, true) })
-        {
-            var decision = await Plan(new() { EntityId = "held", Quote = target.Entity.Name,
-                Implied = implied, FullName = implied && !gated, Gated = gated }, [target],
-                type: "PERSON", text: text, name: target.Entity.Name, deferUncertain: true);
-            decision.Status.Should().Be(IdentityDecisionKind.Pending);
-            decision.PendingEntityIds.Should().Equal("held");
-            decision.Diagnostics.Should().Contain("writer_reference_uncertain_source");
-            decision.ContextualEvidence.Should().BeNull();
-        }
-        _modelCalls.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData("Could you remind me? Nadia Perez called.")]
-    [InlineData("Nadia Perez called. She didn't stay.")]
-    [InlineData("The sign read “closed”. Nadia Perez called.")]
-    [InlineData("Nadia Perez, who repairs clocks, called.")]
-    [InlineData("Nadia Perez celebrated with another volunteer.")]
-    public async Task Uncertain_person_check_preserves_assertions_in_other_sentences(string text)
-    {
-        var target = Candidate("held", "Nadia Perez", "PERSON");
-        foreach (var implied in new[] { true, false })
-        {
-            var decision = await Plan(new() { EntityId = "held", Quote = target.Entity.Name, Implied = implied, FullName = implied },
-                [target], type: "PERSON", text: text, name: target.Entity.Name, deferUncertain: true);
-            decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
-        }
-        _modelCalls.Should().Be(0);
-    }
 
     [Fact]
     public async Task A_supported_writer_reference_confirms_when_the_type_policy_allows_contextual_confirmation()
@@ -508,16 +300,14 @@ public sealed class IdentityWriterReferenceTests
     }
 
     [Theory]
-    [InlineData("Ilana Frost", true, true)]
-    [InlineData("Mila Hayes", true, false)]
-    [InlineData("Mila Hayes", false, true)]
+    [InlineData("Mila Hayes", true)]
     public async Task A_writer_cannot_use_another_candidates_full_name_as_its_sole_person_citation(
-        string quote, bool guard, bool agrees)
+        string quote, bool agrees)
     {
         var decision = await Plan(new() { EntityId = "a", Quote = quote },
             [Candidate("a", "Ilana Frost", "PERSON")],
             type: "PERSON", text: "Mila Hayes delivered the order to Ilana Frost.", name: "Ilana Frost",
-            approximate: [Candidate("b", "Mila Hayes", "PERSON")], deferUncertain: guard);
+            approximate: [Candidate("b", "Mila Hayes", "PERSON")]);
         decision.Status.Should().Be(agrees ? IdentityDecisionKind.Confirmed : IdentityDecisionKind.Pending);
         _modelCalls.Should().Be(0);
     }
@@ -538,7 +328,7 @@ public sealed class IdentityWriterReferenceTests
     {
         var decision = await Plan(new() { EntityId = target, Quote = "Mila Hayes" },
             [Candidate("a", "Ilana Frost", "PERSON")], name: "Ilana Frost", type: "PERSON", text: text,
-            approximate: [Candidate("b", "Mila Hayes", "PERSON")], deferUncertain: true);
+            approximate: [Candidate("b", "Mila Hayes", "PERSON")]);
         decision.Diagnostics.Should().Contain(reason);
         _modelCalls.Should().Be(1);
     }

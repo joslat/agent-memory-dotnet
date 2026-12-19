@@ -34,24 +34,6 @@ public sealed record RecallOptions
     /// <summary>Maximum semantically relevant messages to include.</summary>
     public int MaxRelevantMessages { get; init; } = 5;
 
-    /// <summary>
-    /// In owner-only current recall, mark exact withdrawn statements in user messages with an ellipsis.
-    /// A directly qualified subject or a still-current role can remain as a verbatim excerpt
-    /// when the activity sharing that subject was withdrawn.
-    /// If only the activity was filed here, its full quote can also preserve a separate role
-    /// sentence as written or the qualifier distinguishing a namesake.
-    /// For an explicit correction, the original person observation can verify
-    /// a short description or reference before the withdrawn main action.
-    /// The excerpt makes no identity decision.
-    /// With repeated-role preservation, checking overlapping or disputed role quotes
-    /// can add one bounded Neo4j read per page. A disputed name stays unresolved.
-    /// With strict writer corrections and relative-clause confirmation, verifying an
-    /// embedded activity can require extra reads. Both chat sections withhold the
-    /// affected message if verification fails or an original-only view cannot use an excerpt.
-    /// Disabled by default. When disabled, there is no evidence read and the original text is unchanged.
-    /// </summary>
-    public bool OmitWithdrawnStatements { get; init; }
-
     /// <summary>Maximum entities to include.</summary>
     public int MaxEntities { get; init; } = 10;
 

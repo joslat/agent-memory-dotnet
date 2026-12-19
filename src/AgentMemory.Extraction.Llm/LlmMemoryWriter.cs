@@ -36,7 +36,7 @@ namespace AgentMemory.Extraction.Llm;
 /// vector); and today is the clock's date in UTC.
 /// </para>
 /// </remarks>
-internal sealed class LlmMemoryWriter : IMemoryWriter, IFamilyDeclarationWriter
+internal sealed class LlmMemoryWriter : IMemoryWriter
 {
     private readonly LlmExtractionOptions _options;
     private readonly LlmExtractionRunner _runner;
@@ -59,9 +59,6 @@ internal sealed class LlmMemoryWriter : IMemoryWriter, IFamilyDeclarationWriter
     }
 
     public bool IsEnabled => _options.UseMemoryWriter;
-
-    bool IFamilyDeclarationWriter.ReadFamilyDeclarations =>
-        _options.MemoryWriterReadFamilyDeclarations && _operationFormat is not null;
 
     public async Task<UnifiedExtractionResult> WriteAsync(MemoryWriteRequest request, CancellationToken cancellationToken = default)
     {
@@ -125,7 +122,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter, IFamilyDeclarationWriter
                 unresolved.Count, string.Join(" ; ", unresolved.Select(o => $"{o.Action} {o.Id} {o.Kind}: {o.Text}")));
         }
         var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message, earlierTurns,
-            _options.MemoryWriterFullNameMentions, _options.MemoryWriterGatedCandidates, request.TrackPairedReplacements);
+            _options.MemoryWriterFullNameMentions, _options.MemoryWriterGatedCandidates);
         if (_options.DatesFromText)
         {
             // The dates the facts' own words state, as date fields too (the words stay as written). A yearless date is
@@ -1037,8 +1034,7 @@ internal static class MemoryWriterOps
     /// target is preserved without requiring separately persisted entity endpoints. Anything else is simply added.
     /// </summary>
     internal static UnifiedExtractionResult ToResult(IReadOnlyList<Op> ops, IReadOnlyList<Stored> stored, string? owner, string? referenceMessage = null,
-        IReadOnlyList<Message>? earlierTurns = null, bool fullNameMentions = false, bool gatedCandidates = false,
-        bool trackPairedReplacements = false)
+        IReadOnlyList<Message>? earlierTurns = null, bool fullNameMentions = false, bool gatedCandidates = false)
     {
         var byLabel = stored.ToDictionary(s => s.Label, StringComparer.OrdinalIgnoreCase);
         var facts = new List<ExtractedFact>();
@@ -1048,7 +1044,6 @@ internal static class MemoryWriterOps
         var confirmedFacts = new List<string>();
         var confirmedPreferences = new List<string>();
         var connectionOps = new List<(ExtractedRelationship Connection, Op Op)>();
-        List<(string FactId, string RelationshipId)>? pairedReplacements = null;
         var factOps = new List<(string Subject, string Object, Op Op)>();
         List<(string Subject, string Object, Op Op)>? connectionFactOps = null;
 
@@ -1125,8 +1120,6 @@ internal static class MemoryWriterOps
                     AddConnectionFact(CreateFact(op, paired, from.Said,
                         link.Groups["r"].Value.Trim().ToLowerInvariant().Replace('_', ' '), to.Said), op);
                 }
-                if (trackPairedReplacements && paired is not null)
-                    (pairedReplacements ??= []).Add((paired.Id, target!.Id));
                 var connection = new ExtractedRelationship
                 {
                     SourceEntity = from.Entity,
@@ -1200,7 +1193,6 @@ internal static class MemoryWriterOps
         return new UnifiedExtractionResult
         {
             Facts = facts, Preferences = preferences, Entities = entities, Relationships = relationships,
-            PairedReplacements = pairedReplacements is null ? [] : pairedReplacements,
             ConfirmedFactIds = [.. confirmedFacts.Distinct(StringComparer.Ordinal)],
             ConfirmedPreferenceIds = [.. confirmedPreferences.Distinct(StringComparer.Ordinal)],
         };

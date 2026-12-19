@@ -917,10 +917,10 @@ public sealed class PersistenceStageMemoryWriterTests
         _host.IsEnabled.Returns(true);
     }
 
-    private PersistenceStage CreateSut(bool withJudge = true, bool bitemporal = false, bool withHost = false, bool sameSubject = false) =>
+    private PersistenceStage CreateSut(bool withJudge = true, bool bitemporal = false, bool withHost = false) =>
         new(_orchestrator, _entityRepo, _factRepo, _prefRepo, _relRepo, _clock, _idGen, NullLogger<PersistenceStage>.Instance,
             new PassThroughMemoryPersistenceTransaction(), Options.Create(new ExtractionOptions
-            { BitemporalChanges = bitemporal, RequireSameSubjectForWriterReplacements = sameSubject }),
+            { BitemporalChanges = bitemporal }),
             updateJudge: withJudge ? _judge : null, fallbackJudge: withHost ? _host : null);
 
     private void HostSays(double p) =>
@@ -1172,21 +1172,6 @@ public sealed class PersistenceStageMemoryWriterTests
     };
 
     [Fact]
-    public async Task A_named_fact_cannot_end_a_connection_without_proof_of_the_subject()
-    {
-        EngagementStored();
-        JudgeSays(1);
-        var input = Married();
-        var change = input.FilteredFacts.Single() with { AlsoReplacesIds = ["fact-graz"] };
-        await CreateSut(sameSubject: true).PersistAsync(input with { FilteredFacts = [change] }, ownerId: "lukas");
-
-        await _judge.Received(1).JudgeAsync(Arg.Is<MemoryUpdateRequest>(r => r.Named && r.Pairs.Count == 2),
-            Arg.Any<CancellationToken>());
-        await _relRepo.DidNotReceiveWithAnyArgs().EndAsync(default!, default, default, default);
-        await _factRepo.DidNotReceiveWithAnyArgs().SupersedeAsync(default!, default!, default, default);
-    }
-
-    [Fact]
     public async Task A_fact_that_ends_a_named_connection_ends_it_when_the_judge_confirms()
     {
         EngagementStored();
@@ -1415,32 +1400,6 @@ public sealed class PersistenceStageMemoryWriterTests
         await _factRepo.Received(1).MarkDeduplicatedAsync("fact-graz", Arg.Is<double>(c => Math.Abs(c - 0.95) < 1e-9), Arg.Any<CancellationToken>());
         await _prefRepo.Received(1).MarkDeduplicatedAsync("pref-train", Arg.Is<double>(c => Math.Abs(c - 0.85) < 1e-9), Arg.Any<CancellationToken>());
         await _factRepo.DidNotReceive().UpsertAsync(Arg.Any<Fact>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task A_denied_confirmation_does_not_block_other_confirmations_or_repeat_the_lookup()
-    {
-        _factRepo.GetByIdAsync("family", Arg.Any<CancellationToken>()).Returns(Graz with
-        {
-            FactId = "family", Subject = "Lena Rose", Predicate = "uncle", Object = "Leon Banks"
-        });
-        _prefRepo.GetByIdAsync("train", Arg.Any<CancellationToken>()).Returns(new Preference
-        {
-            PreferenceId = "train", Category = "general", PreferenceText = "Prefers the train", Confidence = 0.8,
-            CreatedAtUtc = DateTimeOffset.UnixEpoch, OwnerId = "lukas"
-        });
-        var sut = new ConfirmedMemoryReinforcement(_factRepo, _prefRepo, 0.05, NullLogger.Instance);
-        await sut.ApplyAsync(new ExtractionStageResult
-        {
-            SourceMessageIds = ["msg-1"], SourceText = "Leon Banks is not Lena Rose's uncle. Still in Graz, still taking the train.",
-            WrittenByWriter = true, CheckFamilyConfirmations = true,
-            ConfirmedFactIds = ["family", "fact-graz", "family"], ConfirmedPreferenceIds = ["train"]
-        }, "lukas", CancellationToken.None);
-
-        await _factRepo.Received(1).GetByIdAsync("family", Arg.Any<CancellationToken>());
-        await _factRepo.DidNotReceive().MarkDeduplicatedAsync("family", Arg.Any<double>(), Arg.Any<CancellationToken>());
-        await _factRepo.Received(1).MarkDeduplicatedAsync("fact-graz", Arg.Any<double>(), Arg.Any<CancellationToken>());
-        await _prefRepo.Received(1).MarkDeduplicatedAsync("train", Arg.Any<double>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

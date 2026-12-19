@@ -27,7 +27,7 @@ internal sealed class ClosingPipeline(
             case ClosingProposal.EntityRetirement retirement:
                 return await entities.InvalidateAsync(retirement.TargetId, retirement.Scope, cancellationToken).ConfigureAwait(false);
             case ClosingProposal.FactClosing fact:
-                if (options.RequireSameSubjectForWriterReplacements && fact.Source == ClosingSource.WriterNamed)
+                if (options.RetireWriterTargetedCorrections && fact.Source == ClosingSource.WriterNamed)
                 {
                     if (fact.Scope is not { HasOwnerFilter: true, IncludeShared: false } ||
                         fact.ExpectedFacts is not { } pair || pair.Prior.FactId != fact.TargetId ||
@@ -35,9 +35,6 @@ internal sealed class ClosingPipeline(
                         return false;
                     closed = await guarded.TryReplaceForSameSubjectAsync(pair, fact.Scope.OwnerId!,
                         options.BitemporalChanges ? fact.Reason : null, fact.ChangedAtUtc, cancellationToken).ConfigureAwait(false);
-                    // Deferred identity writes publish Closures through fact outcomes.
-                    if (closed && pair.Relationships is { } links)
-                        PersistenceClosingJournal.Record(fact.ReplacementId, links.Prior);
                 }
                 else closed = options.BitemporalChanges
                     ? await facts.SupersedeAsync(fact.TargetId, fact.ReplacementId, fact.Reason, fact.ChangedAtUtc,

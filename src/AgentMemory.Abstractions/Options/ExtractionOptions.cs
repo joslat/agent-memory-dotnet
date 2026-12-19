@@ -338,81 +338,15 @@ public sealed class ExtractionOptions
     public double NamedClosingThreshold { get; set; } = 0.60;
 
     /// <summary>
-    /// Require the same resolved subject on both facts before applying a writer-named replacement
-    /// or correction. Requires an owner, current identity evidence and a supporting store. Missing
-    /// or conflicting proof keeps both facts. The ordinary update judge still has to approve.
-    /// Off by default. Off makes no extra store call and leaves the judge request unchanged.
-    /// </summary>
-    public bool RequireSameSubjectForWriterReplacements { get; set; }
-
-    /// <summary>
-    /// With <see cref="RequireSameSubjectForWriterReplacements"/>, require an explicit
-    /// correction in the live user statement before Neo4j retires a writer-named fact
-    /// as a mistake. With role qualification enabled, an explicit addition proposed
-    /// as a correction can still identify its subject through two independently
-    /// verified activities and the same family relationship. Its receipt pins the
-    /// operation for replay and never permits a withdrawal. This requires extra
-    /// evidence reads on write, retry and strict recall.
-    /// Requires bitemporal changes. An independently identified person needs a complete
-    /// direct correction. A new fact with a directory-confirmed subject and
-    /// one exact source can skip the update vote when that source lacks
-    /// a correction lead. A role-based correction still requires its own verified
-    /// revision. Both require consecutive user statements in one conversation,
-    /// which can cost one additional read. A recognized correction in the
-    /// current fact's own source also vetoes a writer proposal to retire
-    /// the prior fact as a temporal change. This veto adds no reads.
-    /// If one built-in writer operation replaces both a connection and a matching fact,
-    /// both votes and two live, verified relationship observations are required.
-    /// This adds graph reads for the pair. A missing half leaves both old records
-    /// open. Off by default, with no pair tracking or extra reads while off.
-    /// Off admits no new additions through this rule. Existing identity receipts
-    /// retain their replay and withdrawal protections.
-    /// </summary>
-    public bool RequireExplicitSubjectCorrections { get; set; }
-
-    /// <summary>
     /// Opt-in. Decides a writer's named correction of a person's fact from evidence about the claim rather than from the
-    /// wording of the correction. With <see cref="RequireSameSubjectForWriterReplacements"/>, a correction retires the
+    /// wording of the correction. A correction retires the
     /// stored fact it names when both facts are bound to the same confirmed person through their own identity decisions,
     /// both are the owner's and still live, the new fact keeps the stored fact's predicate, its source states the edit
     /// without doubting or disputing it, the update judge approves and the transaction rechecks the subjects and sources.
-    /// The sentence-shape checks of <see cref="RequireExplicitSubjectCorrections"/> are not applied. A hedged or disputed
+    /// No sentence-shape check is applied. A hedged or disputed
     /// statement, a different person, a different predicate or a rejected vote keeps both facts. Off by default.
     /// </summary>
     public bool RetireWriterTargetedCorrections { get; set; }
-
-    /// <summary>
-    /// With evidence-based identity and <see cref="RequireSameSubjectForWriterReplacements"/>,
-    /// skip the update judge for a single writer correction when the new fact's
-    /// subject is still pending at binding time. Keep both statements and report
-    /// the need for identity review on the new fact's persistence outcome. No
-    /// automatic retry or extra lookup. Off by default. Off changes no reads,
-    /// outcomes, judge calls or prompt bytes.
-    /// </summary>
-    public bool DeferCorrectionsForPendingSubjects { get; set; }
-
-    /// <summary>
-    /// Allow a single, fully quoted writer replacement to identify its subject by a separately
-    /// verified role and earlier activity. Requires evidence-based identity, prior-fact confirmation,
-    /// <see cref="RequireSameSubjectForWriterReplacements"/> and <see cref="BitemporalChanges"/>.
-    /// With a conversational correction announcement before a full role assertion, verify
-    /// the immediately preceding message and its conversation in one extra read at closure.
-    /// An admission about what someone does can restrict the verb of a separate,
-    /// fully named family assertion. The admission alone never identifies either person.
-    /// When a person is independently identified and the speaker explicitly withdraws
-    /// an object, require that exact earlier value, a direct replacement assertion and
-    /// consecutive user statements in the same conversation. Check adjacency at closure.
-    /// With standalone declarations and previous-role confirmation, an explicit withdrawal
-    /// can use the two preceding user statements. This adds checks of the intervening
-    /// activity, its source and their original decisions at write, retry and strict recall.
-    /// The activity can explicitly resume both named relatives. Reject tool calls on
-    /// any of these turns and activities not yet effective at the time of correction.
-    /// For an explicit correction about a named relative, verify the unique preceding
-    /// claim in a separate transaction before judging and recheck it before closing.
-    /// The update judge still has to approve closing the prior fact. Reject conflicting writes
-    /// and stale retries. Off by default. Off adds no reads, writes or prompt changes.
-    /// </summary>
-    public bool QualifyWriterReplacementsByRole { get; set; }
 
     /// <summary>
     /// What a turn gets when the store-aware writer's call fails (<see cref="Services.IMemoryWriter"/>): true by

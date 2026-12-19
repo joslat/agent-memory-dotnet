@@ -17,7 +17,7 @@ namespace AgentMemory.Tests.Integration.Services;
 /// Doubt about what a person did is not doubt about who they are
 /// (<see cref="IdentityResolutionOptions.SeparateClaimDoubtFromIdentity"/>). A hedged statement links the person it
 /// names in full. A hedged correction never retires the claim it targets: the pair is recorded as unresolved and recall
-/// withholds both claims and both turns. No waiting copy of the person is left to block the next mention.
+/// withholds both claims. No waiting copy of the person is left to block the next mention.
 /// </summary>
 public sealed partial class IdentityIngestionIntegrationTests
 {
@@ -72,8 +72,6 @@ public sealed partial class IdentityIngestionIntegrationTests
                 services.AddSingleton(judge);
                 services.Configure<MemoryOptions>(o =>
                 {
-                    o.Extraction.RequireSameSubjectForWriterReplacements = true;
-                    o.Extraction.RequireExplicitSubjectCorrections = true;
                     o.Extraction.BitemporalChanges = true;
                     o.Extraction.RetireWriterTargetedCorrections = true;
                 });
@@ -112,7 +110,7 @@ public sealed partial class IdentityIngestionIntegrationTests
         var recalled = await services.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
         {
             UserId = Scope.OwnerId, SessionId = "scenario", Query = question, Question = question, QueryEmbedding = [0, 1, 0, 0],
-            Options = new RecallOptions { Scope = Scope, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
+            Options = new RecallOptions { Scope = Scope, ValidTime = ValidTimeMode.Current,
                 MaxRecentMessages = 4, MaxRelevantMessages = 4 }
         });
         return new(returning.IdentityPlans.Single(p => p.Decision.Observation.Name == Coach).Decision,
@@ -138,8 +136,6 @@ public sealed partial class IdentityIngestionIntegrationTests
         LinkedTo(run.Return, run.CoachId).Should().BeTrue();
         run.Prior.InvalidatedAtUtc.Should().BeNull("a hedged statement never retires a claim");
         run.ThirdFact.Should().NotBeNull();
-        // Recalled chat never shows the two live values side by side, whichever layer holds the doubt.
-        run.Chat.Select(m => m.MessageId).Should().NotContain(["turn-2", "turn-3"]);
         if (separate)
         {
             LinkedTo(run.Third, run.CoachId).Should().BeTrue(

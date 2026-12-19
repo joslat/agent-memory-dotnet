@@ -361,7 +361,6 @@ internal static class PersonMentions
             @"allegedly|reportedly|alleges?|alleged|claims?|claimed|denies|denied|doubt|doubts|rumou?rs?)\b", CueOptions);
         internal static readonly Regex DenialOrModal = new(
             @"\b(?:no|not|never|neither|nor|nobody|nothing|without|could|would|should|might|may)\b|n['’]t\b", CueOptions);
-        internal static readonly Regex Reported = new(@"\b(?:heard|told|says?|said|wrote|reports?|reported)\b", CueOptions);
         internal static readonly Regex IdentitySubject = new(
             @"\b(?:person|people|names?|identit(?:y|ies)|who|whom)\b", CueOptions);
         internal static readonly Regex IdentityDispute = new(
@@ -375,22 +374,6 @@ internal static class PersonMentions
             @"^(?:(?:(?:i(?: am|['’]m)|we(?: are|['’]re)) (?:not (?:entirely |quite )?(?:sure|certain|confident)|unsure|uncertain)" +
             @"|we aren['’]t (?:sure|certain|confident))(?: about (?:it|this|that))?" +
             @"|(?:i|we) (?:might|may|could) be (?:wrong|mistaken|misremembering))$", CueOptions);
-        // A later sentence can change who was meant or retract the claim.
-        // An unrelated negation or question by itself cannot do so.
-        internal static readonly Regex Reconsider = new(
-            @"\b(?:(?:someone|somebody) else|(?:another|other|different|second) (?:person|one|man|woman)|" +
-            @"namesake|(?:same|the|that) (?:person|one) (?:who|i|we)|(?:i|we) (?:meant|mean|referred|refer|mentioned)|" +
-            @"(?:not|\w+n['’]t) (?:the |that )?(?:mean|same|one|person|true|right|think|believe)|" +
-            @"mixed (?:them|him|her|the two) up|misidentified|mistook|mistaken|mistake|incorrect|false|untrue|" +
-            @"(?:an?|only|just) (?:example|hypothetical|joke|fiction))\b", CueOptions);
-    }
-
-    internal static bool UncertainReference(string text, string name)
-    {
-        var full = Fold(name);
-        if (!full.Contains(' ')) return false;
-        var marked = MarkName(Fold(text).Replace('\0', ' '), full);
-        return marked is not null && UncertainMention(marked, family: false);
     }
 
     // A writer's correction may quote a name after the speaker disputes
@@ -418,20 +401,6 @@ internal static class PersonMentions
         return false;
     }
 
-    // Only veto the proposed relationship. Neither the absence of a cue
-    // nor the writer's quotation establishes the identity of either person.
-    internal static bool UncertainFamilyAssertion(string text, string source, string holder)
-    {
-        var left = Fold(source);
-        var right = Fold(holder);
-        if (!left.Contains(' ') || !right.Contains(' ') || left == right) return false;
-        // Mask the longer surface first. Names such as May or Said must
-        // not turn the other participant's assertion into speculation.
-        if (left.Length < right.Length) (left, right) = (right, left);
-        return MarkName(Fold(text).Replace('\0', ' ').Replace('\u0001', ' '), left, family: true) is { } one &&
-            MarkName(one, right, '\u0001', family: true) is { } both && UncertainMention(both, family: true);
-    }
-
     private static string? MarkName(string source, string full, char marker = '\0', bool family = false)
     {
         // Mask only complete occurrences before analyzing words and stops.
@@ -457,90 +426,6 @@ internal static class PersonMentions
 
         static bool Part(char c) => char.IsLetterOrDigit(c) || c is '-' or '_';
         static bool Apostrophe(char c) => c is '\'' or '’';
-    }
-
-    private static bool UncertainMention(string source, bool family)
-    {
-        // An occurrence inside a quotation remains quoted across stops.
-        // A trailing possessive apostrophe cannot open a new quotation.
-        char closing = default;
-        bool seen = false;
-        bool quoted = false;
-        bool precedingPair = false;
-        int start = 0;
-        for (int i = 0; i < source.Length; i++)
-        {
-            char c = source[i];
-            if (IsMarker(c))
-            {
-                if (closing != default) quoted = true;
-                seen = true;
-                continue;
-            }
-            bool followsWord = i > 0 && (char.IsLetterOrDigit(source[i - 1]) || IsMarker(source[i - 1]));
-            if (c == closing && !(c is '\'' or '’' && followsWord &&
-                i + 1 < source.Length && char.IsLetterOrDigit(source[i + 1]))) closing = default;
-            else if (closing == default)
-                closing = c switch
-                {
-                    '“' => '”', '‘' => '’', '«' => '»', '"' or '\u0060' => c,
-                    '\'' when !followsWord => c, _ => default
-                };
-            if (c is not ('.' or '!' or '?' or '？')) continue;
-            var sentence = source.AsSpan(start, i - start);
-            if (c == '.' && Titles.Contains(sentence[(sentence.LastIndexOf(' ') + 1)..].ToString())) continue;
-            if (CheckSentence(sentence, c is '?' or '？')) return true;
-            precedingPair = family && Pair(sentence);
-            quoted = false;
-            start = i + 1;
-        }
-        return CheckSentence(source.AsSpan(start), false);
-
-        bool IsMarker(char c) => c == '\0' || family && c == '\u0001';
-
-        static bool Pair(ReadOnlySpan<char> part) =>
-            part.Contains('\0') && part.Contains('\u0001');
-
-        bool CheckSentence(ReadOnlySpan<char> sentence, bool question)
-        {
-            if (!family) return quoted || Uncertain(sentence, question, seen);
-            // Another statement can mention just one participant, even
-            // repeatedly. Only a direct retraction carries across a stop.
-            if (!Pair(sentence))
-                return precedingPair && !sentence.Contains('\0') && !sentence.Contains('\u0001') &&
-                    (ReferenceCues.Reconsider.IsMatch(sentence) ||
-                     sentence.Trim() is "i take that back" or "i retract that" or "scratch that" or
-                         "i withdraw that" or "disregard that");
-            if (quoted || question) return true;
-            var clause = sentence.Trim().ToString().Replace('\u0001', '\0');
-            return clause.StartsWith("is \0 ", StringComparison.Ordinal) ||
-                clause.StartsWith("does \0 ", StringComparison.Ordinal) || Uncertain(clause, false, true);
-        }
-
-        static bool Uncertain(ReadOnlySpan<char> sentence, bool question, bool seen)
-        {
-            int last = sentence.LastIndexOf('\0');
-            if (last < 0) return seen && ReferenceCues.Reconsider.IsMatch(sentence);
-            if (question || ReferenceCues.Doubt.IsMatch(sentence) || ReferenceCues.Reported.IsMatch(sentence[..last])) return true;
-            // A contrast can switch the actor. A negation in the other
-            // clause is local. Disclaimers above still count throughout.
-            const string contrast = ", but ";
-            int split;
-            while ((split = sentence.IndexOf(contrast, StringComparison.Ordinal)) >= 0)
-            {
-                if (sentence[..split].Contains('\0') && ReferenceCues.DenialOrModal.IsMatch(sentence[..split])) return true;
-                sentence = sentence[(split + contrast.Length)..];
-            }
-            if (!sentence.Contains('\0') && ReferenceCues.Reconsider.IsMatch(sentence)) return true;
-            return ReferenceCues.DenialOrModal.IsMatch(sentence) &&
-                (sentence.Contains('\0') || !SwitchesActor(sentence));
-
-            // "but not the one I meant" still qualifies the named person.
-            // Separate only an overt change to another grammatical subject.
-            static bool SwitchesActor(ReadOnlySpan<char> clause) =>
-                clause.StartsWith("i ", StringComparison.Ordinal) || clause.StartsWith("we ", StringComparison.Ordinal) ||
-                clause.StartsWith("you ", StringComparison.Ordinal);
-        }
     }
 
     internal static bool Bordered((string Word, bool Capitalized, bool SentenceStart, bool Joined)[] tokens,

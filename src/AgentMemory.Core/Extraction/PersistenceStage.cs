@@ -398,18 +398,6 @@ internal sealed class PersistenceStage : IPersistenceStage
         var failFast = forceFailFast || _identity?.Enabled == true || _options.FailureMode == IngestionFailureMode.FailFast;
         var outcomes = new List<IngestionItemOutcome>(extraction.Outcomes);
         outcomes.AddRange(prepared.Outcomes);
-        if (extraction.LocalDeclaration is { } local &&
-            (_identity is not { Enabled: true, CanReadFamilyDeclarations: true } || !local.Matches(extraction, prepared, ownerId)))
-            throw new InvalidOperationException("The local declaration or its owner changed.");
-        if (_identity is { Enabled: true, CheckFamilyReplay: true } && await _identity.ReplayIntroductionAsync(
-            extraction, prepared, ownerId, outcomes, cancellationToken).ConfigureAwait(false) is { } replay) return replay;
-        bool revisions = ownerId is not null && _identity is { Enabled: true } && _identity.CheckRevisions(_options);
-        if (extraction.LocalDeclaration is null && ownerId is not null && _identity is { Enabled: true } &&
-            (revisions || _identity.CheckDeclarations || _identity.CheckRelativeClauses && _identity.HasActivityReceipt) &&
-            await _identity.ReplayRevisionAsync(extraction, prepared, ownerId, outcomes,
-                revisions, cancellationToken).ConfigureAwait(false) is { } retry) return retry;
-        if (_identity is { Enabled: true, HasActivityReceipt: true } && prepared.Facts.Count != 0)
-            throw new InvalidOperationException("The original activity requires a verified replay.");
         var closings = new List<(string Winner, string Loser)>();
         PersistenceClosingJournal.Begin(closings);
 
@@ -425,104 +413,22 @@ internal sealed class PersistenceStage : IPersistenceStage
             : null;
 
         EntityPersistenceResult persistedEntities;
-        RepeatedRole? repeat = null;
-        RecordedRole? recorded = null;
-        bool qualifiedRevision = false;
-        bool skipActivity = false;
         if (_identity?.Enabled == true)
-            (extraction, persistedEntities, repeat, recorded, qualifiedRevision, skipActivity) = await _identity.PersistObservationsAsync(
-                extraction, prepared, ownerId, trustLevel, outcomes, revisions,
-                _options.RequireExplicitSubjectCorrections, cancellationToken).ConfigureAwait(false);
+            (extraction, persistedEntities) = await _identity.PersistObservationsAsync(
+                extraction, prepared, ownerId, trustLevel, outcomes, cancellationToken).ConfigureAwait(false);
         else
             persistedEntities = await _entityPersistence.PersistAsync(
                 prepared.Entities, userName, ownerId, trustLevel, sourceMessageIds, outcomes, failFast, cancellationToken).ConfigureAwait(false);
         var persistedEntityMap = persistedEntities.ByName;
-        // The confirmation transaction already recorded the exact second
-        // statement. Upserting its role here would erase the first citation.
-        if (recorded?.Competition is { } conflict)
-        {
-            // Return the independent observation ID without introducing a
-            // relationship into the writer's automatic closing inputs.
-            PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Relationship, FactNames.FactSourceKey(conflict.Role),
-                recorded.PersistedId, recorded.ReplayedActivityId is null ? MemoryWriteEffect.Created : MemoryWriteEffect.AlreadyStored);
-            if (recorded.ReplayedActivityId is { } existing)
-                PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Fact, FactNames.FactSourceKey(conflict.Activity.Item),
-                    existing, MemoryWriteEffect.AlreadyStored);
-            prepared = prepared with { Facts = recorded.ReplayedActivityId is null ? [conflict.Activity] : [] };
-        }
-        else if (recorded is not null && repeat is not null)
-        {
-            PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Fact, FactNames.FactSourceKey(repeat.Role),
-                recorded.PersistedId, MemoryWriteEffect.AlreadyStored);
-            if (recorded.ReplayedActivityId is { } existing)
-                PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Fact, FactNames.FactSourceKey(repeat.Activity.Item),
-                    existing, MemoryWriteEffect.AlreadyStored);
-            prepared = prepared with { Facts = recorded.ReplayedActivityId is null ? [repeat.Activity] : [] };
-        }
-        else if (skipActivity)
-        {
-            // Report the skipped fact separately from the new observation.
-            // Never hand the caller an ID for an unproven same-person match.
-            outcomes.Add(new IngestionItemOutcome
-            {
-                Kind = MemoryItemKind.Fact, Stage = IngestionStage.Persistence,
-                Status = IngestionItemStatus.Skipped, ErrorCode = MemoryErrorCodes.FactCitationPreserved,
-                SourceKey = FactNames.FactSourceKey(prepared.Facts[0].Item)
-            });
-            prepared = prepared with { Facts = [] };
-        }
         var persistedFacts = await _factPersistence.PersistAsync(
             prepared.Facts, persistedEntityMap, userName, ownerId, trustLevel, sourceMessageIds,
             outcomes, failFast, extraction.WrittenByWriter, cancellationToken).ConfigureAwait(false);
-        if (extraction.FamilyIntroduction is { Action: null } declaration &&
-            extraction.IdentityPlans.Any(p => p.Decision.Diagnostics.Contains(FamilyIntroduction.DeclarationReceipt)) &&
-            (persistedFacts.WrittenFacts is not [var writtenRole] || !persistedFacts.CreatedIds.Contains(writtenRole.FactId) ||
-             writtenRole.SourceMessageIds is not [var root] || extraction.SourceMessageIds is not [var target] || root != target ||
-             writtenRole.Subject != declaration.Role.Subject || writtenRole.Predicate != declaration.Role.Predicate ||
-             writtenRole.Object != declaration.Role.Object))
-            throw new InvalidOperationException("The original declaration must create a new relationship.");
-        // A natural-key merge could overwrite a namesake's source before
-        // the subject guard runs. Roll it back inside the write transaction.
-        // A pending relative clause still writes a fact. It cannot replace
-        // a source or clear an invalidation when the actor check fails.
-        if ((qualifiedRevision || extraction.RelativeClause && prepared.Facts.Count != 0) &&
-            (persistedFacts.WrittenFacts is not [var revised] || !persistedFacts.CreatedIds.Contains(revised.FactId)))
-            throw new InvalidOperationException("The qualified activity conflicts with an existing fact.");
-        if (recorded is { ReplayedActivityId: null } && (persistedFacts.WrittenFacts is not [var activity] ||
-            !persistedFacts.CreatedIds.Contains(activity.FactId)))
-            throw new InvalidOperationException("The corroborating statement must add one new activity.");
         var factsByKey = _identity?.Enabled == true
             ? persistedFacts.WrittenFacts.GroupBy(fact => FactNames.CanonicalTripleKey(fact.Subject, fact.Predicate, fact.Object), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal)
             : persistedFacts.BySourceKey;
-        bool pendingCorrection = false;
-        IdentityDecision? freshSubject = null;
         if (_identity?.Enabled == true)
-        {
-            bool explicitOnly = _options.RequireExplicitSubjectCorrections && _options.BitemporalChanges;
-            string? correctionId = (_options.DeferCorrectionsForPendingSubjects || explicitOnly) &&
-                _options.RequireSameSubjectForWriterReplacements
-                ? IdentityIngestion.CorrectionForReview(extraction, prepared, persistedFacts, ownerId) : null;
-            var subject = await _identity.BindFactsAsync(extraction.IdentityPlans, persistedFacts, ownerId,
-                correctionId, cancellationToken).ConfigureAwait(false);
-            pendingCorrection = _options.DeferCorrectionsForPendingSubjects &&
-                subject is { Status: IdentityDecisionKind.Pending, ConfirmedEntityId: null };
-            // A retry can carry different extraction text or share an older
-            // binding. Keep its existing decision path.
-            if (explicitOnly && correctionId is not null && persistedFacts.CreatedIds.Contains(correctionId))
-                freshSubject = subject;
-            // Verify both live endpoints in the same transaction before any success can escape.
-            if (extraction.LocalDeclaration is not null && await _identity.ReplayIntroductionAsync(
-                extraction, prepared, ownerId, [], cancellationToken).ConfigureAwait(false) is null)
-                throw new InvalidOperationException("The local declaration has no complete receipt.");
-            if (pendingCorrection)
-            {
-                for (int i = 0; i < outcomes.Count; i++)
-                    if (outcomes[i] is { Kind: MemoryItemKind.Fact, Stage: IngestionStage.Persistence,
-                        Status: IngestionItemStatus.Succeeded } && outcomes[i].PersistedId == correctionId)
-                        outcomes[i] = outcomes[i] with { CorrectionNeedsIdentityReview = true };
-            }
-        }
+            await _identity.BindFactsAsync(extraction.IdentityPlans, persistedFacts, ownerId, cancellationToken).ConfigureAwait(false);
         // R9-RECORD (opt-in): the turn's unresolved-mention records, in the same transaction, linked from its facts.
         if (_identity?.Enabled == true && extraction.UnresolvedMentions.Count > 0)
             await _identity.SaveUnresolvedAsync(extraction.UnresolvedMentions, persistedFacts, ownerId, cancellationToken).ConfigureAwait(false);
@@ -566,23 +472,17 @@ internal sealed class PersistenceStage : IPersistenceStage
             {
                 deferredNamedClosings = async ct =>
                 {
-                    if (pendingCorrection) return [];
-                    // This lead reserves the correction for a proven three-turn
-                    // claim. Do not send a generic same-name or edge proposal.
-                    bool scoped = !_options.RetireWriterTargetedCorrections && revisions && _identity.CheckNamedCorrections &&
-                        PreviousPersonRole.NamedLead(extraction.SourceText) > 0;
-                    if (scoped && (!extraction.NamedRoleCorrection || !qualifiedRevision)) return [];
                     var followupClosings = new List<(string Winner, string Loser)>();
                     PersistenceClosingJournal.Begin(followupClosings);
                     await _judgedClosings.CloseNamedAsync(extraction, ownerId,
                         [.. prepared.Facts.SelectMany(fact => fact.WithClosingProposals())], [.. prepared.Preferences.Select(preference => preference.Item)],
-                        factsByKey, preferencesByKey, relationshipIds, scoped, freshSubject, ct).ConfigureAwait(false);
+                        factsByKey, preferencesByKey, relationshipIds, ct).ConfigureAwait(false);
                     return followupClosings;
                 };
             }
             else await _judgedClosings.CloseNamedAsync(extraction, ownerId,
                 [.. prepared.Facts.SelectMany(fact => fact.WithClosingProposals())], [.. prepared.Preferences.Select(preference => preference.Item)],
-                factsByKey, preferencesByKey, relationshipIds, false, null, cancellationToken).ConfigureAwait(false);
+                factsByKey, preferencesByKey, relationshipIds, cancellationToken).ConfigureAwait(false);
         }
         // 41.06. A change said in other words closes what it replaces, when a judge is registered.
         else if (_identity?.Enabled != true && _judgedClosings.IsEnabled)
@@ -609,9 +509,9 @@ internal sealed class PersistenceStage : IPersistenceStage
         {
             DeferredNamedClosings = deferredNamedClosings,
             EntityCount = persistedEntities.Count,
-            FactCount = recorded is null ? persistedFacts.Count : recorded.Competition is null ? 2 : 1,
+            FactCount = persistedFacts.Count,
             PreferenceCount = persistedPreferences.Count,
-            RelationshipCount = persistedRelationships.Count + (recorded?.Competition is null ? 0 : 1),
+            RelationshipCount = persistedRelationships.Count,
             Outcomes = outcomes
         };
     }

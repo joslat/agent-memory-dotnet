@@ -36,7 +36,6 @@ public sealed class IdentityMatchKeyTests
 
     [Theory]
     [InlineData("possibly-same: ambiguous-name, uncertain", "writer_reference_ambiguous", "contextual_uncertain")]
-    [InlineData("possibly-same: uncertain", "writer_reference_uncertain_source")]
     [InlineData("possibly-same: type-review-only", "contextual_same_requires_review")]
     [InlineData("possibly-same: owner-conflict", "contextual_same_owner_conflict")]
     [InlineData("possibly-same: shared-candidate", "contextual_same_shared_requires_review")]

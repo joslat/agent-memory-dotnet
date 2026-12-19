@@ -113,9 +113,6 @@ public static class MemoryErrorCodes
     /// </summary>
     public const string FactMergedWithinExtraction    = "MEMORY_FACT_MERGED_WITHIN_EXTRACTION";
 
-    /// <summary>A repeated activity would replace another statement's identity evidence.</summary>
-    public const string FactCitationPreserved = "MEMORY_FACT_CITATION_PRESERVED";
-
     /// <summary>
     /// A fact was not written because its subject and object are the same name, so it says nothing
     /// ("Rosa | is named | Rosa"; 40.51).

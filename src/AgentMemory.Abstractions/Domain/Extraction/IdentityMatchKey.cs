@@ -22,8 +22,6 @@ public static class IdentityMatchKey
     private static readonly (string Diagnostic, string Held)[] HeldBy =
     [
         ("writer_reference_ambiguous", "ambiguous-name"),
-        ("writer_reference_uncertain_source", "uncertain"),
-        ("person_action_needs_context", "uncertain"),
         ("contextual_uncertain", "uncertain"),
         ("contextual_same_requires_review", "type-review-only"),
         ("contextual_same_owner_conflict", "owner-conflict"),

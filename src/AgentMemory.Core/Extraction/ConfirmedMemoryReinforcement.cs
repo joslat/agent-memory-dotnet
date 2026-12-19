@@ -40,8 +40,6 @@ internal sealed class ConfirmedMemoryReinforcement
             {
                 var fact = await _factRepository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
                 if (fact is null || fact.InvalidatedAtUtc is not null || !Owned(fact.OwnerId)) continue;
-                if (extraction.CheckFamilyConfirmations &&
-                    FamilyIntroduction.UncertainClaim(extraction.SourceText, fact.Subject, fact.Predicate, fact.Object)) continue;
                 if (await _factRepository.MarkDeduplicatedAsync(id, Math.Min(1.0, fact.Confidence + _reinforceAlpha), cancellationToken).ConfigureAwait(false) is not null)
                     reinforced++;
             }

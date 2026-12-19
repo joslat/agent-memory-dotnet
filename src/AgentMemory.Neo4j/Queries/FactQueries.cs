@@ -674,16 +674,8 @@ internal static class FactQueries
     /// written. An end the extractor already stated is kept, unrecorded, as before. A change dated at or before the
     /// loser's own start is not a change of that value, so it ends at the moment of writing, as before.
     /// </remarks>
-    public static string SupersedeWithReason(bool hasOwnerFilter, bool pairedRelationship = false)
+    public static string SupersedeWithReason(bool hasOwnerFilter)
     {
-        // A strict writer pair has already locked and verified both observations.
-        // Bind the old one before either mutation. Use the fact's actual end time,
-        // including its fallback for dates before the start of the old interval.
-        var bind = pairedRelationship ? @"
-            MATCH (previous:IdentityRelationshipObservation {id:$relationshipId, owner_id:$ownerId})
-            WHERE previous.valid_until IS NULL" : string.Empty;
-        var end = pairedRelationship ? @"
-            SET previous.valid_until = CASE WHEN $reason = 'change' THEN loser.valid_until ELSE datetime($now) END" : string.Empty;
         var loserOwner = hasOwnerFilter ? " AND loser.owner_id = $ownerId" : string.Empty;
         var winnerOwner = hasOwnerFilter ? " AND winner.owner_id = $ownerId" : string.Empty;
         return @"
@@ -692,8 +684,8 @@ internal static class FactQueries
             MATCH (winner:Fact {id: $winnerId})
             WHERE true" + winnerOwner + @"
               AND (loser.owner_id = winner.owner_id OR (loser.owner_id IS NULL AND winner.owner_id IS NULL))
-              AND loser <> winner" + bind + @"
-            WITH loser, winner," + (pairedRelationship ? " previous," : string.Empty) + @"
+              AND loser <> winner
+            WITH loser, winner,
                  // B-13: a correction of a value a change had made history withdraws it from now on.
                  $reason = 'correction' AND loser.invalidated_reason = 'change' AS withdrawsHistory
             SET loser.invalidated_at = CASE WHEN withdrawsHistory THEN datetime($now)
@@ -719,7 +711,7 @@ internal static class FactQueries
                     THEN CASE WHEN coalesce(loser.confidence, 0.0) - (2 * $reinforceAlpha) < 0.0
                         THEN 0.0
                         ELSE coalesce(loser.confidence, 0.0) - (2 * $reinforceAlpha) END
-                    ELSE loser.confidence END" + end + @"
+                    ELSE loser.confidence END
             MERGE (loser)-[:SUPERSEDED_BY]->(winner)"
             + DerivedFactQueries.CascadeInvalidateDerived("loser") + @"
             RETURN count(loser) > 0 AS superseded";

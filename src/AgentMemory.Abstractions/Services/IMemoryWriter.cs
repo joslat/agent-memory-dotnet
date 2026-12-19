@@ -43,10 +43,7 @@ public interface IMemoryWriter
 /// <param name="Scope">The scope of the write. The writer reads only the write owner's own memories (none of another owner's,
 /// none shared), and with no owner only the ownerless ones; it can close only the owner's own.</param>
 
-public sealed record MemoryWriteRequest(ExtractionWindow Window, MemoryScope? Scope)
-{
-    internal bool TrackPairedReplacements { get; init; }
-}
+public sealed record MemoryWriteRequest(ExtractionWindow Window, MemoryScope? Scope);
 
 /// <summary>
 /// An update judge asked only when the registered <see cref="IMemoryUpdateJudge"/> is missing, switched off, or fails (an

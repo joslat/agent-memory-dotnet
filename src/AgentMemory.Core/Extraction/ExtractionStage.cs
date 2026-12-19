@@ -190,27 +190,10 @@ internal sealed class ExtractionStage : IExtractionStage
         // no writer were enabled (and is persisted as an extractor turn): the step down is logged, tagged and reported.
         (UnifiedExtractionResult Result, IReadOnlyList<IngestionItemOutcome> Outcomes)? written = null;
         string? writerFallback = null;
-        SourceFamilyDeclaration? localDeclaration = null;
         if (preExtracted is null && writer is not null)
         {
             (UnifiedExtractionResult Result, IReadOnlyList<IngestionItemOutcome> Outcomes) attempt;
-            if (writer is IFamilyDeclarationWriter { ReadFamilyDeclarations: true } &&
-                _identity is { Enabled: true, CanReadFamilyDeclarations: true } &&
-                typesToExtract.HasFlag(ExtractionTypes.Entities | ExtractionTypes.Facts) &&
-                AgentMemory.Core.Services.SharedScopes.WriteOwner(scope) is { Length: > 0 } declarationOwner &&
-                !window.HasContext && messages is [{ } singleDeclaration])
-                localDeclaration = SourceFamilyDeclaration.Read(singleDeclaration, declarationOwner);
-            if (localDeclaration is not null)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                // Public tenant reads can include shared rows. A local writer, like the
-                // store-aware writer, can use only its owner's evidence. Never narrow
-                // another writer's scope or treat the shared-only sentinel as an owner.
-                scope = MemoryScope.For(localDeclaration.Owner, includeShared: false);
-                attempt = (new UnifiedExtractionResult { Facts = [localDeclaration.Role] }, []);
-            }
-            else
-                attempt = await WriteSafeAsync(writer, window, scope, typesToExtract, cancellationToken).ConfigureAwait(false);
+            attempt = await WriteSafeAsync(writer, window, scope, typesToExtract, cancellationToken).ConfigureAwait(false);
             if (attempt.Outcomes.Count > 0 && _options.FallBackToExtractorsWhenWriterFails
                 && (inputMode == ExtractionInputMode.Unspecified || HasExtractor(typesToExtract)))
             {
@@ -307,23 +290,6 @@ internal sealed class ExtractionStage : IExtractionStage
         var itemRules = _options.ItemValidation;
         var validFacts = Validated(rawFacts, fact => ExtractedItemValidator.Fact(fact, itemRules), MemoryItemKind.Fact,
             fact => $"{fact.Subject} {fact.Predicate} {fact.Object}", MemoryErrorCodes.FactValidationFailed, outcomes);
-        // A declined local declaration can still reach the writer. Check the
-        // target itself before a proposed fact can supply an implicit person,
-        // a stored endpoint or a replacement. Keep raw proposals for audit.
-        bool checkConfirmations = false;
-        if (written is { } proposed && localDeclaration is null &&
-            (validFacts.Count != 0 || proposed.Result.ConfirmedFactIds.Count != 0) &&
-            writer is IFamilyDeclarationWriter { ReadFamilyDeclarations: true } &&
-            _identity is { Enabled: true, CheckFamilyAssertions: true } &&
-            AgentMemory.Core.Services.SharedScopes.WriteOwner(scope) is { Length: > 0 } &&
-            messages is [{ Role: "user", Content: { } targetText }])
-        {
-            checkConfirmations = proposed.Result.ConfirmedFactIds.Count != 0;
-            validFacts = Validated(validFacts, fact =>
-                FamilyIntroduction.UncertainClaim(targetText, fact.Subject, fact.Predicate, fact.Object)
-                    ? "The source does not affirm this family relationship." : null,
-                MemoryItemKind.Fact, _ => "family relationship", MemoryErrorCodes.FactValidationFailed, outcomes);
-        }
         var validPreferences = Validated(rawPreferences, preference => ExtractedItemValidator.Preference(preference, itemRules),
             MemoryItemKind.Preference, preference => preference.PreferenceText, MemoryErrorCodes.PreferenceValidationFailed, outcomes);
         var validRelationships = Validated(rawRelationships, relationship => ExtractedItemValidator.Relationship(relationship, itemRules),
@@ -374,7 +340,7 @@ internal sealed class ExtractionStage : IExtractionStage
         // the writer was not shown becomes a gated implied mention the reader decides; none when the option is off. The
         // result's RawEntities stay what the extraction returned.
         var toResolve = rawEntities;
-        if (localDeclaration is null && _identity?.Enabled == true &&
+        if (_identity?.Enabled == true &&
             messages.Count == 1 && messages[0].Content is { Length: > 0 } turnText)
         {
             var factEnds = await _identity.StoredFactEndsAsync(validFacts, rawEntities, turnText, scope, cancellationToken).ConfigureAwait(false);
@@ -393,27 +359,6 @@ internal sealed class ExtractionStage : IExtractionStage
         var identityPlans = new List<IdentityDecisionWrite>();
         var identityBudget = _identity?.Enabled == true ? _identity.CreateAdjudicationBudget() : null;
         var identityOccurrences = new Dictionary<string, int>(StringComparer.Ordinal);
-        // Only the writer's exact implied full-name reference can use the
-        // speaker's own correction lead. An arbitrary report stays uncertain.
-        bool namedCorrection = _identity is { Enabled: true, CheckNamedCorrections: true } &&
-            _identity.CheckRevisions(_options) && scope is { OwnerId.Length: > 0, IncludeShared: false } &&
-            written is { Outcomes.Count: 0, Result: { ConfirmedFactIds.Count: 0, ConfirmedPreferenceIds.Count: 0,
-                Relationships.Count: 0, Preferences.Count: 0,
-                Outcomes: [] or [{ Kind: MemoryItemKind.Entity, RetainedRepeatedName: true }] } } &&
-            window.Targets is [{ Role: "user", Content: { } namedText, ToolCallIds.Count: 0 }] &&
-            toResolve.Count == 2 && rawFacts is [var op] && validFacts is [var keptAction] && keptAction == op &&
-            WriterRevision.IsNamedCorrection(namedText, rawEntities, op);
-        bool relativeClause = _identity is { Enabled: true, CheckRelativeClauses: true } &&
-            scope is { OwnerId.Length: > 0, IncludeShared: false } &&
-            written is { Outcomes.Count: 0, Result: { ConfirmedFactIds.Count: 0, ConfirmedPreferenceIds.Count: 0,
-                Relationships.Count: 0, Preferences.Count: 0,
-                Outcomes: [] or [{ Kind: MemoryItemKind.Entity, RetainedRepeatedName: true }] } } &&
-            window.Targets is [{ Role: "user", Content: { } sentence, ToolCallIds.Count: 0 }] &&
-            rawFacts is [var action] && validFacts is [var singleActivity] && action == singleActivity &&
-            PersonQualifier.PlainActivity(action, sentence) &&
-            PersonQualifier.RelativeClause(sentence, action.Subject, action.Predicate, action.Object) is not null;
-        bool namedPair = relativeClause && toResolve.Count == 2 &&
-            rawEntities is [{ Reference: null }, { Reference: { Implied: true, FullName: true } }];
         var resolvedEntityMap = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
         foreach (var extracted in toResolve)
         {
@@ -453,14 +398,7 @@ internal sealed class ExtractionStage : IExtractionStage
                 {
                     if (identityPlans.Count >= _identity.MaxMentions)
                         throw new InvalidOperationException("Identity ingestion exceeds MaxMentionsPerIngestion.");
-                    var plan = await _identity.PlanAsync(extracted, window, scope, cancellationToken, identityBudget, validFacts,
-                        revisions: _identity.CheckRevisions(_options) && _identity.CheckDeclarations &&
-                            scope is { OwnerId.Length: > 0, IncludeShared: false } &&
-                            written is { Outcomes.Count: 0, Result: { ConfirmedFactIds.Count: 0,
-                                ConfirmedPreferenceIds.Count: 0, Relationships.Count: 0, Preferences.Count: 0 } } &&
-                            rawFacts.Count == 1 && rawEntities.Count == 1 && toResolve.Count == 1,
-                        namedCorrection: namedCorrection, relativeClause: namedPair,
-                        allowContrast: _options.RequireExplicitSubjectCorrections)
+                    var plan = await _identity.PlanAsync(extracted, window, scope, cancellationToken, identityBudget)
                         .ConfigureAwait(false);
                     // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
                     // mention of its own: no decision and no proposal, and the turn's facts stay as they were.
@@ -522,60 +460,6 @@ internal sealed class ExtractionStage : IExtractionStage
             }
         }
 
-        IdentityDecisionWrite? quotedHolder = null;
-        if (_identity is { Enabled: true, ObserveQuotedRoleHolders: true, MaxMentions: >= 2 } &&
-            scope is { OwnerId: not null, IncludeShared: false } && written is { } output &&
-            output.Outcomes.Count == 0 && output.Result.Outcomes.Count == 0 && output.Result.Relationships.Count == 0 &&
-            messages is [{ Role: "user", Content: { } statement }] && rawFacts.Count == validFacts.Count &&
-            identityPlans is [var origin] && _identity.AcceptsRoleSource(origin.Decision.Status) &&
-            QuotedRoleHolder.Find(statement, validFacts, toResolve, _options.MinConfidenceThreshold, origin) is { } holder &&
-            EntityValidator.IsValid(holder, _options.Validation))
-        {
-            try
-            {
-                var proposal = await _identity.PlanAsync(holder, window, scope, cancellationToken,
-                    new IdentityAdjudicationBudget(0)).ConfigureAwait(false);
-                if (proposal.Decision.Status == IdentityDecisionKind.New &&
-                    !proposal.Decision.Diagnostics.Contains("exact_lookup_incomplete") &&
-                    !proposal.Decision.Diagnostics.Contains("identity_sources_omitted_budget"))
-                    quotedHolder = proposal;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Skipped optional role holder after candidate lookup failed.");
-            }
-        }
-
-        FamilyIntroduction? introduction = null;
-        if (quotedHolder is null && _identity is { Enabled: true, ObserveFamilyIntroductions: true } &&
-            typesToExtract.HasFlag(ExtractionTypes.Entities | ExtractionTypes.Facts) &&
-            scope is { OwnerId.Length: > 0, IncludeShared: false } && written is { } familyOutput &&
-            familyOutput.Outcomes.Count == 0 && familyOutput.Result.Outcomes.Count == 0 &&
-            familyOutput.Result.Relationships.Count == 0 &&
-            familyOutput.Result.Preferences.Count == 0 && familyOutput.Result.ConfirmedFactIds.Count == 0 &&
-            familyOutput.Result.ConfirmedPreferenceIds.Count == 0 && rawFacts.Count == validFacts.Count &&
-            rawEntities.Count == toResolve.Count && identityPlans.Count == rawEntities.Count &&
-            identityPlans.All(plan => plan.Decision.Status == IdentityDecisionKind.New) &&
-            messages is [{ Role: "user", Content: { } description }] &&
-            _identity.FindIntroduction(description, validFacts, rawEntities, _options.MinConfidenceThreshold) is { } candidate)
-        {
-            if (new[] { candidate.Role.Subject, candidate.Role.Object }.All(name =>
-                EntityValidator.IsValid(new() { Name = name, Type = "PERSON" }, _options.Validation)))
-            {
-                try
-                {
-                    introduction = await _identity.PlanIntroductionAsync(candidate, identityPlans, window, scope, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Skipped optional family introduction after candidate lookup failed.");
-                }
-            }
-        }
-
         if (_identity?.Enabled == true)
             foreach (var group in identityPlans.DistinctBy(plan => plan.Decision.ObservationKey)
                 .GroupBy(plan => MemoryTripleCanonicalizer.CanonicalValue(plan.Decision.Observation.Name), StringComparer.Ordinal))
@@ -613,7 +497,7 @@ internal sealed class ExtractionStage : IExtractionStage
                         var reference = identityPlans.Count < _identity.MaxMentions
                             ? await _identity.RecordReferenceAsync(record, recordOwner, cancellationToken).ConfigureAwait(false) : null;
                         if (reference is null) { remaining.Add(record); continue; }
-                        var plan = await _identity.PlanAsync(reference, window, scope, cancellationToken, identityBudget, validFacts,
+                        var plan = await _identity.PlanAsync(reference, window, scope, cancellationToken, identityBudget,
                             readerOnly: true).ConfigureAwait(false);
                         // Only the reader's own "same" confirms a scanned name; a rule's confirmation alone keeps the record.
                         if (plan.Decision.Status != IdentityDecisionKind.Confirmed ||
@@ -660,7 +544,7 @@ internal sealed class ExtractionStage : IExtractionStage
         // separately until the user turn and the original person are rechecked.
         IdentityDecisionWrite? distinctPerson = null;
         if (_identity is { Enabled: true, RetainDistinctPersonMentions: true } &&
-            identityPlans.Count < _identity.MaxMentions && quotedHolder is null && introduction is null &&
+            identityPlans.Count < _identity.MaxMentions &&
             scope is { OwnerId: { Length: > 0 } owner, IncludeShared: false } &&
             written is { } turnOutput && turnOutput.Outcomes.Count == 0 &&
             turnOutput.Result.Outcomes.Count == 0 && turnOutput.Result.Relationships.Count == 0 &&
@@ -764,16 +648,11 @@ internal sealed class ExtractionStage : IExtractionStage
         return new ExtractionStageResult
         {
             RawEntities = rawEntities,
-            RelativeClause = relativeClause,
             RawFacts = rawFacts,
             RawPreferences = rawPreferences,
             RawRelationships = rawRelationships,
             ResolvedEntityMap = resolvedEntityMap,
             IdentityPlans = identityPlans,
-            NamedRoleCorrection = namedCorrection,
-            QuotedHolder = quotedHolder,
-            FamilyIntroduction = introduction,
-            LocalDeclaration = localDeclaration,
             DistinctPerson = distinctPerson,
             IdentityRelationships = _identity?.Enabled == true
                 ? IdentityIngestion.WithRelationshipEndpoints(identityRelationships, identityPlans) : [],
@@ -791,12 +670,10 @@ internal sealed class ExtractionStage : IExtractionStage
             PreferenceExtractorCount = _preferenceExtractors.Count,
             RelationshipExtractorCount = _relationshipExtractors.Count,
             WrittenByWriter = writer is not null,
-            PairedReplacements = written?.Result.PairedReplacements ?? [],
             Path = typesToExtract == ExtractionTypes.None ? ExtractionPath.Skipped
                 : preExtracted is not null ? ExtractionPath.PreExtracted
                 : writerFallback is not null ? ExtractionPath.WriterFallback
                 : writer is not null ? ExtractionPath.Writer : ExtractionPath.Extractors,
-            CheckFamilyConfirmations = checkConfirmations,
             ConfirmedFactIds = writer is not null && written is { } confirmed ? confirmed.Result.ConfirmedFactIds : [],
             ConfirmedPreferenceIds = writer is not null && written is { } confirmedToo ? confirmedToo.Result.ConfirmedPreferenceIds : [],
             WriterFallbackReason = writerFallback,
@@ -920,11 +797,7 @@ internal sealed class ExtractionStage : IExtractionStage
         {
             // Outcomes here mean the writer failed (the caller may fall back); what a working writer could not keep travels
             // in the result's own Outcomes and is reported with the turn's other outcomes.
-            var request = new MemoryWriteRequest(window, scope)
-            {
-                TrackPairedReplacements = _options.RequireSameSubjectForWriterReplacements &&
-                    _options.RequireExplicitSubjectCorrections && _options.BitemporalChanges
-            };
+            var request = new MemoryWriteRequest(window, scope);
             return (await writer.WriteAsync(request, cancellationToken).ConfigureAwait(false),
                 Array.Empty<IngestionItemOutcome>());
         }

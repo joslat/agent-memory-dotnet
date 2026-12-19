@@ -466,66 +466,11 @@ internal sealed class Neo4jMemoryOwnerDataService(
         if (state.Nodes.Where(node => node.Label != "IdentityRelationshipObservation")
             .Concat(state.EntityProperties).Concat(state.Retirements).Any(HasCompetingRoleMark))
             throw InvalidCompetingRole();
-        if (records.Length == 0) return;
-
-        var facts = export.Facts.ToLookup(fact => fact.FactId, StringComparer.Ordinal);
-        var decisions = state.Nodes.Where(node => node.Label == "IdentityDecision")
-            .ToDictionary(node => node.Key, StringComparer.Ordinal);
-        var edges = state.Edges.Where(edge => edge.Type is "SOURCE_IDENTITY" or "TARGET_IDENTITY")
-            .ToLookup(edge => (edge.From, edge.Type));
-        var scope = "owned:" + export.OwnerId;
-        foreach (var (node, claim) in records)
-        {
-            if (claim.CompetingRole is not { QuoteStart: 0, ActivityConfidence: >= 0 and <= 1 } evidence ||
-                string.IsNullOrWhiteSpace(evidence.FactId) || string.IsNullOrWhiteSpace(evidence.ActivityPredicate) ||
-                string.IsNullOrWhiteSpace(evidence.ActivityObject) || claim.ObservationId != node.Key ||
-                Text(node, "id") != node.Key || claim.OwnerId != export.OwnerId ||
-                Text(node, "owner_id") != export.OwnerId || Text(node, "owner_scope") != scope ||
-                Text(node, CompetingRoleFact) != evidence.FactId || claim.SourceMessageIds is not [var root] ||
-                string.IsNullOrWhiteSpace(root) || Text(node, CompetingRoleRoot) != root ||
-                !node.Properties.TryGetValue("identity_source_ids", out var sources) || sources.Kind != OwnerGraphValue.List ||
-                sources.Items is not [{ Kind: OwnerGraphValue.String, Text: var storedRoot }] || storedRoot != root ||
-                claim.SourceDecisionId is not { } sourceId || claim.TargetDecisionId is not { } targetId || sourceId == targetId ||
-                Text(node, "identity_source_decision_id") != sourceId || Text(node, "identity_target_decision_id") != targetId ||
-                claim.Observation is not { } role || Text(node, "relation_type") != role.RelationshipType ||
-                node.Properties.TryGetValue("valid_until", out var ended) && ended.Kind != OwnerGraphValue.DateTime ||
-                facts[evidence.FactId].ToArray() is not [var original] || original.OwnerId != export.OwnerId ||
-                original.Subject != role.SourceEntity || original.Predicate != role.RelationshipType ||
-                original.Object != role.TargetEntity || original.Subject == original.Object)
-                throw InvalidCompetingRole();
-
-            var source = Endpoint(node, "SOURCE_IDENTITY", sourceId, role.SourceEntity, root);
-            var target = Endpoint(node, "TARGET_IDENTITY", targetId, role.TargetEntity, root);
-            if (source is null || source != target ||
-                !RoleCollision.Covers(evidence, source, role.SourceEntity, role.RelationshipType, role.TargetEntity) ||
-                !PersonQualifier.Action(evidence.ActivityPredicate, evidence.ActivityObject) ||
-                !source.Contains(role.SourceEntity, StringComparison.Ordinal) || !source.Contains(role.TargetEntity, StringComparison.Ordinal) ||
-                !source.Contains(role.RelationshipType, StringComparison.OrdinalIgnoreCase) ||
-                !source.Contains(evidence.ActivityPredicate + " " + evidence.ActivityObject, StringComparison.Ordinal))
-                throw InvalidCompetingRole();
-        }
-
-        string? Endpoint(OwnerGraphNode claim, string type, string id, string name, string root)
-        {
-            if (edges[(claim.Key, type)].ToArray() is not [{ FromLabel: "IdentityRelationshipObservation", ToLabel: "IdentityDecision" } edge] ||
-                edge.To != id || !decisions.TryGetValue(id, out var node) || Text(node, "id") != id ||
-                Text(node, "owner_id") != export.OwnerId || Text(node, "owner_scope") != scope ||
-                Text(node, "identity_record_json") is not { } record) return null;
-
-            var decision = IdentityDecisionPayload.Decode(record);
-            return decision.DecisionId == id && decision.Observation.OwnerId == export.OwnerId &&
-                decision.Observation.Name == name && decision.Observation.Type == "PERSON" &&
-                decision.Observation.SourceMessageIds is [var observed] && observed == root &&
-                decision.Context.SourceMessageIds is [var current] && current == root &&
-                decision.Context.Sources.Where(fragment => fragment.SourceId == root).ToArray() is
-                    [{ OriginIds: [var origin], Text.Length: > 0 and <= 2048 } source] && origin == root ? source.Text : null;
-        }
+        // Nothing writes a competing-role claim any more, so an export that carries one is refused.
+        if (records.Length != 0) throw InvalidCompetingRole();
 
         static bool HasCompetingRoleMark(OwnerGraphNode node) =>
             node.Properties.ContainsKey(CompetingRoleFact) || node.Properties.ContainsKey(CompetingRoleRoot);
-
-        static string? Text(OwnerGraphNode node, string key) =>
-            node.Properties.TryGetValue(key, out var value) && value.Kind == OwnerGraphValue.String ? value.Text : null;
 
         ArgumentException InvalidCompetingRole() =>
             new("The export contains a competing role with inconsistent evidence, endpoints or provenance; nothing was imported.", nameof(export));
@@ -938,12 +883,8 @@ internal sealed class Neo4jMemoryOwnerDataService(
                 values["identity_record_json"] = Owned(node, record);
             if (node.Label == "IdentityDecisionRevision")
             {
-                // Rebuild the lookup from the remapped receipt. Never use an
-                // imported index value as authority over a destination message.
+                // Never use an imported index value as authority over a destination message.
                 values.Remove("identity_reassertion_root_id");
-                if (values.GetValueOrDefault("identity_record_json") is string revision &&
-                    Neo4jIdentityDecisionRepository.RoleReceiptRoot(IdentityDecisionPayload.Decode(revision), ownerId) is { } root)
-                    values["identity_reassertion_root_id"] = root;
             }
             if (standalone.ContainsKey(node.Key)) values.Remove("identity_target_snapshot");
             values["id"] = map[node.Key];

@@ -15,16 +15,12 @@ internal static class IdentityWriteScope
     /// (<see cref="HoldAsync"/>): RVW-IDENTITY-SHARED-LOCK, an owner ingestion takes the shared scope only when one of its
     /// decisions involves a shared entity, so owners whose ingestions touch none no longer wait on each other.
     /// </param>
-    /// <param name="hasActivityReceipt">An earlier activity on this source requires verified replay.</param>
     public static IDisposable Enter(INeo4jTransactionRunner runner, IReadOnlyList<string> scopes,
-        IReadOnlyList<string>? deferred = null, bool hasActivityReceipt = false)
+        IReadOnlyList<string>? deferred = null)
     {
         if (Current.Value is not null) throw new InvalidOperationException("An identity write scope is already active.");
-        var lease = new Lease(runner, scopes, deferred ?? [], hasActivityReceipt); Current.Value = lease; return lease;
+        var lease = new Lease(runner, scopes, deferred ?? []); Current.Value = lease; return lease;
     }
-
-    public static bool HasActivityReceipt(INeo4jTransactionRunner runner) =>
-        Current.Value is { IsActive: true, HasActivityReceipt: true } lease && ReferenceEquals(lease.Runner, runner);
 
     public static bool Reuse(INeo4jTransactionRunner runner, IEnumerable<string> scopes)
     {
@@ -56,9 +52,8 @@ internal static class IdentityWriteScope
     }
 
     private sealed class Lease(INeo4jTransactionRunner runner, IReadOnlyList<string> scopes,
-        IReadOnlyList<string> deferred, bool hasActivityReceipt) : IDisposable
+        IReadOnlyList<string> deferred) : IDisposable
     {
-        public bool HasActivityReceipt { get; } = hasActivityReceipt;
         private int _active = 1;
         public INeo4jTransactionRunner Runner { get; } = runner;
         public HashSet<string> Scopes { get; } = scopes.ToHashSet(StringComparer.Ordinal);

@@ -18,12 +18,11 @@ namespace AgentMemory.Neo4j.Repositories;
 
 /// <summary>Atomic, source-preserving decision storage. No model runs inside these transactions.</summary>
 internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionRunner tx, IOptions<Neo4jOptions> options, TimeProvider? clock = null)
-    : IIdentityDecisionRepository, IQuotedPersonStore, IFamilyIntroductionStore, IOwnedConversationStore
+    : IIdentityDecisionRepository, IQuotedPersonStore, IOwnedConversationStore
 {
     public bool IsEnabled => options.Value.Extensions.Contains("identity-evidence");
     public bool SupportsAtomicIngestion => IsEnabled && tx is INeo4jAtomicTransactionRunner;
     public bool HasActiveWriteTransaction => tx is INeo4jAtomicTransactionRunner atomic && atomic.HasActiveWriteTransaction;
-    public bool HasActivityReceipt => IdentityWriteScope.HasActivityReceipt(tx);
 
     public async Task ValidateOwnedTurnAsync(OwnedTurnEvidence evidence, CancellationToken cancellationToken = default)
     {
@@ -53,118 +52,22 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<FamilyReplay?> ReadFamilyReplayAsync(string ownerId, IReadOnlyList<string> roots,
-        Lazy<FamilyIntroduction?> input, bool checkDeclarations, bool verifyNames, CancellationToken cancellationToken = default)
-    {
-        if (!HasActiveWriteTransaction) throw new InvalidOperationException("Family replay requires a transaction.");
-        return await tx.WriteAsync<FamilyReplay?>(async runner =>
-        {
-            var receipts = await runner.RunAsync(checkDeclarations
-                ? IdentityDecisionQueries.FamilyReceiptsBySource : IdentityDecisionQueries.FamilyReceipts, new
-            {
-                roots, ownerId, ownerScope = Scope(ownerId), receipt = FamilyIntroduction.Receipt
-            }).ConfigureAwait(false);
-            var prior = (await receipts.ToListAsync().ConfigureAwait(false))
-                .Select(r => IdentityDecisionPayload.Decode(r["payload"].As<string>()))
-                .Where(d => d.Diagnostics.Contains(FamilyIntroduction.Receipt)).ToArray();
-            if (prior.Length == 0) return null;
-            var current = input.Value;
-            if (roots is not [var root] || current is null || prior.Length > 2 ||
-                prior.Any(d => d.Observation.OwnerId != ownerId || d.Status != IdentityDecisionKind.New ||
-                    PersonQualifier.CurrentStatement(d.Context) is not { } original || original.SourceId != root ||
-                    original.Text != current.Text))
-                throw new InvalidOperationException("The original family introduction changed.");
-            cancellationToken.ThrowIfCancellationRequested();
-            if (current.Action is null)
-                return await ReplayDeclarationAsync(runner, ownerId, root, current, prior, verifyNames, cancellationToken)
-                    .ConfigureAwait(false);
-            if (prior.Any(d => d.Diagnostics.Contains(FamilyIntroduction.DeclarationReceipt)))
-                throw new InvalidOperationException("The original family declaration changed.");
-            var replay = await runner.RunAsync(IdentityDecisionQueries.ReplayFamilyIntroduction, new
-            {
-                root, ownerId, text = current.Text, source = current.Role.Subject, role = current.Role.Predicate,
-                actor = current.Role.Object, verb = current.Action.Predicate, value = current.Action.Object
-            }).ConfigureAwait(false);
-            if (await replay.ToListAsync().ConfigureAwait(false) is not [var proof] ||
-                !Whole(proof["roleCitation"]) || !Whole(proof["actionCitation"]) ||
-                prior.Any(d => d.Observation.EntityId != proof["anchor"].As<string>() &&
-                    d.Observation.EntityId != proof["actor"].As<string>()))
-                throw new InvalidOperationException("The evidence for the original family introduction changed.");
-            return new FamilyReplay(proof["anchor"].As<string>(), proof["actor"].As<string>(),
-                proof["relation"].As<string>(), proof["activity"].As<string>());
-
-            bool Whole(object raw) => raw is string { Length: <= 4096 } json &&
-                SourceQuoteMetadata.MatchesRange(Neo4jRecordMapper.DeserializeMetadata(json), 0, current.Text.Length);
-        }, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task<bool> IsFirstIntroductionAsync(string ownerId, string root, FamilyIntroduction proposal,
-        CancellationToken cancellationToken = default)
-    {
-        if (!HasActiveWriteTransaction || PersonMentions.Key(proposal.Role.Subject) is not { } source ||
-            PersonMentions.Key(proposal.Role.Object) is not { } actor || source == actor) return false;
-        ExtractedFact[] facts = proposal.Action is { } action ? [proposal.Role, action] : [proposal.Role];
-        var keys = facts.Select(f => new
-        {
-            subject = MemoryTripleCanonicalizer.CanonicalValue(f.Subject),
-            predicate = MemoryTripleCanonicalizer.Canonical(f.Predicate),
-            value = MemoryTripleCanonicalizer.CanonicalValue(f.Object)
-        }).ToArray();
-        return await tx.WriteAsync(async runner =>
-        {
-            var statement = await runner.RunAsync(proposal.Action is null
-                ? IdentityDecisionQueries.LockFamilyDeclaration : IdentityDecisionQueries.LockFamilyIntroduction, new
-            {
-                messageId = root, ownerId, text = proposal.Text, keys,
-                now = (clock ?? TimeProvider.System).GetUtcNow().ToString("O")
-            }).ConfigureAwait(false);
-            if (await statement.ToListAsync().ConfigureAwait(false) is not [var proof] || proof["valid"] is not true)
-                return false;
-            if (proof["collision"] is true)
-                throw new InvalidOperationException("An earlier fact already has a different source for this introduction.");
-            var people = await runner.RunAsync(IdentityDecisionQueries.FamilyIntroductionNames,
-                new { ownerId, limit = PersonMentions.MaxPeopleRead }).ConfigureAwait(false);
-            int count = 0;
-            while (await people.FetchAsync().ConfigureAwait(false))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (++count >= PersonMentions.MaxPeopleRead || people.Current["names"] is null ||
-                    people.Current["names"].As<List<string>>().Any(name =>
-                        PersonMentions.Key(name) is { } key && (key == source || key == actor))) return false;
-            }
-            return true;
-        }, cancellationToken).ConfigureAwait(false);
-    }
-
-    public Task<bool> CanObserveAsync(string ownerId, string messageId, string text, string source, string holder, string? sourceId,
-        CancellationToken cancellationToken = default)
-    {
-        var sourceKey = PersonMentions.Key(source);
-        if (sourceKey is null || string.IsNullOrWhiteSpace(holder)) return Task.FromResult(false);
-        return CheckPersonStatementAsync(ownerId, messageId, text, sourceKey, sourceId, holder, cancellationToken);
-    }
-
     public Task<bool> CanDistinguishAsync(string ownerId, string messageId, string text, string name, string existingId,
         CancellationToken cancellationToken = default)
     {
         var key = PersonMentions.Key(name);
         if (key is null || string.IsNullOrEmpty(existingId)) return Task.FromResult(false);
-        return CheckPersonStatementAsync(ownerId, messageId, text, key, existingId, null, cancellationToken);
+        return CheckPersonStatementAsync(ownerId, messageId, text, key, existingId, cancellationToken);
     }
 
     private async Task<bool> CheckPersonStatementAsync(string ownerId, string messageId, string text,
-        string sourceKey, string? expectedId, string? holder, CancellationToken cancellationToken = default)
+        string sourceKey, string expectedId, CancellationToken cancellationToken = default)
     {
         if (!HasActiveWriteTransaction) return false;
-        var newHolderKey = holder is null ? null : PersonMentions.Key(holder);
-        if (holder is not null && (newHolderKey is null || sourceKey == newHolderKey)) return false;
         return await tx.WriteAsync(async runner =>
         {
-            var statement = holder is null
-                ? await runner.RunAsync(IdentityDecisionQueries.LockRoleStatement,
-                    new { messageId, ownerId, text }).ConfigureAwait(false)
-                : await runner.RunAsync(IdentityDecisionQueries.LockNewHolderStatement,
-                    new { messageId, ownerId, text, holderLower = holder.ToLowerInvariant() }).ConfigureAwait(false);
+            var statement = await runner.RunAsync(IdentityDecisionQueries.LockRoleStatement,
+                new { messageId, ownerId, text }).ConfigureAwait(false);
             if (await statement.ToListAsync().ConfigureAwait(false) is not [var proof] || proof["valid"] is not true)
                 return false;
             var cursor = await runner.RunAsync(PersonDetailQueries.NamesPage,
@@ -180,26 +83,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 foreach (var surface in row["surfaces"].As<List<string>>())
                 {
                     var key = PersonMentions.Key(surface);
-                    if (newHolderKey is not null && key == newHolderKey) return false;
                     if (key != sourceKey) continue;
                     found = row["id"].As<string>();
                     if (found != expectedId) return false;
                 }
             }
-            if (found != expectedId) return false;
-            if (expectedId is null || newHolderKey is null) return true;
-
-            // The new role cannot itself establish the source. Its facts have
-            // not been written yet. Require independent, live bound evidence.
-            var prior = await runner.RunAsync(PersonDetailQueries.Named, new
-            {
-                candidateIds = new[] { expectedId }, excludeIds = Array.Empty<string>(), limit = 1,
-                hasOwner = true, ownerId, includeShared = false, now = (clock ?? TimeProvider.System).GetUtcNow().ToString("O")
-            }).ConfigureAwait(false);
-            var evidence = await prior.SingleAsync().ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            return evidence["named"].As<List<string>>().SequenceEqual([expectedId]) &&
-                evidence["facts"].As<List<Dictionary<string, object>>>().Count == 1;
+            return found == expectedId;
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -240,7 +129,6 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             {
                 return await atomic.ExecuteAtomicWriteAsync(async ct =>
                 {
-                    bool hasActivityReceipt = false;
                     await tx.WriteAsync(async runner =>
                     {
                         foreach (var scope in upFront)
@@ -250,11 +138,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                             if (rows.Count != 1 || rows[0]["acquired"].As<long>() != 1)
                                 throw new InvalidOperationException("Identity scope-lock infrastructure is missing or duplicated; migrate the owned schema.");
                         }
-                        hasActivityReceipt = await ValidateRoots(runner, sourceIds, ownerId, includeShared, ct, ingestion: true).ConfigureAwait(false);
+                        await ValidateRoots(runner, sourceIds, ownerId, includeShared, ct).ConfigureAwait(false);
                     }, ct).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
                     callbackStarted = true;
-                    using var heldScopes = IdentityWriteScope.Enter(tx, upFront, deferred, hasActivityReceipt);
+                    using var heldScopes = IdentityWriteScope.Enter(tx, upFront, deferred);
                     return await work(ct).ConfigureAwait(false);
                 }, cancellationToken).ConfigureAwait(false);
             }
@@ -334,15 +222,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<IdentityDecision> SaveAsync(IdentityDecisionWrite request, string? ownerId = null, CancellationToken cancellationToken = default) =>
-        SaveCoreAsync(request, ownerId, null, cancellationToken);
-
-    private async Task<IdentityDecision> SaveCoreAsync(IdentityDecisionWrite request, string? ownerId,
-        PersonQualifier? cue, CancellationToken cancellationToken) =>
-        (await SaveWithOutcomeAsync(request, ownerId, cue, cancellationToken).ConfigureAwait(false)).Decision;
-
-    private async Task<(IdentityDecision Decision, RecordedRole? Recorded)> SaveWithOutcomeAsync(IdentityDecisionWrite request, string? ownerId,
-        PersonQualifier? cue, CancellationToken cancellationToken)
+    public async Task<IdentityDecision> SaveAsync(IdentityDecisionWrite request, string? ownerId = null, CancellationToken cancellationToken = default)
     {
         Check(cancellationToken);
         var frozen = IdentityDecisionPayload.Capture(request, ownerId);
@@ -367,28 +247,20 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             if (replay.Count == 1)
             {
                 current = IdentityDecisionPayload.Decode(replay[0]["identity_record_json"].As<string>());
-                // A verified declaration replay returns before ordinary
-                // persistence. A missing activity or binding cannot re-create it.
-                if (HasActiveWriteTransaction && frozen.Bindings.Count == 0 &&
-                    (current.Diagnostics.Contains(QualifiedByDeclaration) &&
-                     !current.Diagnostics.Contains(IdentityIngestion.PreservedActivity) ||
-                     current.Diagnostics.Contains(WriterRevision.Receipt) ||
-                     current.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause)))
-                    throw new InvalidOperationException("The original activity is unavailable for verified replay.");
                 if (current.ObservationKey != proposed.ObservationKey || current.Observation.Name != proposed.Observation.Name ||
                     current.Observation.Type != proposed.Observation.Type || current.Observation.OwnerId != ownerId ||
                     !Roots(current).SequenceEqual(Roots(proposed), StringComparer.Ordinal))
                     throw new InvalidOperationException("An idempotent replay cannot replace the original observation or its source roots.");
                 if (current.Status == IdentityDecisionKind.Confirmed)
                 {
-                    var candidate = await ReadCurrentTarget(runner, current, frozen.IncludeShared, clock, cancellationToken).ConfigureAwait(false);
+                    var candidate = await ReadCurrentTarget(runner, current, frozen.IncludeShared, cancellationToken).ConfigureAwait(false);
                     if (candidate is null || Snapshot(candidate, current.Policy) != replay[0]["identity_target_snapshot"].As<string>())
                         throw new InvalidOperationException("The reviewed target changed; explicit identity re-evaluation is required.");
                 }
             }
             else
             {
-                var validated = await Revalidate(runner, frozen, ownerId, cue, cancellationToken).ConfigureAwait(false);
+                var validated = await Revalidate(runner, frozen, ownerId, cancellationToken).ConfigureAwait(false);
                 current = validated.Decision;
                 if (current.Status != IdentityDecisionKind.Confirmed)
                 {
@@ -401,14 +273,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                     recordJson = IdentityDecisionPayload.Encode(current), targetSnapshot = validated.TargetSnapshot,
                     revisionId = current.DecisionId + "/1", createdAt = current.CreatedAtUtc.ToString("O")
                 };
-                if (PreservedActivityRoot(current, ownerId) is { } preservedRoot)
-                    await runner.RunAsync(IdentityDecisionQueries.CreateWithPreservedActivity, new
-                    {
-                        creation.decisionId, creation.ownerScope, ownerId, creation.observationKey,
-                        creation.recordJson, creation.targetSnapshot, creation.revisionId, creation.createdAt, preservedRoot
-                    }).ConfigureAwait(false);
-                else
-                    await runner.RunAsync(IdentityDecisionQueries.Create, creation).ConfigureAwait(false);
+                await runner.RunAsync(IdentityDecisionQueries.Create, creation).ConfigureAwait(false);
                 if (current.PendingEntityIds.Count > 0)
                 {
                     var proposals = await runner.RunAsync(IdentityDecisionQueries.Proposals, new
@@ -421,19 +286,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             { decisionId = current.DecisionId, ownerScope = Scope(ownerId), limit = IdentityDecisionPayload.MaxBindings + 1 }).ConfigureAwait(false);
             var previousIds = (await idCursor.ToListAsync().ConfigureAwait(false)).Select(row => row["id"].As<string>()).ToHashSet(StringComparer.Ordinal);
             var bindings = frozen.Bindings.DistinctBy(binding => (binding.FactId, binding.Role)).ToArray();
-            if (bindings.Length != 0 && current.Diagnostics.Contains(IdentityIngestion.PreservedActivity))
-                throw new InvalidOperationException("A preserved activity observation cannot bind a fact.");
             var ids = bindings.Select(binding => BindingId(current.DecisionId, binding)).ToArray();
             if (previousIds.Union(ids, StringComparer.Ordinal).Count() > IdentityDecisionPayload.MaxBindings)
                 throw new InvalidOperationException("The decision exceeds its durable fact-binding bound.");
-            // A prior fact confirms the actor of just one quoted action. A
-            // shared message and spelling do not authorize a sibling claim.
-            if (current is { Status: IdentityDecisionKind.Confirmed, LatestReview: null, ContextualEvidence: not null } &&
-                current.Diagnostics.Contains(QualifiedByFact) && ids.Any(id => !previousIds.Contains(id)) &&
-                (previousIds.Count != 0 || bindings is not [{ Role: IdentityFactRole.Subject } action] ||
-                 !await MatchesQualifiedBindingAsync(runner, current, action.FactId, BindingCheck.First,
-                     cancellationToken).ConfigureAwait(false)))
-                throw new InvalidOperationException("A qualified binding must identify the original action and subject.");
             for (var index = 0; index < bindings.Length; index++)
             {
                 var binding = bindings[index];
@@ -452,15 +307,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             }
             await KeepSeenNames(runner, current, ownerId).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            RecordedRole? recorded = null;
-            if (cue?.Reassertion is not null && current.Status == IdentityDecisionKind.Confirmed)
-                recorded = await RecordedRoleAsync(runner, current, cue, replay.Count != 0, cancellationToken).ConfigureAwait(false);
-            return (current, recorded);
+            return current;
         }, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<(IdentityDecision Decision, string? TargetSnapshot)> Revalidate(IAsyncQueryRunner runner,
-        IdentityDecisionWrite request, string? ownerId, PersonQualifier? cue, CancellationToken cancellationToken)
+        IdentityDecisionWrite request, string? ownerId, CancellationToken cancellationToken)
     {
         var decision = request.Decision;
         var observation = decision.Observation;
@@ -497,16 +349,6 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
             Snapshot(candidate, decision.Policy) == Snapshot(prior, decision.Policy)
                 ? candidate with { Signals = prior.Signals } : candidate).ToArray();
         var evaluated = IdentityPolicy.Evaluate(mention, reviewed, decision.Context, decision.Policy, scope);
-        var candidate = cue?.CitedActorId is { } cited ? PersonQualifier.ForRoleCheck(decision, evaluated, cited) : decision;
-        if (cue is not null && !literal && ownerId is not null && !request.IncludeShared && exact.ExactIdentityLookupComplete &&
-            evaluated is { Decision: IdentityDecisionKind.Pending, CanAdjudicate: true } &&
-            candidate is not null && QualificationTarget(candidate, evaluated, cue) is { } actorId &&
-            (cue.CitedActorId is null || cue.CitedActorId == actorId) &&
-            fresh.SingleOrDefault(c => c.Entity.EntityId == actorId) is { EvidenceComplete: true } person &&
-            MatchesSnapshots(fresh, CandidateSnapshots(request.ExpectedCandidates, decision.Policy), decision.Policy) &&
-            await QualifyAsync(runner, candidate, cue, ownerId, actorId, cancellationToken).ConfigureAwait(false) is { } qualified)
-            return (WithReceipt(qualified.Decision, evaluated, fresh, true, qualified.Proof), Snapshot(person, decision.Policy));
-
         var confirmed = fresh.SingleOrDefault(candidate => candidate.Entity.EntityId == decision.ConfirmedEntityId);
         var expected = request.ExpectedCandidates.SingleOrDefault(candidate => candidate.Entity.EntityId == decision.ConfirmedEntityId);
         var deterministic = evaluated.Decision == IdentityDecisionKind.Confirmed &&
@@ -581,19 +423,18 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     // The owner lock is held by the writer replacement. A materialized observation has
     // no confirmation to replay. Test whether it would still choose its own node today.
     internal static async Task<bool> StillResolvesAsync(IAsyncQueryRunner runner, IdentityDecision decision,
-        string targetId, string? snapshot, TimeProvider time, CancellationToken cancellationToken)
+        string targetId, string? snapshot, CancellationToken cancellationToken)
     {
         var probe = decision with { ConfirmedEntityId = targetId };
-        var candidate = await ReadCurrentTarget(runner, probe, false, time, cancellationToken).ConfigureAwait(false);
+        var candidate = await ReadCurrentTarget(runner, probe, false, cancellationToken).ConfigureAwait(false);
         if (candidate is not { EvidenceComplete: true } || candidate.Entity.EntityId != targetId) return false;
         return decision.Status == IdentityDecisionKind.New || Snapshot(candidate, decision.Policy) == snapshot;
     }
 
     private static async Task<IdentityCandidate?> ReadCurrentTarget(IAsyncQueryRunner runner, IdentityDecision decision,
-        bool includeShared, TimeProvider? time, CancellationToken cancellationToken)
+        bool includeShared, CancellationToken cancellationToken)
     {
-        Support? proof = null;
-        var contextualSnapshots = decision.ContextualEvidence is null ? null : ReadContextualSnapshots(decision, out proof);
+        var contextualSnapshots = decision.ContextualEvidence is null ? null : ReadContextualSnapshots(decision);
         if (decision.ContextualEvidence is not null && (contextualSnapshots is null ||
             !await ValidateContextualSources(runner, decision, includeShared, cancellationToken).ConfigureAwait(false))) return null;
         var historicalIds = contextualSnapshots?.Keys.ToArray() ?? [decision.ConfirmedEntityId!];
@@ -621,8 +462,6 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         var candidates = await Neo4jIdentityEvidenceRepository.Hydrate(runner, query,
             ids, new Dictionary<string, double>(), cancellationToken).ConfigureAwait(false);
         if (contextualSnapshots is not null && !MatchesSnapshots(candidates, contextualSnapshots, decision.Policy)) return null;
-        if (proof is not null &&
-            (includeShared || !await VerifyPriorFactAsync(runner, decision, proof, time, cancellationToken).ConfigureAwait(false))) return null;
         var scope = decision.Observation.OwnerId is null ? SharedScopes.SharedOnly : MemoryScope.For(decision.Observation.OwnerId, includeShared);
         var result = IdentityPolicy.Evaluate(mention, candidates, decision.Context, decision.Policy, scope);
         var target = candidates.SingleOrDefault(candidate => candidate.Entity.EntityId == decision.ConfirmedEntityId);
@@ -670,73 +509,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         candidates.All(candidate => snapshots.TryGetValue(candidate.Entity.EntityId, out var expected) &&
             Snapshot(candidate, policy) == expected);
 
-    internal static Dictionary<string, string>? ReadContextualSnapshots(IdentityDecision decision) =>
-        ReadContextualSnapshots(decision, out _);
-
-    internal static Dictionary<string, string>? ReadContextualSnapshots(IdentityDecision decision, out Support? proof)
+    internal static Dictionary<string, string>? ReadContextualSnapshots(IdentityDecision decision)
     {
-        proof = null;
         // Only called for an already committed decision read from storage. Initial caller JSON
         // is wrapped under suppliedReceipt and never read as backend confirmation authority.
         using var receipt = JsonDocument.Parse(decision.EvidenceJson, new() { MaxDepth = 16 });
-        var declaration = receipt.RootElement.TryGetProperty("familyDeclarationV1", out var original);
-        var activity = receipt.RootElement.TryGetProperty("priorAction", out var evidence);
-        if (declaration != decision.Diagnostics.Contains(QualifiedByDeclaration) || declaration && activity) return null;
-        if (declaration)
-        {
-            if (original.ValueKind != JsonValueKind.Object ||
-                original.Deserialize<DeclarationProof>() is not { } entry ||
-                entry.Read(decision) is not { } declared) return null;
-            proof = declared;
-        }
-        else if (activity)
-        {
-            if (evidence.ValueKind != JsonValueKind.Object ||
-                evidence.Deserialize<Support>() is not { Predicate.Length: > 0, Value.Length: > 0,
-                    FactId.Length: > 0, DecisionId.Length: > 0 } support) return null;
-            proof = support with { Legacy = !evidence.TryGetProperty(nameof(Support.Introduction), out _) };
-        }
-        bool role = receipt.RootElement.TryGetProperty("qualifiedByRole", out var marker);
-        if (proof?.ByRole is { Resumed: true } && proof is not
-                ({ Declaration: true, Revision: null, ByRole: { Previous: true, Prior: null } } or
-                 { Declaration: true, Revision.Correction: true, ByRole: { Previous: true, Prior.Value: null } })) return null;
-        if (decision.Diagnostics.Contains(QualifiedByPrevious) != (proof?.ByRole?.Previous == true) ||
-            proof?.ByRole is { Previous: true } previous && (proof.Reassertion is not null ||
-                proof.Revision is not null && (!proof.Declaration || previous.Prior is null) ||
-                decision.Context.Sources is not [var held, _] || !PersonQualifier.CitesBothStatements(decision) ||
-                !previous.Matches(held.Text, decision.Observation.Name, previous.Predicate, previous.Value, proof.Revision))) return null;
-        if (decision.Diagnostics.Contains(IdentityIngestion.QualifiedByRelativeClause) != (proof?.ByRole is { ClauseEnd: not 0 }) ||
-            proof?.ByRole is { ClauseEnd: not 0 } embedded && (proof is not
-                { Legacy: false, Revision: null, Reassertion: null, Introduction: not null } ||
-                decision.Context.Sources is not [var sentence, _] || !PersonQualifier.CitesBothStatements(decision) ||
-                !embedded.Matches(sentence.Text, decision.Observation.Name, embedded.Predicate, embedded.Value))) return null;
-        if (decision.Diagnostics.Contains(QualifiedByReciprocal) != (proof?.ByRole?.Reciprocal == true) ||
-            proof?.ByRole is { Reciprocal: true } inverse && (proof.Reassertion is not null ||
-                decision.Context.Sources is not [var statement, _] || !PersonQualifier.CitesBothStatements(decision) ||
-                !inverse.Matches(statement.Text, decision.Observation.Name, inverse.Predicate, inverse.Value, proof.Revision))) return null;
-        if (decision.Diagnostics.Contains(WriterRevision.Receipt) != (proof?.Revision is not null) ||
-            proof?.Revision is { } revision && (proof is not { Legacy: false, Reassertion: null, Introduction: { } introduction } ||
-                string.IsNullOrWhiteSpace(revision.PriorId) ||
-                revision.IdentityOnlyAddition && (!revision.Correction || revision.Activity is not null ||
-                    proof.ByRole is not { Previous: false, Reciprocal: false, Prior: null, Resumed: false } ||
-                    !PersonQualifier.CitesBothStatements(decision)) ||
-                revision.PriorId == proof.FactId || revision.PriorId == introduction.FactId ||
-                PersonQualifier.CurrentStatement(decision.Context) is not { } turn ||
-                (revision.Activity is not null
-                    ? role || proof.ByRole is not null || !PersonQualifier.CitesBothStatements(decision) ||
-                        !revision.MatchesActivity(turn.Text, decision.Observation.Name, proof.Predicate, proof.Value)
-                    : !role || proof.ByRole is not { } actor ||
-                        !actor.Matches(turn.Text, decision.Observation.Name, actor.Predicate, actor.Value, revision))))
-            return null;
-        bool repeated = receipt.RootElement.TryGetProperty("repeatedRole", out var assertion);
-        if (repeated != (proof?.Reassertion is not null) || repeated &&
-            (!role || assertion.ValueKind != JsonValueKind.True ||
-             proof is not { Reassertion: { } claim, ByRole: { } named } ||
-             PersonQualifier.CurrentStatement(decision.Context) is not { } current ||
-             !claim.Covers(current, decision.Observation.Name, named))) return null;
-        if (role != (proof?.ByRole is not null) || role &&
-            (marker.ValueKind != JsonValueKind.True || proof is not { Legacy: false, Introduction: not null }))
-            return null;
         if (!receipt.RootElement.TryGetProperty("contextualCandidateSnapshots", out var values) ||
             values.ValueKind != JsonValueKind.Object) return null;
         var snapshots = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -774,7 +551,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     }
 
     private static IdentityDecision WithReceipt(IdentityDecision decision, IdentityPolicyResult result,
-        IReadOnlyList<IdentityCandidate> candidates, bool exactComplete, Support? proof = null)
+        IReadOnlyList<IdentityCandidate> candidates, bool exactComplete)
     {
         using var supplied = JsonDocument.Parse(decision.EvidenceJson, new() { MaxDepth = 16 });
         var receipt = IdentityDecisionPayload.Serialize(new
@@ -799,14 +576,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                     name => candidate.Entity.Attributes.GetValueOrDefault(name), StringComparer.Ordinal)
             }).ToArray()
         });
-        if (proof is null) return decision with { EvidenceJson = Encoding.UTF8.GetString(receipt) };
-        var verified = System.Text.Json.Nodes.JsonNode.Parse(receipt)!.AsObject();
-        if (proof.Declaration)
-            verified["familyDeclarationV1"] = JsonSerializer.SerializeToNode(DeclarationProof.From(proof));
-        else verified["priorAction"] = JsonSerializer.SerializeToNode(proof);
-        if (proof.ByRole is not null) verified["qualifiedByRole"] = true;
-        if (proof.Reassertion is not null) verified["repeatedRole"] = true;
-        return decision with { EvidenceJson = verified.ToJsonString() };
+        return decision with { EvidenceJson = Encoding.UTF8.GetString(receipt) };
     }
 
     private static IdentityCandidateQuery Query(IdentityDecision decision, bool includeShared) => new()
@@ -872,38 +642,14 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         if (rows.Count != 1 || !rows[0]["valid"].As<bool>()) throw new InvalidOperationException("The reserved observation ID collides with another entity.");
     }
 
-    private static bool IsAddition(IdentityDecision decision) =>
-        decision.Diagnostics.Contains(WriterRevision.Receipt) && ReadContextualSnapshots(decision, out var proof) is not null &&
-        proof?.Revision?.IdentityOnlyAddition == true;
-
-    private static async Task<bool> ValidateRoots(IAsyncQueryRunner runner, IReadOnlyList<string> sourceIds,
-        string? ownerId, bool includeShared, CancellationToken cancellationToken, bool ingestion = false)
+    private static async Task ValidateRoots(IAsyncQueryRunner runner, IReadOnlyList<string> sourceIds,
+        string? ownerId, bool includeShared, CancellationToken cancellationToken)
     {
-        var cursor = ingestion && ownerId is not null
-            ? await runner.RunAsync(IdentityDecisionQueries.ValidateIngestionRoots,
-                new { sourceIds, ownerId, ownerScope = Scope(ownerId), includeShared,
-                    addition = nameof(WriterRevision.IdentityOnlyAddition),
-                    embedded = IdentityIngestion.QualifiedByRelativeClause }).ConfigureAwait(false)
-            : await runner.RunAsync(IdentityDecisionQueries.ValidateRoots, new { sourceIds, ownerId, includeShared }).ConfigureAwait(false);
+        var cursor = await runner.RunAsync(IdentityDecisionQueries.ValidateRoots, new { sourceIds, ownerId, includeShared }).ConfigureAwait(false);
         var rows = await cursor.ToListAsync().ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (rows.Count != 1 || !rows[0]["valid"].As<bool>())
             throw new InvalidOperationException("An identity source root belongs to an unauthorized conversation.");
-        if (!ingestion || ownerId is null) return false;
-        // Quoted text containing a field name is never an identity receipt.
-        foreach (var group in rows[0]["receipts"].As<List<List<Dictionary<string, object>>>>())
-        {
-            if (group.Count > 2) throw new InvalidOperationException("Too many candidate activity receipts.");
-            foreach (var candidate in group)
-            {
-                var decision = IdentityDecisionPayload.Decode(candidate["record"].As<string>());
-                if (ProtectedActivityRoot(decision, ownerId) is not { } root) continue;
-                if (decision.DecisionId != candidate["decision"].As<string>() || root != candidate["root"].As<string>())
-                    throw new InvalidOperationException("The activity source disagrees with its receipt.");
-                return true;
-            }
-        }
-        return false;
     }
 
     private void Check(CancellationToken cancellationToken)

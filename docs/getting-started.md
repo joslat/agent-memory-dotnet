@@ -1034,21 +1034,6 @@ can recover the missing half when both sources agree and the activity
 ends in “radios”. A different noun blocks the addition. The original
 ranked fact may still appear.
 
-With `ConfirmPeopleByFamilyDeclaration` enabled, an introduction such as
-“Anne Brown is Jo Green’s cousin.” can stand on its own. After a separate
-“Anne Brown repairs radios.” the reader can answer “What does Jo Green’s
-cousin do?” when a current directory key or an owner review identifies
-Anne. The grouped check rereads both statements and their bindings.
-
-With strict subject corrections and role qualification enabled, a
-directory-confirmed person can also have a corrected activity. For
-example, “Rina Dale repairs radios.” followed by “Correction, Rina Dale
-repairs lamps.” can answer a focused question about repairs after the
-store accepts the correction. The reader checks the recorded change,
-both messages and the current directory match. With family declarations
-and complete activities enabled, a broad question about a family member
-can also return that single corrected activity.
-
 Suppose the introduction says Anne draws portraits. The next message
 denies that she repairs radios, but the writer files the repair anyway.
 When you ask what Anne draws, the reader checks the ranked repair claim
@@ -1069,16 +1054,6 @@ two facts. When search returns the relationship plus another activity of
 Jo's sister, the same option can keep the role and select the requested
 activity if the entire group can be verified.
 
-For two objects of the same activity, consider three user messages in one
-session. “Jo Patel's sister Lara Nash paints flowers.” Then “Lara Nash,
-Jo Patel's sister, repairs clocks.” Immediately after that, “Lara Nash,
-the sister of Jo Patel, also repairs bicycles.” Both later actions need
-independent confirmations through `ConfirmPeopleByPriorFact`. Preserve
-the whole user statements and their source IDs.
-To start with “Lara Nash is Jo Patel's sister.” instead, enable
-`ConfirmPeopleByFamilyDeclaration` when writing and reading. Both
-later messages must independently establish the link to that introduction.
-
 The default related limit is zero. Choose 1–8 to spend spare context space on related subject facts.
 This needs the `identity-evidence` extension, an owner, a unique person and a live role fact
 with both ends bound. It covers simple English possessive questions. It skips historical
@@ -1087,187 +1062,6 @@ recall and requests using `NamesakeFilter`. No additional model is needed.
 If you repeat a fact under a new source, supply identity evidence for that assertion.
 A bare fact upsert leaves the earlier decision available for review. It cannot transfer
 that decision to another message just because the words match.
-
-When a writer proposes corrections, two people who share a name can also
-share a memory owner. If you have enabled identity resolution, the Neo4j
-`identity-evidence` extension, the memory writer and its update judge, you
-can require both stored facts to resolve to the same person. Supply trusted
-identity evidence for each mention through `IIdentityContextProvider`.
-
-```csharp
-services.Configure<MemoryOptions>(options =>
-{
-    options.Extraction.RequireSameSubjectForWriterReplacements = true;
-});
-```
-
-The option defaults to off. It adds no model call. Missing evidence, an
-unsupported store or a fact that also names a relationship to end leaves the
-old memory in place. Check unresolved updates before relying on a single
-current value. After review, reconcile retained facts explicitly.
-
-To retain both facts when someone mentions a second activity without
-withdrawing the first, configure the Neo4j host with evidence-based
-identity and the following options.
-
-```csharp
-services.Configure<MemoryOptions>(options =>
-{
-    options.Extraction.RequireSameSubjectForWriterReplacements = true;
-    options.Extraction.BitemporalChanges = true;
-    options.Extraction.RequireExplicitSubjectCorrections = true;
-});
-```
-
-For example, someone who repairs radios can also repair lamps. A second
-statement about lamps alone cannot retire the statement about radios
-as a mistake. For a new fact with a directory-confirmed person, a single
-fully sourced proposal without a correction lead can skip the update
-judge. Other proposals can still reach it. Inspect the fact's `Closed`
-list to see whether a correction actually took effect.
-If the user explicitly corrects a statement and the writer proposes
-a change over time, the strict check keeps the earlier fact live.
-Inspect both statements before using either as a replacement. A real
-change such as “Anne Brown now repairs clocks.” follows the existing
-change rules. The check applies to writer-named facts. It can keep a
-genuine implicit or delayed correction open. The user must correct
-the immediately preceding statement in the same conversation and session.
-
-When one built-in writer operation replaces a relationship and its
-matching fact, enable all three settings above to check them together.
-Both versions need live identity evidence. The current check accepts
-two explicitly named people and a direct correction or a change marked
-with “now”. A missing vote or a request that omits one category leaves
-both previous records open. Inspect both versions before resolving them.
-
-To qualify identities by family
-relationships, enable the separate role option below.
-
-With both options enabled, a speaker might say “Kai Park, the brother
-of Elle Reed, also repairs lamps.” If the preceding message identified
-the same person by the same relationship and said he repairs radios,
-the writer can still propose a correction. The store can attach the new
-activity to Kai while preserving both statements. It must verify the
-original introduction, the two names in each statement, both quotes
-and the proposed target. The two activity statements must be consecutive
-in the same session. An explicit correction lead combined with “also”
-does not qualify for this rule. Keep the identity configuration stable
-when replaying messages. A retry that cannot verify a stored addition
-can fail even if the added fact was deleted and the retry omitted the
-actor. Do not retry the message to recreate a deleted activity.
-
-To skip judging a single writer correction while its subject is still
-pending, enable the second option alongside the same-subject check.
-
-```csharp
-services.Configure<MemoryOptions>(options =>
-{
-    options.Extraction.RequireSameSubjectForWriterReplacements = true;
-    options.Extraction.DeferCorrectionsForPendingSubjects = true;
-});
-```
-
-In the .NET extraction result inspect each fact's persistence outcome.
-`CorrectionNeedsIdentityReview` means the new fact was stored but its
-subject was still pending at write time. Keep the prior statement open
-and review the identity before deciding whether to correct anything.
-There is no automatic retry. Check `Closed` to learn what actually
-changed. This signal is absent from ordinary outcomes serialized with
-System.Text.Json. The MCP extraction tool's failure list omits successful
-writes, including these pending corrections.
-
-To let the writer file a replacement using a separately verified person,
-enable `IdentityResolutionOptions.ConfirmPeopleByPriorFact` and set all
-three options on the same host with the store-aware writer, conversational
-identity policies, the identity extension and your update judge.
-
-```csharp
-services.Configure<MemoryOptions>(options =>
-{
-    options.Extraction.RequireSameSubjectForWriterReplacements = true;
-    options.Extraction.BitemporalChanges = true;
-    options.Extraction.QualifyWriterReplacementsByRole = true;
-});
-```
-
-For example, the original message identifies a relative and says what
-they draw. Another message names the same person and role and says what
-they repair. A correction can name the person and role again and replace
-the repair activity. The writer must supply the complete quote and the
-stored fact ID. A bare name is insufficient. Use `now` for a real change.
-Check the write outcome's `Closed` list separately from the new fact ID.
-If the write fails because the same fact already exists, review its
-provenance before trying to consolidate the two sources.
-
-For example, “A small correction. Dana Page, Joan Heath’s daughter,
-repairs lamps.” can correct a previously filed repair activity. Keep
-the whole message in the quote. For this wording the target must be
-the preceding message in the same conversation and session. A later
-name or relationship conflict can prevent a verified answer.
-
-The correction can also identify the person by the earlier activity.
-For example, after “Joan Heath’s daughter Dana Page draws portraits.”
-and “Dana Page, Joan Heath’s daughter, repairs radios.” the user could
-say “Correction: Dana Page, who draws portraits, repairs lamps.”
-The writer must target the radios fact. The role and the drawing activity
-must both remain independently verifiable. This form requires the
-correction prefix and a delimited description. It cannot express a
-change over time. The message being corrected must predate the correction.
-
-With the full-name scan and `ConfirmPeopleByReciprocalRole` enabled,
-the correction can describe the relationship from the other direction.
-After a parent introduced a daughter by name, a message such as
-“Correction: Dana Page, whose mother is Joan Heath, repairs lamps.”
-can correct the previously filed activity. This requires the explicit
-correction prefix, independently confirmed names and the original evidence.
-
-To keep a withdrawn sentence out of an otherwise useful conversation turn,
-set the following options on the live recall request.
-
-```csharp
-var current = options with
-{
-    Scope = MemoryScope.For(userId, includeShared: false),
-    ValidTime = ValidTimeMode.Current,
-    OmitWithdrawnStatements = true
-};
-```
-
-If “Lila North, who weaves scarves, also tends orchids.” is the only
-assertion on file for that message and the orchid activity is withdrawn,
-the returned excerpt can read “Lila North, who weaves scarves, […]”.
-The original transcript remains unchanged.
-
-An explicit distinction between two people also stays in the excerpt.
-For example, after a correction, “Another Nora Shaw (Mira Clay’s sister)
-collects stamps.” can become “Another Nora Shaw (Mira Clay’s sister) […]”.
-This requires a full quote and only one filed fact on the turn.
-
-For a role and an activity in one statement, the two source quotes can
-meet on the same full name. For example, “Mira Clay’s sister is Nora Shaw”
-and “Nora Shaw, who collects stamps.” can support the excerpt “Mira Clay’s
-sister is Nora Shaw […]” once the activity is withdrawn. The quotes must
-refer to the same occurrence of the name in the original message.
-
-When both quotes cover “Mira Clay’s sister is Nora Shaw. Nora Shaw
-collects stamps.” the reader can keep either independent sentence.
-After the role is withdrawn, current recall can show “[…] Nora Shaw
-collects stamps.” This does not link the two mentions or change history.
-
-If the relationship was recorded earlier and only the stamp collecting
-was filed from this message, a correction can still leave “Mira Clay’s
-sister is Nora Shaw. […]” in current recall. The activity must cite the
-whole message. The first sentence remains the user's words. Its presence
-does not confirm the relationship.
-
-Neo4j checks the original user message against the withdrawn fact and
-marks an exact sentence with `[…]` in recent and relevant results. A
-second fact can stay visible when each fact has a separate, verifiable
-sentence in the same two-sentence message. Keep source quotes and the
-namesake line judge off for this request. If the
-reader cannot verify the sentence, it returns the original. Use the
-ordinary history APIs for the complete transcript. An application can
-still send its own copy of the conversation independently of recall.
 
 On a sampled `memory.recall.total` activity, inspect
 `memory.recall.related_person.outcome` to distinguish a question the reader cannot parse,
@@ -1367,203 +1161,6 @@ This includes short introductions such as “another teacher named Ruth Lima”
 and explicit distinctions such as “Ruth Lima (a different person)”.
 This also applies when you enable `JoinSoleExactNameCandidate` for people.
 
-To keep a writer’s bare name quote from resolving a person in a question
-such as “Did Nadia Perez call?”, set
-`IdentityResolutionOptions.DeferUncertainPersonReferences = true`.
-Use the conversational person policy and leave `JoinSoleExactNameCandidate`
-off for people. This optional English check covers explicit and implied
-full-name references. If you also use a contextual identity model, the
-check runs before it can match a newly proposed full name with no stored
-reference. It also checks the actor of simple actions, including
-when a writer assigns one person’s activity to another name in the message.
-If the writer proposes a correction, a preceding question such as “Which
-sister was this?” can leave the named person pending. A writer citation
-that gives only a different candidate’s full name can also require review.
-A deferred explicit reference needs review. The
-original fact can still be stored, including when a check drops an
-implied reference. The option defaults off.
-
-To leave “Hannah Green sells prints.” for review when the writer supplies
-only a name and a new activity, enable
-`IdentityResolutionOptions.DeferBarePersonActions` with the conversational
-person policy and owner-only contextual adjudication. This skips the
-identity model for that match. The fact is still stored. A reviewer can
-confirm or revoke the assignment. The option defaults off and can also
-defer a genuine repeat when the message gives no distinguishing detail.
-
-If a user says “Lila North, who weaves scarves, also tends orchids”, the
-writer might propose Lila again even though the earlier action is on file.
-To allow that reference to identify her, use owner-only Neo4j identity
-storage and the conversational person policy, then set
-`IdentityResolutionOptions.ConfirmPeopleByPriorFact = true`. Leave
-`JoinSoleExactNameCandidate` off for people. The new action must be quoted
-as a single user statement and the earlier action must already be bound to
-that exact person. A bare name or an uncertain match still needs review.
-So does a match with a live business or place using either person's name
-under the same owner. The store also defers if it cannot check the full
-list within the [name lookup limits](architecture.md).
-This option is off by default and adds no model call.
-
-For example, after “Mike Webb draws portraits.” a later message could
-say “Remember Mike Webb, who draws portraits? Mike Webb repairs radios.”
-The writer must quote the whole later message for the new activity.
-The reminder must match the earlier verified fact and both sentences
-must use the same full name. A pronoun is insufficient.
-
-The same option can use a relationship stated in both turns. This includes
-some occupations such as coach when both names are already verified people.
-For example,
-start with “Nina Hart’s cousin is Mila Ray. Mila Ray fixes clocks.”
-You can also introduce both facts in one statement, such as “The cousin
-of Nina Hart is Mila Ray, who fixes clocks.”
-Later, “Mila Ray, Nina Hart’s cousin, plays chess.” or
-“Mila Ray (Nina Hart’s cousin) plays chess.” can identify Mila
-if the writer proposes her full name and quotes that whole turn for
-the new fact. Both people, their relationship and the earlier activity
-must still be unambiguous and current. You can leave
-`MemoryWriterFullNameMentions` on. If the scan picks up Nina, her
-reference must also be confirmed. This route cannot use a role alone.
-
-For consecutive user statements in one conversation, you can also turn on
-`IdentityResolutionOptions.ConfirmPeopleByPreviousRole` alongside
-`ConfirmPeopleByPriorFact`. After “Joan Heath’s daughter Dana Page draws
-portraits.” a follow-up such as “That same daughter, Dana Page, repairs
-radios.” can identify Dana. Both names and the earlier relationship must
-be unambiguous. The speaker must explicitly refer back to the earlier
-role. A different conversation or an intervening message blocks this
-route. Use strict source verification to recheck the evidence at recall.
-
-If the first message only says “Dana Page is Joan Heath’s daughter.”,
-also enable `ConfirmPeopleByFamilyDeclaration`. Have the writer name
-both people and quote the whole relationship. The same follow-up can
-then identify Dana. Even a single assistant reply between the two
-messages blocks this match. Use a separate, independently verified
-reference for a correction.
-
-For a correction in a third consecutive user message, combine those
-identity options with `MemoryWriterFullNameMentions` and the extraction
-options `QualifyWriterReplacementsByRole`,
-`RequireSameSubjectForWriterReplacements` and `BitemporalChanges`.
-The writer must quote each statement in full. An eligible sequence is
-
-1. “Dana Page is Joan Heath’s daughter.”
-2. “Dana Page, Joan Heath’s daughter, repairs radios.”
-3. “Scratch the radios. Dana Page, the daughter I mentioned, repairs lamps.”
-
-The third message can also be “Correction about Joan Heath’s daughter.
-Dana Page repairs lamps.” It can begin “Let me correct what I said about
-Joan Heath’s daughter.” This requires the full quote, an observation of
-Dana Page, the writer’s checked full-name reference to Joan Heath, and
-a single correction targeting the preceding claim. A fact alone or a
-quote of just the final sentence is insufficient.
-
-With the named correction, the second statement can also be “That same
-daughter, Dana Page, repairs radios.” That statement must already have
-identified Dana through the declaration. Joan’s full name and confirmed
-identity are then required on the correction. “Scratch the radios” alone
-cannot establish who Joan is.
-
-If the second message names both people as in step 2, also enabling
-`RequireExplicitSubjectCorrections` allows “I got that wrong. Dana Page
-repairs lamps instead of radios.” The original activity and family
-relationship must be unambiguous. No other message, including an
-assistant reply, can come between these three user messages.
-With withdrawn-statement filtering, both recalled chat sections keep
-that correction in full until you withdraw the replacement as well.
-For an intact single-claim source, the excerpt then reads “I got that
-wrong. Dana Page […]”. The stored messages stay unchanged.
-
-The third statement must correct the exact old fact. The update judge still
-decides whether to close it. Use the strict current action checks
-and withdrawn-statement filtering to keep the correction in context
-and omit the withdrawn assertion from recalled chat.
-
-For a family role described from the other person's perspective, enable
-`IdentityResolutionOptions.ConfirmPeopleByReciprocalRole` alongside
-`ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`. For example,
-“Joan Heath's daughter Dana Page draws portraits.” followed by “Dana Page,
-whose mother is Joan Heath, repairs radios.” can connect the repair activity
-to Dana. Joan's second mention must independently resolve to the same person.
-A competing child can prevent this match. The option defaults off, adds
-database checks and needs no additional model call.
-
-If you also use a contextual adjudicator, set
-`IdentityResolutionOptions.PreservePriorFactOnAgreement = true` together
-with `ConfirmPeopleByPriorFact` and `DeferUncertainPersonReferences`.
-When the adjudicator selects Mila and cites both messages in full, the
-writer can still check the earlier introduction and activity. This gives
-verified activity recall independent evidence for the new action. The
-option defaults off. Enabling it can add database reads at ingestion and
-does not request another model call.
-
-The first turn can also say “Mila Ray (Nina Hart’s cousin) fixes clocks.”
-Have the writer identify both people and quote the entire turn for both
-the relationship and the activity. The later statement must name Mila,
-Nina and the same role again to use this introduction.
-
-When passing earlier conversation to the writer, keep it in
-`ExtractionWindow.Context` and put the single new message in `Targets`.
-The new message must express the qualification itself. Earlier chat can
-help the writer interpret it. This also applies when the writer first
-encounters the two people. Put the complete introduction in one target.
-The store still verifies the original facts.
-
-If your writer also reports Nina's relationship to Mila in that statement,
-set `IdentityResolutionOptions.PreserveRepeatedRoles = true` alongside
-`ConfirmPeopleByPriorFact`. Both facts can quote the entire message.
-When the earlier relationship is independently verified, two quotes
-may also share exactly one name. In “Jo Patel’s sister Maya Patel
-builds boats.” the relationship can cite “Jo Patel’s sister Maya Patel”
-and the activity “Maya Patel builds boats.” The two quotes refer to the
-same occurrence. Repeating the name in separate sentences is insufficient.
-The original relationship keeps its source. Its write outcome is
-`AlreadyStored` and the new identity decision records the repetition.
-This option leaves the role's mention count and confidence unchanged.
-
-If a later user message repeats only the activity with the same named
-relationship, the writer may propose it as a new fact. For a single fully
-quoted, undated assertion, these options also protect the original person
-binding and its source. Check the fact outcome for `Skipped` and
-`MemoryErrorCodes.FactCitationPreserved`. The user message stays available.
-Use the independent identity decision to see whether the new reference was
-resolved. There is no fact ID on this outcome. With
-`DeferUncertainPersonReferences`, this protection also covers tentative or
-pending references to a person by full name. If another person with the same
-name does the same activity, the citation check can cost one additional
-lookup. The earlier fact keeps its source. Use the new message and decision to
-review the second person. No second fact is stored under the shared key. An
-identical retry of the same skipped observation stays skipped after the older
-activity is deleted or superseded. Keep the actor on retries. With repeat
-protection on, an attempt to drop that observation or retrofit a skipped
-activity onto an earlier entity-only decision fails the write. If the source
-is confirmed but the holder remains pending or separate, an eligible repeat
-produces a relationship observation and a fresh activity. This can use the
-same two overlapping quotes. The activity belongs to the new observation until
-the holder is settled. A fully quoted simple possessive with an unfamiliar
-relationship word can preserve an existing claim without making that word
-available for automatic linking. For current owner-only recall, enable
-`OmitWithdrawnStatements` to omit a corrected terminal activity from supported
-disputed statements in chat. If the original observation still matches the
-full user message and the activity is the only filed fact, the reader can also
-keep a short description before the corrected action in both message sections.
-The original history remains available. For this pair of operations,
-incomplete quote ranges on an existing role or the proposed activity outside
-that verified overlap cause the whole write to fail. Supply the complete
-current statement for both and retry. The failed write stores no activity.
-Apply the identity-evidence migrations through v8 before enabling this option.
-Once a repeat is verified, retry the same two operations. After deleting the
-activity, replaying that message with a shorter list of facts also fails. A
-new statement needs its own message ID. The upgrade can only index earlier
-repeats whose subject bindings still exist.
-
-Keep the relationship outcome's `PersistedId` to inspect the separate claim
-with `IIdentityDecisionRepository.GetRelationshipObservationAsync` or to end
-it through `IRelationshipRepository.EndAsync` in the exact owner scope. Chat
-text is unchanged. This option is off by default. It requires the ordinary
-atomic identity writer. Retry a recorded pair with both original operations.
-Changed retries, closed roles or an existing activity can cause the write to
-roll back.
-
 To keep a distinction such as “Another Lena Park repairs bicycles” for later
 review, enable `IdentityResolutionOptions.RetainDistinctPersonMentions`.
 When the writer supplies a quoted fact alone and one owned person matches,
@@ -1572,116 +1169,6 @@ then have no safe assignment. Review the proposal before relying on that name.
 This option defaults off. Use the store-aware writer with owner-only Neo4j
 identity evidence, no host identity provider and the default person policy
 for sole names. See [eligibility and costs](architecture.md).
-
-For a first family introduction with two new people, enable
-`IdentityResolutionOptions.ObserveQuotedFamilyIntroductions` to recover either
-or both missing observations. For example, “Ivy Green, the sister of Mira Stone,
-paints murals.” must be the full quote for both the relationship and the
-painting activity. Enable entity and fact extraction with the store-aware
-writer and owner-only Neo4j identity evidence. Leave room for two mentions.
-This option defaults off. It adds a retry check for owned fact writes, up
-to two candidate checks and transactional checks of the statement and
-existing names. An altered retry or a conflicting prior source for the
-same unversioned fact can fail the write. It supplies
-no automatic match to an existing person. See [eligibility](architecture.md).
-
-The first quote can also say “Ivy Green, a sister of Mira Stone, paints
-murals.” A later reference such as “Ivy Green, Mira Stone’s sister,
-repairs radios.” can use that evidence with `ConfirmPeopleByPriorFact`.
-Repeating “a sister of Mira Stone” cannot establish that it is the same person.
-
-For an introduction containing just “Ivy Green is Mira Stone’s sister.”,
-have the writer supply both names and a whole-message relationship quote.
-If the writer can omit one or both entity entries, you can separately
-enable `IdentityResolutionOptions.ObserveQuotedFamilyDeclarations`.
-It still needs the exact relationship fact, both new full names in
-the statement, two mention slots and owner-only identity evidence.
-It adds exact name checks, a source lookup on owned writes and stricter
-retry checks. Keep this option on for retries. A changed operation can
-fail the write. Leave it off to retain ordinary writer behavior.
-
-For a standalone opening such as “Ivy Green is Mira Stone’s sister.”
-the built-in writer can also skip the initial chat call. On your
-existing identity-enabled Neo4j host with conversational person policies
-and two available mention slots, configure the registered writer.
-
-```csharp
-services.Configure<IdentityResolutionOptions>(o => o.ObserveQuotedFamilyDeclarations = true);
-services.Configure<LlmExtractionOptions>(o =>
-{
-    o.UseMemoryWriter = true;
-    o.MemoryWriterEventIdentities = true;
-    o.MemoryWriterReadFamilyDeclarations = true;
-});
-```
-
-Use the stored message ID and matching user with `ExtractAndPersistAsync`.
-Request entities and facts. Supply one plain user message without
-earlier context. The service can attach context from the session
-automatically. Context, other speakers, tool calls and unmatched wording
-keep the normal writer path. A recognized declaration requires both
-people to be new or an intact retry of the original write. Treat a
-conflict as an ingestion failure. Do not retry under a fresh message ID.
-The fact still goes to your configured embedding provider.
-
-If you also set `IdentityResolutionOptions.DeferUncertainPersonReferences`
-to `true`, the service checks the writer's proposed family facts when
-the local reader leaves a single owned user message to the writer.
-For example, “Is Mina Ward Joel Frost’s cousin?” can no longer supply
-that positive fact through a writer add or replacement. Look for a
-skipped fact with `FactValidationFailed` in the ingestion outcomes.
-If the writer confirms a stored family fact by ID instead, a failed
-check leaves its mention count and confidence unchanged. This does
-not withdraw the relationship. The message is still available as
-conversation history. This safeguard requires both full names and
-recognizes a limited set of English cues.
-For example, “Leon Banks-Hall is not Lena O'Neil's uncle” can block a
-proposed family fact or a confirmation when both spellings match.
-The local reader still requires its usual evidence for a positive write.
-
-For an activity inside a relative clause, enable
-`IdentityResolutionOptions.ConfirmPeopleByRelativeClause` with
-`ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`.
-For example, after filing the relationship and an activity together,
-the user might write “Mina Ward, who paints murals, is Joel Frost’s
-cousin.” Have the writer add just the activity with Mina as its subject
-and cite the entire message. If the first message only declared the
-relationship, also enable `ConfirmPeopleByFamilyDeclaration`.
-The new switch defaults off. Keep it on for exact retries. A deleted
-activity cannot be recreated by retrying its original message.
-
-To correct a single embedded activity, enable
-`QualifyWriterReplacementsByRole` and `RequireExplicitSubjectCorrections`
-in the extraction options and configure an update judge. Have the writer
-target the exact previous fact when the next user turn says, for example,
-“Correction: Mina Ward, the cousin of Joel Frost, paints portraits.”
-For current owner-only recall also enable `OmitWithdrawnStatements`.
-Otherwise historical chat can still include the earlier activity.
-
-For a later reference to this person, use the stored relationship. Enable
-`IdentityResolutionOptions.ConfirmPeopleByFamilyDeclaration` with
-`ConfirmPeopleByPriorFact` and `MemoryWriterFullNameMentions`. The next user
-message can say “Ivy Green, Mira Stone’s sister, repairs radios.” Keep both
-names and the whole action in the quote. The option defaults off. It adds
-verification reads and a retry check to owned fact writes.
-
-For a writer that sometimes omits a new person from its entity list, you can
-enable `IdentityResolutionOptions.ObserveQuotedRoleHolders`. This handles a
-single assertion such as “Eva Dale's brother, Hugo Lee, makes pottery” when
-both facts quote the full sentence and the writer added only Eva. The same
-check handles “Hugo Lee is Eva Dale's brother and makes pottery”. It also
-supports a single actor doing several things, as in “Eva Dale's brother,
-Hugo Lee, makes pottery and teaches drawing”. Each fact in a coordinated
-list must quote the complete statement. To extend
-this to a previously confirmed Eva, also set `ObserveRoleHoldersForConfirmedSources`.
-The writer needs a supported reference and a prior live bound fact for her.
-Here the two quotes may overlap on Hugo's full name in the same statement.
-The new holder's details can surface on unrelated questions when broad
-person expansion is enabled. Check the effect on your queries. This case costs
-one extra bounded read during the write. Use an
-owner-only scope with Neo4j identity evidence, no host identity provider and
-the default setting for sole-name joins. The option defaults off. It can add
-a candidate lookup, a query embedding and a bounded check of the live names.
 
 Host planning, receipt persistence and original-observation assertion indexing are verified for
 the documented cases (511 focused per runtime, 7,899 root and 230 live consumers). Indexing uses the same atomic Neo4j runner and
@@ -1704,7 +1191,6 @@ services.Configure<IdentityResolutionOptions>(options =>
 });
 services.Configure<MemoryOptions>(options =>
 {
-    options.Extraction.RequireSameSubjectForWriterReplacements = true;
     options.Extraction.RetireWriterTargetedCorrections = true;
 });
 ```
@@ -1728,7 +1214,7 @@ same name, still waits. A hedged correction ("I'm not sure, but maybe
 Marta Quinn runs the bakery on Oak Street") links the person but never
 retires the earlier claim. With `RetireWriterTargetedCorrections` the
 pair is recorded as unresolved, and recall leaves both claims out of every
-section, and both turns out of recalled chat, until a later statement
+section until a later statement
 settles it.
 
 `ReadUnresolvedMentions` (with `MemoryWriterUnresolvedMentions` and an
@@ -1747,30 +1233,13 @@ a stored fact close it when:
 - the update judge approves;
 - the new statement is a saved message of the owner's conversation.
 
-The sentence-shape checks of `RequireExplicitSubjectCorrections` do not
-apply, so "Sorry, my mistake: Marta Quinn runs the bakery on Oak Street"
+The sentence shape of the correction is not checked, so
+"Sorry, my mistake: Marta Quinn runs the bakery on Oak Street"
 and "Marta Quinn runs the bakery on Oak Street, not Elm Street" both
 qualify. A hedged statement ("maybe", "might", "I'm not sure") or one that
 disputes who was meant keeps both facts. That check is an English word
 list and can only veto. The writer's operation and the judge decide that a
 correction was stated, so register a judge that reads the source.
-
-With `RecallOptions.OmitWithdrawnStatements` as well, recalled chat follows
-the retirement. When a turn's only claim was retired, the claim's saved
-quote locates it. The text up to the person's name stays and the rest of
-the quote becomes "[…]": "That same coach, Ilse Varga […]". If the name
-cannot be kept without the retired value, the turn is withheld from chat.
-Stored messages are unchanged.
-
-A link that waits can leave two live claims that may be about one person:
-"Marta Quinn runs the bakery on Elm Street", then "I'm not sure, but maybe
-Marta Quinn runs the bakery on Oak Street". With `LinkPeopleByExactName`
-and `OmitWithdrawnStatements`, recalled chat withholds both turns while the
-identity is undecided. The rule reads identity records, not wording: one
-claim's person still waits between candidates, and a candidate holds a
-live claim with the same predicate and another value. The stored facts
-and messages are unchanged. Once the decision no longer waits, the rule
-no longer applies.
 
 ### Dedicated identity model registration under qualification
 

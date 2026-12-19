@@ -26,7 +26,6 @@ public sealed partial class IdentityIngestionIntegrationTests
     [InlineData("plain", true, true, true, true)]
     [InlineData("apology", true, true, true, true)]
     [InlineData("plain", false, true, false, false)]
-    [InlineData("plain", true, false, true, false)]
     [InlineData("doubt", true, true, true, false)]
     [InlineData("namesake", true, true, true, false)]
     [InlineData("other-predicate", true, true, true, false)]
@@ -101,8 +100,6 @@ public sealed partial class IdentityIngestionIntegrationTests
                 services.AddSingleton(judge);
                 services.Configure<MemoryOptions>(o =>
                 {
-                    o.Extraction.RequireSameSubjectForWriterReplacements = true;
-                    o.Extraction.RequireExplicitSubjectCorrections = true;
                     o.Extraction.BitemporalChanges = true;
                     o.Extraction.RetireWriterTargetedCorrections = retireTargeted;
                 });
@@ -146,22 +143,5 @@ public sealed partial class IdentityIngestionIntegrationTests
         (after!.InvalidatedAtUtc is not null).Should().Be(expectRetired);
         (await store.FindByTripleAsync(Coach, predicate, "the bakery on Oak Street", Scope)).Should().NotBeNull();
         (await store.FindByTripleAsync(Coach, "coaches", "the chess club", Scope))!.InvalidatedAtUtc.Should().BeNull();
-
-        // Recalled chat follows the claims: a retired value leaves both chat sections, and an edit whose person is still
-        // undecided keeps both statements out rather than showing two live values side by side.
-        var question = $"Which bakery does {Coach} run?";
-        var recalled = await services.GetRequiredService<IMemoryService>().RecallAsync(new RecallRequest
-        {
-            UserId = Scope.OwnerId, SessionId = "scenario", Query = question, Question = question, QueryEmbedding = [0, 1, 0, 0],
-            Options = new RecallOptions { Scope = Scope, OmitWithdrawnStatements = true, ValidTime = ValidTimeMode.Current,
-                MaxRecentMessages = 4, MaxRelevantMessages = 4 }
-        });
-        var chat = recalled.Context.RecentMessages.Items.Concat(recalled.Context.RelevantMessages.Items).ToList();
-        if (expectRetired)
-            chat.Where(m => m.MessageId == "turn-2").Should().OnlyContain(m => !m.Content.Contains("Elm Street"));
-        else if (linkByName && mode is "doubt" or "namesake")
-            chat.Select(m => m.MessageId).Should().NotContain(["turn-2", "turn-3"]);
-        else
-            chat.Should().Contain(m => m.MessageId == "turn-2" && m.Content == later);
     }
 }

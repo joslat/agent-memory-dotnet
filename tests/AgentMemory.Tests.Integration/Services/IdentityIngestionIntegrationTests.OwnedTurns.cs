@@ -98,64 +98,6 @@ public sealed partial class IdentityIngestionIntegrationTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Owned_conversation_evidence_requires_a_resolved_actor_before_connected_recall(bool flat)
-    {
-        const string first = "Nina Hills is June Cook's sister.";
-        const string later = "Nina Hills, June Cook's sister, repairs radios.";
-        await SaveInitialMessages(first, later);
-        await fixture.TransactionRunner.WriteAsync(async runner => await runner.RunAsync("""
-            MATCH (c:Conversation {id:'conversation'}), (m:Message {id:'source'})
-            SET c.session_id='scenario', m.session_id='setup'
-            """));
-        static AI.ChatResponse Reply(object[] ops) =>
-            new(new AI.ChatMessage(AI.ChatRole.Assistant, System.Text.Json.JsonSerializer.Serialize(new { ops })));
-        var client = Substitute.For<AI.IChatClient>();
-        client.GetResponseAsync(Arg.Any<IEnumerable<AI.ChatMessage>>(), Arg.Any<AI.ChatOptions?>(), Arg.Any<CancellationToken>())
-            .Returns(Reply([ObserveName("June Cook"), ObserveName("Nina Hills"), ObserveFact("June Cook | sister | Nina Hills", first)]),
-                Reply([ObserveName("Nina Hills"), ObserveFact("Nina Hills | repairs | radios", later)]));
-        var vectors = Substitute.For<IEmbeddingOrchestrator>();
-        vectors.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(c =>
-            !flat && c.Arg<string>().StartsWith("Nina Hills", StringComparison.Ordinal) ? new float[] { 0, 1, 0, 0 } : [1, 0, 0, 0]);
-        await using var host = Host(conversationalPolicies: true, writerClient: client, fullNameMentions: true, vectors: vectors,
-            configure: services => services.Configure<IdentityResolutionOptions>(o =>
-            {
-                o.ConfirmPeopleByPriorFact = true;
-                o.ConfirmPeopleByFamilyDeclaration = true;
-                o.UseOwnerOnlyConversationEvidence = true;
-            }));
-        await using var work = host.CreateAsyncScope();
-        var services = work.ServiceProvider;
-        var store = services.GetRequiredService<IFactRepository>();
-        var memory = services.GetRequiredService<IMemoryService>();
-        var messages = services.GetRequiredService<IMessageRepository>();
-        async Task Record(string id) => await memory.ExtractAndPersistAsync(new ExtractionRequest
-        {
-            UserId = Scope.OwnerId, SessionId = "scenario", InputMode = ExtractionInputMode.ConversationTurn,
-            Messages = [(await messages.GetByIdAsync(id))!]
-        });
-        await Record("turn-1");
-        var actor = (await store.GetPersonIdentitiesAsync(8, Scope)).Single(p => p.Surfaces.Contains("Nina Hills"));
-        await Record("turn-2");
-        var activity = (await store.FindByTripleAsync("Nina Hills", "repairs", "radios", Scope))!;
-        activity.SourceMessageIds.Should().Equal("turn-2");
-        var decision = (await StoredDecisions()).Single(d => d.Observation.Name == "Nina Hills" &&
-            d.Observation.SourceMessageIds.Contains("turn-2"));
-        // Identical vectors put the other endpoint in review as well. A
-        // private read alone cannot turn that ambiguity into a confirmation.
-        if (flat)
-        {
-            decision.Status.Should().Be(IdentityDecisionKind.Pending);
-            decision.PendingEntityIds.Should().HaveCount(2).And.Contain(actor.EntityId);
-            decision.ConfirmedEntityId.Should().BeNull();
-        }
-        else decision.ConfirmedEntityId.Should().Be(actor.EntityId);
-        var filed = await store.GetPersonDetailsAsync([actor.EntityId], [], 8, Scope);
-        filed.Any(f => f.FactId == activity.FactId).Should().Be(!flat);
-    }
-
-    [Theory]
     [InlineData("target")]
     [InlineData("context")]
     [InlineData("revoked")]

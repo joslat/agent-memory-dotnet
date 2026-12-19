@@ -3,9 +3,6 @@ namespace AgentMemory.Abstractions.Domain;
 /// <summary>Typed result of one model call that extracts every supported memory category.</summary>
 public sealed record UnifiedExtractionResult
 {
-    // Preserve the original operation before a type filter or merge drops either proposal.
-    internal IReadOnlyList<(string FactId, string RelationshipId)> PairedReplacements { get; init; } = [];
-
     /// <summary>Extracted entities.</summary>
     public IReadOnlyList<ExtractedEntity> Entities { get; init; } = Array.Empty<ExtractedEntity>();
     /// <summary>Extracted facts.</summary>
