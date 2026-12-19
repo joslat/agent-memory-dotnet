@@ -98,6 +98,19 @@ public sealed record RecallOptions
     public const int DefaultFactRerankPool = 50;
 
     /// <summary>
+    /// FACT-SELECT: with <see cref="FactRerankPool"/> above <see cref="MaxFacts"/> and an identity adjudicator registered (the
+    /// reader <see cref="NamesakeLineJudge"/> uses), the pooled facts are read by that model with the question in one call,
+    /// in place of the passage scorer. It lists the facts that help answer the question, most useful first, and the facts
+    /// about a different person or thing that only shares a name. Recall keeps its picks, then fills to
+    /// <see cref="MaxFacts"/> in the search's order, leaving the named ones out. On the real-writer v10 recordings (strategy
+    /// iteration 351) the fact search's top 40 held 104 of 113 needed facts while recall delivered 90, and the cross-encoder
+    /// recovered 6 of them for 4 more namesake facts. <b>Opt-in, not yet measured.</b> Off (default), no adjudicator, no pool, a
+    /// spent latency budget, a question with no text, a failed call or a reply it cannot read: recall is exactly as without
+    /// it (the scorer, when one is registered, or the search's order). One model call a question.
+    /// </summary>
+    public bool FactSelectionReader { get; init; }
+
+    /// <summary>
     /// How derived facts (the session accountant's counts and sums) are treated at recall.
     /// <c>null</c> â€” the default â€” is today's behaviour: they compete for the ordinary fact budget.
     /// </summary>

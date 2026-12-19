@@ -61,6 +61,17 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_selection_the_areas_set_adds_S_as_A_with_the_reader_choosing_from_forty()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true);
+        var a = RecallVariants.Options(plan.Single(v => v.Name == "A" && v.Asking == 1))(arm);
+
+        plan.Select(v => v.Asking == 2 ? v.Name + " again" : v.Name).Should().Equal("A", "A again", "P", "RP", "O", "OR", "S");
+        RecallVariants.Options(plan.Single(v => v.Name == "S"))(arm).Should().Be(a with { FactRerankPool = 40, FactSelectionReader = true });
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

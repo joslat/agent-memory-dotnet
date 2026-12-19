@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A reader chooses recall's facts from a wider pool (opt-in).**
+  `RecallOptions.FactSelectionReader`, with `FactRerankPool` above `MaxFacts`
+  and an identity adjudicator registered, sends the fact search's pool and the
+  question to that model in one call. It picks the facts that help answer, most
+  useful first, and names the facts about a namesake. Recall keeps the picks,
+  then fills to `MaxFacts` in the search's order without the named ones. Off by
+  default; off, or with no adjudicator, recall is unchanged.
+
 - **Read the scanned names nobody decided (opt-in).**
   `IdentityResolutionOptions.ReadUnresolvedMentions`, with
   `LlmExtractionOptions.MemoryWriterUnresolvedMentions` and an identity

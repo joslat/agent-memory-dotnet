@@ -90,7 +90,7 @@ internal static class RecallVariants
     /// reranker on (the arm's own pool: unset is the library's default with the scorer registered); O, the judge off and the
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
-    internal static IReadOnlyList<Variant> Areas() =>
+    internal static IReadOnlyList<Variant> Areas(bool select = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -98,6 +98,10 @@ internal static class RecallVariants
         new("RP", 1, ["preferences", "reranker"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = true }),
         new("O", 1, ["no-judge"], o => o with { NamesakeLineJudge = false, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("OR", 1, ["no-judge", "reranker"], o => o with { NamesakeLineJudge = false, NamesakeLineJudgePreferences = false }),
+        // FACT-SELECT (--ask-select only): A with the selection reader choosing from the search's top 40.
+        .. select
+            ? new Variant[] { new("S", 1, ["selection"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 40, FactSelectionReader = true }) }
+            : [],
     ];
 
     /// <summary>Every subset once ("all off" first, "all" last), then "all off", each alone and "all" again.</summary>

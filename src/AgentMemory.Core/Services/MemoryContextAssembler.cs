@@ -820,7 +820,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // expansion arguments below are the same values the unscored calls pass, and false/0/empty
             // reproduces the narrow overload exactly.
             // AREAS-P3-RERANK: a deeper pool for the passage scorer to choose from; with the option off, MaxFacts exactly.
-            var factLimit = FactSearchLimit(recallOpts.MaxFacts, recallOpts.FactRerankPool, recallOpts.ExpandFactsByPredicate);
+            var factLimit = FactSearchLimit(recallOpts.MaxFacts, recallOpts.FactRerankPool, recallOpts.ExpandFactsByPredicate, recallOpts.FactSelectionReader);
             // Current needs the validity-aware overload even when scores are requested internally.
             // Use it for predicate expansion too, so both modes start with the same vector pool.
             var currentSearch = currentAt is not null && (scoredLongTerm is not null || recallOpts.ExpandFactsByPredicate)
@@ -1026,7 +1026,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             if (factLimit != recallOpts.MaxFacts)
                 (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                     recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
-                    Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+                    Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken, recallOpts.FactSelectionReader).ConfigureAwait(false);
 
             if (period is null)
                 facts = await ExpandByIdentityAsync(
@@ -1782,7 +1782,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         // AREAS-P3-WHY: the same pool the live path asks for (when one is set and a scorer is registered), so a question with a date
         // in it, which routes here, is reranked as every other question is. No scorer, or 0: MaxFacts exactly as before.
-        var factLimit = FactSearchLimit(recallOpts.MaxFacts, recallOpts.FactRerankPool, recallOpts.ExpandFactsByPredicate);
+        var factLimit = FactSearchLimit(recallOpts.MaxFacts, recallOpts.FactRerankPool, recallOpts.ExpandFactsByPredicate, recallOpts.FactSelectionReader);
         var factsTask = searchFacts && scoredLongTerm is null
             // Only the expansion path takes the wider overload. When expansion is off the call is
             // byte-for-byte the pre-W1c one, which is what keeps every sealed as-of measurement
@@ -1894,7 +1894,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (factLimit != recallOpts.MaxFacts)
             (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                 recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
-                remaining: null, cancellationToken).ConfigureAwait(false);
+                remaining: null, cancellationToken, recallOpts.FactSelectionReader).ConfigureAwait(false);
 
         facts = await ExpandByIdentityAsync(
             facts, recallOpts, scope, cancellationToken, (validAsOf, systemAsOf))

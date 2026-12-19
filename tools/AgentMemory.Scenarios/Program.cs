@@ -190,6 +190,8 @@ var measureRun = args.Contains("--measure");
 // AREAS-SEALED-RUN: "--ask-variants areas" asks the six arms of the sealed run's register instead of the wave-59 subsets.
 var askVariantsAt = Array.IndexOf(args, "--ask-variants");
 var areasVariants = askVariantsAt >= 0 && askVariantsAt + 1 < args.Length && args[askVariantsAt + 1] == "areas";
+// FACT-SELECT: with the areas plan, also ask under the selection reader (variant S).
+var askSelect = args.Contains("--ask-select");
 RecallOverride.Enabled = askVariants;
 var variants = new List<object>();
 if(identityFullScenario && (!identityValidation || !identityWriter))
@@ -891,7 +893,7 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants)
     {
-        var plan = areasVariants ? RecallVariants.Areas() : RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas(askSelect) : RecallVariants.All();
         Console.WriteLine();
         Console.WriteLine($"VARIANTS  {plan.Count} askings of every question: {string.Join(", ", plan.Select(v => v.Asking == 1 ? v.Name : v.Name + " again"))}");
         var sets = new List<(string Owner, IReadOnlyList<Question> Questions, IReadOnlyList<GraphMemory> Arms)>

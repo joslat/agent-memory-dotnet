@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Resolution;
 using Microsoft.Extensions.Logging;
 
@@ -20,8 +21,11 @@ internal sealed partial class MemoryContextAssembler
     /// Opt-in: the sealed run of 12 December 2026 (strategy 18-areas/08) missed the bar for a default. A pool set above
     /// <see cref="RecallOptions.MaxFacts"/> with no scorer registered logs one warning a process.
     /// </summary>
-    private int FactSearchLimit(int maxFacts, int? pool, bool expandByPredicate)
+    private int FactSearchLimit(int maxFacts, int? pool, bool expandByPredicate, bool select = false)
     {
+        // FACT-SELECT: the selection reader chooses from the pool in place of the scorer, so it needs no scorer.
+        if (select && _lineJudge is not null)
+            return maxFacts > 0 && (pool ?? 0) > maxFacts && !expandByPredicate ? pool!.Value : maxFacts;
         if (_passageScorer is null)
         {
             if (pool > maxFacts && maxFacts > 0 && Interlocked.Exchange(ref s_warnedNoScorer, 1) == 0)
@@ -45,7 +49,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores)> RerankFactPoolAsync(
         string? question, IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, int keep,
-        string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken)
+        string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken, bool select = false)
     {
         var shared = splitOwner is null ? [] : facts.Where(f => !string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
         if (shared.Length > 0) facts = facts.Where(f => string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
@@ -68,6 +72,8 @@ internal sealed partial class MemoryContextAssembler
         try
         {
             var passages = facts.Select(NamesakeLineJudge.FactText).ToArray();
+            if (select && _lineJudge is not null)
+                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token).ConfigureAwait(false));
             var scored = await TimedAsync("memory.recall.fact_rerank",
                 () => _passageScorer!.ScoreAsync(question!, passages, token)).ConfigureAwait(false);
             if (scored.Count != facts.Count)
@@ -93,5 +99,34 @@ internal sealed partial class MemoryContextAssembler
             _logger.LogWarning(error, "The passage scorer failed; recall keeps the fact search's own order.");
             return Top(searchTop);
         }
+    }
+
+    /// <summary>
+    /// FACT-SELECT (<see cref="RecallOptions.FactSelectionReader"/>): one reader call chooses from the pool; its picks come
+    /// first, then the search's order, without the lines it names as about another one (<see cref="FactSelectionReader"/>).
+    /// A reply it cannot read keeps the search's own top <paramref name="keep"/>. A failed call throws to the caller, which
+    /// keeps the search's top as it does for a failing scorer.
+    /// </summary>
+    private async Task<IReadOnlyList<Fact>> SelectFactsAsync(string question, IReadOnlyList<Fact> facts,
+        IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token)
+    {
+        var reply = await TimedAsync("memory.recall.fact_select", () => _lineJudge!.GetDecisionAsync(new IdentityAdjudicationRequest
+        {
+            SystemInstructions = FactSelectionReader.Instructions,
+            DataJson = FactSelectionReader.Data(question, passages),
+            MaxOutputTokens = FactSelectionReader.OutputTokens,
+            VerdictReply = true,
+        }, token)).ConfigureAwait(false);
+        if (FactSelectionReader.Read(reply, facts.Count) is not { } read)
+        {
+            Activity.Current?.SetTag("memory.recall.fact_select.unreadable", true);
+            return searchTop;
+        }
+        var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep).Select(i => facts[i]).ToArray();
+        Activity.Current?.SetTag("memory.recall.fact_select.pool", facts.Count);
+        Activity.Current?.SetTag("memory.recall.fact_select.picked", read.Use.Count);
+        Activity.Current?.SetTag("memory.recall.fact_select.other", read.Other.Count);
+        Activity.Current?.SetTag("memory.recall.fact_select.changed", chosen.Count(f => !searchTop.Contains(f)));
+        return chosen;
     }
 }
