@@ -249,28 +249,66 @@ internal static class IdentityKindsScorer
             StringComparer.Ordinal);
         int count = 0, labelledRecords = 0, usable = 0, rankOne = 0, covered = 0;
         var byOrigin = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        // R9-RECORD-BUCKETS: what binding each record to its first candidate would do, by what the record itself shows
+        // (origin, refusal, candidate count, how the said words relate to the first candidate's name). Counts only.
+        var entityNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (store.TryGetProperty("entities", out var stored) && stored.ValueKind == JsonValueKind.Object &&
+            stored.TryGetProperty("entities", out var storedList) && storedList.ValueKind == JsonValueKind.Array)
+            foreach (var entity in storedList.EnumerateArray())
+                if (Text(entity, "id") is { } entityId) entityNames[entityId] = Text(entity, "name") ?? "";
+        var buckets = new SortedDictionary<string, SortedDictionary<string, int>>(StringComparer.Ordinal);
+        void Bucket(JsonElement record, IReadOnlyList<string> candidates, string outcome)
+        {
+            var said = (Text(record, "said") ?? "").Trim();
+            var first = candidates.Count > 0 ? entityNames.GetValueOrDefault(candidates[0]) ?? "" : "";
+            var key = string.Join("|", Text(record, "origin") ?? "unknown", Text(record, "refusal") ?? "-",
+                "candidates=" + (candidates.Count > 2 ? "3+" : candidates.Count.ToString(CultureInfo.InvariantCulture)),
+                NameRelation(said, first));
+            if (!buckets.TryGetValue(key, out var tally)) buckets[key] = tally = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            tally[outcome] = tally.GetValueOrDefault(outcome) + 1;
+        }
+        static List<string> CandidatesOf(JsonElement record) =>
+            record.TryGetProperty("candidates", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!).ToList() : [];
         foreach (var record in unresolved.EnumerateArray())
         {
             count++;
             var origin = Text(record, "origin") ?? "unknown";
             byOrigin[origin] = byOrigin.GetValueOrDefault(origin) + 1;
             // The first statement the message's text is (a text said twice is placed where it was first said).
-            if (numbers([Text(record, "text")]) is not [var statement, ..]) continue;
+            var candidates = CandidatesOf(record);
+            if (numbers([Text(record, "text")]) is not [var statement, ..]) { Bucket(record, candidates, "unplaced"); continue; }
             var (thing, _) = Label(new Observation("", Text(record, "said") ?? "", Text(record, "type") ?? "", statement),
                 inStatement.GetValueOrDefault(statement) ?? [], things, names);
-            if (thing is null) continue;
+            if (thing is null) { Bucket(record, candidates, "unlabelled"); continue; }
             labelledRecords++;
             if (linked.Contains((statement, thing))) covered++;
             if (!homes.TryGetValue(thing, out var home) ||
-                !labelled.Any(l => l.Identity == home && l.Thing == thing && l.Statement < statement)) continue;
-            var candidates = record.TryGetProperty("candidates", out var list) && list.ValueKind == JsonValueKind.Array
-                ? list.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String).Select(c => c.GetString()!).ToList() : [];
+                !labelled.Any(l => l.Identity == home && l.Thing == thing && l.Statement < statement))
+            {
+                Bucket(record, candidates, candidates.Count == 0 ? "no earlier home, no candidate" : "no earlier home, would bind elsewhere");
+                continue;
+            }
             var rank = candidates.IndexOf(home);
-            if (rank < 0) continue;
+            if (rank < 0) { Bucket(record, candidates, candidates.Count == 0 ? "home, no candidate" : "home not offered"); continue; }
             usable++;
             if (rank == 0) rankOne++;
+            Bucket(record, candidates, rank == 0 ? "right at rank 1" : "home at a lower rank");
         }
-        return new IdentityKindsRecords(count, labelledRecords, usable, rankOne, covered, byOrigin);
+        return new IdentityKindsRecords(count, labelledRecords, usable, rankOne, covered, byOrigin, buckets);
+    }
+
+    /// <summary>How a record's said words relate to a candidate's name, as a code (never the words themselves).</summary>
+    internal static string NameRelation(string said, string name)
+    {
+        if (said.Length == 0 || name.Length == 0) return said.Length == 0 ? "said-empty" : "no-candidate-name";
+        var a = said.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w.ToLowerInvariant()).ToArray();
+        var b = name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w.ToLowerInvariant()).ToArray();
+        if (a.SequenceEqual(b)) return "exact";
+        if (a.Length < b.Length && b.Take(a.Length).SequenceEqual(a)) return "leading-words";
+        if (a.Length < b.Length && b.Skip(b.Length - a.Length).SequenceEqual(a)) return "trailing-words";
+        if (a.Length > b.Length && a.Take(b.Length).SequenceEqual(b)) return "longer";
+        return a.Intersect(b).Any() ? "shares-a-word" : "no-shared-word";
     }
 
     /// <summary>The label that rests on a type alone: the statement holds one key thing of the mention's type.</summary>
@@ -656,7 +694,7 @@ internal sealed record IdentityKindsScore(
 /// how many came from each origin (refused, scan, listed). <c>usable_records</c> in the design is <see cref="Usable"/>.
 /// </summary>
 internal sealed record IdentityKindsRecords(int Records, int Labelled, int Usable, int UsableAtRankOne, int Covered,
-    IReadOnlyDictionary<string, int> ByOrigin);
+    IReadOnlyDictionary<string, int> ByOrigin, IReadOnlyDictionary<string, SortedDictionary<string, int>>? Buckets = null);
 
 /// <summary>ER-EXPLAIN: joins to an identity already holding a real thing: to that thing (right) or to another (wrong).</summary>
 internal sealed record IdentityKindsJoins(int Right, int Wrong);

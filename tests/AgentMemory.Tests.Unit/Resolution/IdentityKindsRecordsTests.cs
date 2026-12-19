@@ -81,6 +81,42 @@ public sealed class IdentityKindsRecordsTests
     }
 
     [Fact]
+    public void Each_record_is_counted_by_what_binding_it_to_its_first_candidate_would_do()
+    {
+        var store = JsonSerializer.SerializeToElement(new
+        {
+            identity = new { decisions = Decisions, unresolved = Records },
+            entities = new
+            {
+                entities = new[] { new { id = "p1", name = "Valentina Ríos" }, new { id = "x", name = "Xavier Boada" } },
+                sameAs = Array.Empty<object>(),
+            },
+        });
+
+        var buckets = IdentityKindsScorer.Score(Key, WhosWho, store, IdentityGoldScorer.DecisionsView).Records!.Buckets!;
+
+        buckets.ToDictionary(b => b.Key, b => (IDictionary<string, int>)b.Value).Should().BeEquivalentTo(new Dictionary<string, IDictionary<string, int>>
+        {
+            ["scan|-|candidates=2|leading-words"] = new Dictionary<string, int> { ["right at rank 1"] = 1 },
+            ["scan|-|candidates=1|exact"] = new Dictionary<string, int> { ["no earlier home, would bind elsewhere"] = 1 },
+            ["refused|-|candidates=1|no-shared-word"] = new Dictionary<string, int> { ["home not offered"] = 1 },
+            ["listed|-|candidates=2|no-shared-word"] = new Dictionary<string, int> { ["home at a lower rank"] = 1 },
+            ["scan|-|candidates=1|no-shared-word"] = new Dictionary<string, int> { ["unlabelled"] = 1 },
+        });
+    }
+
+    [Theory]
+    [InlineData("Valentina Ríos", "Valentina Ríos", "exact")]
+    [InlineData("valentina", "Valentina Ríos", "leading-words")]
+    [InlineData("Ríos", "Valentina Ríos", "trailing-words")]
+    [InlineData("Valentina Ríos Paz", "Valentina Ríos", "longer")]
+    [InlineData("Ana Ríos", "Valentina Ríos", "shares-a-word")]
+    [InlineData("my sister", "Valentina Ríos", "no-shared-word")]
+    [InlineData("Vale", "", "no-candidate-name")]
+    public void A_name_relation_is_a_code_never_the_words(string said, string name, string relation) =>
+        IdentityKindsScorer.NameRelation(said, name).Should().Be(relation);
+
+    [Fact]
     public void The_entities_view_reads_no_records()
     {
         var store = JsonSerializer.SerializeToElement(new
