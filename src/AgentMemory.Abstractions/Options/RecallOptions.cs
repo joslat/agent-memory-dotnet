@@ -106,7 +106,8 @@ public sealed record RecallOptions
     /// iteration 351) the fact search's top 40 held 104 of 113 needed facts while recall delivered 90, and the cross-encoder
     /// recovered 6 of them for 4 more namesake facts. <b>Opt-in.</b> On the recorded real-writer stores (iterations 352 and 353,
     /// development data), with the judge on and a pool of <see cref="DefaultFactSelectionPool"/>, prompts passed went 46 to 60 of 84 on
-    /// v10 and 24 to 30 of 42 on v6, with namesake facts shown 20 to 15 and 10 to 8; no prompt was lost. The reader does not replace the
+    /// v10 and 24 to 30 of 42 on v6, with namesake facts shown 20 to 15 and 10 to 8; no prompt was lost. On a fresh sealed set nobody had
+    /// read (whos-who v11, iteration 357) they went 36 to 45 of 84, none lost, namesake facts 18 to 15. The reader does not replace the
     /// judge: without it, passes fell below the judge alone on both sets. Off (default), no adjudicator, no pool, a
     /// spent latency budget, a question with no text, a failed call or a reply it cannot read: recall is exactly as without
     /// it (the scorer, when one is registered, or the search's order). One model call a question.

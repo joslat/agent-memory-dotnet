@@ -98,7 +98,7 @@ on sealed who's-who conversations against five open-source memory systems (one c
 | `RecallOptions.RelationshipsByBoundIdentity` | `false` | With `MaxRelationships` above zero, a recalled fact identity has placed (an identity binding, or ABOUT) brings its entity's connections by id, and its names are not looked up; a fact placed nowhere is looked up by its names as before. One read of the recalled facts' bound entities. Measured on the v6 recording (11 December 2026): it changed 9 prompts, none on a needed or a namesake fact; passed questions unchanged (28 of 42). |
 | `RecallOptions.NamesakeLineJudgePreferences` | `true` | With `NamesakeLineJudge` on, the judge is also shown the recalled preferences that say a name in play, as "[category] text" with the sentence each was said in, after the facts and before the relationships (same call, same 40 lines); a preference it lists as about a different one is left out too. Without it, preference lines were the one kind of recalled line the judge never read. Development data, not a claim (a paired replay of the judge's calls over 168 stored questions of v6 and the already-read v9, 11 December 2026): questions passed 104 to 109, no needed fact lost, namesake facts on preference lines 7 to 0. On by default since 12 December 2026; on the fresh sealed set of that day it changed nothing (passed 48 and 48 of 84, no needed fact lost). Off, the judge asks what it asked before. |
 | `RecallOptions.FactRerankPool` | unset (`null`), off | Opt-in. With an `IPassageRelevanceScorer` registered (the optional `AgentMemory.Reranking.Onnx` package) and this set above `MaxFacts`, the fact search fetches this many candidates at the same similarity floor, a local cross-encoder reads each with the question, and recall keeps `MaxFacts` of them, best first. `RecallOptions.DefaultFactRerankPool` (50) is the measured pool; pools of 80 and 100 found no more needed facts. Measured on a fresh sealed set (12 December 2026, 84 questions, with `NamesakeLineJudge` on): 7 more needed facts reached (126 to 133 of 158) and 7 more namesake facts shown (12 to 19), passed questions 48 to 47; it missed the bar for a default and is not claimed. Without the judge: passed 36 and 36, namesake facts +5. A scorer that fails, a spent latency budget, a question with no text or `ExpandFactsByPredicate` on keep the vector search's own top `MaxFacts`. The reranked order replaces the search's order for these facts, including a `RecallOptions.Intent` ranking; facts added by later recall stages (person and event details, connections) and fan-out legs are not reranked. A median 144 ms (p95 352 ms) for 50 facts on a laptop CPU; the first call loads the model (about 5.6 s). Questions with a date in them, answered as of that date, are reranked the same way. |
-| `RecallOptions.FactSelectionReader` | `false`, off | Opt-in. With `FactRerankPool` set above `MaxFacts` and an identity adjudicator registered (the reader `NamesakeLineJudge` uses), the pooled facts go to that model with the question in one call, in place of the passage scorer. It lists the facts that help answer the question, most useful first, and the facts about a different person or thing that only shares a name. Recall keeps its picks, then fills to `MaxFacts` in the search's order, leaving the named ones out. `RecallOptions.DefaultFactSelectionPool` (60) is the measured pool: on recorded real-writer stores (development data) prompts passed went 46 to 60 of 84 and 24 to 30 of 42, with fewer namesake facts and none lost; keep `NamesakeLineJudge` on, since the reader does not replace it. Off, no adjudicator, no pool, a spent latency budget, a failed call or a reply it cannot read: recall is exactly as without it. One model call per question. |
+| `RecallOptions.FactSelectionReader` | `false`, off | Opt-in. With `FactRerankPool` set above `MaxFacts` and an identity adjudicator registered (the reader `NamesakeLineJudge` uses), the pooled facts go to that model with the question in one call, in place of the passage scorer. It lists the facts that help answer the question, most useful first, and the facts about a different person or thing that only shares a name. Recall keeps its picks, then fills to `MaxFacts` in the search's order, leaving the named ones out. `RecallOptions.DefaultFactSelectionPool` (60) is the measured pool: on recorded real-writer stores (development data) prompts passed went 46 to 60 of 84 and 24 to 30 of 42, with fewer namesake facts and none lost, and on a fresh sealed set 36 to 45 of 84, none lost (below); keep `NamesakeLineJudge` on, since the reader does not replace it. Off, no adjudicator, no pool, a spent latency budget, a failed call or a reply it cannot read: recall is exactly as without it. One model call per question. |
 | `RecallOptions.NamesakeLineJudgeIdentity` | `false` | With `NamesakeLineJudge` on, each judged fact (and turn, with `NamesakeLineJudgeTurns`) carries identity's record: who it is about and what that one is known as, and whom identity has not yet told apart from them; the judge is told the records are usually right but can be wrong. One more read a judged question; a line with no record is shown as before. Measured on the v6 recording (11 December 2026): the judge left out 16 more lines, none of them a namesake's or a needed fact, and the namesake facts shown stayed at 9. Not recommended. |
 | `RecallOptions.ResolveContestedNames` | `false` | With person details on, a name the question says that two or more people hold, or that a role title alone borders ("Auntie Ana"), is resolved to one of them when the question's own words single that one out: a title that is one holder's other name, or a relation ("my sister Ana") that fits what exactly one confirmed holder (or one undecided pair) is known as. The chosen person's facts are added, and with `NamesakeLineJudge` the judge is told who is meant and which holders the relation rules out. Doubt leaves the name unresolved (no guess). One read when a contested name is said. Measured on the v6 recording (11 December 2026): of 11 questions with a contested name it resolved 1 (in 8 the question's words single no one out); passed questions unchanged. Not recommended. |
 
@@ -151,6 +151,37 @@ quantized int8 export (115 MB) chose different facts in 55 of 168 pools, so the 
 
 Its .NET output was checked against the model in PyTorch on 168 stored recall pools: the same top 10 in every pool and
 the same token ids in all 7,057 question and fact pairs.
+
+**The evidence reader (opt-in), recommended with the judge.** The fact search often holds the facts a question needs
+below the cut of `MaxFacts`. With `FactSelectionReader`, the search's top `DefaultFactSelectionPool` (60) facts go to
+the identity adjudicator with the question, in one call; it picks the facts that answer and names the ones about a
+namesake, and `NamesakeLineJudge` still checks the lines that are left. Measured with a real writer, prompts holding
+every needed fact and no namesake's fact:
+
+| Conversation set | Recall as today | With the reader | Lost | Namesake facts shown |
+| --- | ---: | ---: | ---: | --- |
+| v10 (development, read before) | 46 of 84 | 60 of 84 | 0 | 20 to 15 |
+| v6 (development, a fresh run) | 24 of 42 | 30 of 42 | 0 | 10 to 8 |
+| **v11 (sealed, written for this check, read once)** | **36 of 84** | **45 of 84** | **0** | 18 to 15 |
+
+It costs one model call a question (on v11 live: median 654 ms, 90th percentile 1.3 s). Without the judge, passes fell
+below the judge alone, so keep both:
+
+```csharp
+// The adjudicator is registered by AddIdentityAdjudication, or by default with the LLM extraction half.
+var options = MemoryOptions.CreateRecommended();
+options = options with
+{
+    Recall = options.Recall with
+    {
+        NamesakeLineJudge = true,
+        FactRerankPool = RecallOptions.DefaultFactSelectionPool, // above MaxFacts (10)
+        FactSelectionReader = true,
+    },
+};
+```
+
+Off, or with no adjudicator, no pool, a failed call or a reply it cannot read, recall is exactly as without it.
 
 Not recommended, measured and kept off: `IdentityResolutionOptions.DecideStoredFactEnds` (on the v6
 conversation it confirmed about one fact end in two runs) and `RecallOptions.NamesakeFilter` (it failed its held-out

@@ -19,7 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   question to that model in one call. It picks the facts that help answer, most
   useful first, and names the facts about a namesake. Recall keeps the picks,
   then fills to `MaxFacts` in the search's order without the named ones. Off by
-  default; off, or with no adjudicator, recall is unchanged.
+  default; off, or with no adjudicator, recall is unchanged. On a fresh sealed
+  conversation set nobody had read, with the judge on and a pool of 60, prompts
+  holding every needed fact and no namesake's fact went from 36 to 45 of 84,
+  none lost; it is the recommended setup with `NamesakeLineJudge`
+  (docs/configuration/memory-options.md).
 
 - **Read the scanned names nobody decided (opt-in).**
   `IdentityResolutionOptions.ReadUnresolvedMentions`, with
