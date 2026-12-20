@@ -20,4 +20,17 @@ public interface IOwnerPastMessageSearch
     Task<IReadOnlyList<(Message Message, double Score, bool Corrected)>> SearchOwnerPastMessagesAsync(
         string ownerId, string currentSessionId, float[] queryEmbedding, int limit, double minScore,
         DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// STALE-SOURCE (<see cref="Options.RecallOptions.PastMessagesWithheldWhenPartlyCorrected"/>): the same search, each match
+    /// also saying whether at least one fact recorded from the message is closed (<c>PartlyCorrected</c>; by
+    /// <paramref name="asOfUtc"/> when given). Such a message still states what a later message corrected. The default
+    /// answers from <see cref="SearchOwnerPastMessagesAsync"/>, with <c>PartlyCorrected</c> exactly <c>Corrected</c>, so a
+    /// search that does not know more withholds nothing more.
+    /// </summary>
+    async Task<IReadOnlyList<(Message Message, double Score, bool Corrected, bool PartlyCorrected)>> SearchOwnerPastMessageClosuresAsync(
+        string ownerId, string currentSessionId, float[] queryEmbedding, int limit, double minScore,
+        DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default) =>
+        (await SearchOwnerPastMessagesAsync(ownerId, currentSessionId, queryEmbedding, limit, minScore, asOfUtc, cancellationToken)
+            .ConfigureAwait(false)).Select(m => (m.Message, m.Score, m.Corrected, m.Corrected)).ToArray();
 }

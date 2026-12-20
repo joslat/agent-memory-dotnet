@@ -200,6 +200,15 @@ internal sealed class ShortTermMemoryService : IShortTermMemoryService, IScoredM
             : Task.FromResult<IReadOnlyList<(Message, double, bool)>>([]);
 
     /// <inheritdoc/>
+    public Task<IReadOnlyList<(Message Message, double Score, bool Corrected, bool PartlyCorrected)>> SearchOwnerPastMessageClosuresAsync(
+        string ownerId, string currentSessionId, float[] queryEmbedding, int limit, double minScore,
+        DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default) =>
+        _messageRepo is IOwnerPastMessageSearch past
+            ? past.SearchOwnerPastMessageClosuresAsync(ownerId, currentSessionId, queryEmbedding,
+                Math.Min(limit, _options.MaxMessagesPerQuery), minScore, asOfUtc, cancellationToken)
+            : Task.FromResult<IReadOnlyList<(Message, double, bool, bool)>>([]);
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<Message>> GetRecentMessagesAsync(
         string sessionId,
         int? limit = null,

@@ -162,6 +162,17 @@ public sealed record RecallOptions
     public Microsoft.Extensions.AI.ReasoningEffort? PastMessageReasoning { get; init; }
 
     /// <summary>
+    /// STALE-SOURCE (strategy iteration 392): with <see cref="PastConversationMessages"/> on, a past message is also left out
+    /// when <i>any</i> fact recorded from it has been closed, not only when every one was. Such a message still states the
+    /// value a later message corrected, and its facts that still hold stay reachable as facts. On the fresh v13s and v12s
+    /// stores the old value of a current-value question reached the prompt through such a message 11 and 13 times.
+    /// <b>Opt-in; false (default)</b> makes no other search and leaves recall exactly as without it. Needs a search that
+    /// knows each message's closed facts (<see cref="Repositories.IOwnerPastMessageSearch.SearchOwnerPastMessageClosuresAsync"/>);
+    /// one that does not withholds nothing more.
+    /// </summary>
+    public bool PastMessagesWithheldWhenPartlyCorrected { get; init; }
+
+    /// <summary>
     /// The measured pool for <see cref="FactSelectionReader"/>: 60. Set <see cref="FactRerankPool"/> to it with the reader on.
     /// On the recorded v10 and v6 stores (strategy iteration 353) 60 passed 2 more prompts than 40 on each set, none lost,
     /// with no more namesake facts shown.

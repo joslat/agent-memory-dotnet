@@ -372,6 +372,30 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<(Message Message, double Score, bool Corrected, bool PartlyCorrected)>> SearchOwnerPastMessageClosuresAsync(
+        string ownerId, string currentSessionId, float[] queryEmbedding, int limit, double minScore,
+        DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(currentSessionId);
+        if (limit <= 0) return [];
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(MessageQueries.OwnerPastSearchClosures, new
+            {
+                ownerId, sessionId = currentSessionId, embedding = queryEmbedding.ToList(), minScore, limit,
+                instant = asOfUtc?.UtcDateTime.ToString("O")
+            }).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            return records.Select(r =>
+            {
+                var node = r["m"].As<INode>();
+                return (MapToMessage(node, ReadEmbedding(node)), r["score"].As<double>(), r["corrected"].As<bool>(), r["partly"].As<bool>());
+            }).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<Message>> GetRecentBySessionAsync(string sessionId, int limit, CancellationToken cancellationToken = default)
     {
         _logger.LogDebug("Getting {Limit} recent messages for session {SessionId}", limit, sessionId);

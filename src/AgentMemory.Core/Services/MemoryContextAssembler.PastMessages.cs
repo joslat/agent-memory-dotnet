@@ -30,19 +30,25 @@ internal sealed partial class MemoryContextAssembler
             || _shortTerm is not IOwnerPastMessageSearch search || remaining is { } left && left <= TimeSpan.Zero)
             return NoPastMessages;
         return SearchPastAsync(recallOpts.PastConversationMessages, search, owner, sessionId, queryEmbedding, minScore, asOfUtc,
-            remaining, cancellationToken);
+            remaining, recallOpts.PastMessagesWithheldWhenPartlyCorrected, cancellationToken);
     }
 
     private async Task<IReadOnlyList<(Message Message, double Score, bool Corrected)>> SearchPastAsync(int limit,
         IOwnerPastMessageSearch search, string owner, string sessionId, float[] queryEmbedding, double minScore,
-        DateTimeOffset? asOfUtc, TimeSpan? remaining, CancellationToken cancellationToken)
+        DateTimeOffset? asOfUtc, TimeSpan? remaining, bool partly, CancellationToken cancellationToken)
     {
         using var expiry = remaining is not null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
         if (expiry is not null) expiry.CancelAfter(remaining!.Value);
         try
         {
-            return await TimedAsync("memory.recall.past_messages", () => search.SearchOwnerPastMessagesAsync(
+            if (!partly)
+                return await TimedAsync("memory.recall.past_messages", () => search.SearchOwnerPastMessagesAsync(
+                    owner, sessionId, queryEmbedding, limit, minScore, asOfUtc, expiry?.Token ?? cancellationToken)).ConfigureAwait(false);
+            // STALE-SOURCE: a message with any closed fact is withheld as a fully corrected one is (the reader never sees it).
+            var found = await TimedAsync("memory.recall.past_messages", () => search.SearchOwnerPastMessageClosuresAsync(
                 owner, sessionId, queryEmbedding, limit, minScore, asOfUtc, expiry?.Token ?? cancellationToken)).ConfigureAwait(false);
+            Activity.Current?.SetTag("memory.recall.past_messages.partly_corrected", found.Count(m => m.PartlyCorrected && !m.Corrected));
+            return found.Select(m => (m.Message, m.Score, m.Corrected || m.PartlyCorrected)).ToArray();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

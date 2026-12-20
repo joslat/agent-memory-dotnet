@@ -91,7 +91,7 @@ internal static class RecallVariants
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
-        bool reasoning = false, bool connections = false) =>
+        bool reasoning = false, bool connections = false, bool partly = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -148,6 +148,13 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PERC", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-reasoning", "connections"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessageReasoning = Microsoft.Extensions.AI.ReasoningEffort.High, FactSelectionConnections = 40 }),
+            }
+            : [],
+        // STALE-SOURCE (--ask-past-partly, iteration 392): S60PE with a past message withheld when any fact from it is closed.
+        .. select && picks && past && partly
+            ? new Variant[]
+            {
+                new("S60PEW", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true }),
             }
             : [],
     ];

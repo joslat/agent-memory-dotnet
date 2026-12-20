@@ -318,6 +318,84 @@ public sealed class PastConversationMessagesTests
         (await AskAsync(On)).RelevantMessages.Items.Should().BeEmpty();
     }
 
+    private void ClosuresHold(params (Message Message, bool Corrected, bool PartlyCorrected)[] found) =>
+        Past.SearchOwnerPastMessageClosuresAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(),
+                Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<(Message, double, bool, bool)>>(
+                found.Select((f, i) => (f.Message, 0.9 - i * 0.01, f.Corrected, f.PartlyCorrected)).ToArray()));
+
+    /// <summary>STALE-SOURCE (iteration 392): off by default, and off the closure search is never made (byte-identical).</summary>
+    [Fact]
+    public async Task Partly_corrected_withholding_is_off_by_default_and_off_the_closure_search_is_never_made()
+    {
+        RecallOptions.Default.PastMessagesWithheldWhenPartlyCorrected.Should().BeFalse("STALE-SOURCE is opt-in until measured");
+        PastHolds((M(1), false), (M(2), false));
+        ClosuresHold((M(1), false, true), (M(2), false, false));
+        ReaderSays("""{"use":[1,2],"other":[]}""");
+
+        var context = await AskAsync(On);
+
+        Ids(context).Should().Equal("m1", "m2");
+        await Past.DidNotReceiveWithAnyArgs().SearchOwnerPastMessageClosuresAsync(default!, default!, default!, default, default, default, default);
+    }
+
+    /// <summary>
+    /// STALE-SOURCE: on, a message with any closed recorded fact never reaches the reader, as a message whose every fact was
+    /// closed never does; the others are offered in the search's order, and only the closure search is made.
+    /// </summary>
+    [Fact]
+    public async Task On_a_partly_corrected_past_message_never_reaches_the_reader()
+    {
+        PastHolds((M(1), false), (M(2), false), (M(3), true), (M(4), false));
+        ClosuresHold((M(1), false, true), (M(2), false, false), (M(3), true, true), (M(4), false, false));
+        ReaderSays("""{"use":[1,2],"other":[]}""");
+
+        var context = await AskAsync(On with { PastMessagesWithheldWhenPartlyCorrected = true });
+
+        Ids(context).Should().Equal("m2", "m4");
+        var request = _requests.Should().ContainSingle().Which;
+        request.DataJson.Should().Contain("Message 2 about Sandro.").And.Contain("Message 4 about Sandro.")
+            .And.NotContain("Message 1 about Sandro.").And.NotContain("Message 3 about Sandro.");
+        await Past.Received(1).SearchOwnerPastMessageClosuresAsync(Owner, "ask", Arg.Any<float[]>(), 10, Arg.Any<double>(), null, Arg.Any<CancellationToken>());
+        await Past.DidNotReceiveWithAnyArgs().SearchOwnerPastMessagesAsync(default!, default!, default!, default, default, default, default);
+    }
+
+    /// <summary>STALE-SOURCE: on, when every found message is withheld, the reader is not called and nothing is added.</summary>
+    [Fact]
+    public async Task On_with_every_message_partly_corrected_the_reader_is_not_called()
+    {
+        PastHolds((M(1), false), (M(2), true));
+        ClosuresHold((M(1), false, true), (M(2), true, true));
+        ReaderSays("""{"use":[1],"other":[]}""");
+
+        var context = await AskAsync(On with { PastMessagesWithheldWhenPartlyCorrected = true });
+
+        Ids(context).Should().BeEmpty();
+        await _reader.DidNotReceiveWithAnyArgs().GetDecisionAsync(default!, default);
+    }
+
+    /// <summary>
+    /// STALE-SOURCE: a search that only knows whether every fact was closed answers the closure search through the default:
+    /// partly corrected is then exactly corrected, so nothing more is withheld than without the option.
+    /// </summary>
+    [Fact]
+    public async Task The_default_closure_search_maps_corrected_to_partly_corrected()
+    {
+        IOwnerPastMessageSearch search = new OnlyCorrected();
+
+        var found = await search.SearchOwnerPastMessageClosuresAsync(Owner, "ask", new float[8], 10, 0.5, null);
+
+        found.Select(f => (f.Message.MessageId, f.Corrected, f.PartlyCorrected)).Should().Equal(("m1", false, false), ("m2", true, true));
+    }
+
+    private sealed class OnlyCorrected : IOwnerPastMessageSearch
+    {
+        public Task<IReadOnlyList<(Message Message, double Score, bool Corrected)>> SearchOwnerPastMessagesAsync(string ownerId,
+            string currentSessionId, float[] queryEmbedding, int limit, double minScore, DateTimeOffset? asOfUtc,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<(Message, double, bool)>>([(M(1), 0.9, false), (M(2), 0.8, true)]);
+    }
+
     [Fact]
     public void A_past_line_is_the_message_with_its_day_and_role()
     {

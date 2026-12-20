@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recall can withhold a past message that a later message partly corrected
+  (opt-in).** `RecallOptions.PastMessagesWithheldWhenPartlyCorrected` (default
+  false), with `PastConversationMessages` on, leaves a past message out when any
+  fact recorded from it has been closed, not only when every one was; such a
+  message still states the corrected value, and its facts that still hold stay
+  reachable as facts. New `IOwnerPastMessageSearch.SearchOwnerPastMessageClosuresAsync`
+  (implemented by the Neo4j message repository with one more query; the default
+  answers from `SearchOwnerPastMessagesAsync`, so a search that does not know
+  more withholds nothing more). Off, recall makes no other search and is
+  byte-identical.
 - **The fact selection reader can see the owner's connections (opt-in).**
   `RecallOptions.FactSelectionConnections` (default 0), with
   `FactSelectionReader` on and an owner resolved for the recall, reads that

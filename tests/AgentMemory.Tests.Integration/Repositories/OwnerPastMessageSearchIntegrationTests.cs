@@ -83,6 +83,29 @@ public sealed class OwnerPastMessageSearchIntegrationTests : IAsyncLifetime
         found.Select(f => f.Score).Should().BeInDescendingOrder();
     }
 
+    /// <summary>
+    /// STALE-SOURCE (iteration 392): the closure search finds the same messages in the same order, and marks partly corrected
+    /// a message with any closed fact: the fully closed one and the mixed one, never one with only live facts or none.
+    /// </summary>
+    [Fact]
+    public async Task The_closure_search_marks_a_message_with_any_closed_fact_partly_corrected()
+    {
+        await ConversationAsync("alice-old", "alice",
+            ("near", [1f, 0f, 0f, 0f], 20), ("mid", [0.8f, 0.6f, 0f, 0f], 19), ("closed", [0.9f, 0.1f, 0f, 0f], 18),
+            ("mixed", [0.7f, 0.7f, 0f, 0f], 17), ("far", [0f, 1f, 0f, 0f], 16));
+        await ConversationAsync("alice-ask", "alice", ("current", [1f, 0f, 0f, 0f], 0));
+        await FactFromAsync("f-closed", "closed", closed: true);
+        await FactFromAsync("f-mixed-closed", "mixed", closed: true);
+        await FactFromAsync("f-mixed-live", "mixed", closed: false);
+        await FactFromAsync("f-mid-live", "mid", closed: false);
+
+        var plain = await _messages.SearchOwnerPastMessagesAsync("alice", "alice-ask", Query, limit: 10, minScore: 0.75, asOfUtc: null);
+        var found = await _messages.SearchOwnerPastMessageClosuresAsync("alice", "alice-ask", Query, limit: 10, minScore: 0.75, asOfUtc: null);
+
+        found.Select(f => (f.Message.MessageId, f.Score, f.Corrected)).Should().Equal(plain.Select(f => (f.Message.MessageId, f.Score, f.Corrected)));
+        found.Where(f => f.PartlyCorrected).Select(f => f.Message.MessageId).Should().BeEquivalentTo("closed", "mixed");
+    }
+
     [Fact]
     public async Task The_limit_applies_and_a_disputed_or_forgotten_message_is_never_returned()
     {

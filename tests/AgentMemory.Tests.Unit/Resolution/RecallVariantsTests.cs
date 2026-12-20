@@ -150,6 +150,19 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_past_partly_the_past_set_adds_S60PEW_withholding_partly_corrected_messages()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true);
+        var s60pe = RecallVariants.Options(plan.Single(v => v.Name == "S60PE"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PE", "S60PEW"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEW"))(arm).Should().Be(s60pe with { PastMessagesWithheldWhenPartlyCorrected = true });
+        RecallVariants.Areas(select: true, picks: true, past: true).Should().NotContain(v => v.Name == "S60PEW");
+        RecallVariants.Areas(select: true, picks: true, partly: true).Should().NotContain(v => v.Name == "S60PEW");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

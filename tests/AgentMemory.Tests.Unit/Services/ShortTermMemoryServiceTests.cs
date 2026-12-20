@@ -73,6 +73,32 @@ public sealed class ShortTermMemoryServiceTests
         await act.Should().ThrowAsync<ArgumentException>();
     }
 
+    /// <summary>STALE-SOURCE (iteration 392): the closure search goes to the repository's, capped as the past search is.</summary>
+    [Fact]
+    public async Task SearchOwnerPastMessageClosuresAsync_PassesThroughToTheRepositorysClosureSearch()
+    {
+        var repo = Substitute.For<IMessageRepository, IOwnerPastMessageSearch>();
+        var message = new Message { MessageId = "m1", ConversationId = "c1", SessionId = "old", Role = "user", Content = "x", TimestampUtc = _fixedTime };
+        ((IOwnerPastMessageSearch)repo).SearchOwnerPastMessageClosuresAsync("alice", "ask", Arg.Any<float[]>(), 100, 0.5, null, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<(Message, double, bool, bool)>>([(message, 0.9, false, true)]));
+        IOwnerPastMessageSearch sut = new ShortTermMemoryService(_conversationRepo, repo, _reasoningTraceRepo, _embeddingOrchestrator, _clock,
+            _idGenerator, Options.Create(new ShortTermMemoryOptions()), NullLogger<ShortTermMemoryService>.Instance);
+
+        var found = await sut.SearchOwnerPastMessageClosuresAsync("alice", "ask", new float[4], 500, 0.5, null);
+
+        found.Should().ContainSingle().Which.PartlyCorrected.Should().BeTrue();
+        await ((IOwnerPastMessageSearch)repo).DidNotReceiveWithAnyArgs().SearchOwnerPastMessagesAsync(default!, default!, default!, default, default, default, default);
+    }
+
+    /// <summary>STALE-SOURCE: a repository without the owner-wide search gives no matches, as the past search does.</summary>
+    [Fact]
+    public async Task SearchOwnerPastMessageClosuresAsync_WithoutTheCapabilityFindsNothing()
+    {
+        IOwnerPastMessageSearch sut = CreateSut();
+
+        (await sut.SearchOwnerPastMessageClosuresAsync("alice", "ask", new float[4], 10, 0.5, null)).Should().BeEmpty();
+    }
+
     private ShortTermMemoryService CreateSut(IOptions<ShortTermMemoryOptions>? options = null) =>
         new(_conversationRepo, _messageRepo, _reasoningTraceRepo, _embeddingOrchestrator, _clock, _idGenerator,
             options ?? Options.Create(new ShortTermMemoryOptions()),

@@ -55,6 +55,31 @@ internal static class MessageQueries
         ORDER BY score DESC, m.id
         """;
 
+    /// <summary>
+    /// STALE-SOURCE: <see cref="OwnerPastSearch"/>, each match also <c>partly</c> when at least one fact recorded from the
+    /// message was closed (live: <c>invalidated_at</c> set; as of an instant: closed by then).
+    /// </summary>
+    public const string OwnerPastSearchClosures = """
+        MATCH (c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message)
+        WHERE c.session_id <> $sessionId AND m.session_id = c.session_id AND m.conversation_id = c.id
+          AND NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(m) WHERE other <> c }
+          AND (($instant IS NULL AND m.invalidated_at IS NULL) OR
+               ($instant IS NOT NULL AND m.timestamp <= datetime($instant)
+                 AND (m.invalidated_at IS NULL OR m.invalidated_at > datetime($instant))))
+          AND m.embedding IS NOT NULL AND size(m.embedding) = size($embedding)
+        WITH DISTINCT m, vector.similarity.cosine(m.embedding, $embedding) AS score
+        WHERE score >= $minScore
+        WITH m, score ORDER BY score DESC, m.id LIMIT $limit
+        OPTIONAL MATCH (f:Fact)-[:EXTRACTED_FROM]->(m)
+        WITH m, score, collect(f) AS facts
+        RETURN m, score,
+               size(facts) > 0 AND all(f IN facts WHERE f.invalidated_at IS NOT NULL
+                 AND ($instant IS NULL OR f.invalidated_at <= datetime($instant))) AS corrected,
+               any(f IN facts WHERE f.invalidated_at IS NOT NULL
+                 AND ($instant IS NULL OR f.invalidated_at <= datetime($instant))) AS partly
+        ORDER BY score DESC, m.id
+        """;
+
     // ── AddAsync ───────────────────────────────────────────────────────
 
     /// <summary>Create a message, persist its optional embedding, and maintain its conversation/order
