@@ -171,6 +171,70 @@ public sealed class FactSelectionReaderTests
         FactSelectionReader.Read("{not json", 6).Should().BeNull();
     }
 
+    // PICKS-ONLY (strategy iteration 376): the reader's picks, no padding from the search's order.
+    private static RecallOptions PicksOnly => Selecting with { FactSelectionPicksOnly = true };
+
+    [Fact]
+    public void Picks_only_is_off_by_default() =>
+        RecallOptions.Default.FactSelectionPicksOnly.Should().BeFalse("PICKS-ONLY is opt-in until measured");
+
+    [Fact]
+    public async Task Picks_only_keeps_the_readers_picks_without_padding_from_the_search_order()
+    {
+        ReaderSays("""{"use":[5,2],"other":[1]}""");
+
+        var context = await AskAsync(PicksOnly);
+
+        Ids(context).Should().Equal("f5", "f2");
+    }
+
+    [Fact]
+    public async Task Picks_only_leaves_out_a_pick_the_reader_also_named_as_another_one_and_keeps_at_most_max_facts()
+    {
+        ReaderSays("""{"use":[6,1,4,3],"other":[1]}""");
+
+        var context = await AskAsync(PicksOnly);
+
+        Ids(context).Should().Equal("f6", "f4", "f3");
+    }
+
+    [Fact]
+    public async Task Picks_only_with_an_empty_use_list_recalls_no_facts()
+    {
+        ReaderSays("""{"use":[],"other":[]}""");
+
+        var context = await AskAsync(PicksOnly);
+
+        Ids(context).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Picks_only_with_a_reply_it_cannot_read_keeps_the_search_order()
+    {
+        ReaderSays("I think the coach is Person 5.");
+
+        var context = await AskAsync(PicksOnly);
+
+        Ids(context).Should().Equal("f1", "f2", "f3");
+    }
+
+    [Fact]
+    public async Task Picks_only_without_the_reader_changes_nothing()
+    {
+        var context = await AskAsync(RecallOptions.Default with { MaxFacts = 3, FactRerankPool = 6, FactSelectionPicksOnly = true });
+
+        Ids(context).Should().Equal("f1", "f2", "f3");
+        await _reader.DidNotReceiveWithAnyArgs().GetDecisionAsync(default!, default);
+    }
+
+    [Fact]
+    public void Choose_without_padding_keeps_only_the_picks_in_order()
+    {
+        FactSelectionReader.Choose(6, [4, 2], new HashSet<int> { 1 }, 3, pad: false).Should().Equal(3, 1);
+        FactSelectionReader.Choose(6, [2, 5, 6, 1], new HashSet<int> { 2 }, 2, pad: false).Should().Equal(4, 5);
+        FactSelectionReader.Choose(6, [], new HashSet<int>(), 3, pad: false).Should().BeEmpty();
+    }
+
     [Fact]
     public void Choose_puts_picks_first_skips_other_ones_and_never_exceeds_keep()
     {

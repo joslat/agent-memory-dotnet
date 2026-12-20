@@ -183,6 +183,7 @@ var askVariantsAt = Array.IndexOf(args, "--ask-variants");
 var areasVariants = askVariantsAt >= 0 && askVariantsAt + 1 < args.Length && args[askVariantsAt + 1] == "areas";
 // FACT-SELECT: with the areas plan, also ask under the selection reader (variant S).
 var askSelect = args.Contains("--ask-select");
+var askSelectPicks = args.Contains("--ask-select-picks");
 RecallOverride.Enabled = askVariants;
 var variants = new List<object>();
 if(identityFullScenario && (!identityValidation || !identityWriter))
@@ -884,7 +885,13 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants)
     {
-        var plan = areasVariants ? RecallVariants.Areas(askSelect) : RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks) : RecallVariants.All();
+        // --ask-only S60,S60P: just those variants (measurement runs that re-ask a stored run under a few switches).
+        if (Array.IndexOf(args, "--ask-only") is var onlyAt and >= 0 && onlyAt + 1 < args.Length)
+        {
+            var only = args[onlyAt + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+            plan = [.. plan.Where(v => only.Contains(v.Name))];
+        }
         Console.WriteLine();
         Console.WriteLine($"VARIANTS  {plan.Count} askings of every question: {string.Join(", ", plan.Select(v => v.Asking == 1 ? v.Name : v.Name + " again"))}");
         var sets = new List<(string Owner, IReadOnlyList<Question> Questions, IReadOnlyList<GraphMemory> Arms)>

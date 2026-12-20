@@ -71,13 +71,14 @@ internal static class FactSelectionReader
     }
 
     /// <summary>
-    /// The kept lines as indexes into the pool: the picks not named as another one, then the search's order without the
-    /// named ones, at most <paramref name="keep"/>.
+    /// The kept lines as indexes into the pool: the picks not named as another one, then (with <paramref name="pad"/>, the
+    /// default) the search's order without the named ones, at most <paramref name="keep"/>. PICKS-ONLY: without
+    /// <paramref name="pad"/>, the picks alone.
     /// </summary>
-    internal static IReadOnlyList<int> Choose(int count, IReadOnlyList<int> use, IReadOnlySet<int> other, int keep)
+    internal static IReadOnlyList<int> Choose(int count, IReadOnlyList<int> use, IReadOnlySet<int> other, int keep, bool pad = true)
     {
         var chosen = new List<int>();
-        foreach (var n in use.Concat(Enumerable.Range(1, count)))
+        foreach (var n in pad ? use.Concat(Enumerable.Range(1, count)) : use)
         {
             if (chosen.Count >= keep) break;
             if (n < 1 || n > count || other.Contains(n) || chosen.Contains(n - 1)) continue;

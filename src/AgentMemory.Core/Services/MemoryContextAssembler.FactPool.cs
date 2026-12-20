@@ -49,7 +49,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores)> RerankFactPoolAsync(
         string? question, IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, int keep,
-        string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken, bool select = false)
+        string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken, bool select = false, bool picksOnly = false)
     {
         var shared = splitOwner is null ? [] : facts.Where(f => !string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
         if (shared.Length > 0) facts = facts.Where(f => string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
@@ -73,7 +73,7 @@ internal sealed partial class MemoryContextAssembler
         {
             var passages = facts.Select(NamesakeLineJudge.FactText).ToArray();
             if (select && _lineJudge is not null)
-                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token).ConfigureAwait(false));
+                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly).ConfigureAwait(false));
             var scored = await TimedAsync("memory.recall.fact_rerank",
                 () => _passageScorer!.ScoreAsync(question!, passages, token)).ConfigureAwait(false);
             if (scored.Count != facts.Count)
@@ -105,10 +105,11 @@ internal sealed partial class MemoryContextAssembler
     /// FACT-SELECT (<see cref="RecallOptions.FactSelectionReader"/>): one reader call chooses from the pool; its picks come
     /// first, then the search's order, without the lines it names as about another one (<see cref="FactSelectionReader"/>).
     /// A reply it cannot read keeps the search's own top <paramref name="keep"/>. A failed call throws to the caller, which
-    /// keeps the search's top as it does for a failing scorer.
+    /// keeps the search's top as it does for a failing scorer. PICKS-ONLY (<paramref name="picksOnly"/>,
+    /// <see cref="RecallOptions.FactSelectionPicksOnly"/>): the picks alone, with no fill from the search's order.
     /// </summary>
     private async Task<IReadOnlyList<Fact>> SelectFactsAsync(string question, IReadOnlyList<Fact> facts,
-        IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token)
+        IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false)
     {
         var reply = await TimedAsync("memory.recall.fact_select", () => _lineJudge!.GetDecisionAsync(new IdentityAdjudicationRequest
         {
@@ -122,7 +123,8 @@ internal sealed partial class MemoryContextAssembler
             Activity.Current?.SetTag("memory.recall.fact_select.unreadable", true);
             return searchTop;
         }
-        var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep).Select(i => facts[i]).ToArray();
+        var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep, pad: !picksOnly).Select(i => facts[i]).ToArray();
+        if (picksOnly) Activity.Current?.SetTag("memory.recall.fact_select.picks_only", true);
         Activity.Current?.SetTag("memory.recall.fact_select.pool", facts.Count);
         Activity.Current?.SetTag("memory.recall.fact_select.picked", read.Use.Count);
         Activity.Current?.SetTag("memory.recall.fact_select.other", read.Other.Count);

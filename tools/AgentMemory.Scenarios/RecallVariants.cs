@@ -90,7 +90,7 @@ internal static class RecallVariants
     /// reranker on (the arm's own pool: unset is the library's default with the scorer registered); O, the judge off and the
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
-    internal static IReadOnlyList<Variant> Areas(bool select = false) =>
+    internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -105,6 +105,13 @@ internal static class RecallVariants
                 new("S", 1, ["selection"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 40, FactSelectionReader = true }),
                 // Iteration 353: the measured pool for selection, +2 prompts over 40 on v10 and on v6, none lost.
                 new("S60", 1, ["selection", "pool-60"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true }),
+            }
+            : [],
+        // PICKS-ONLY (--ask-select-picks, iteration 376): S60 with the reader's picks only, no fill from the search's order.
+        .. select && picks
+            ? new Variant[]
+            {
+                new("S60P", 1, ["selection", "pool-60", "picks-only"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true }),
             }
             : [],
     ];

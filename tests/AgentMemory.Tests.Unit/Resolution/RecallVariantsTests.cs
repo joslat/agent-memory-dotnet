@@ -73,6 +73,18 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_picks_the_selection_set_adds_S60P_as_S60_with_the_readers_picks_only()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true);
+        var s60 = RecallVariants.Options(plan.Single(v => v.Name == "S60"))(arm);
+
+        plan.Select(v => v.Asking == 2 ? v.Name + " again" : v.Name).Should().Equal("A", "A again", "P", "RP", "O", "OR", "S", "S60", "S60P");
+        RecallVariants.Options(plan.Single(v => v.Name == "S60P"))(arm).Should().Be(s60 with { FactSelectionPicksOnly = true });
+        RecallVariants.Areas(select: false, picks: true).Should().NotContain(v => v.Name == "S60P");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

@@ -97,6 +97,19 @@ public sealed record RecallOptions
     public bool FactSelectionReader { get; init; }
 
     /// <summary>
+    /// PICKS-ONLY (strategy iteration 376): with <see cref="FactSelectionReader"/> on, the facts are the reader's picks only,
+    /// in its order, less those it also named as about another one, at most <see cref="MaxFacts"/>; recall does not fill the
+    /// rest from the search's order. On the recorded real-writer stores the reader picked about three lines a question and
+    /// picked 5 of 134 pooled namesake facts, while the fill from the search's order brought in the namesake facts that reached
+    /// failing prompts through the pool. <b>Opt-in.</b> Replayed on three recorded stores (210 prompts, development data,
+    /// iteration 376): prompts with a namesake's fact 34 to 19, prompts passed 149 to 156 (11 gained, 4 lost), prompts with
+    /// every needed fact 162 to 153; not yet checked on a fresh sealed set. Off (default), or with the reader off: exactly as
+    /// before. A reply it cannot read, a failed call or a spent budget keeps the search's order, as without it; a readable
+    /// reply with an empty pick list recalls no facts.
+    /// </summary>
+    public bool FactSelectionPicksOnly { get; init; }
+
+    /// <summary>
     /// The measured pool for <see cref="FactSelectionReader"/>: 60. Set <see cref="FactRerankPool"/> to it with the reader on.
     /// On the recorded v10 and v6 stores (strategy iteration 353) 60 passed 2 more prompts than 40 on each set, none lost,
     /// with no more namesake facts shown.

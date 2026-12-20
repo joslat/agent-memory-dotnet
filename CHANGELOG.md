@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recall can keep only the facts the selection reader picked (opt-in).**
+  `RecallOptions.FactSelectionPicksOnly`, with `FactSelectionReader` on, keeps
+  the reader's picks (less those it also named as about a namesake), at most
+  `MaxFacts`, and no longer fills the rest from the search's order. The reader
+  picked about three facts a question and only 5 of 134 pooled namesake facts;
+  the fill brought in almost every namesake fact that reached a failing prompt
+  through the pool. Replayed on three recorded real-writer stores (210 prompts,
+  development data): prompts with a namesake's fact 34 to 19, prompts holding
+  every needed fact and no namesake's fact 149 to 156 (11 gained, 4 lost), prompts
+  holding every needed fact 162 to 153, and prompts about 16% shorter. Off by
+  default; off, or with the reader off, recall is unchanged. A reply the reader
+  cannot read keeps the search's order; a readable reply with no picks recalls no
+  facts.
+
 - **Removed: unreleased opt-in `ExtractionOptions.RetireWriterTargetedCorrections`**
   (with the hedge and identity-dispute checks and the same-subject
   replacement path only it used). Measured on a recorded real-writer set it

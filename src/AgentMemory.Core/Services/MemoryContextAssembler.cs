@@ -1020,7 +1020,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             if (factLimit != recallOpts.MaxFacts)
                 (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                     recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
-                    Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken, recallOpts.FactSelectionReader).ConfigureAwait(false);
+                    Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken, recallOpts.FactSelectionReader,
+                    recallOpts.FactSelectionPicksOnly).ConfigureAwait(false);
 
             if (period is null)
                 facts = await ExpandByIdentityAsync(
@@ -1726,7 +1727,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (factLimit != recallOpts.MaxFacts)
             (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                 recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
-                remaining: null, cancellationToken, recallOpts.FactSelectionReader).ConfigureAwait(false);
+                remaining: null, cancellationToken, recallOpts.FactSelectionReader,
+                    recallOpts.FactSelectionPicksOnly).ConfigureAwait(false);
 
         facts = await ExpandByIdentityAsync(
             facts, recallOpts, scope, cancellationToken, (validAsOf, systemAsOf))
