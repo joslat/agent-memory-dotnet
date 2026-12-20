@@ -143,6 +143,13 @@ internal static class RecallVariants
                 new("S60PEC", 1, ["selection", "pool-60", "picks-only", "past-messages", "connections"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, FactSelectionConnections = 40 }),
             }
             : [],
+        // BOTH (--ask-past-reasoning with --ask-connections, iteration 389): S60PER with the owner's connections too.
+        .. select && picks && past && reasoning && connections
+            ? new Variant[]
+            {
+                new("S60PERC", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-reasoning", "connections"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessageReasoning = Microsoft.Extensions.AI.ReasoningEffort.High, FactSelectionConnections = 40 }),
+            }
+            : [],
     ];
 
     /// <summary>Every subset once ("all off" first, "all" last), then "all off", each alone and "all" again.</summary>

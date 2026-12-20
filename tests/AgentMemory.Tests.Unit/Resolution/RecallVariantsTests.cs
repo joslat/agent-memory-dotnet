@@ -137,6 +137,19 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_past_reasoning_and_connections_the_past_set_adds_S60PERC_with_both()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, reasoning: true, connections: true);
+        var s60per = RecallVariants.Options(plan.Single(v => v.Name == "S60PER"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PER", "S60PEC", "S60PERC"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PERC"))(arm).Should().Be(s60per with { FactSelectionConnections = 40 });
+        RecallVariants.Areas(select: true, picks: true, past: true, reasoning: true).Should().NotContain(v => v.Name == "S60PERC");
+        RecallVariants.Areas(select: true, picks: true, past: true, connections: true).Should().NotContain(v => v.Name == "S60PERC");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();
