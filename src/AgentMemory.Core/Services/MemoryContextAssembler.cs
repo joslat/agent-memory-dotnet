@@ -1215,7 +1215,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // see them as any recalled turn.
         (relevantMessages, relevantMessageScores) = WithPastMessages(relevantMessages, relevantMessageScores,
             await ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, Remaining(recallOpts.LatencyBudget, budgetClock),
-                cancellationToken, recallOpts.PastMessageReasoning).ConfigureAwait(false));
+                cancellationToken, recallOpts.PastMessageReasoning, recallOpts.PastMessagesKept).ConfigureAwait(false));
 
         // RECALL-NAMESAKE-LEAK: once the fact and message sections are final (fan-out included) and before the budget, the
         // items about a namesake of the one the question means leave. Off by default, and then nothing is read.
@@ -1715,7 +1715,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             .Where(m => m.TimestampUtc <= systemAsOf && (m.InvalidatedAtUtc is null || m.InvalidatedAtUtc > systemAsOf))];
         relevantMessages = WithPastMessages(relevantMessages, [],
             await ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, remaining: null, cancellationToken,
-                recallOpts.PastMessageReasoning).ConfigureAwait(false)).Messages;
+                recallOpts.PastMessageReasoning, recallOpts.PastMessagesKept).ConfigureAwait(false)).Messages;
 
         // Scores for the sections that were searched with the scored contract; empty — never fabricated —
         // for any section that was not.

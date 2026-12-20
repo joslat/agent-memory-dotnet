@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recall can keep more of the past-message reader's picks (opt-in).**
+  `RecallOptions.PastMessagesKept` (default 3, the cap there was before) sets
+  how many of the past-message reader's picks join the relevant messages, in its
+  order, with `PastConversationMessages` on; a value below one keeps one. The
+  reader's request is unchanged, so at 3 recall is byte-identical.
 - **Recall can withhold a past message that a later message partly corrected
   (opt-in).** `RecallOptions.PastMessagesWithheldWhenPartlyCorrected` (default
   false), with `PastConversationMessages` on, leaves a past message out when any

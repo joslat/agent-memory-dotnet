@@ -9,8 +9,14 @@ namespace AgentMemory.Core.Resolution;
 /// </summary>
 internal static class PastMessageReader
 {
-    /// <summary>At most this many of the reader's picks join the relevant messages.</summary>
+    /// <summary>
+    /// At most this many of the reader's picks join the relevant messages by default; see
+    /// <see cref="Abstractions.Options.RecallOptions.PastMessagesKept"/>.
+    /// </summary>
     internal const int Kept = 3;
+
+    /// <summary>The picks to keep for <paramref name="configured"/>: never fewer than one.</summary>
+    internal static int KeptFor(int configured) => Math.Max(1, configured);
 
     internal const string Instructions = """
         You choose memory lines for ONE question, for a personal memory system. A person (the owner) tells an assistant

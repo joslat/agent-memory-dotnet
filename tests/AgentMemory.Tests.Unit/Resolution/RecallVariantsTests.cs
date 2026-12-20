@@ -163,6 +163,19 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_past_kept_the_partly_set_adds_S60PEWK_keeping_six_past_picks()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true);
+        var s60pew = RecallVariants.Options(plan.Single(v => v.Name == "S60PEW"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PE", "S60PEW", "S60PEWK"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWK"))(arm).Should().Be(s60pew with { PastMessagesKept = 6 });
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true).Should().NotContain(v => v.Name == "S60PEWK");
+        RecallVariants.Areas(select: true, picks: true, past: true, kept: true).Should().NotContain(v => v.Name == "S60PEWK");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

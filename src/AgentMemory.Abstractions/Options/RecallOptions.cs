@@ -173,6 +173,15 @@ public sealed record RecallOptions
     public bool PastMessagesWithheldWhenPartlyCorrected { get; init; }
 
     /// <summary>
+    /// PAST-KEPT (strategy iteration 399): with <see cref="PastConversationMessages"/> on, how many of the past-message
+    /// reader's picks join the relevant messages, in its order (most useful first). On the recorded v13s store the reader
+    /// picked a message holding a needed past value at rank four or later 30 times, and 15 of those values reached no
+    /// prompt: a question that needs four past values cannot be served by three. A value below one keeps one.
+    /// <b>3 (default)</b> is the cap there was before this option; the reader's request does not depend on it.
+    /// </summary>
+    public int PastMessagesKept { get; init; } = 3;
+
+    /// <summary>
     /// The measured pool for <see cref="FactSelectionReader"/>: 60. Set <see cref="FactRerankPool"/> to it with the reader on.
     /// On the recorded v10 and v6 stores (strategy iteration 353) 60 passed 2 more prompts than 40 on each set, none lost,
     /// with no more namesake facts shown.

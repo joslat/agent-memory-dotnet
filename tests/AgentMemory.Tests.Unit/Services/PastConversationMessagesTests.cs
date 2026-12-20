@@ -268,6 +268,43 @@ public sealed class PastConversationMessagesTests
         Ids(context).Should().Equal("m1", "m3", "m4");
     }
 
+    /// <summary>PAST-KEPT (iteration 399): three picks by default, the cap there was before the option.</summary>
+    [Fact]
+    public void Past_messages_kept_is_three_by_default() =>
+        RecallOptions.Default.PastMessagesKept.Should().Be(3, "PAST-KEPT is opt-in until measured");
+
+    /// <summary>
+    /// PAST-KEPT: set higher, that many of the reader's picks join, in its order, still never one named as about another
+    /// one; the reader's request is the one it was.
+    /// </summary>
+    [Fact]
+    public async Task With_past_messages_kept_set_that_many_picks_join_in_the_readers_order()
+    {
+        PastHolds((M(1), false), (M(2), false), (M(3), false), (M(4), false), (M(5), false), (M(6), false), (M(7), false), (M(8), false));
+        ReaderSays("""{"use":[8,1,2,3,4,5,6,7],"other":[2]}""");
+
+        var context = await AskAsync(On with { PastMessagesKept = 6 });
+        var request = _requests.Should().ContainSingle().Which;
+
+        Ids(context).Should().Equal("m8", "m1", "m3", "m4", "m5", "m6");
+        _requests.Clear();
+        await AskAsync(On);
+        _requests.Should().ContainSingle().Which.DataJson.Should().Be(request.DataJson);
+        request.SystemInstructions.Should().Be(_requests[0].SystemInstructions);
+    }
+
+    /// <summary>PAST-KEPT: a value below one keeps one pick, so the option can never turn the past messages off.</summary>
+    [Fact]
+    public async Task Past_messages_kept_below_one_keeps_one_pick()
+    {
+        PastHolds((M(1), false), (M(2), false));
+        ReaderSays("""{"use":[2,1],"other":[]}""");
+
+        var context = await AskAsync(On with { PastMessagesKept = 0 });
+
+        Ids(context).Should().Equal("m2");
+    }
+
     [Fact]
     public async Task Without_the_selection_reader_or_an_owner_nothing_is_searched()
     {

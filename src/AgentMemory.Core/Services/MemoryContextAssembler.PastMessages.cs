@@ -64,14 +64,15 @@ internal sealed partial class MemoryContextAssembler
 
     /// <summary>
     /// EPISODES-STATUS, second half: of the searched messages, those whose every recorded fact was closed are never shown;
-    /// one selection-reader call chooses from the rest for the question, at most <see cref="PastMessageReader.Kept"/>, in its
-    /// order. Called once recall's other reader calls are done (the fact selection reader's included), so it never contends
+    /// one selection-reader call chooses from the rest for the question, at most <paramref name="kept"/>
+    /// (<see cref="RecallOptions.PastMessagesKept"/>), in its order. Called once recall's other reader calls are done (the
+    /// fact selection reader's included), so it never contends
     /// with them for the adjudicator. Empty, with recall going on, when nothing was found, the call fails, the reply cannot
     /// be read or <paramref name="remaining"/> is spent.
     /// </summary>
     private async Task<IReadOnlyList<(Message Message, double Score)>> ReadPastMessagesAsync(
         Task<IReadOnlyList<(Message Message, double Score, bool Corrected)>> searched, string? question, TimeSpan? remaining,
-        CancellationToken cancellationToken, Microsoft.Extensions.AI.ReasoningEffort? reasoning = null)
+        CancellationToken cancellationToken, Microsoft.Extensions.AI.ReasoningEffort? reasoning = null, int kept = PastMessageReader.Kept)
     {
         var found = await searched.ConfigureAwait(false);
         if (found.Count == 0 || string.IsNullOrWhiteSpace(question) || _lineJudge is null) return [];
@@ -101,9 +102,9 @@ internal sealed partial class MemoryContextAssembler
                 Activity.Current?.SetTag("memory.recall.past_messages.unreadable", true);
                 return [];
             }
-            var kept = FactSelectionReader.Choose(pool.Length, read.Use, read.Other, PastMessageReader.Kept, pad: false);
-            Activity.Current?.SetTag("memory.recall.past_messages.kept", kept.Count);
-            return kept.Select(i => (pool[i].Message, pool[i].Score)).ToArray();
+            var chosen = FactSelectionReader.Choose(pool.Length, read.Use, read.Other, PastMessageReader.KeptFor(kept), pad: false);
+            Activity.Current?.SetTag("memory.recall.past_messages.kept", chosen.Count);
+            return chosen.Select(i => (pool[i].Message, pool[i].Score)).ToArray();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
