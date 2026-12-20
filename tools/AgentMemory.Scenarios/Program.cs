@@ -185,6 +185,7 @@ var areasVariants = askVariantsAt >= 0 && askVariantsAt + 1 < args.Length && arg
 var askSelect = args.Contains("--ask-select");
 var askSelectPicks = args.Contains("--ask-select-picks");
 var askPastMessages = args.Contains("--ask-past-messages");
+var askProfileYields = args.Contains("--ask-profile-yields");
 if (askPastMessages) Arms.StampOwner = true;
 RecallOverride.Enabled = askVariants;
 var variants = new List<object>();
@@ -887,7 +888,7 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants)
     {
-        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages) : RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askProfileYields) : RecallVariants.All();
         // R9-SAME-REPEATS: from here on a repeated request gets the reply its first asking got (see RecordedReplies).
         if (replay is not null && args.Contains("--replay-same-repeats")) replay.SameRepeats = true;
         // --ask-only S60,S60P: just those variants (measurement runs that re-ask a stored run under a few switches).

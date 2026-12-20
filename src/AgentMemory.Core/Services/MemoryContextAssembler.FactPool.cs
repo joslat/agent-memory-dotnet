@@ -11,6 +11,15 @@ internal sealed partial class MemoryContextAssembler
 {
     private static int s_warnedNoScorer;
 
+    /// <summary>
+    /// PROFILE-YIELDS (<see cref="RecallOptions.FactSelectionDropsProfile"/>): set by the fact selection reader once a readable
+    /// reply picked the facts, so recall knows the profile block may yield to them.
+    /// </summary>
+    internal sealed class FactSelectionOutcome
+    {
+        public bool Picked { get; set; }
+    }
+
     /// <summary>Tests: the no-scorer warning may be logged again.</summary>
     internal static void ResetNoScorerWarning() => Interlocked.Exchange(ref s_warnedNoScorer, 0);
 
@@ -49,7 +58,8 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores)> RerankFactPoolAsync(
         string? question, IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, int keep,
-        string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken, bool select = false, bool picksOnly = false)
+        string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken, bool select = false, bool picksOnly = false,
+        FactSelectionOutcome? outcome = null)
     {
         var shared = splitOwner is null ? [] : facts.Where(f => !string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
         if (shared.Length > 0) facts = facts.Where(f => string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
@@ -73,7 +83,7 @@ internal sealed partial class MemoryContextAssembler
         {
             var passages = facts.Select(NamesakeLineJudge.FactText).ToArray();
             if (select && _lineJudge is not null)
-                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly).ConfigureAwait(false));
+                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome).ConfigureAwait(false));
             var scored = await TimedAsync("memory.recall.fact_rerank",
                 () => _passageScorer!.ScoreAsync(question!, passages, token)).ConfigureAwait(false);
             if (scored.Count != facts.Count)
@@ -109,7 +119,8 @@ internal sealed partial class MemoryContextAssembler
     /// <see cref="RecallOptions.FactSelectionPicksOnly"/>): the picks alone, with no fill from the search's order.
     /// </summary>
     private async Task<IReadOnlyList<Fact>> SelectFactsAsync(string question, IReadOnlyList<Fact> facts,
-        IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false)
+        IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false,
+        FactSelectionOutcome? outcome = null)
     {
         var reply = await TimedAsync("memory.recall.fact_select", () => _lineJudge!.GetDecisionAsync(new IdentityAdjudicationRequest
         {
@@ -125,6 +136,7 @@ internal sealed partial class MemoryContextAssembler
         }
         var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep, pad: !picksOnly).Select(i => facts[i]).ToArray();
         if (picksOnly) Activity.Current?.SetTag("memory.recall.fact_select.picks_only", true);
+        if (outcome is not null) outcome.Picked = true;
         Activity.Current?.SetTag("memory.recall.fact_select.pool", facts.Count);
         Activity.Current?.SetTag("memory.recall.fact_select.picked", read.Use.Count);
         Activity.Current?.SetTag("memory.recall.fact_select.other", read.Other.Count);

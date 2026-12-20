@@ -98,6 +98,19 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_profile_yields_the_past_set_adds_S60PEX_as_S60PE_dropping_the_profile_under_selection()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, yields: true);
+        var s60pe = RecallVariants.Options(plan.Single(v => v.Name == "S60PE"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60P", "S60PE", "S60PEX"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEX"))(arm).Should().Be(s60pe with { FactSelectionDropsProfile = true });
+        RecallVariants.Areas(select: true, picks: true, past: true).Should().NotContain(v => v.Name == "S60PEX");
+        RecallVariants.Areas(select: true, picks: true, past: false, yields: true).Should().NotContain(v => v.Name == "S60PEX");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

@@ -588,6 +588,10 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         var workingMemoryRead = _workingMemory is not null && !string.IsNullOrWhiteSpace(scope.OwnerId) && !ProfileBlockAfterSearches
             ? Observed(_workingMemory.GetAsync(scope.OwnerId!, cancellationToken))
             : null;
+        // PROFILE-YIELDS (RecallOptions.FactSelectionDropsProfile): the fact reader marks a readable pick; the profile then yields.
+        var factSelection = recallOpts.FactSelectionDropsProfile && recallOpts.FactSelectionReader && _lineJudge is not null
+            ? new FactSelectionOutcome()
+            : null;
 
         // Blend policy (spec §5.5 / plan §12.5): decide which sources contribute to the context.
         //   MemoryOnly   → memory layers only; GraphRAG suppressed even when enabled.
@@ -1026,7 +1030,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                     recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
                     Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken, recallOpts.FactSelectionReader,
-                    recallOpts.FactSelectionPicksOnly).ConfigureAwait(false);
+                    recallOpts.FactSelectionPicksOnly, factSelection).ConfigureAwait(false);
 
             if (period is null)
                 facts = await ExpandByIdentityAsync(
@@ -1378,7 +1382,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             Projection = projection,
             SeparatesSharedKnowledge = SharedBudgetFor(scope, _options.SharedRecallBudget) is not null,
             RelevantRelationships = new MemoryContextSection<RecalledRelationship> { Items = relationships },
-            WorkingMemoryBlock = workingMemory?.Text,
+            WorkingMemoryBlock = factSelection?.Picked == true ? null : workingMemory?.Text,
             WorkingMemoryBuiltAtUtc = workingMemory?.BuiltAtUtc,
             // 30.10. Null unless the planner ran at all -- see RecallFanOutReport's remarks: null,
             // declined, and fired-but-useless are three states that must stay distinguishable.

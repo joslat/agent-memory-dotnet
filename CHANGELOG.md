@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The profile block can yield to the fact selection reader (opt-in).**
+  `RecallOptions.FactSelectionDropsProfile` (default false), with
+  `FactSelectionReader` on, leaves the profile block out once the reader has
+  picked the facts from a readable reply. The reader's request is unchanged; an
+  unreadable reply, a failed call or a spent budget keeps the profile. Off,
+  recall is byte-identical.
 - **Recall can read the owner's earlier conversations (opt-in).**
   `RecallOptions.PastConversationMessages` (default 0, off), with
   `FactSelectionReader` on and an owner resolved for the recall, searches that

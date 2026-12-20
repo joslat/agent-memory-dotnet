@@ -136,6 +136,9 @@ public sealed class AsOfRecallDivergenceTests
         // recording). Both only leave out or order what was read as of the instant; neither adds anything of the present.
         // R9-REL-BY-ID: a refinement of the relationship read, which is live-only (MaxRelationships).
         "RelationshipsByBoundIdentity",
+        // PROFILE-YIELDS (iteration 384), live path only. The profile block is the owner's working memory as it is now, and
+        // the as-of path renders none (a reconstruction of March has no present profile), so there is no block to drop.
+        "FactSelectionDropsProfile",
     ];
 
     [Fact]

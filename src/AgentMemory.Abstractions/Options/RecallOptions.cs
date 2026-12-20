@@ -110,6 +110,16 @@ public sealed record RecallOptions
     public bool FactSelectionPicksOnly { get; init; }
 
     /// <summary>
+    /// PROFILE-YIELDS (strategy iteration 384): with <see cref="FactSelectionReader"/> on, once the reader has picked the
+    /// facts from a readable reply, recall leaves the profile block (the owner's compiled working memory) out: the reader has
+    /// chosen this question's evidence, and the question-agnostic profile carried namesakes' facts past it. The reader's
+    /// request is unchanged. A reply it cannot read, a failed call or a spent budget keeps the profile, as before.
+    /// <b>Opt-in.</b> Off (default), or with the reader off: exactly as before. A broad question the profile answers by
+    /// itself ("what do you know about me?") is not measured yet.
+    /// </summary>
+    public bool FactSelectionDropsProfile { get; init; }
+
+    /// <summary>
     /// EPISODES-STATUS (strategy iteration 381): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall,
     /// recall also searches that owner's other conversations (those their writes stamped as theirs) for this many messages, by the question's embedding and the same floor
     /// as the session search. A message every fact recorded from which has since been closed is left out: it holds only
