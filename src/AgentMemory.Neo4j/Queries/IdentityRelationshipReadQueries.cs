@@ -63,6 +63,29 @@ internal static class IdentityRelationshipReadQueries
         LIMIT $limit
         """;
 
+    /// <summary>CHAIN-POOL. The owner's live relationships, with both names, newest first; never a shared one.</summary>
+    internal static string GetLiveOfOwner() => Rows("r.valid_until IS NULL OR r.valid_until > datetime($now)",true,false) + """
+        RETURN r, s.name AS sourceName, t.name AS targetName
+        ORDER BY r.created_at DESC, r.id
+        LIMIT $limit
+        """;
+
+    /// <summary>
+    /// CHAIN-POOL: the owner's live connection observations, linked or not, newest first, each with its original record (the
+    /// names the writer gave): never another owner's, a shared one, an ended one or one held for a role.
+    /// </summary>
+    internal const string GetLiveObservationsOfOwner = """
+        MATCH (o:IdentityRelationshipObservation {owner_scope: 'owned:' + $ownerId})
+        WHERE o.owner_id = $ownerId AND o.identity_role_fact_id IS NULL AND o.identity_role_root_id IS NULL
+            AND (o.valid_until IS NULL OR o.valid_until > datetime($now))
+        RETURN {id:o.id, source_entity_id:'', target_entity_id:'', owner_id:o.owner_id, relation_type:o.relation_type,
+            confidence:o.confidence, description:o.description, attributes:o.attributes,
+            source_message_ids:o.identity_source_ids, created_at:o.created_at, valid_from:null, valid_until:o.valid_until,
+            metadata:'{}'} AS r, o.identity_record_json AS recordJson
+        ORDER BY o.created_at DESC, o.id
+        LIMIT $limit
+        """;
+
     internal static string End(bool owner,bool shared) => """
         CALL {
             MATCH (o:IdentityRelationshipObservation {id:$id}) WHERE true

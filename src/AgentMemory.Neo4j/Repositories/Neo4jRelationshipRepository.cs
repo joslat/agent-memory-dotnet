@@ -6,6 +6,7 @@ using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Core.Extraction;
+using AgentMemory.Core.Resolution;
 using AgentMemory.Neo4j.Infrastructure;
 using AgentMemory.Neo4j.Queries;
 using Neo4j.Driver;
@@ -172,6 +173,53 @@ internal sealed class Neo4jRelationshipRepository : IRelationshipRepository, IBa
                 SourceName = r["sourceName"].As<string>() ?? string.Empty,
                 TargetName = r["targetName"].As<string>() ?? string.Empty,
             }).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<RecalledRelationship>> GetLiveOfOwnerAsync(
+        int limit, DateTimeOffset now, MemoryScope scope, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (limit <= 0 || scope.HasOwnerFilter != true || string.IsNullOrWhiteSpace(scope.OwnerId)) return Array.Empty<RecalledRelationship>();
+        var cypher = _identityRelationships ? IdentityRelationshipReadQueries.GetLiveOfOwner() : RelationshipQueries.GetLiveOfOwner();
+        var parameters = new Dictionary<string, object?>
+        {
+            ["limit"] = limit,
+            ["now"] = now.ToString("O"),
+            ["ownerId"] = scope.OwnerId,
+        };
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(cypher, parameters).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            var linked = records.Select(r => new RecalledRelationship
+            {
+                Relationship = MapRelationshipValue(r["r"]),
+                SourceName = r["sourceName"].As<string>() ?? string.Empty,
+                TargetName = r["targetName"].As<string>() ?? string.Empty,
+            }).ToList();
+            if (!_identityRelationships) return (IReadOnlyList<RecalledRelationship>)linked;
+            // A connection's ends are linked only to the decisions of its own turn, so one naming a person met earlier
+            // stays an unlinked observation: offered with the names the writer gave and no entity ids.
+            cursor = await runner.RunAsync(IdentityRelationshipReadQueries.GetLiveObservationsOfOwner, parameters).ConfigureAwait(false);
+            var observations = await cursor.ToListAsync().ConfigureAwait(false);
+            var ids = linked.Select(r => r.Relationship.RelationshipId).ToHashSet(StringComparer.Ordinal);
+            foreach (var row in observations)
+            {
+                var relationship = MapRelationshipValue(row["r"]);
+                if (!ids.Add(relationship.RelationshipId)) continue;
+                var original = IdentityRelationshipPayload.Decode(row["recordJson"].As<string>());
+                if (original.ObservationId != relationship.RelationshipId || original.OwnerId != scope.OwnerId) continue;
+                linked.Add(new RecalledRelationship
+                {
+                    Relationship = relationship,
+                    SourceName = original.Observation.SourceEntity,
+                    TargetName = original.Observation.TargetEntity,
+                });
+            }
+            return (IReadOnlyList<RecalledRelationship>)linked
+                .OrderByDescending(r => r.Relationship.CreatedAtUtc).ThenBy(r => r.Relationship.RelationshipId, StringComparer.Ordinal)
+                .Take(limit).ToList();
         }, cancellationToken).ConfigureAwait(false);
     }
 

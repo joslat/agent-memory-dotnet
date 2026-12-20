@@ -589,8 +589,17 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             ? Observed(_workingMemory.GetAsync(scope.OwnerId!, cancellationToken))
             : null;
         // PROFILE-YIELDS (RecallOptions.FactSelectionDropsProfile): the fact reader marks a readable pick; the profile then yields.
-        var factSelection = recallOpts.FactSelectionDropsProfile && recallOpts.FactSelectionReader && _lineJudge is not null
-            ? new FactSelectionOutcome()
+        // CHAIN-POOL (RecallOptions.FactSelectionConnections): the owner's connections are read now, beside the fact search,
+        // and offered to the fact reader after the facts.
+        var offersConnections = recallOpts.FactSelectionConnections > 0 && recallOpts.FactSelectionReader && _lineJudge is not null
+            && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
+        var factSelection = (recallOpts.FactSelectionDropsProfile || offersConnections) && recallOpts.FactSelectionReader && _lineJudge is not null
+            ? new FactSelectionOutcome
+            {
+                Offered = offersConnections
+                    ? Observed(_longTerm.GetOwnerRelationshipsAsync(recallOpts.FactSelectionConnections, _clock.GetUtcNow(), scope!, cancellationToken))
+                    : null,
+            }
             : null;
 
         // Blend policy (spec §5.5 / plan §12.5): decide which sources contribute to the context.
@@ -1373,6 +1382,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         var relationships = period is null && recallOpts.MaxRelationships > 0 && (entities.Count > 0 || boundIds.Count > 0 || factNames.Count > 0)
             ? await RelationshipsAmongAsync(entities, boundIds, factNames, recallOpts.MaxRelationships, scope, cancellationToken).ConfigureAwait(false)
             : periodRelationships;
+        // CHAIN-POOL: the connections the fact reader picked lead the section, each once.
+        if (factSelection?.Connections is { Count: > 0 } pickedConnections)
+        {
+            var pickedIds = pickedConnections.Select(r => r.Relationship.RelationshipId).ToHashSet(StringComparer.Ordinal);
+            relationships = pickedConnections.Concat(relationships.Where(r => !pickedIds.Contains(r.Relationship.RelationshipId))).ToArray();
+        }
 
         var context = new MemoryContext
         {
@@ -1382,7 +1397,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             Projection = projection,
             SeparatesSharedKnowledge = SharedBudgetFor(scope, _options.SharedRecallBudget) is not null,
             RelevantRelationships = new MemoryContextSection<RecalledRelationship> { Items = relationships },
-            WorkingMemoryBlock = factSelection?.Picked == true ? null : workingMemory?.Text,
+            WorkingMemoryBlock = recallOpts.FactSelectionDropsProfile && factSelection?.Picked == true ? null : workingMemory?.Text,
             WorkingMemoryBuiltAtUtc = workingMemory?.BuiltAtUtc,
             // 30.10. Null unless the planner ran at all -- see RecallFanOutReport's remarks: null,
             // declined, and fired-but-useless are three states that must stay distinguishable.

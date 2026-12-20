@@ -91,7 +91,7 @@ internal static class RecallVariants
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
-        bool reasoning = false) =>
+        bool reasoning = false, bool connections = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -134,6 +134,13 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PER", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-reasoning"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessageReasoning = Microsoft.Extensions.AI.ReasoningEffort.High }),
+            }
+            : [],
+        // CHAIN-POOL (--ask-connections, iteration 389): S60PE with the owner's 40 newest connections in the fact reader's pool.
+        .. select && picks && past && connections
+            ? new Variant[]
+            {
+                new("S60PEC", 1, ["selection", "pool-60", "picks-only", "past-messages", "connections"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, FactSelectionConnections = 40 }),
             }
             : [],
     ];

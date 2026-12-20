@@ -139,6 +139,9 @@ public sealed class AsOfRecallDivergenceTests
         // PROFILE-YIELDS (iteration 384), live path only. The profile block is the owner's working memory as it is now, and
         // the as-of path renders none (a reconstruction of March has no present profile), so there is no block to drop.
         "FactSelectionDropsProfile",
+        // CHAIN-POOL (iteration 389), live path only: it offers the owner's connections to the reader for the relationship
+        // section, and the relationship read is live-only (MaxRelationships).
+        "FactSelectionConnections",
     ];
 
     [Fact]

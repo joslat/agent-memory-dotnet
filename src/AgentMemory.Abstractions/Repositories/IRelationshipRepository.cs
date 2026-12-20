@@ -80,6 +80,20 @@ public interface IRelationshipRepository
         GetLiveAmongAsync(entityIds, limit, now, scope, cancellationToken);
 
     /// <summary>
+    /// CHAIN-POOL. The live relationships of the owner <paramref name="scope"/> names, newest first, at most
+    /// <paramref name="limit"/>, with both entities' names; never another owner's or shared ones. A scope without an owner
+    /// reads nothing. With identity on, a connection whose two people identity has not both linked (one naming a person
+    /// met in an earlier conversation turn) is included too, with the names the writer gave and empty entity ids. The default implementation throws <see cref="NotSupportedException"/>, so existing implementations
+    /// compile; recall then offers its reader no connections.
+    /// </summary>
+    Task<IReadOnlyList<RecalledRelationship>> GetLiveOfOwnerAsync(
+        int limit,
+        DateTimeOffset now,
+        MemoryScope scope,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This IRelationshipRepository implementation cannot read an owner's relationships.");
+
+    /// <summary>
     /// 36.4. Ends a relationship: sets its <c>valid_until</c> to <paramref name="endedAt"/> unless it already ended
     /// (the first end is kept). The edge stays, with its provenance, for history. Returns true when it exists in
     /// <paramref name="scope"/>.

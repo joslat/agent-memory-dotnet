@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The fact selection reader can see the owner's connections (opt-in).**
+  `RecallOptions.FactSelectionConnections` (default 0), with
+  `FactSelectionReader` on and an owner resolved for the recall, reads that
+  many of the owner's live connections, newest first, beside the fact search,
+  and offers them to the reader after the facts as "Source -[RELATION]->
+  Target". The connections it picks, at most eight and never one it names as
+  about another one, lead the relationships section; its fact picks are chosen
+  among the facts alone, as before. New `ILongTermMemoryService.GetOwnerRelationshipsAsync`
+  and `IRelationshipRepository.GetLiveOfOwnerAsync` (implemented by the Neo4j
+  repository, for both relationship stores; the defaults throw
+  `NotSupportedException`, and recall then offers none). With identity on, a
+  connection whose two people identity has not both linked is offered too, by
+  the writer's names and with empty entity ids. Off, with no owner or
+  with a failed read, recall is byte-identical.
 - **The past-message reader can reason at a chosen effort (opt-in).**
   `RecallOptions.PastMessageReasoning` (default null) sets the reasoning effort
   that the reader of `PastConversationMessages` asks the model for, through the

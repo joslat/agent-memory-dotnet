@@ -120,6 +120,18 @@ internal static class RelationshipQueries
                      r.confidence DESC, r.created_at DESC, toLower(s.name), r.relation_type, toLower(t.name), r.id
             LIMIT $limit";
 
+    /// <summary>
+    /// CHAIN-POOL. The owner's live relationships (both ends live), with both names, newest first. The owner's own only:
+    /// never a shared one.
+    /// </summary>
+    public static string GetLiveOfOwner() => $@"
+            MATCH (s:Entity)-[r:RELATED_TO]->(t:Entity)
+            WHERE (r.valid_until IS NULL OR r.valid_until > datetime($now)){OwnerAnd(true, false)}
+              AND s.invalidated_at IS NULL AND s.merged_into IS NULL AND t.invalidated_at IS NULL AND t.merged_into IS NULL
+            RETURN r, s.name AS sourceName, t.name AS targetName
+            ORDER BY r.created_at DESC, r.id
+            LIMIT $limit";
+
     // ── EndAsync (36.4) ────────────────────────────────────────────────
 
     /// <summary>Ends a relationship by id, keeping the first end.</summary>

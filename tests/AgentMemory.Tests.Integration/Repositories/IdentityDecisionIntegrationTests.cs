@@ -701,6 +701,40 @@ public sealed class IdentityDecisionIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_owners_live_connections_include_the_unlinked_ones_with_the_writers_names()
+    {
+        var linked = await RelationshipObservationInput();
+        await _decisions.SaveRelationshipObservationAsync(linked, "pablito");
+        IdentityRelationshipObservation Unlinked(string id, string type, int day, string owner = "pablito") => new()
+        {
+            ObservationId = id, OwnerId = owner, SourceMessageIds = ["message"],
+            Observation = new() { SourceEntity = "Ana Ruiz", TargetEntity = "Luis Ortega", RelationshipType = type },
+            CreatedAtUtc = DateTimeOffset.UnixEpoch.AddDays(day),
+        };
+        await _decisions.SaveRelationshipObservationAsync(Unlinked("unlinked-relation", "MARRIED_TO", 2), "pablito");
+        await _decisions.SaveRelationshipObservationAsync(Unlinked("ended-relation", "DATED", 1) with
+            { EndedAtUtc = DateTimeOffset.UnixEpoch.AddDays(1) }, "pablito");
+        await _decisions.SaveRelationshipObservationAsync(Unlinked("role-relation", "SIBLING_OF", 3), "pablito");
+        await _fixture.TransactionRunner.WriteAsync(async runner =>
+        { await runner.RunAsync("MATCH (o:IdentityRelationshipObservation {id:'role-relation'}) SET o.identity_role_fact_id = 'a-role-fact'"); });
+        await _decisions.SaveRelationshipObservationAsync(Unlinked("foreign-relation", "MARRIED_TO", 4, "other"), "other");
+        var reader = RelationshipProjectionReader(); var scope = MemoryScope.For("pablito", false);
+        var now = DateTimeOffset.UnixEpoch.AddDays(5);
+
+        var found = await reader.GetLiveOfOwnerAsync(10, now, scope);
+
+        found.Select(r => r.Relationship.RelationshipId).Should().Equal("unlinked-relation", "original-relation");
+        found[0].SourceName.Should().Be("Ana Ruiz"); found[0].TargetName.Should().Be("Luis Ortega");
+        found[0].Relationship.RelationshipType.Should().Be("MARRIED_TO");
+        found[0].Relationship.SourceEntityId.Should().BeEmpty(); found[0].Relationship.TargetEntityId.Should().BeEmpty();
+        found[1].SourceName.Should().Be("Pepe"); found[1].TargetName.Should().Be("Acme");
+        found[1].Relationship.SourceEntityId.Should().NotBeEmpty();
+        (await reader.GetLiveOfOwnerAsync(1, now, scope)).Single().Relationship.RelationshipId.Should().Be("unlinked-relation");
+        (await reader.GetLiveOfOwnerAsync(10, now, MemoryScope.For("other", false))).Single().Relationship.RelationshipId
+            .Should().Be("foreign-relation");
+    }
+
+    [Fact]
     public async Task Original_relationship_ID_cannot_adopt_an_existing_ordinary_edge_ID()
     {
         var input = await RelationshipObservationInput();

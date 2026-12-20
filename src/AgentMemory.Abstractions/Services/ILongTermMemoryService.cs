@@ -161,6 +161,19 @@ public interface ILongTermMemoryService
         GetRelationshipsAmongAsync(entityIds, limit, now, scope, cancellationToken);
 
     /// <summary>
+    /// CHAIN-POOL (<see cref="Options.RecallOptions.FactSelectionConnections"/>). The live relationships of the owner
+    /// <paramref name="scope"/> names, newest first, at most <paramref name="limit"/>, with both entities' names. The default
+    /// implementation throws <see cref="NotSupportedException"/>, so existing implementations compile; recall then offers
+    /// its reader no connections.
+    /// </summary>
+    Task<IReadOnlyList<RecalledRelationship>> GetOwnerRelationshipsAsync(
+        int limit,
+        DateTimeOffset now,
+        MemoryScope scope,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This ILongTermMemoryService implementation cannot read an owner's relationships.");
+
+    /// <summary>
     /// Deletes a preference by identifier. When <paramref name="scope"/> is supplied (R1) the delete
     /// only affects the owner's own preference — never another owner's, and never shared/global ones.
     /// </summary>

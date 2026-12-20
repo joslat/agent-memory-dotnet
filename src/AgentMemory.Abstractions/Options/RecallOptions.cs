@@ -120,6 +120,23 @@ public sealed record RecallOptions
     public bool FactSelectionDropsProfile { get; init; }
 
     /// <summary>
+    /// CHAIN-POOL (strategy iteration 389): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall, this
+    /// many of the owner's live connections, newest first, follow the facts in the reader's pool, each as
+    /// "Source -[RELATION]-> Target"; the ones it picks (at most <see cref="MaxPickedConnections"/>, never one it names as about
+    /// another one) lead the relationships section. A question about "my sister's husband" names nobody, so the connection
+    /// between the two was found only around recalled entities and the names of the picked facts. <b>Opt-in; 0 (default) is
+    /// off.</b> Off, with the reader off, with no owner, with a read that fails or a store that cannot read an owner's
+    /// connections: recall is exactly as without it. One extra read a question, run beside the fact search, and longer
+    /// reader input when on. An owner with more connections than this offers only the newest. With identity on, a connection
+    /// whose two people identity has not both linked (its ends are linked only within its own conversation turn) is offered
+    /// too, by the names the writer gave and with empty entity ids.
+    /// </summary>
+    public int FactSelectionConnections { get; init; }
+
+    /// <summary>CHAIN-POOL: the most connections the fact selection reader's picks add to the relationships section.</summary>
+    public const int MaxPickedConnections = 8;
+
+    /// <summary>
     /// EPISODES-STATUS (strategy iteration 381): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall,
     /// recall also searches that owner's other conversations (those their writes stamped as theirs) for this many messages, by the question's embedding and the same floor
     /// as the session search. A message every fact recorded from which has since been closed is left out: it holds only

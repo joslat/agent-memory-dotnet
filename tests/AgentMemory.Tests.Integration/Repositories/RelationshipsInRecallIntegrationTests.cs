@@ -75,6 +75,31 @@ public sealed class RelationshipsInRecallIntegrationTests : IAsyncLifetime
         flipped.Single().Relationship.RelationshipId.Should().Be("friend");
     }
 
+    /// <summary>CHAIN-POOL: the owner's live relationships, newest first; an ended one and another owner's are left out.</summary>
+    [Fact]
+    public async Task The_owners_live_relationships_come_newest_first_without_an_ended_or_a_foreign_one()
+    {
+        await _relationships.UpsertAsync(new Relationship
+        {
+            RelationshipId = "met", SourceEntityId = "Carmen", TargetEntityId = "Oskar", RelationshipType = "knows",
+            Confidence = 0.9, CreatedAtUtc = T0.AddDays(2), OwnerId = "owner-rel",
+        });
+        await _relationships.UpsertAsync(new Relationship
+        {
+            RelationshipId = "visited", SourceEntityId = "Oskar", TargetEntityId = "Hamburg", RelationshipType = "visited",
+            Confidence = 0.9, CreatedAtUtc = T0.AddDays(1), OwnerId = "owner-rel",
+        });
+        (await _relationships.EndAsync("home-old", T0.AddDays(1), _owner)).Should().BeTrue();
+
+        var found = await _relationships.GetLiveOfOwnerAsync(10, T0.AddDays(3), _owner);
+
+        found.Select(r => r.Relationship.RelationshipId).Should().Equal("met", "visited", "friend", "home-new");
+        found.First().SourceName.Should().Be("Carmen");
+        found.First().TargetName.Should().Be("Oskar");
+        (await _relationships.GetLiveOfOwnerAsync(1, T0.AddDays(3), _owner)).Single().Relationship.RelationshipId.Should().Be("met");
+        (await _relationships.GetLiveOfOwnerAsync(10, T0.AddDays(3), MemoryScope.For("nobody", includeShared: false))).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_ended_relationship_is_no_longer_live_and_its_first_end_is_kept()
     {

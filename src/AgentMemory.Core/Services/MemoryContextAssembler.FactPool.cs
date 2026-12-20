@@ -18,6 +18,33 @@ internal sealed partial class MemoryContextAssembler
     internal sealed class FactSelectionOutcome
     {
         public bool Picked { get; set; }
+
+        /// <summary>CHAIN-POOL: the owner's connections offered to the reader, read beside the fact search; null when off.</summary>
+        public Task<IReadOnlyList<RecalledRelationship>>? Offered { get; init; }
+
+        /// <summary>CHAIN-POOL: the offered connections the reader picked, in its order.</summary>
+        public IReadOnlyList<RecalledRelationship> Connections { get; set; } = [];
+    }
+
+    /// <summary>CHAIN-POOL: a connection as the reader reads it, the form the writer states one in.</summary>
+    internal static string ConnectionLine(RecalledRelationship r) =>
+        $"{r.SourceName} -[{r.Relationship.RelationshipType}]-> {r.TargetName}";
+
+    /// <summary>
+    /// CHAIN-POOL: the owner's connections to offer, or none when the read failed or the store cannot read them; recall
+    /// goes on as without them.
+    /// </summary>
+    private async Task<IReadOnlyList<RecalledRelationship>> OfferedConnectionsAsync(FactSelectionOutcome? outcome)
+    {
+        if (outcome?.Offered is not { } read) return [];
+        try { return await read.ConfigureAwait(false); }
+        catch (OperationCanceledException) { throw; }
+        catch (NotSupportedException) { return []; }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "Reading the owner's connections failed; the fact selection reader sees the facts alone.");
+            return [];
+        }
     }
 
     /// <summary>Tests: the no-scorer warning may be logged again.</summary>
@@ -122,6 +149,8 @@ internal sealed partial class MemoryContextAssembler
         IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false,
         FactSelectionOutcome? outcome = null)
     {
+        var offered = await OfferedConnectionsAsync(outcome).ConfigureAwait(false);
+        if (offered.Count > 0) passages = passages.Concat(offered.Select(ConnectionLine)).ToArray();
         var reply = await TimedAsync("memory.recall.fact_select", () => _lineJudge!.GetDecisionAsync(new IdentityAdjudicationRequest
         {
             SystemInstructions = FactSelectionReader.Instructions,
@@ -129,10 +158,20 @@ internal sealed partial class MemoryContextAssembler
             MaxOutputTokens = FactSelectionReader.OutputTokens,
             VerdictReply = true,
         }, token)).ConfigureAwait(false);
-        if (FactSelectionReader.Read(reply, facts.Count) is not { } read)
+        if (FactSelectionReader.Read(reply, facts.Count + offered.Count) is not { } read)
         {
             Activity.Current?.SetTag("memory.recall.fact_select.unreadable", true);
             return searchTop;
+        }
+        if (offered.Count > 0)
+        {
+            // CHAIN-POOL: the lines after the facts are the connections; the facts are chosen among the facts alone, as before.
+            var connections = FactSelectionReader.Choose(facts.Count + offered.Count, read.Use, read.Other, RecallOptions.MaxPickedConnections, pad: false)
+                .Where(i => i >= facts.Count).Select(i => offered[i - facts.Count]).Take(RecallOptions.MaxPickedConnections).ToArray();
+            outcome!.Connections = connections;
+            Activity.Current?.SetTag("memory.recall.fact_select.connections", offered.Count);
+            Activity.Current?.SetTag("memory.recall.fact_select.connections_picked", connections.Length);
+            read = (read.Use.Where(i => i < facts.Count).ToArray(), read.Other.Where(i => i < facts.Count).ToHashSet());
         }
         var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep, pad: !picksOnly).Select(i => facts[i]).ToArray();
         if (picksOnly) Activity.Current?.SetTag("memory.recall.fact_select.picks_only", true);
