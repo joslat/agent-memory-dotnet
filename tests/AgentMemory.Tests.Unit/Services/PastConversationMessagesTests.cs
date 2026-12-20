@@ -181,6 +181,57 @@ public sealed class PastConversationMessagesTests
         request.DataJson.Should().Contain(Question).And.Contain("[2026-03-01] [user]: Message 1 about Sandro.");
     }
 
+    /// <summary>PAST-REASON: off by default, so the past reader's request carries no reasoning effort (byte-identical).</summary>
+    [Fact]
+    public async Task The_past_reader_asks_for_no_reasoning_effort_by_default()
+    {
+        RecallOptions.Default.PastMessageReasoning.Should().BeNull();
+        PastHolds((M(1), false), (M(2), false));
+        ReaderSays("""{"use":[1],"other":[]}""");
+
+        await AskAsync(On);
+
+        _requests.Should().ContainSingle().Which.ReasoningEffort.Should().BeNull();
+    }
+
+    /// <summary>PAST-REASON: set, the past reader's call carries the chosen effort; nothing else in the request changes.</summary>
+    [Fact]
+    public async Task With_past_message_reasoning_set_the_past_reader_asks_at_that_effort_and_nothing_else_changes()
+    {
+        PastHolds((M(1), false), (M(2), false));
+        ReaderSays("""{"use":[2],"other":[]}""");
+        var plain = await AskAsync(On);
+        var plainRequest = _requests.Single();
+        _requests.Clear();
+
+        var context = await AskAsync(On with { PastMessageReasoning = Microsoft.Extensions.AI.ReasoningEffort.High });
+
+        var request = _requests.Should().ContainSingle().Which;
+        request.ReasoningEffort.Should().Be(Microsoft.Extensions.AI.ReasoningEffort.High);
+        request.Should().BeEquivalentTo(plainRequest, o => o.Excluding(r => r.ReasoningEffort));
+        Ids(context).Should().Equal(Ids(plain));
+    }
+
+    /// <summary>PAST-REASON: only the past reader reasons at the chosen effort; the fact selection reader keeps the default.</summary>
+    [Fact]
+    public async Task Past_message_reasoning_leaves_the_fact_selection_readers_request_alone()
+    {
+        Fact[] pool = [F(1), F(2), F(3), F(4), F(5), F(6)];
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(pool.Take(call.ArgAt<int>(1)).ToArray()));
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<ValidTimeMode>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(pool.Take(call.ArgAt<int>(2)).ToArray()));
+        PastHolds((M(1), false), (M(2), false));
+        ReaderSays("""{"use":[1],"other":[]}""");
+
+        await AskAsync(On with { PastMessageReasoning = Microsoft.Extensions.AI.ReasoningEffort.High });
+
+        _requests.Should().HaveCount(2);
+        _requests.Single(r => r.SystemInstructions == PastMessageReader.Instructions).ReasoningEffort
+            .Should().Be(Microsoft.Extensions.AI.ReasoningEffort.High);
+        _requests.Single(r => r.SystemInstructions != PastMessageReader.Instructions).ReasoningEffort.Should().BeNull();
+    }
+
     [Fact]
     public async Task A_message_whose_every_claim_was_corrected_is_never_shown_to_the_reader()
     {

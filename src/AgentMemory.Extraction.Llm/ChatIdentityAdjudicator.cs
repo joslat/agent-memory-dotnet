@@ -89,7 +89,9 @@ internal sealed class ChatIdentityAdjudicator : IIdentityAdjudicator, IAsyncDisp
             [new ChatMessage(ChatRole.System, request.SystemInstructions), new ChatMessage(ChatRole.User, request.DataJson)],
             new ChatOptions { MaxOutputTokens = request.MaxOutputTokens, Temperature = 0,
                 // LINK-SLICE: a verdict is plain JSON, as it was measured (a strict schema is not kept by every model).
-                ResponseFormat = request.VerdictReply ? ChatResponseFormat.Json : DecisionResponseFormat },
+                ResponseFormat = request.VerdictReply ? ChatResponseFormat.Json : DecisionResponseFormat,
+                // PAST-REASON: only a request that names an effort sends one.
+                Reasoning = request.ReasoningEffort is { } effort ? new ReasoningOptions { Effort = effort } : null },
             linked.Token).ConfigureAwait(false);
         linked.Token.ThrowIfCancellationRequested();
         return response.Text;

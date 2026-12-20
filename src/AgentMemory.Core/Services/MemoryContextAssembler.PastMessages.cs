@@ -65,7 +65,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<IReadOnlyList<(Message Message, double Score)>> ReadPastMessagesAsync(
         Task<IReadOnlyList<(Message Message, double Score, bool Corrected)>> searched, string? question, TimeSpan? remaining,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Microsoft.Extensions.AI.ReasoningEffort? reasoning = null)
     {
         var found = await searched.ConfigureAwait(false);
         if (found.Count == 0 || string.IsNullOrWhiteSpace(question) || _lineJudge is null) return [];
@@ -88,6 +88,7 @@ internal sealed partial class MemoryContextAssembler
                 DataJson = FactSelectionReader.Data(question!, pool.Select(m => PastMessageReader.Line(m.Message)).ToArray()),
                 MaxOutputTokens = FactSelectionReader.OutputTokens,
                 VerdictReply = true,
+                ReasoningEffort = reasoning,
             }, expiry?.Token ?? cancellationToken)).ConfigureAwait(false);
             if (FactSelectionReader.Read(reply, pool.Length) is not { } read)
             {

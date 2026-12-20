@@ -130,7 +130,8 @@ internal sealed class IdentityValidationClients : IDisposable
                 }
                 // This fixed reasoning model otherwise defaults to maximum thinking, which can
                 // consume the whole cap without producing JSON. Keep the cap, limit the effort.
-                planned["reasoning_effort"]="low";
+                // PAST-REASON (iteration 388): a request that names its own effort keeps it; every other request is as before.
+                if(!planned.ContainsKey("reasoning_effort")) planned["reasoning_effort"]="low";
                 bytes=JsonSerializer.SerializeToUtf8Bytes(planned);
                 if(bytes.Length>32768) throw new InvalidOperationException("The capped request exceeds its input budget.");
                 request.Content=new ByteArrayContent(bytes);

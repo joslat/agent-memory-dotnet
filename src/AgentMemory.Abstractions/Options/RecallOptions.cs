@@ -134,6 +134,17 @@ public sealed record RecallOptions
     public int PastConversationMessages { get; init; }
 
     /// <summary>
+    /// PAST-REASON (strategy iteration 388): the reasoning effort the past-message reader of <see cref="PastConversationMessages"/>
+    /// asks the model for. Choosing between an old and a newer statement of the same thing by their dates is where a reasoning
+    /// model at its lowest effort fails most (iteration 387: an old value picked in 20 of 27 current-value questions at low
+    /// effort, 3 at high). <b>Opt-in; null (default) sends no effort</b>, so the request is exactly as without it. Set it only
+    /// with a reasoning model: others may refuse the call, which then adds nothing, as any failed reader call. Costs output
+    /// tokens and time on that one call (about 300 tokens and 1.7 s more at high in the measurement); the fact selection
+    /// reader is not affected.
+    /// </summary>
+    public Microsoft.Extensions.AI.ReasoningEffort? PastMessageReasoning { get; init; }
+
+    /// <summary>
     /// The measured pool for <see cref="FactSelectionReader"/>: 60. Set <see cref="FactRerankPool"/> to it with the reader on.
     /// On the recorded v10 and v6 stores (strategy iteration 353) 60 passed 2 more prompts than 40 on each set, none lost,
     /// with no more namesake facts shown.

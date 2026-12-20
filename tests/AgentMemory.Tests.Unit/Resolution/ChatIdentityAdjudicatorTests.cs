@@ -49,6 +49,39 @@ public sealed class ChatIdentityAdjudicatorTests
         await client.Received(1).GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>PAST-REASON: a request without an effort sends no reasoning options (the client's own default).</summary>
+    [Fact]
+    public async Task A_request_without_an_effort_sends_no_reasoning_options()
+    {
+        var client = Substitute.For<IChatClient>();
+        ChatOptions? sentOptions = null;
+        client.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(call => { sentOptions = call.Arg<ChatOptions?>(); return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "{}"))); });
+        await using var adjudicator = new ChatIdentityAdjudicator(client);
+
+        await adjudicator.GetDecisionAsync(Request());
+
+        sentOptions!.Reasoning.Should().BeNull();
+    }
+
+    /// <summary>PAST-REASON: a request's effort is passed to the client as its reasoning options.</summary>
+    [Fact]
+    public async Task A_requests_effort_is_sent_as_the_clients_reasoning_effort()
+    {
+        var client = Substitute.For<IChatClient>();
+        ChatOptions? sentOptions = null;
+        client.GetResponseAsync(Arg.Any<IEnumerable<ChatMessage>>(), Arg.Any<ChatOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(call => { sentOptions = call.Arg<ChatOptions?>(); return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "{}"))); });
+        await using var adjudicator = new ChatIdentityAdjudicator(client);
+
+        await adjudicator.GetDecisionAsync(Request() with { ReasoningEffort = ReasoningEffort.High, VerdictReply = true });
+
+        sentOptions!.Reasoning.Should().NotBeNull();
+        sentOptions.Reasoning!.Effort.Should().Be(ReasoningEffort.High);
+        sentOptions.MaxOutputTokens.Should().Be(512);
+        sentOptions.ResponseFormat.Should().Be(ChatResponseFormat.Json);
+    }
+
     [Fact]
     public async Task Does_not_retry_or_repair_invalid_model_output()
     {

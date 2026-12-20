@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The past-message reader can reason at a chosen effort (opt-in).**
+  `RecallOptions.PastMessageReasoning` (default null) sets the reasoning effort
+  that the reader of `PastConversationMessages` asks the model for, through the
+  new `IdentityAdjudicationRequest.ReasoningEffort`, which the chat adjudicator
+  passes on as `ChatOptions.Reasoning`. Only that one call changes; the fact
+  selection reader is not affected. Set it only with a reasoning model. Null
+  sends no effort, and recall is byte-identical.
 - **The profile block can yield to the fact selection reader (opt-in).**
   `RecallOptions.FactSelectionDropsProfile` (default false), with
   `FactSelectionReader` on, leaves the profile block out once the reader has

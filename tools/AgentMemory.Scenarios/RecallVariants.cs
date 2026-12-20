@@ -90,7 +90,8 @@ internal static class RecallVariants
     /// reranker on (the arm's own pool: unset is the library's default with the scorer registered); O, the judge off and the
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
-    internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false) =>
+    internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
+        bool reasoning = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -126,6 +127,13 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEX", 1, ["selection", "pool-60", "picks-only", "past-messages", "profile-yields"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, FactSelectionDropsProfile = true }),
+            }
+            : [],
+        // PAST-REASON (--ask-past-reasoning, iteration 388): S60PE with the past-message reader asking for high reasoning effort.
+        .. select && picks && past && reasoning
+            ? new Variant[]
+            {
+                new("S60PER", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-reasoning"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessageReasoning = Microsoft.Extensions.AI.ReasoningEffort.High }),
             }
             : [],
     ];
