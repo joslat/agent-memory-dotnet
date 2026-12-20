@@ -32,7 +32,15 @@ internal sealed class RecordedReplies
     private readonly ConcurrentDictionary<string, (string[] Ids, string Reply)> _last = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _hits = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _misses = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (string[] Ids, string Reply)> _served = new(StringComparer.Ordinal);
     private readonly object _gate = new();
+
+    /// <summary>
+    /// R9-SAME-REPEATS (<c>--replay-same-repeats</c>): once set, a request already answered since (recorded or live) gets that
+    /// same reply again, so variants asked one after another over the same store get the same replies for the same requests,
+    /// and differ only where their requests do. Unset, repeats take the recorded replies in order, as before.
+    /// </summary>
+    public bool SameRepeats { get; set; }
 
     public RecordedReplies(IEnumerable<string> logs, ReplayMisses misses)
     {
@@ -61,15 +69,33 @@ internal sealed class RecordedReplies
     /// <summary>Replies read from the recordings.</summary>
     public int Recorded { get; }
 
+    /// <summary>R9-SAME-REPEATS: a live reply to <paramref name="request"/>, served again to its repeats while <see cref="SameRepeats"/> is set.</summary>
+    public void Answered(string request, string response)
+    {
+        if (!SameRepeats) return;
+        lock (_gate)
+        {
+            var (shape, ids) = Shape(request);
+            _served.TryAdd(shape, (ids, response));
+        }
+    }
+
     /// <summary>The recorded reply to this exact request, if there is one; counts a hit or a miss for <paramref name="role"/>.</summary>
     public bool TryReply(string role, string request, out string response)
     {
         lock (_gate)
         {
             var (shape, ids) = Shape(request);
+            if (SameRepeats && _served.TryGetValue(shape, out var served))
+            {
+                response = Rename(served.Reply, served.Ids, ids);
+                _hits.AddOrUpdate(role, 1, (_, n) => n + 1);
+                return true;
+            }
             if (_replies.TryGetValue(shape, out var queue))
             {
                 var (recordedIds, reply) = queue.Count > 0 ? queue.Dequeue() : _last[shape];
+                if (SameRepeats) _served[shape] = (recordedIds, reply);
                 response = Rename(reply, recordedIds, ids);
                 _hits.AddOrUpdate(role, 1, (_, n) => n + 1);
                 return true;

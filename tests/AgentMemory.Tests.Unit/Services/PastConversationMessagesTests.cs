@@ -1,0 +1,275 @@
+using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Repositories;
+using AgentMemory.Abstractions.Services;
+using AgentMemory.Core.Resolution;
+using AgentMemory.Core.Services;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+
+namespace AgentMemory.Tests.Unit.Services;
+
+/// <summary>
+/// EPISODES-STATUS (<see cref="RecallOptions.PastConversationMessages"/>): with the selection reader on and an owner, recall
+/// searches the owner's other conversations, leaves out a message whose every recorded fact was closed, lets one reader
+/// call choose among the rest and adds at most three picks to the relevant messages. Opt-in: off, recall is exactly as before.
+/// </summary>
+public sealed class PastConversationMessagesTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 20, 6, 0, 0, TimeSpan.Zero);
+    private const string Question = "Where does Sandro live now?";
+    private const string Owner = "alice";
+
+    private readonly IShortTermMemoryService _chat = Substitute.For<IShortTermMemoryService, IOwnedMessageReader, IOwnerPastMessageSearch>();
+    private readonly ILongTermMemoryService _longTerm = Substitute.For<ILongTermMemoryService>();
+    private readonly IReasoningMemoryService _reasoning = Substitute.For<IReasoningMemoryService>();
+    private readonly IEmbeddingOrchestrator _embeddings = Substitute.For<IEmbeddingOrchestrator>();
+    private readonly TimeProvider _clock = Substitute.For<TimeProvider>();
+    private readonly IIdentityAdjudicator _reader = Substitute.For<IIdentityAdjudicator>();
+    private readonly List<IdentityAdjudicationRequest> _requests = [];
+
+    private IOwnerPastMessageSearch Past => (IOwnerPastMessageSearch)_chat;
+
+    private static Message M(int i, string session = "old") => new()
+    {
+        MessageId = $"m{i}", ConversationId = $"c-{session}", SessionId = session, Role = "user",
+        Content = $"Message {i} about Sandro.", TimestampUtc = new DateTimeOffset(2026, 3, i, 10, 0, 0, TimeSpan.Zero),
+    };
+
+    public PastConversationMessagesTests()
+    {
+        _clock.GetUtcNow().Returns(Now);
+        _embeddings.EmbedQueryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(new float[8]));
+        var owned = (IOwnedMessageReader)_chat;
+        owned.GetOwnedRecentAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Message>>([]));
+        owned.SearchOwnedMessagesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(),
+                Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<(Message, double)>>([]));
+        _longTerm.SearchEntitiesAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Entity>>([]));
+        _longTerm.SearchPreferencesAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Preference>>([]));
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Fact>>([]));
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<ValidTimeMode>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Fact>>([]));
+        _reasoning.SearchSimilarTracesAsync(Arg.Any<float[]>(), Arg.Any<bool?>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ReasoningTrace>>([]));
+    }
+
+    private void PastHolds(params (Message Message, bool Corrected)[] found) =>
+        Past.SearchOwnerPastMessagesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(),
+                Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<(Message, double, bool)>>(found.Select((f, i) => (f.Message, 0.9 - i * 0.01, f.Corrected)).ToArray()));
+
+    private void ReaderSays(string reply) =>
+        _reader.GetDecisionAsync(Arg.Do<IdentityAdjudicationRequest>(r => _requests.Add(r)), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<string?>(reply));
+
+    private static RecallOptions On => RecallOptions.Default with
+    {
+        FactSelectionReader = true, FactRerankPool = 6, MaxFacts = 3, PastConversationMessages = 10,
+        Scope = MemoryScope.For(Owner, false),
+    };
+
+    private Task<MemoryContext> AskAsync(RecallOptions options, bool strict = true, bool withReader = true, string? owner = Owner,
+        IIdentityAdjudicator? judge = null)
+    {
+        var memory = new MemoryOptions();
+        if (strict) memory.Isolation.Mode = MemoryIsolationMode.StrictMultiTenant;
+        return new MemoryContextAssembler(_chat, _longTerm, _reasoning, null, _embeddings, _clock,
+                Options.Create(memory), NullLogger<MemoryContextAssembler>.Instance,
+                new DefaultMemoryIsolationPolicy(Options.Create(memory.Isolation), NullLogger<DefaultMemoryIsolationPolicy>.Instance),
+                rankingContext: null, truncationStrategies: null, rerankers: null, projectionFeatures: null,
+                lineJudge: judge ?? (withReader ? _reader : null))
+            .AssembleContextAsync(new RecallRequest
+            {
+                SessionId = "ask", UserId = owner, Query = Question, Question = Question, QueryEmbedding = new float[8], Options = options,
+            }, CancellationToken.None);
+    }
+
+    private static IEnumerable<string> Ids(MemoryContext context) => context.RelevantMessages.Items.Select(m => m.MessageId);
+
+    /// <summary>
+    /// An adjudicator that takes one call at a time and refuses a second while the first runs, as
+    /// <c>ChatIdentityAdjudicator</c> refuses past its in-flight limit (a host may bound it to one).
+    /// </summary>
+    private sealed class OneAtATime : IIdentityAdjudicator
+    {
+        private int _inFlight;
+        public int Refused;
+        public readonly List<string> Asked = [];
+
+        public async Task<string?> GetDecisionAsync(IdentityAdjudicationRequest request, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _inFlight) > 1)
+            {
+                Interlocked.Decrement(ref _inFlight);
+                Interlocked.Increment(ref Refused);
+                throw new InvalidOperationException("The identity adjudicator has reached its in-flight call limit.");
+            }
+            try
+            {
+                lock (Asked) Asked.Add(request.SystemInstructions);
+                await Task.Delay(40, cancellationToken).ConfigureAwait(false);
+                return request.SystemInstructions == PastMessageReader.Instructions
+                    ? """{"use":[1],"other":[]}"""
+                    : """{"use":[2],"other":[]}""";
+            }
+            finally { Interlocked.Decrement(ref _inFlight); }
+        }
+    }
+
+    private static Fact F(int i) => new()
+    {
+        FactId = $"f{i}", Subject = $"Person {i}", Predicate = "plays", Object = $"game {i}", Confidence = 0.9,
+        CreatedAtUtc = Now.AddDays(-3),
+    };
+
+    [Fact]
+    public async Task The_past_reader_never_runs_beside_the_fact_selection_reader_so_neither_is_refused()
+    {
+        Fact[] pool = [F(1), F(2), F(3), F(4), F(5), F(6)];
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(pool.Take(call.ArgAt<int>(1)).ToArray()));
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<ValidTimeMode>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(pool.Take(call.ArgAt<int>(2)).ToArray()));
+        PastHolds((M(1), false), (M(2), false));
+        var judge = new OneAtATime();
+
+        var context = await AskAsync(On, judge: judge);
+
+        judge.Refused.Should().Be(0, "a refused fact selection reader would leave the facts in the search's order");
+        judge.Asked.Should().Equal(FactSelectionReader.Instructions, PastMessageReader.Instructions);
+        context.RelevantFacts.Items.Select(f => f.FactId).First().Should().Be("f2");
+        Ids(context).Should().Equal("m1");
+    }
+
+    [Fact]
+    public void Past_conversation_messages_are_off_by_default() =>
+        RecallOptions.Default.PastConversationMessages.Should().Be(0, "EPISODES-STATUS is opt-in until measured");
+
+    [Fact]
+    public async Task Off_the_owner_wide_search_and_the_reader_are_never_called()
+    {
+        PastHolds((M(1), false));
+        ReaderSays("""{"use":[1],"other":[]}""");
+
+        var context = await AskAsync(On with { PastConversationMessages = 0 });
+
+        Ids(context).Should().BeEmpty();
+        await Past.DidNotReceiveWithAnyArgs().SearchOwnerPastMessagesAsync(default!, default!, default!, default, default, default, default);
+        await _reader.DidNotReceiveWithAnyArgs().GetDecisionAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task On_the_reader_chooses_among_the_owners_past_messages_and_only_its_picks_join_the_relevant_messages()
+    {
+        PastHolds((M(1), false), (M(2), false), (M(3), false), (M(4), false));
+        ReaderSays("""{"use":[3,1],"other":[]}""");
+
+        var context = await AskAsync(On);
+
+        Ids(context).Should().Equal("m3", "m1");
+        await Past.Received(1).SearchOwnerPastMessagesAsync(Owner, "ask", Arg.Any<float[]>(), 10, Arg.Any<double>(), null, Arg.Any<CancellationToken>());
+        var request = _requests.Should().ContainSingle().Which;
+        request.SystemInstructions.Should().Be(PastMessageReader.Instructions);
+        request.DataJson.Should().Contain(Question).And.Contain("[2026-03-01] [user]: Message 1 about Sandro.");
+    }
+
+    [Fact]
+    public async Task A_message_whose_every_claim_was_corrected_is_never_shown_to_the_reader()
+    {
+        PastHolds((M(1), true), (M(2), false));
+        ReaderSays("""{"use":[1],"other":[]}""");
+
+        var context = await AskAsync(On);
+
+        Ids(context).Should().Equal("m2");
+        var request = _requests.Should().ContainSingle().Which;
+        request.DataJson.Should().NotContain("Message 1").And.Contain("Message 2");
+    }
+
+    [Fact]
+    public async Task Only_corrected_messages_found_means_no_reader_call()
+    {
+        PastHolds((M(1), true));
+        ReaderSays("""{"use":[1],"other":[]}""");
+
+        var context = await AskAsync(On);
+
+        Ids(context).Should().BeEmpty();
+        await _reader.DidNotReceiveWithAnyArgs().GetDecisionAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task At_most_three_picks_are_kept_and_never_one_named_as_about_another_one()
+    {
+        PastHolds((M(1), false), (M(2), false), (M(3), false), (M(4), false), (M(5), false));
+        ReaderSays("""{"use":[1,2,3,4,5],"other":[2]}""");
+
+        var context = await AskAsync(On);
+
+        Ids(context).Should().Equal("m1", "m3", "m4");
+    }
+
+    [Fact]
+    public async Task Without_the_selection_reader_or_an_owner_nothing_is_searched()
+    {
+        PastHolds((M(1), false));
+        ReaderSays("""{"use":[1],"other":[]}""");
+
+        (await AskAsync(On with { FactSelectionReader = false })).RelevantMessages.Items.Should().BeEmpty();
+        (await AskAsync(On, withReader: false)).RelevantMessages.Items.Should().BeEmpty();
+        (await AskAsync(On with { Scope = null }, strict: false, owner: null)).RelevantMessages.Items.Should().BeEmpty();
+
+        await Past.DidNotReceiveWithAnyArgs().SearchOwnerPastMessagesAsync(default!, default!, default!, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task Outside_strict_chat_the_owners_past_is_still_read_by_owner()
+    {
+        PastHolds((M(1), false), (M(2), false));
+        ReaderSays("""{"use":[2],"other":[]}""");
+
+        var context = await AskAsync(On with { Scope = null }, strict: false);
+
+        Ids(context).Should().Equal("m2");
+        await Past.Received(1).SearchOwnerPastMessagesAsync(Owner, "ask", Arg.Any<float[]>(), 10, Arg.Any<double>(), null, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_unreadable_reply_adds_nothing()
+    {
+        PastHolds((M(1), false), (M(2), false));
+        ReaderSays("I cannot tell.");
+
+        (await AskAsync(On)).RelevantMessages.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failing_reader_or_search_adds_nothing_and_recall_goes_on()
+    {
+        PastHolds((M(1), false));
+        _reader.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("down"));
+
+        (await AskAsync(On)).RelevantMessages.Items.Should().BeEmpty();
+
+        Past.SearchOwnerPastMessagesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(),
+                Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("store down"));
+
+        (await AskAsync(On)).RelevantMessages.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_past_line_is_the_message_with_its_day_and_role()
+    {
+        PastMessageReader.Line(M(7)).Should().Be("[2026-03-07] [user]: Message 7 about Sandro.");
+    }
+}

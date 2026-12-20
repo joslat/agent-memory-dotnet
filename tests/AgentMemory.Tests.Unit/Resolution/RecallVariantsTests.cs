@@ -85,6 +85,19 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_past_messages_the_picks_set_adds_S60PE_as_S60P_reading_ten_past_messages()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true);
+        var s60p = RecallVariants.Options(plan.Single(v => v.Name == "S60P"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60P", "S60PE"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PE"))(arm).Should().Be(s60p with { PastConversationMessages = 10 });
+        RecallVariants.Areas(select: true, picks: false, past: true).Should().NotContain(v => v.Name == "S60PE");
+        RecallVariants.Areas(select: true, picks: true).Should().NotContain(v => v.Name == "S60PE");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

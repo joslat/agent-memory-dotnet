@@ -169,11 +169,24 @@ internal sealed class GraphMemory : IMemory
         return new GraphMemory(arm, provider, options, neo4j, owner, writes);
     }
 
-    public Task RememberAsync(Turn turn, CancellationToken cancellationToken = default)
+    public async Task RememberAsync(Turn turn, CancellationToken cancellationToken = default)
     {
-        if (!_writes) return Task.CompletedTask;
+        if (!_writes) return;
         var session = $"{Owner}-{turn.Session}";
-        return _facade.PersistAfterRunAsync([new ChatMessage(ChatRole.User, turn.Text)], session, session, Owner, cancellationToken);
+        // EPISODES-STATUS (--ask-past-messages): the write runs under the owner, as an agent wrapped by the owner-scoping
+        // agent writes, so its conversation is stamped as the owner's. Without the flag the write is exactly as before.
+        var owner = Arms.StampOwner ? _scope.ServiceProvider.GetService<IWritableMemoryOwnerContext>() : null;
+        var before = owner?.UserId;
+        if (owner is not null) owner.UserId = Owner;
+        try
+        {
+            await _facade.PersistAfterRunAsync([new ChatMessage(ChatRole.User, turn.Text)], session, session, Owner, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            if (owner is not null) owner.UserId = before;
+        }
     }
 
     public async Task<string> RecallAsync(string question, int? budgetTokens, CancellationToken cancellationToken = default)

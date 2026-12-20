@@ -637,6 +637,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         IReadOnlyList<Message> relevantMessages = Array.Empty<Message>();
         IReadOnlyList<(Message Message, double Score)> relevantMessageScores =
             Array.Empty<(Message, double)>();
+        // EPISODES-STATUS: started beside the session search, read once the message section is final.
+        var pastTask = NoPastMessages;
         IReadOnlyList<Entity> entities = Array.Empty<Entity>();
         IReadOnlyList<Preference> preferences = Array.Empty<Preference>();
         IReadOnlyList<Fact> facts = Array.Empty<Fact>();
@@ -776,6 +778,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                         recallOpts.IncludeDiagnostics,
                         cancellationToken))
                 : Task.FromResult(RelevantMessageSearchResult.Empty);
+            if (hasEmbedding)
+                pastTask = SearchPastMessagesAsync(recallOpts, scope, request.SessionId, request.Question ?? request.Query,
+                    queryEmbedding, minScore, asOfUtc: null, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken);
 
             // D3 — apply the per-request query intent (latest/analog) as an ambient ranking override for
             // the long-term vector searches below. The long-term repositories read it synchronously while
@@ -1191,6 +1196,13 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             if (currentAt is { } mergedTime)
                 (facts, factScores) = KeepCurrent(facts, factScores, mergedTime);
         }
+
+        // EPISODES-STATUS: the past messages are read now, after the fact selection reader, and the picks follow the
+        // session's relevant messages (fan-out included), before the namesake filter, the budget and the line judge, which
+        // see them as any recalled turn.
+        (relevantMessages, relevantMessageScores) = WithPastMessages(relevantMessages, relevantMessageScores,
+            await ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, Remaining(recallOpts.LatencyBudget, budgetClock),
+                cancellationToken).ConfigureAwait(false));
 
         // RECALL-NAMESAKE-LEAK: once the fact and message sections are final (fan-out included) and before the budget, the
         // items about a namesake of the one the question means leave. Off by default, and then nothing is read.
@@ -1662,6 +1674,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 owned, request.SessionId, queryEmbedding, recallOpts.MaxRelevantMessages, minScore,
                 includeDiagnostics: false, cancellationToken)
             : Task.FromResult(RelevantMessageSearchResult.Empty);
+        // EPISODES-STATUS: the owner's past messages said by the transaction instant, with their facts' status then.
+        var pastTask = hasEmbedding
+            ? SearchPastMessagesAsync(recallOpts, scope, request.SessionId, request.Question ?? request.Query,
+                queryEmbedding!, minScore, systemAsOf, remaining: null, cancellationToken)
+            : NoPastMessages;
 
         // Reset before the first await, exactly as the live path does.
         if (overrideRanking) _rankingContext!.Current = null;
@@ -1677,6 +1694,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         var recentMessages = await recentTask.ConfigureAwait(false);
         IReadOnlyList<Message> relevantMessages = [.. (await relevantTask.ConfigureAwait(false)).Messages
             .Where(m => m.TimestampUtc <= systemAsOf && (m.InvalidatedAtUtc is null || m.InvalidatedAtUtc > systemAsOf))];
+        relevantMessages = WithPastMessages(relevantMessages, [],
+            await ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, remaining: null, cancellationToken).ConfigureAwait(false)).Messages;
 
         // Scores for the sections that were searched with the scored contract; empty — never fabricated —
         // for any section that was not.

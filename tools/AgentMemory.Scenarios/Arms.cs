@@ -69,6 +69,9 @@ internal static class Arms
     public static bool DecideStoredFactEnds { get; set; } =
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().DecideStoredFactEnds;
 
+    /// <summary>EPISODES-STATUS (<c>--ask-past-messages</c>): writes run under the owner, so their conversations are the owner's.</summary>
+    public static bool StampOwner { get; set; }
+
     /// <summary>
     /// READ-RECORDS: scanned unresolved-mention records are read by the gated reader against their first candidate
     /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.ReadUnresolvedMentions"/>; <c>--identity-read-records</c>).

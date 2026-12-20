@@ -10,7 +10,7 @@ namespace AgentMemory.Core.Services;
 /// <summary>
 /// Service for short-term (conversational) memory operations.
 /// </summary>
-internal sealed class ShortTermMemoryService : IShortTermMemoryService, IScoredMessageSearch, IOwnedMessageReader
+internal sealed class ShortTermMemoryService : IShortTermMemoryService, IScoredMessageSearch, IOwnedMessageReader, IOwnerPastMessageSearch
 {
     private readonly IConversationRepository _conversationRepo;
     private readonly IMessageRepository _messageRepo;
@@ -189,6 +189,15 @@ internal sealed class ShortTermMemoryService : IShortTermMemoryService, IScoredM
         _messageRepo is IOwnedMessageReader reader
             ? reader.SearchOwnedMessagesAsync(ownerId, sessionId, queryEmbedding, limit, minScore, asOfUtc, cancellationToken)
             : Task.FromResult<IReadOnlyList<(Message, double)>>([]);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<(Message Message, double Score, bool Corrected)>> SearchOwnerPastMessagesAsync(
+        string ownerId, string currentSessionId, float[] queryEmbedding, int limit, double minScore,
+        DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default) =>
+        _messageRepo is IOwnerPastMessageSearch past
+            ? past.SearchOwnerPastMessagesAsync(ownerId, currentSessionId, queryEmbedding,
+                Math.Min(limit, _options.MaxMessagesPerQuery), minScore, asOfUtc, cancellationToken)
+            : Task.FromResult<IReadOnlyList<(Message, double, bool)>>([]);
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<Message>> GetRecentMessagesAsync(

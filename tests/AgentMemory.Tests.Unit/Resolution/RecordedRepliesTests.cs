@@ -131,6 +131,55 @@ public sealed class RecordedRepliesTests : IDisposable
         RecordedReplies.Rename($"same as {oldBea}", recordedIds, ids).Should().Be($"same as {newBea}");
     }
 
+    private string TwoReplies()
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "repeats.jsonl");
+        File.WriteAllLines(path,
+        [
+            System.Text.Json.JsonSerializer.Serialize(new { phase = "completed", status = 200, role = "r", request = "same request", response = "first" }),
+            System.Text.Json.JsonSerializer.Serialize(new { phase = "completed", status = 200, role = "r", request = "same request", response = "second" }),
+        ]);
+        return path;
+    }
+
+    [Fact]
+    public void Repeats_take_the_recorded_replies_in_order_by_default()
+    {
+        var replay = new RecordedReplies([TwoReplies()], ReplayMisses.Fail);
+
+        replay.TryReply("r", "same request", out var first).Should().BeTrue();
+        replay.TryReply("r", "same request", out var second).Should().BeTrue();
+
+        (first, second).Should().Be(("first", "second"));
+    }
+
+    [Fact]
+    public void With_same_repeats_a_repeated_request_gets_the_reply_its_first_asking_got()
+    {
+        var replay = new RecordedReplies([TwoReplies()], ReplayMisses.Fail) { SameRepeats = true };
+
+        replay.TryReply("r", "same request", out var first).Should().BeTrue();
+        replay.TryReply("r", "same request", out var second).Should().BeTrue();
+
+        (first, second).Should().Be(("first", "first"));
+    }
+
+    [Fact]
+    public void With_same_repeats_a_live_reply_is_served_again_to_its_repeat_and_unset_nothing_is_kept()
+    {
+        var off = new RecordedReplies([TwoReplies()], ReplayMisses.Live);
+        off.Answered("new request", "live");
+        off.TryReply("r", "new request", out _).Should().BeFalse();
+
+        var on = new RecordedReplies([TwoReplies()], ReplayMisses.Live) { SameRepeats = true };
+        on.TryReply("r", "new request", out _).Should().BeFalse();
+        on.Answered("new request", "live");
+        on.TryReply("r", "new request", out var again).Should().BeTrue();
+
+        again.Should().Be("live");
+    }
+
     [Fact]
     public void A_hash_longer_than_32_digits_is_one_identifier()
     {

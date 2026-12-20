@@ -31,6 +31,30 @@ internal static class MessageQueries
         RETURN m, score ORDER BY score DESC, m.id LIMIT $limit
         """;
 
+    /// <summary>
+    /// EPISODES-STATUS: the owner's messages from their other conversations, with the owned search's visibility and dispute
+    /// checks, highest scoring first; <c>corrected</c> when facts were recorded from the message and every one was closed
+    /// (live: <c>invalidated_at</c> set; as of an instant: closed by then).
+    /// </summary>
+    public const string OwnerPastSearch = """
+        MATCH (c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m:Message)
+        WHERE c.session_id <> $sessionId AND m.session_id = c.session_id AND m.conversation_id = c.id
+          AND NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(m) WHERE other <> c }
+          AND (($instant IS NULL AND m.invalidated_at IS NULL) OR
+               ($instant IS NOT NULL AND m.timestamp <= datetime($instant)
+                 AND (m.invalidated_at IS NULL OR m.invalidated_at > datetime($instant))))
+          AND m.embedding IS NOT NULL AND size(m.embedding) = size($embedding)
+        WITH DISTINCT m, vector.similarity.cosine(m.embedding, $embedding) AS score
+        WHERE score >= $minScore
+        WITH m, score ORDER BY score DESC, m.id LIMIT $limit
+        OPTIONAL MATCH (f:Fact)-[:EXTRACTED_FROM]->(m)
+        WITH m, score, collect(f) AS facts
+        RETURN m, score,
+               size(facts) > 0 AND all(f IN facts WHERE f.invalidated_at IS NOT NULL
+                 AND ($instant IS NULL OR f.invalidated_at <= datetime($instant))) AS corrected
+        ORDER BY score DESC, m.id
+        """;
+
     // ── AddAsync ───────────────────────────────────────────────────────
 
     /// <summary>Create a message, persist its optional embedding, and maintain its conversation/order

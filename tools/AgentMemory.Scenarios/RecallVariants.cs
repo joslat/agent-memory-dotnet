@@ -90,7 +90,7 @@ internal static class RecallVariants
     /// reranker on (the arm's own pool: unset is the library's default with the scorer registered); O, the judge off and the
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
-    internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false) =>
+    internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -112,6 +112,13 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60P", 1, ["selection", "pool-60", "picks-only"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true }),
+            }
+            : [],
+        // EPISODES-STATUS (--ask-past-messages, iteration 381): S60P with the reader choosing among the owner's 10 best past messages.
+        .. select && picks && past
+            ? new Variant[]
+            {
+                new("S60PE", 1, ["selection", "pool-60", "picks-only", "past-messages"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10 }),
             }
             : [],
     ];

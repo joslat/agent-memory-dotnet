@@ -15,7 +15,7 @@ using static AgentMemory.Neo4j.Repositories.Neo4jRecordMapper;
 
 namespace AgentMemory.Neo4j.Repositories;
 
-internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwnedMessageReader
+internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwnedMessageReader, IOwnerPastMessageSearch
 {
     // Unscoped searches filter after the global vector candidate pool (metadata filters, forgotten messages), so
     // they over-fetch and then take `limit`. Session-scoped searches use an exact in-session query instead.
@@ -344,6 +344,30 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
             {
                 var node = r["m"].As<INode>();
                 return (MapToMessage(node, ReadEmbedding(node)), r["score"].As<double>());
+            }).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<(Message Message, double Score, bool Corrected)>> SearchOwnerPastMessagesAsync(
+        string ownerId, string currentSessionId, float[] queryEmbedding, int limit, double minScore,
+        DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(currentSessionId);
+        if (limit <= 0) return [];
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(MessageQueries.OwnerPastSearch, new
+            {
+                ownerId, sessionId = currentSessionId, embedding = queryEmbedding.ToList(), minScore, limit,
+                instant = asOfUtc?.UtcDateTime.ToString("O")
+            }).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            return records.Select(r =>
+            {
+                var node = r["m"].As<INode>();
+                return (MapToMessage(node, ReadEmbedding(node)), r["score"].As<double>(), r["corrected"].As<bool>());
             }).ToList();
         }, cancellationToken).ConfigureAwait(false);
     }

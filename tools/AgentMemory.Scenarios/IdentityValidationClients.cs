@@ -190,6 +190,7 @@ internal sealed class IdentityValidationClients : IDisposable
                 pace?.Answered((int)response.StatusCode,response.Headers.RetryAfter?.Delta);
                 budget.Record(new { phase="completed",role,attempt=reserved.Attempt,reservedUsd=reserved.Usd,ms=started.ElapsedMilliseconds,
                     status=(int)response.StatusCode,request=Redact(Encoding.UTF8.GetString(bytes)),response=Redact(body) });
+                if((int)response.StatusCode==200) replay?.Answered(Encoding.UTF8.GetString(bytes),body);
                 return response;
             }
             catch(Exception error)

@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Recall can read the owner's earlier conversations (opt-in).**
+  `RecallOptions.PastConversationMessages` (default 0, off), with
+  `FactSelectionReader` on and an owner resolved for the recall, searches that
+  many of the owner's messages from their other conversations by the question's
+  embedding (new `IOwnerPastMessageSearch`, implemented by the Neo4j message
+  repository). A message whose every fact recorded from it has since been closed
+  is left out. One reader call then picks at most three of the rest, which follow
+  the session's relevant messages. The reader call runs after the fact selection
+  reader, never beside it. Only conversations stamped with their owner are
+  searched, so writes must run under the owner context (as
+  `MemoryOwnerScopingAgent` sets it). Replayed on three recorded real-writer
+  stores (264 prompts, development data): prompts holding every needed fact and
+  no namesake's fact 163 to 191 (28 gained, none lost), prompts with a
+  namesake's or superseded fact 29 to 29. Adds one reader call, a median of
+  about 0.47 s after the fact reader. Off, or without the reader or an owner,
+  recall is unchanged and nothing is read.
 - **Recall can keep only the facts the selection reader picked (opt-in).**
   `RecallOptions.FactSelectionPicksOnly`, with `FactSelectionReader` on, keeps
   the reader's picks (less those it also named as about a namesake), at most

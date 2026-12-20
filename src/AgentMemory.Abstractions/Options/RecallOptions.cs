@@ -110,6 +110,20 @@ public sealed record RecallOptions
     public bool FactSelectionPicksOnly { get; init; }
 
     /// <summary>
+    /// EPISODES-STATUS (strategy iteration 381): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall,
+    /// recall also searches that owner's other conversations (those their writes stamped as theirs) for this many messages, by the question's embedding and the same floor
+    /// as the session search. A message every fact recorded from which has since been closed is left out: it holds only
+    /// history, which the facts already show. One more reader call, made after the fact selection reader's, chooses among the rest; at most three of its picks, never
+    /// one it names as about another one, follow the session's relevant messages, each dated. A question asked in a new
+    /// conversation otherwise sees past chat only through the facts the writer stored. <b>Opt-in; 0 (default) is off.</b>
+    /// Off, with the reader off, with no owner, with no <see cref="Repositories.IOwnerPastMessageSearch"/>, a question
+    /// with no text, a failed call or a reply it cannot read: recall is exactly as without it. One extra search and model call
+    /// a question when on. Conversations are stamped with their owner only by writes made under the owner context
+    /// (<see cref="Services.IWritableMemoryOwnerContext"/>), so a host that names the user only per write finds nothing.
+    /// </summary>
+    public int PastConversationMessages { get; init; }
+
+    /// <summary>
     /// The measured pool for <see cref="FactSelectionReader"/>: 60. Set <see cref="FactRerankPool"/> to it with the reader on.
     /// On the recorded v10 and v6 stores (strategy iteration 353) 60 passed 2 more prompts than 40 on each set, none lost,
     /// with no more namesake facts shown.
