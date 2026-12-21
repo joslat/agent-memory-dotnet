@@ -791,7 +791,9 @@ try
                 {
                     answer = await AnswerAsync(answerChat, scenario, prompt, question.Text, identityValidation);
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException)
+                // A timed-out answer call (TaskCanceledException over a TimeoutException) is recorded and the run goes on:
+                // answers are not measured, and one slow reply must not end a read (v15s read D, 21 Dec 2026).
+                catch (Exception exception) when (exception is not OperationCanceledException || exception.InnerException is TimeoutException)
                 {
                     failures.Add($"answer {question.Id} {memory.Name}: {exception.Message}");
                 }
