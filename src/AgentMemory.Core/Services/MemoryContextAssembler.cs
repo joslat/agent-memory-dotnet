@@ -597,8 +597,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // search, for the anchor call in the fact reader's first read.
         var referentLane = recallOpts.FactSelectionReferentLane > 0 && recallOpts.FactSelectionReader && _lineJudge is not null
             && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
-        (IReadOnlyList<Fact> Pool, IReadOnlyList<Fact> Picked, string? Owner)? oneDecision = null;
-        var factSelection = (recallOpts.FactSelectionDropsProfile || offersConnections || referentLane || ReadsExpansion(recallOpts)) && recallOpts.FactSelectionReader && _lineJudge is not null
+        // RELATION-ANCHOR (RecallOptions.FactSelectionRelationAnchor): the owner's relation lines are read beside the fact search
+        // once the query embedding is known (below), for a second anchor call in the fact reader's first read.
+        var relationAnchor = recallOpts.FactSelectionRelationAnchor && recallOpts.FactSelectionReader && _lineJudge is not null
+            && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
+        (IReadOnlyList<Fact> Pool, IReadOnlyList<Fact> Picked, string? Owner, IReadOnlyList<Resolution.ReferentLane.Referent>? About)? oneDecision = null;
+        var factSelection = (recallOpts.FactSelectionDropsProfile || offersConnections || referentLane || relationAnchor || ReadsExpansion(recallOpts)) && recallOpts.FactSelectionReader && _lineJudge is not null
             ? new FactSelectionOutcome
             {
                 Offered = offersConnections
@@ -606,7 +610,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                     : null,
                 OwnerLines = referentLane ? Observed(ReadOwnerLinesAsync(scope!, _clock.GetUtcNow(), cancellationToken)) : null,
                 LaneSize = referentLane ? recallOpts.FactSelectionReferentLane : 0,
-                Scope = referentLane ? scope : null,
+                Scope = referentLane || relationAnchor ? scope : null,
+                RelationAnchor = relationAnchor,
             }
             : null;
 
@@ -742,7 +747,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                                         && !string.IsNullOrWhiteSpace(request.Query);
             effectiveQueryEmbedding = queryEmbedding;
             // REFERENT-LANE: the referent's facts are ranked by the embedding the fact search used.
-            if (factSelection is { LaneSize: > 0 }) factSelection.QueryEmbedding = queryEmbedding;
+            if (factSelection is { LaneSize: > 0 } or { RelationAnchor: true }) factSelection.QueryEmbedding = queryEmbedding;
+            // RELATION-ANCHOR: the owner's relation lines, ranked by the same embedding, are read now, beside the fact search.
+            if (factSelection is { RelationAnchor: true, Scope: { } relationScope })
+                factSelection.RelationLines = Observed(ReadRelationLinesAsync(relationScope, _clock.GetUtcNow(),
+                    hasEmbedding ? queryEmbedding : null, cancellationToken));
             static Task<IReadOnlyList<T>> Empty<T>() => Task.FromResult<IReadOnlyList<T>>(Array.Empty<T>());
 
             // Every long-term/reasoning search below is ranked by the vector index and the service layer
@@ -1055,8 +1064,10 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
             // ONE-DECISION (RecallOptions.FactSelectionExpansionRead): the reader's pool and picks, for the facts added after them.
             // REFERENT-LANE: the pool the first read chose from held the referent's facts after the search's, so the second does too.
+            // RELATION-ANCHOR: and the second read is told what the first was told about whom the question refers to.
             if (ReadsExpansion(recallOpts) && factSelection?.Picked == true)
-                oneDecision = (factSelection.Lane.Count == 0 ? readerPool : [.. readerPool, .. factSelection.Lane], facts, splitOwner);
+                oneDecision = (factSelection.Lane.Count == 0 ? readerPool : [.. readerPool, .. factSelection.Lane], facts, splitOwner,
+                    factSelection.RelationAnchor ? factSelection.About : null);
 
             if (period is null)
                 facts = await ExpandByIdentityAsync(
@@ -1172,7 +1183,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (oneDecision is { } one && facts.Any(f => !one.Picked.Any(p => p.FactId == f.FactId)))
         {
             facts = await ReadExpansionAsync(request.Question ?? request.Query, one.Pool, one.Picked, facts, recallOpts.MaxFacts,
-                one.Owner, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+                one.Owner, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken, one.About).ConfigureAwait(false);
             var keptIds = facts.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
             factScores = factScores.Where(s => keptIds.Contains(s.Fact.FactId)).ToArray();
         }

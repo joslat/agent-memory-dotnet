@@ -204,6 +204,28 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_the_relation_anchor_the_lane_set_adds_S60PEWKLA_and_with_one_decision_S60PEWKLAX()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true);
+        var s60pewkl = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKL"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWK", "S60PEWKL", "S60PEWKLA"]);
+        var s60pewkla = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLA"))(arm);
+        s60pewkla.Should().Be(s60pewkl with { FactSelectionRelationAnchor = true });
+        plan.Should().NotContain(v => v.Name == "S60PEWKLAX");
+
+        var both = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true, lane: true, relation: true);
+        both.Select(v => v.Name).Should().EndWith(["S60PEWKO", "S60PEWKL", "S60PEWKLA", "S60PEWKLAX"]);
+        RecallVariants.Options(both.Single(v => v.Name == "S60PEWKLAX"))(arm).Should().Be(s60pewkla with { FactSelectionExpansionRead = true });
+
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true, lane: true)
+            .Should().NotContain(v => v.Name.StartsWith("S60PEWKLA", StringComparison.Ordinal));
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true, relation: true)
+            .Should().NotContain(v => v.Name.StartsWith("S60PEWKLA", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

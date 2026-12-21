@@ -174,6 +174,30 @@ public sealed record RecallOptions
     public const int MaxReferentLaneOwnerLines = 220;
 
     /// <summary>
+    /// RELATION-ANCHOR (strategy architecture review 4, <c>rp_pilot.py</c> ASK-SELECT 2, arm a): with
+    /// <see cref="FactSelectionReader"/> on and an owner resolved for the recall, a question that reaches someone through
+    /// another person ("where does my sister's husband work?") brings that one's facts to the reader. Beside the fact search,
+    /// recall reads the owner's relation lines: the owner's live facts with the owner at one end and a capitalised name at the
+    /// other, and the live facts with a capitalised name at both ends that name someone those lines name (one step from the
+    /// owner), each text once, the <see cref="MaxReferentLaneOwnerLines"/> closest to the question. In the reader's first read,
+    /// one pick-only call through the same reader (the referent lane's anchor instructions, told to give the lines of every
+    /// step) chooses the lines that say whom the question refers to. There is no gate: a question that names that one gets
+    /// their facts too. Their facts are strict: the facts bound (an identity binding, as the store reads a recalled fact's
+    /// entities) to the person the picked line's end names, and the facts naming that end's name or its first word when only
+    /// one stored person holds it; of these, the ten closest to the question that the reader's pool and the referent lane do
+    /// not hold, a picked line, at most thirty, follow them. The reader is told whom the question's words refer to (these
+    /// referents first, then the referent lane's); with <see cref="FactSelectionExpansionRead"/> its second read is told the
+    /// same. It chooses among all of them with the same cap, the fill stays the pool's. <b>Opt-in; false (default) is
+    /// off.</b> Pilot on recorded pools (passed its registered bars). Off, with the reader off, with no owner, with a store
+    /// that cannot read an owner's facts by name, a failed read or call, a reply that names nobody or a spent latency budget:
+    /// recall is exactly as without it. A store that cannot read bindings adds the facts by a unique name alone; one that
+    /// cannot read its people knows no name to be unique. Cost when on: up to three reads beside the fact search, one more
+    /// model call a question (the anchor's input is up to 220 lines), and when it picks lines, reads of the names, bindings,
+    /// people and facts of whom they name, and longer reader input.
+    /// </summary>
+    public bool FactSelectionRelationAnchor { get; init; }
+
+    /// <summary>
     /// EPISODES-STATUS (strategy iteration 381): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall,
     /// recall also searches that owner's other conversations (those their writes stamped as theirs) for this many messages, by the question's embedding and the same floor
     /// as the session search. A message every fact recorded from which has since been closed is left out: it holds only

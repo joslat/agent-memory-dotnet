@@ -91,7 +91,8 @@ internal static class RecallVariants
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
-        bool reasoning = false, bool connections = false, bool partly = false, bool kept = false, bool one = false, bool lane = false) =>
+        bool reasoning = false, bool connections = false, bool partly = false, bool kept = false, bool one = false, bool lane = false,
+        bool relation = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -178,6 +179,23 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKL", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10 }),
+            }
+            : [],
+        // RELATION-ANCHOR (--ask-relation-anchor with --ask-referent-lane, architecture review 4, rp_pilot.py ASK-SELECT 2 arm
+        // a): S60PEWKL with whom the question reaches through another person found among the owner's relation lines, and their
+        // strict facts offered to the reader after the lane's.
+        .. select && picks && past && partly && kept && lane && relation
+            ? new Variant[]
+            {
+                new("S60PEWKLA", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10, FactSelectionRelationAnchor = true }),
+            }
+            : [],
+        // RELATION-ANCHOR with ONE-DECISION (--ask-relation-anchor with --ask-referent-lane and --ask-one-decision): S60PEWKLA
+        // with the facts recall adds after the reader's picks read again, told the same "about".
+        .. select && picks && past && partly && kept && lane && relation && one
+            ? new Variant[]
+            {
+                new("S60PEWKLAX", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "one-decision"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10, FactSelectionRelationAnchor = true, FactSelectionExpansionRead = true }),
             }
             : [],
     ];

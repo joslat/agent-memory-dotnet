@@ -35,6 +35,19 @@ internal static class ReferentLane
         + "lines settle it, \"maybe\" when two or more could be meant. Refer to nobody the question does not mean. "
         + "Pick only; write no names. Answer with JSON only: {\"refs\": [{\"said\": \"<the question's words>\", \"is\": [n], \"maybe\": [n]}]}";
 
+    /// <summary>
+    /// RELATION-ANCHOR (<see cref="Abstractions.Options.RecallOptions.FactSelectionRelationAnchor"/>): the relation anchor call's
+    /// instructions, as the pilot sent them (<c>ANCHOR_SYS2</c>): <see cref="AnchorInstructions"/> with one sentence before
+    /// "Refer to nobody the question does not mean.".
+    /// </summary>
+    internal const string RelationAnchorInstructions =
+        "You find whom ONE question refers to. You get a question the user asks their assistant and numbered lines: "
+        + "facts the user stated about people and things in their life. For each person or thing the question refers to, "
+        + "by name or by their relation to the user, give the numbers of the lines that say who it is: \"is\" when the "
+        + "lines settle it, \"maybe\" when two or more could be meant. When the question reaches someone through another "
+        + "person, give the lines of every step. Refer to nobody the question does not mean. "
+        + "Pick only; write no names. Answer with JSON only: {\"refs\": [{\"said\": \"<the question's words>\", \"is\": [n], \"maybe\": [n]}]}";
+
     /// <summary>What the fact selection reader is told about the data's "about", as the pilot told it.</summary>
     internal const string About =
         "The data may hold \"about\": whom the question's words refer to, as the user's own facts settle it. Use it to "
@@ -42,7 +55,8 @@ internal static class ReferentLane
 
     private const string AnswerLine = "Answer with JSON only";
 
-    private static readonly Regex Token = new(@"[\w'\u2019-]+", RegexOptions.CultureInvariant);
+    /// <summary>A word of a fact's end, as the pilot split them (letters, digits, apostrophes and hyphens).</summary>
+    internal static readonly Regex Token = new(@"[\w'\u2019-]+", RegexOptions.CultureInvariant);
     private static readonly Regex Spaces = new(@"\s+", RegexOptions.CultureInvariant);
     private static readonly Regex NonWord = new(@"[^\p{L}\p{M}\p{Nd}_]+", RegexOptions.CultureInvariant);
 

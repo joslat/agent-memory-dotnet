@@ -31,14 +31,30 @@ internal sealed partial class MemoryContextAssembler
         /// <summary>REFERENT-LANE: how many of the referent's facts may follow the pool (the option's value); 0 when off.</summary>
         public int LaneSize { get; init; }
 
-        /// <summary>REFERENT-LANE: the recall's scope, for the referent's names and facts.</summary>
+        /// <summary>REFERENT-LANE, RELATION-ANCHOR: the recall's scope, for the referent's names and facts.</summary>
         public MemoryScope? Scope { get; init; }
 
-        /// <summary>REFERENT-LANE: the embedding the fact search used, which the referent's facts are ranked by.</summary>
+        /// <summary>REFERENT-LANE, RELATION-ANCHOR: the embedding the fact search used, which the referent's facts are ranked by.</summary>
         public float[]? QueryEmbedding { get; set; }
 
-        /// <summary>REFERENT-LANE: the referent's facts the first read added after the pool; empty when it added none.</summary>
+        /// <summary>
+        /// REFERENT-LANE, RELATION-ANCHOR: the facts the first read added after the pool (the lane's, then the relation anchor's);
+        /// empty when it added none.
+        /// </summary>
         public IReadOnlyList<Fact> Lane { get; set; } = [];
+
+        /// <summary>RELATION-ANCHOR: whether <see cref="RecallOptions.FactSelectionRelationAnchor"/> is on for this recall.</summary>
+        public bool RelationAnchor { get; init; }
+
+        /// <summary>RELATION-ANCHOR: the owner's relation lines, read beside the fact search; null when off.</summary>
+        public Task<RelationLines>? RelationLines { get; set; }
+
+        /// <summary>
+        /// RELATION-ANCHOR: what the first read told the reader about whom the question refers to (the relation anchor's
+        /// referents, then the lane's), for the second read of <see cref="RecallOptions.FactSelectionExpansionRead"/>; empty when
+        /// off or when it told nothing.
+        /// </summary>
+        public IReadOnlyList<ReferentLane.Referent> About { get; set; } = [];
     }
 
     /// <summary>CHAIN-POOL: a connection as the reader reads it, the form the writer states one in.</summary>
@@ -161,10 +177,13 @@ internal sealed partial class MemoryContextAssembler
     /// ONE-DECISION (<see cref="RecallOptions.FactSelectionExpansionRead"/>): the reader reads its pool again with the facts
     /// recall added after its picks that the pool did not hold after it; the facts are its picks (the owner's), then the other owners'
     /// facts recall kept beside them. A reply it cannot read, a failed call or a spent budget keeps
-    /// <paramref name="expanded"/> (the picks, then the expanded facts), as without the option.
+    /// <paramref name="expanded"/> (the picks, then the expanded facts), as without the option. RELATION-ANCHOR:
+    /// <paramref name="about"/>, what the first read was told about whom the question refers to, is told again; null (the
+    /// option off) tells nothing, as before.
     /// </summary>
     private async Task<IReadOnlyList<Fact>> ReadExpansionAsync(string? question, IReadOnlyList<Fact> pool, IReadOnlyList<Fact> picked,
-        IReadOnlyList<Fact> expanded, int keep, string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken)
+        IReadOnlyList<Fact> expanded, int keep, string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken,
+        IReadOnlyList<ReferentLane.Referent>? about = null)
     {
         if (string.IsNullOrWhiteSpace(question) || remaining is { } left && left <= TimeSpan.Zero) return expanded;
         bool Own(Fact f) => splitOwner is null || string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal);
@@ -182,7 +201,7 @@ internal sealed partial class MemoryContextAssembler
         try
         {
             var chosen = await SelectFactsAsync(question!, lines, lines.Select(NamesakeLineJudge.FactText).ToArray(), keep + fresh.Length,
-                expanded, expiry?.Token ?? cancellationToken, picksOnly: true).ConfigureAwait(false);
+                expanded, expiry?.Token ?? cancellationToken, picksOnly: true, about: about).ConfigureAwait(false);
             if (ReferenceEquals(chosen, expanded)) return expanded;
             Activity.Current?.SetTag("memory.recall.fact_select.expansion_read", fresh.Length);
             Activity.Current?.SetTag("memory.recall.fact_select.expansion_kept", chosen.Count(f => added.Any(a => a.FactId == f.FactId)));
@@ -208,11 +227,15 @@ internal sealed partial class MemoryContextAssembler
     /// <see cref="RecallOptions.FactSelectionPicksOnly"/>): the picks alone, with no fill from the search's order. REFERENT-LANE
     /// (<see cref="RecallOptions.FactSelectionReferentLane"/>, the first read only): the referent's facts the pool lacks follow
     /// the pool's facts, the reader is told whom the question refers to, and it chooses among both; the fill stays the pool's.
+    /// RELATION-ANCHOR (<see cref="RecallOptions.FactSelectionRelationAnchor"/>, the first read): the referents' strict facts
+    /// follow the pool's and the lane's, and the reader is told the relation anchor's referents, then the lane's; the fill stays
+    /// the pool's. <paramref name="about"/> (ONE-DECISION's second read, with the option on): what the first read was told.
     /// <paramref name="cancellationToken"/> is the caller's: <paramref name="token"/> may also end with the latency budget.
     /// </summary>
     private async Task<IReadOnlyList<Fact>> SelectFactsAsync(string question, IReadOnlyList<Fact> facts,
         IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false,
-        FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default)
+        FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default,
+        IReadOnlyList<ReferentLane.Referent>? about = null)
     {
         var offered = await OfferedConnectionsAsync(outcome).ConfigureAwait(false);
         var lane = await ReadReferentLaneAsync(question, facts, outcome, token, cancellationToken).ConfigureAwait(false);
@@ -223,11 +246,22 @@ internal sealed partial class MemoryContextAssembler
             passages = [.. passages, .. lane.Facts.Select(NamesakeLineJudge.FactText)];
             outcome!.Lane = lane.Facts;
         }
+        var told = lane?.About;
+        var anchored = await ReadRelationAnchorAsync(question, facts, outcome, token, cancellationToken).ConfigureAwait(false);
+        if (anchored is not null)
+        {
+            facts = [.. facts, .. anchored.Facts];
+            passages = [.. passages, .. anchored.Facts.Select(NamesakeLineJudge.FactText)];
+            outcome!.Lane = [.. outcome.Lane, .. anchored.Facts];
+            if (anchored.About.Count > 0) told = RelationAnchor.Merge(anchored.About, lane?.About);
+        }
+        if (outcome is { RelationAnchor: true }) outcome.About = told ?? [];
+        if (outcome is null && about is { Count: > 0 }) told = about;
         if (offered.Count > 0) passages = passages.Concat(offered.Select(ConnectionLine)).ToArray();
         var reply = await TimedAsync("memory.recall.fact_select", () => _lineJudge!.GetDecisionAsync(new IdentityAdjudicationRequest
         {
-            SystemInstructions = lane is null ? FactSelectionReader.Instructions : ReferentLane.WithAbout(FactSelectionReader.Instructions),
-            DataJson = FactSelectionReader.Data(question, passages, lane?.About),
+            SystemInstructions = told is null ? FactSelectionReader.Instructions : ReferentLane.WithAbout(FactSelectionReader.Instructions),
+            DataJson = FactSelectionReader.Data(question, passages, told),
             MaxOutputTokens = FactSelectionReader.OutputTokens,
             VerdictReply = true,
         }, token)).ConfigureAwait(false);
@@ -248,6 +282,7 @@ internal sealed partial class MemoryContextAssembler
         }
         var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep, pad: !picksOnly, padCount: pooled).Select(i => facts[i]).ToArray();
         if (lane is not null) Activity.Current?.SetTag("memory.recall.referent_lane.picked", chosen.Count(f => lane.Facts.Contains(f)));
+        if (anchored is not null) Activity.Current?.SetTag("memory.recall.relation_anchor.picked", chosen.Count(f => anchored.Facts.Contains(f)));
         if (picksOnly) Activity.Current?.SetTag("memory.recall.fact_select.picks_only", true);
         if (outcome is not null) outcome.Picked = true;
         Activity.Current?.SetTag("memory.recall.fact_select.pool", facts.Count);

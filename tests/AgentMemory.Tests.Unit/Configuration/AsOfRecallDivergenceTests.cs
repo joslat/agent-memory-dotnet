@@ -146,6 +146,10 @@ public sealed class AsOfRecallDivergenceTests
         // they are now, and the referent's facts are read live, so inside a reconstruction of March it would add today's
         // facts. Recorded here until those reads take the two clocks.
         "FactSelectionReferentLane",
+        // RELATION-ANCHOR (architecture review 4), live path only, for the same reason: the owner's relation lines, the
+        // bindings and the referents' strict facts are read live, so inside a reconstruction of March it would add today's
+        // facts. Recorded here until those reads take the two clocks.
+        "FactSelectionRelationAnchor",
     ];
 
     [Fact]
