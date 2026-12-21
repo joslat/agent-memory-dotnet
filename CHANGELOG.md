@@ -10,8 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reaches through another person (opt-in).**
   `RecallOptions.FactSelectionRelationAnchor` (default false), with
   `FactSelectionReader` on and an owner resolved for the recall, reads the
-  owner's relation lines (the owner and a name, or two names) beside the fact
-  search, the 220 closest to the question, and one pick-only call through the
+  owner's relation lines (the owner and a name, or two names, among all the
+  owner's live facts) beside the fact search, the 220 closest to the question,
+  and one pick-only call through the
   same reader chooses the lines that say whom the question refers to, every
   step of the way ("my sister's husband"). Whether or not the question names
   them, their strict facts (bound to that one by identity, or naming a name one
@@ -19,9 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ten a line and thirty in all, the closest to the question, follow the pool's
   and the lane's lines, and the reader is told whom the question refers to
   (these first, then the lane's); with `FactSelectionExpansionRead` the second
-  read is told the same. A pilot on recorded pools passed its registered bars
-  (architecture review 4). Off, with no owner, a store that cannot read an
-  owner's facts by name, or on a failed read or call, recall is byte-identical.
+  read is told the same. The lines come from one new read,
+  `IFactRepository.FindOwnerClosestAsync` (through
+  `ILongTermMemoryService.FindOwnerFactsClosestAsync`; implemented by the Neo4j
+  repository): an owner's live facts, the closest to an embedding first, at
+  most 1,000. Both are default interface methods that throw
+  `NotSupportedException`, so existing implementations compile. A pilot on
+  recorded pools and a replay of the library on five development stores passed
+  their registered bars (+42 / −6 final prompts against the same stack without
+  it); an unseen sealed set decides the claim. Off, with no owner, a store that
+  cannot read or rank an owner's facts, or on a failed read or call, recall is
+  byte-identical.
 - **The measured identity Coverage profile applies in one call (opt-in).**
   `IdentityResolutionOptions.ApplyCoverageProfile()` (and `ApplyCoverageLimits()`) and
   `LlmExtractionOptions.ApplyIdentityCoverage()` set what `--identity-profile coverage` measures; the scenario tool
