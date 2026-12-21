@@ -176,6 +176,19 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_one_decision_the_kept_set_adds_S60PEWKO_reading_what_recall_adds_after_the_picks()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true);
+        var s60pewk = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWK"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEW", "S60PEWK", "S60PEWKO"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKO"))(arm).Should().Be(s60pewk with { FactSelectionExpansionRead = true });
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true).Should().NotContain(v => v.Name == "S60PEWKO");
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, one: true).Should().NotContain(v => v.Name == "S60PEWKO");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

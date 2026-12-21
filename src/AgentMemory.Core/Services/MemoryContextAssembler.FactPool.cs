@@ -138,6 +138,53 @@ internal sealed partial class MemoryContextAssembler
         }
     }
 
+    /// <summary>ONE-DECISION is on: the reader picks alone, and what recall adds after its picks is read too.</summary>
+    private bool ReadsExpansion(RecallOptions o) =>
+        o.FactSelectionExpansionRead && o.FactSelectionReader && o.FactSelectionPicksOnly && _lineJudge is not null;
+
+    /// <summary>
+    /// ONE-DECISION (<see cref="RecallOptions.FactSelectionExpansionRead"/>): the reader reads its pool again with the facts
+    /// recall added after its picks that the pool did not hold after it; the facts are its picks (the owner's), then the other owners'
+    /// facts recall kept beside them. A reply it cannot read, a failed call or a spent budget keeps
+    /// <paramref name="expanded"/> (the picks, then the expanded facts), as without the option.
+    /// </summary>
+    private async Task<IReadOnlyList<Fact>> ReadExpansionAsync(string? question, IReadOnlyList<Fact> pool, IReadOnlyList<Fact> picked,
+        IReadOnlyList<Fact> expanded, int keep, string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(question) || remaining is { } left && left <= TimeSpan.Zero) return expanded;
+        bool Own(Fact f) => splitOwner is null || string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal);
+        var own = pool.Where(Own).ToArray();
+        var held = own.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+        var pickedIds = picked.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+        var added = expanded.Where(f => !pickedIds.Contains(f.FactId)).ToArray();
+        // The reader reads the owner's facts only, as the first read did: another owner's additions keep following the picks.
+        var fresh = added.Where(f => Own(f) && held.Add(f.FactId)).ToArray();
+        var lines = own.Concat(fresh).ToArray();
+        var shared = picked.Where(f => !Own(f)).Concat(added.Where(f => !Own(f))).ToArray();
+
+        using var expiry = remaining is not null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        if (expiry is not null) expiry.CancelAfter(remaining!.Value);
+        try
+        {
+            var chosen = await SelectFactsAsync(question!, lines, lines.Select(NamesakeLineJudge.FactText).ToArray(), keep + fresh.Length,
+                expanded, expiry?.Token ?? cancellationToken, picksOnly: true).ConfigureAwait(false);
+            if (ReferenceEquals(chosen, expanded)) return expanded;
+            Activity.Current?.SetTag("memory.recall.fact_select.expansion_read", fresh.Length);
+            Activity.Current?.SetTag("memory.recall.fact_select.expansion_kept", chosen.Count(f => added.Any(a => a.FactId == f.FactId)));
+            return chosen.Concat(shared.Where(f => !chosen.Any(c => c.FactId == f.FactId))).DistinctBy(f => f.FactId).ToArray();
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            Activity.Current?.SetTag("memory.recall.fact_select.expansion_read_expired", true);
+            return expanded;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _logger.LogWarning(error, "The fact selection reader failed on the expanded facts; recall keeps them after its picks.");
+            return expanded;
+        }
+    }
+
     /// <summary>
     /// FACT-SELECT (<see cref="RecallOptions.FactSelectionReader"/>): one reader call chooses from the pool; its picks come
     /// first, then the search's order, without the lines it names as about another one (<see cref="FactSelectionReader"/>).

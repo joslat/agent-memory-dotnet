@@ -91,7 +91,7 @@ internal static class RecallVariants
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
-        bool reasoning = false, bool connections = false, bool partly = false, bool kept = false) =>
+        bool reasoning = false, bool connections = false, bool partly = false, bool kept = false, bool one = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -162,6 +162,14 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWK", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6 }),
+            }
+            : [],
+        // ONE-DECISION (--ask-one-decision with --ask-past-kept, iteration 405): S60PEWK with the facts recall adds after the
+        // reader's picks read by the reader with its pool.
+        .. select && picks && past && partly && kept && one
+            ? new Variant[]
+            {
+                new("S60PEWKO", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "one-decision"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6 , FactSelectionExpansionRead = true }),
             }
             : [],
     ];

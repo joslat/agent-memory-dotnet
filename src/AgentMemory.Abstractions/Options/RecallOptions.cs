@@ -120,6 +120,20 @@ public sealed record RecallOptions
     public bool FactSelectionDropsProfile { get; init; }
 
     /// <summary>
+    /// ONE-DECISION (strategy iteration 405): with <see cref="FactSelectionReader"/> and <see cref="FactSelectionPicksOnly"/> on,
+    /// the facts recall adds after the reader's picks (identity expansion, event and person details, connections) do not
+    /// follow the picks unread: when any were added, the reader reads its pool again with the added facts it did not hold
+    /// after it, before the context budget, and the facts are its picks from that reply (at most <see cref="MaxFacts"/> plus
+    /// the number added). Those steps reach facts by names and aliases, so they can bring in a namesake's facts no step
+    /// weighed against the question. Facts for a related person placed later in spare room are not read again.
+    /// <b>Opt-in.</b> Pilot on recorded pools (three development sets, 480 prompts, another model): 7 prompts gained, 1 lost,
+    /// prompts with a forbidden fact 55 to 49; it does not remove stale values. Off (default), with the reader or picks only
+    /// off, or when nothing was added: exactly as before, one read. A second reply it cannot read, a failed second call or a
+    /// spent budget keeps the picks followed by the added facts, as without it. One more reader call when facts were added.
+    /// </summary>
+    public bool FactSelectionExpansionRead { get; init; }
+
+    /// <summary>
     /// CHAIN-POOL (strategy iteration 389): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall, this
     /// many of the owner's live connections, newest first, follow the facts in the reader's pool, each as
     /// "Source -[RELATION]-> Target"; the ones it picks (at most <see cref="MaxPickedConnections"/>, never one it names as about

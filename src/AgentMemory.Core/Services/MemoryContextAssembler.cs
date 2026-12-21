@@ -593,7 +593,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // and offered to the fact reader after the facts.
         var offersConnections = recallOpts.FactSelectionConnections > 0 && recallOpts.FactSelectionReader && _lineJudge is not null
             && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
-        var factSelection = (recallOpts.FactSelectionDropsProfile || offersConnections) && recallOpts.FactSelectionReader && _lineJudge is not null
+        (IReadOnlyList<Fact> Pool, IReadOnlyList<Fact> Picked, string? Owner)? oneDecision = null;
+        var factSelection = (recallOpts.FactSelectionDropsProfile || offersConnections || ReadsExpansion(recallOpts)) && recallOpts.FactSelectionReader && _lineJudge is not null
             ? new FactSelectionOutcome
             {
                 Offered = offersConnections
@@ -1035,11 +1036,17 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 (facts, factScores) = KeepCurrent(facts, factScores, poolTime);
 
             // AREAS-P3-RERANK: the passage scorer reads the pool with the question; recall keeps MaxFacts, best first.
+            var readerPool = facts;
+            var splitOwner = LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null;
             if (factLimit != recallOpts.MaxFacts)
                 (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
-                    recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
+                    recallOpts.MaxFacts, splitOwner,
                     Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken, recallOpts.FactSelectionReader,
                     recallOpts.FactSelectionPicksOnly, factSelection).ConfigureAwait(false);
+
+            // ONE-DECISION (RecallOptions.FactSelectionExpansionRead): the reader's pool and picks, for the facts added after them.
+            if (ReadsExpansion(recallOpts) && factSelection?.Picked == true)
+                oneDecision = (readerPool, facts, splitOwner);
 
             if (period is null)
                 facts = await ExpandByIdentityAsync(
@@ -1149,6 +1156,16 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         if (currentAt is { } detailTime)
             (facts, factScores) = KeepCurrent(facts, factScores, detailTime);
+
+        // ONE-DECISION (RecallOptions.FactSelectionExpansionRead): the facts added after the reader's picks (identity expansion,
+        // event and person details, connections) are read with its pool before the budget, instead of following the picks unread.
+        if (oneDecision is { } one && facts.Any(f => !one.Picked.Any(p => p.FactId == f.FactId)))
+        {
+            facts = await ReadExpansionAsync(request.Question ?? request.Query, one.Pool, one.Picked, facts, recallOpts.MaxFacts,
+                one.Owner, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken).ConfigureAwait(false);
+            var keptIds = facts.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
+            factScores = factScores.Where(s => keptIds.Contains(s.Fact.FactId)).ToArray();
+        }
 
         // PR260-N3, REV1-L10: the details above arrive after the hand-over to current values, so a value a begun plan
         // replaced could come back with them. Hand over again over everything recall now holds, the dated sections'
