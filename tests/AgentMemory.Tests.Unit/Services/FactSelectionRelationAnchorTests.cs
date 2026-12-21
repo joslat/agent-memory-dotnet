@@ -67,7 +67,7 @@ public sealed class FactSelectionRelationAnchorTests
         T("r6", "user", "had sister", "Old Name", 6) with { InvalidatedAtUtc = Now.AddDays(-3) },
     ];
 
-    // The relation read (the owner's words and the names of the people the owner's lines name), closest first.
+    // The relation read (every live fact of the owner, no name filter), closest first.
     private IReadOnlyList<Fact> _relationRows =
     [
         T("c1", "Tomas Gilabert", "is married to", "Marta Ruiz", 7),
@@ -149,6 +149,9 @@ public sealed class FactSelectionRelationAnchorTests
         _longTerm.FindOwnerFactsMentioningAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<float[]?>(), Arg.Any<IReadOnlyCollection<string>>(),
                 Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(Rows(call)));
+        _longTerm.FindOwnerFactsClosestAsync(Arg.Any<float[]?>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(),
+                Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(_relationRows));
         _longTerm.GetRecalledItemEntitiesAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult<IReadOnlyList<RecalledItemEntity>>(
                 [.. _bindings.Where(b => call.ArgAt<IReadOnlyList<string>>(0).Contains(b.ItemId))]));
@@ -165,13 +168,13 @@ public sealed class FactSelectionRelationAnchorTests
             .Returns(call => Task.FromResult(_answer(call.Arg<IdentityAdjudicationRequest>())));
     }
 
-    /// <summary>Which read a call is: the lane's (no embedding, or the lane's limit), the relation reads, the evidence read.</summary>
+    /// <summary>Which read a call is: the lane's (no embedding, or the lane's limit), the "user" read, the evidence read.</summary>
     private IReadOnlyList<Fact> Rows(CallInfo call)
     {
         var names = call.ArgAt<IReadOnlyCollection<string>>(0);
         if (call.ArgAt<float[]?>(1) is null) return _laneOwnerRows;
         if (call.ArgAt<int>(3) == 80) return _laneRows;
-        if (names.Contains("user")) return names.Count == 1 ? _userRows : _relationRows;
+        if (names.Contains("user")) return _userRows;
         return _evidenceRows;
     }
 
@@ -248,6 +251,7 @@ public sealed class FactSelectionRelationAnchorTests
         _requests.Should().ContainSingle();
         ShouldReadAsWithoutIt();
         await _longTerm.DidNotReceiveWithAnyArgs().FindOwnerFactsMentioningAsync(default!, default, default!, default, default, default!, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().FindOwnerFactsClosestAsync(default, default!, default, default, default!, default);
         await _longTerm.DidNotReceiveWithAnyArgs().GetRecalledItemEntitiesAsync(default!, default!, default, default);
         await _longTerm.DidNotReceiveWithAnyArgs().GetPersonNamesPageAsync(default, default, default);
         await _longTerm.DidNotReceiveWithAnyArgs().GetPersonDetailsAsync(default!, default!, default, default, default);
@@ -281,6 +285,7 @@ public sealed class FactSelectionRelationAnchorTests
 
         _requests.Should().BeEmpty();
         await _longTerm.DidNotReceiveWithAnyArgs().FindOwnerFactsMentioningAsync(default!, default, default!, default, default, default!, default);
+        await _longTerm.DidNotReceiveWithAnyArgs().FindOwnerFactsClosestAsync(default, default!, default, default, default!, default);
     }
 
     [Fact]
@@ -303,12 +308,12 @@ public sealed class FactSelectionRelationAnchorTests
             Arg.Is<IReadOnlyCollection<string>>(n => n.SequenceEqual(new[] { "user" })), Arg.Is(_queryEmbedding),
             Arg.Is<IReadOnlyCollection<string>>(x => x.Count == 0), Arg.Is(RelationAnchor.ReadLimit), Arg.Is(Now),
             Arg.Is<MemoryScope>(s => s.OwnerId == Owner), Arg.Any<CancellationToken>());
-        // The people the owner's lines name (her and the brother, never "Jo") are read with the owner's word, in one ranking.
-        await _longTerm.Received(1).FindOwnerFactsMentioningAsync(
-            Arg.Is<IReadOnlyCollection<string>>(n => n.Contains("user") && n.Contains("marta ruiz") && n.Contains("marta")
-                && n.Contains("leo gil") && n.Contains("leo") && !n.Contains("jo") && !n.Contains("lisbon")),
-            Arg.Is(_queryEmbedding), Arg.Is<IReadOnlyCollection<string>>(x => x.Count == 0), Arg.Is(RelationAnchor.ReadLimit), Arg.Is(Now),
-            Arg.Is<MemoryScope>(s => s.OwnerId == Owner), Arg.Any<CancellationToken>());
+        // Every live fact of the owner is ranked in one read, with no name filter; the "user" read was the only read by name.
+        await _longTerm.Received(1).FindOwnerFactsClosestAsync(Arg.Is(_queryEmbedding), Arg.Is<IReadOnlyCollection<string>>(x => x.Count == 0),
+            Arg.Is(RelationAnchor.ReadLimit), Arg.Is(Now), Arg.Is<MemoryScope>(s => s.OwnerId == Owner), Arg.Any<CancellationToken>());
+        await _longTerm.Received(1).FindOwnerFactsMentioningAsync(Arg.Is<IReadOnlyCollection<string>>(n => n.Contains("user")),
+            Arg.Any<float[]?>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope>(),
+            Arg.Any<CancellationToken>());
         var anchor = Anchors.Should().ContainSingle().Which;
         anchor.MaxOutputTokens.Should().Be(800);
         anchor.VerdictReply.Should().BeTrue();
@@ -326,6 +331,40 @@ public sealed class FactSelectionRelationAnchorTests
 
         Lines(Anchors.Single()).Should().HaveCount(RecallOptions.MaxReferentLaneOwnerLines)
             .And.StartWith("user met Person Number1").And.EndWith("user met Person Number220");
+    }
+
+    [Fact]
+    public async Task On_a_line_between_two_people_neither_of_whom_is_in_an_owner_line_is_shown()
+    {
+        _relationRows = [T("p1", "Ines Costa", "is married to", "Rui Pinto", 7), .. _relationRows];
+
+        await AskAsync(On);
+
+        Lines(Anchors.Single()).Should().StartWith("Ines Costa is married to Rui Pinto");
+    }
+
+    [Fact]
+    public async Task On_the_ranked_reads_order_is_kept_and_the_user_facts_not_in_it_follow()
+    {
+        _relationRows = [T("c1", "Tomas Gilabert", "is married to", "Marta Ruiz", 7), T("r4", "user's brother", "is called", "Leo Gil", 4)];
+
+        await AskAsync(On);
+
+        // r2 and r3 are no relation lines; r5 says what r1 says.
+        Lines(Anchors.Single()).Should().Equal("Tomas Gilabert is married to Marta Ruiz", "user's brother is called Leo Gil", "user has sister Marta Ruiz");
+    }
+
+    [Fact]
+    public async Task A_store_that_cannot_read_the_closest_facts_leaves_the_reader_as_without_it()
+    {
+        _longTerm.FindOwnerFactsClosestAsync(Arg.Any<float[]?>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(),
+                Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new NotSupportedException());
+
+        await AskAsync(On);
+
+        Anchors.Should().BeEmpty();
+        ShouldReadAsWithoutIt();
     }
 
     [Fact]

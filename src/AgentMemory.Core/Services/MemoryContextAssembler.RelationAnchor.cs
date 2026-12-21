@@ -24,10 +24,9 @@ internal sealed partial class MemoryContextAssembler
     /// RELATION-ANCHOR (<see cref="RecallOptions.FactSelectionRelationAnchor"/>), first half, started beside the fact search: the
     /// owner's live relation lines (<see cref="RelationAnchor.IsRelation"/>), the closest to <paramref name="embedding"/> first
     /// (the store's order, oldest first, without one), each text once, at most <see cref="RecallOptions.MaxReferentLaneOwnerLines"/>.
-    /// The store reads an owner's facts by the names they hold, so: the facts that say "user", and the name of the latest naming
-    /// fact among them, which means the owner too (as the referent lane reads it); the facts under that name; then one ranking
-    /// of the facts that say the owner's words or a name the owner's relation lines hold, which also holds the person-to-person
-    /// lines of the people one step from the owner.
+    /// Two reads: the facts that say "user", which hold the owner's naming fact and the owner's forms, and one ranking of every
+    /// live fact of the owner with no name filter, which holds all the person-to-person lines. The ranked read comes first; the
+    /// "user" facts it does not hold follow it in their order.
     /// </summary>
     private async Task<RelationLines> ReadRelationLinesAsync(MemoryScope scope, DateTimeOffset now, float[]? embedding,
         CancellationToken cancellationToken)
@@ -37,31 +36,13 @@ internal sealed partial class MemoryContextAssembler
         var naming = read
             .Where(f => MemoryUserNames.IsSelf(f.Subject) && MemoryUserNames.IsNamingPredicate(f.Predicate) && !string.IsNullOrWhiteSpace(f.Object))
             .OrderByDescending(f => f.CreatedAtUtc).FirstOrDefault();
-        var name = MemoryUserNames.PlainName(naming?.Object);
-        var owner = new ReferentLane.Owner(name);
-        IReadOnlyList<string> ownerNames = [ReferentLane.OwnerWord];
-        IReadOnlyList<Fact> rows = read;
-        if (name is not null)
-        {
-            IReadOnlyList<string> named = [.. owner.Forms.Where(f => f != ReferentLane.OwnerWord)
-                .Concat(name.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries)).Distinct(StringComparer.Ordinal)];
-            ownerNames = [ReferentLane.OwnerWord, .. named];
-            var more = await TimedAsync("memory.recall.relation_anchor.lines", () => _longTerm.FindOwnerFactsMentioningAsync(
-                named, embedding, [], RelationAnchor.ReadLimit, now, scope, cancellationToken)).ConfigureAwait(false);
-            rows = [.. read, .. more];
-        }
-        // The people the owner's relation lines name, by the referent lane's forms of them (never one of the owner's).
-        var near = ReferentLane.SearchNames(rows
-            .Where(f => Live(f, now) && owner.Holds(f) && RelationAnchor.IsRelation(f, owner))
-            .SelectMany(f => ReferentLane.Forms(ReferentLane.Names(f, owner), owner, NoSpellings)));
-        if (name is not null || near.Count > 0)
-        {
-            IReadOnlyList<string> all = [.. ownerNames.Concat(near).Distinct(StringComparer.Ordinal)];
-            rows = await TimedAsync("memory.recall.relation_anchor.lines", () => _longTerm.FindOwnerFactsMentioningAsync(
-                all, embedding, [], RelationAnchor.ReadLimit, now, scope, cancellationToken)).ConfigureAwait(false);
-        }
+        var owner = new ReferentLane.Owner(MemoryUserNames.PlainName(naming?.Object));
+        var ranked = await TimedAsync("memory.recall.relation_anchor.lines", () => _longTerm.FindOwnerFactsClosestAsync(
+            embedding, [], RelationAnchor.ReadLimit, now, scope, cancellationToken)).ConfigureAwait(false);
+        var held = ranked.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
         return new RelationLines(
-            [.. rows.Where(f => Live(f, now) && RelationAnchor.IsRelation(f, owner)).DistinctBy(NamesakeLineJudge.FactText)
+            [.. ranked.Concat(read.Where(f => !held.Contains(f.FactId)))
+                .Where(f => Live(f, now) && RelationAnchor.IsRelation(f, owner)).DistinctBy(NamesakeLineJudge.FactText)
                 .Take(RecallOptions.MaxReferentLaneOwnerLines)],
             owner);
     }

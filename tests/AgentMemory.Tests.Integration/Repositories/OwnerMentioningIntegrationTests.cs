@@ -67,4 +67,26 @@ public sealed class OwnerMentioningIntegrationTests : IAsyncLifetime
             .Should().Equal(["possessive", "owner"]);
         (await _facts.FindOwnerMentioningAsync(["marta"], null, [], 10, Now, MemoryScope.Global)).Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task The_closest_read_ranks_every_live_fact_of_the_owner_by_similarity_with_no_name_filter()
+    {
+        var found = await _facts.FindOwnerClosestAsync([1f, 0f, 0f, 0f], ["pooled"], 20, Now, Ana);
+
+        found.Select(f => f.FactId).Should().Equal(["near", "predicate", "far", "possessive", "unembedded", "owner"],
+            "the closest first (ties oldest first), those without an embedding last and oldest first; never pooled (excluded), "
+            + "closed, ended, merged, another owner's or shared");
+        found.Should().OnlyContain(f => f.Embedding == null);
+        (await _facts.FindOwnerClosestAsync([1f, 0f, 0f, 0f], [], 2, Now, Ana)).Select(f => f.FactId)
+            .Should().Equal(["near", "pooled"], "the limit is honoured");
+    }
+
+    [Fact]
+    public async Task Without_an_embedding_the_closest_read_is_oldest_first_and_a_scope_without_an_owner_reads_nothing()
+    {
+        (await _facts.FindOwnerClosestAsync(null, ["pooled", "near", "far"], 20, Now, Ana)).Select(f => f.FactId)
+            .Should().Equal(["possessive", "unembedded", "predicate", "owner"]);
+        (await _facts.FindOwnerClosestAsync(null, [], 20, Now, MemoryScope.Global)).Should().BeEmpty();
+        (await _facts.FindOwnerClosestAsync(null, [], 0, Now, Ana)).Should().BeEmpty();
+    }
 }

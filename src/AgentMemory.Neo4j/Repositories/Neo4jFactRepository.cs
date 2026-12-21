@@ -415,6 +415,34 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Fact>> FindOwnerClosestAsync(
+        float[]? queryEmbedding, IReadOnlyCollection<string> excludeFactIds, int limit,
+        DateTimeOffset now, MemoryScope scope, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(excludeFactIds);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 1000);
+        if (limit == 0 || !scope.HasOwnerFilter) return [];
+        var byEmbedding = queryEmbedding is { Length: > 0 };
+        var parameters = new Dictionary<string, object?>
+        {
+            ["excludeIds"] = excludeFactIds.ToList(),
+            ["limit"] = limit,
+            ["now"] = now.ToString("O"),
+            ["ownerId"] = scope.OwnerId,
+        };
+        if (byEmbedding) parameters["embedding"] = queryEmbedding!.ToList();
+        var cypher = FactQueries.FindOwnerClosest(byEmbedding);
+        return await _tx.ReadAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(cypher, parameters).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            return records.Select(r => MapToFact(r["f"].As<IReadOnlyDictionary<string, object>>(), embedding: null)).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Fact>> GetByObjectAsync(
         string @object, MemoryScope? scope = null, CancellationToken cancellationToken = default)
     {

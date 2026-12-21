@@ -190,6 +190,22 @@ public interface ILongTermMemoryService
         throw new NotSupportedException("This ILongTermMemoryService implementation cannot read an owner's facts by name.");
 
     /// <summary>
+    /// RELATION-ANCHOR (<see cref="Options.RecallOptions.FactSelectionRelationAnchor"/>). The live facts of the owner
+    /// <paramref name="scope"/> names, the closest to <paramref name="queryEmbedding"/> first (oldest first without one), at
+    /// most <paramref name="limit"/> (0..1000), as <see cref="Repositories.IFactRepository.FindOwnerClosestAsync"/> reads them.
+    /// The default implementation throws <see cref="NotSupportedException"/>, so existing implementations compile; recall then
+    /// adds no anchor.
+    /// </summary>
+    Task<IReadOnlyList<Fact>> FindOwnerFactsClosestAsync(
+        float[]? queryEmbedding,
+        IReadOnlyCollection<string> excludeFactIds,
+        int limit,
+        DateTimeOffset now,
+        MemoryScope scope,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This ILongTermMemoryService implementation cannot read an owner's closest facts.");
+
+    /// <summary>
     /// Deletes a preference by identifier. When <paramref name="scope"/> is supplied (R1) the delete
     /// only affects the owner's own preference — never another owner's, and never shared/global ones.
     /// </summary>

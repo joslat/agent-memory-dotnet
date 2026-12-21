@@ -302,6 +302,26 @@ public interface IFactRepository
         throw new NotSupportedException("This IFactRepository implementation cannot read an owner's facts by name.");
 
     /// <summary>
+    /// RELATION-ANCHOR (<c>RecallOptions.FactSelectionRelationAnchor</c>): the live facts of the owner <paramref name="scope"/>
+    /// names (never another owner's or a shared one), leaving out <paramref name="excludeFactIds"/>, at most
+    /// <paramref name="limit"/> (0..1000), with no name filter. With <paramref name="queryEmbedding"/>, the closest to it first
+    /// (a fact without an embedding last); without one, oldest first, as <see cref="FindMentioningAsync"/> orders them. Live:
+    /// not closed, not merged and not ended at <paramref name="now"/>. The facts come back without their embeddings. A scope
+    /// without an owner reads nothing.
+    /// </summary>
+    /// <remarks>
+    /// The default throws <see cref="NotSupportedException"/>, so existing implementations compile; recall then adds no anchor.
+    /// </remarks>
+    Task<IReadOnlyList<Fact>> FindOwnerClosestAsync(
+        float[]? queryEmbedding,
+        IReadOnlyCollection<string> excludeFactIds,
+        int limit,
+        DateTimeOffset now,
+        MemoryScope scope,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This IFactRepository implementation cannot read an owner's closest facts.");
+
+    /// <summary>
     /// Bitemporal fact search (D6): <paramref name="asOf"/> is the <b>valid-time</b> clock (a fact's
     /// <c>valid_from</c>/<c>valid_until</c> — "what was true"); <paramref name="systemAsOf"/> is the
     /// <b>transaction-time</b> clock (<c>created_at</c>/<c>invalidated_at</c> — "what we believed"), and

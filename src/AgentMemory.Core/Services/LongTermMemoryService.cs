@@ -937,6 +937,17 @@ internal sealed partial class LongTermMemoryService : ILongTermMemoryService, IS
             Resolve(scope, nameof(FindOwnerFactsMentioningAsync)), cancellationToken);
 
     /// <inheritdoc/>
+    public Task<IReadOnlyList<Fact>> FindOwnerFactsClosestAsync(
+        float[]? queryEmbedding,
+        IReadOnlyCollection<string> excludeFactIds,
+        int limit,
+        DateTimeOffset now,
+        MemoryScope scope,
+        CancellationToken cancellationToken = default) =>
+        _factRepo.FindOwnerClosestAsync(queryEmbedding, excludeFactIds, limit, now,
+            Resolve(scope, nameof(FindOwnerFactsClosestAsync)), cancellationToken);
+
+    /// <inheritdoc/>
     public Task DeletePreferenceAsync(
         string preferenceId,
         AgentMemory.Abstractions.Options.MemoryScope? scope = null,
