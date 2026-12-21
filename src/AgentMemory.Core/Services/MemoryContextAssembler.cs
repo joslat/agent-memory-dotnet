@@ -593,13 +593,20 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // and offered to the fact reader after the facts.
         var offersConnections = recallOpts.FactSelectionConnections > 0 && recallOpts.FactSelectionReader && _lineJudge is not null
             && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
+        // REFERENT-LANE (RecallOptions.FactSelectionReferentLane): the owner's lines about the owner are read now, beside the fact
+        // search, for the anchor call in the fact reader's first read.
+        var referentLane = recallOpts.FactSelectionReferentLane > 0 && recallOpts.FactSelectionReader && _lineJudge is not null
+            && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
         (IReadOnlyList<Fact> Pool, IReadOnlyList<Fact> Picked, string? Owner)? oneDecision = null;
-        var factSelection = (recallOpts.FactSelectionDropsProfile || offersConnections || ReadsExpansion(recallOpts)) && recallOpts.FactSelectionReader && _lineJudge is not null
+        var factSelection = (recallOpts.FactSelectionDropsProfile || offersConnections || referentLane || ReadsExpansion(recallOpts)) && recallOpts.FactSelectionReader && _lineJudge is not null
             ? new FactSelectionOutcome
             {
                 Offered = offersConnections
                     ? Observed(_longTerm.GetOwnerRelationshipsAsync(recallOpts.FactSelectionConnections, _clock.GetUtcNow(), scope!, cancellationToken))
                     : null,
+                OwnerLines = referentLane ? Observed(ReadOwnerLinesAsync(scope!, _clock.GetUtcNow(), cancellationToken)) : null,
+                LaneSize = referentLane ? recallOpts.FactSelectionReferentLane : 0,
+                Scope = referentLane ? scope : null,
             }
             : null;
 
@@ -734,6 +741,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             queryEmbeddingUnavailable = request.QueryEmbedding is null && needsEmbedding && !hasEmbedding
                                         && !string.IsNullOrWhiteSpace(request.Query);
             effectiveQueryEmbedding = queryEmbedding;
+            // REFERENT-LANE: the referent's facts are ranked by the embedding the fact search used.
+            if (factSelection is { LaneSize: > 0 }) factSelection.QueryEmbedding = queryEmbedding;
             static Task<IReadOnlyList<T>> Empty<T>() => Task.FromResult<IReadOnlyList<T>>(Array.Empty<T>());
 
             // Every long-term/reasoning search below is ranked by the vector index and the service layer
@@ -1045,8 +1054,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                     recallOpts.FactSelectionPicksOnly, factSelection).ConfigureAwait(false);
 
             // ONE-DECISION (RecallOptions.FactSelectionExpansionRead): the reader's pool and picks, for the facts added after them.
+            // REFERENT-LANE: the pool the first read chose from held the referent's facts after the search's, so the second does too.
             if (ReadsExpansion(recallOpts) && factSelection?.Picked == true)
-                oneDecision = (readerPool, facts, splitOwner);
+                oneDecision = (factSelection.Lane.Count == 0 ? readerPool : [.. readerPool, .. factSelection.Lane], facts, splitOwner);
 
             if (period is null)
                 facts = await ExpandByIdentityAsync(

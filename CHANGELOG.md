@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The fact selection reader can be offered the facts of whom a question means
+  (opt-in).** `RecallOptions.FactSelectionReferentLane` (default 0), with
+  `FactSelectionReader` on and an owner resolved for the recall, reads the
+  owner's live facts about the owner beside the fact search, and one pick-only
+  call through the same reader chooses the lines that say whom the question
+  refers to ("my sister"). When the question does not name that one, this many
+  of the owner's live facts that name them and that the reader's pool lacks,
+  the closest to the question, follow the pool's lines, and the reader is told
+  whom the question's words refer to; a chosen one is a pick like any other.
+  New `ILongTermMemoryService.FindOwnerFactsMentioningAsync` and
+  `IFactRepository.FindOwnerMentioningAsync` (implemented by the Neo4j
+  repository; the defaults throw `NotSupportedException`, and recall then adds
+  nothing). Off, with no owner, with a question that names the one it refers
+  to, or on a failed read or call, recall is byte-identical.
 - **Recall can keep more of the past-message reader's picks (opt-in).**
   `RecallOptions.PastMessagesKept` (default 3, the cap there was before) sets
   how many of the past-message reader's picks join the relevant messages, in its

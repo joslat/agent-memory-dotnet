@@ -37,12 +37,22 @@ internal static class FactSelectionReader
         Answer with JSON only: {"use": [numbers], "other": [numbers]}
         """;
 
-    /// <summary>The reader's data: the question and the numbered lines.</summary>
-    internal static string Data(string question, IReadOnlyList<string> lines) => JsonSerializer.Serialize(new
+    /// <summary>
+    /// The reader's data: the question and the numbered lines. REFERENT-LANE: with <paramref name="about"/>, also whom the
+    /// question's words refer to (<see cref="ReferentLane.About"/>); without, the data is exactly as before.
+    /// </summary>
+    internal static string Data(string question, IReadOnlyList<string> lines, IReadOnlyList<ReferentLane.Referent>? about = null)
     {
-        question = question.Trim(),
-        lines = lines.Select((text, i) => new { n = i + 1, text = text.Length <= MaxText ? text : text[..MaxText] }).ToArray(),
-    });
+        var numbered = lines.Select((text, i) => new { n = i + 1, text = text.Length <= MaxText ? text : text[..MaxText] }).ToArray();
+        return about is null
+            ? JsonSerializer.Serialize(new { question = question.Trim(), lines = numbered })
+            : JsonSerializer.Serialize(new
+            {
+                question = question.Trim(),
+                lines = numbered,
+                about = about.Select(a => new { said = a.Said, @is = a.Is }).ToArray(),
+            });
+    }
 
     /// <summary>
     /// The reply's picks (in its order) and the lines it names as about another one, each a shown line's number once; null
@@ -73,12 +83,14 @@ internal static class FactSelectionReader
     /// <summary>
     /// The kept lines as indexes into the pool: the picks not named as another one, then (with <paramref name="pad"/>, the
     /// default) the search's order without the named ones, at most <paramref name="keep"/>. PICKS-ONLY: without
-    /// <paramref name="pad"/>, the picks alone.
+    /// <paramref name="pad"/>, the picks alone. REFERENT-LANE: with <paramref name="padCount"/>, only the first that many lines
+    /// (the search's pool, not the lines that follow it) fill the rest.
     /// </summary>
-    internal static IReadOnlyList<int> Choose(int count, IReadOnlyList<int> use, IReadOnlySet<int> other, int keep, bool pad = true)
+    internal static IReadOnlyList<int> Choose(int count, IReadOnlyList<int> use, IReadOnlySet<int> other, int keep, bool pad = true,
+        int? padCount = null)
     {
         var chosen = new List<int>();
-        foreach (var n in pad ? use.Concat(Enumerable.Range(1, count)) : use)
+        foreach (var n in pad ? use.Concat(Enumerable.Range(1, Math.Min(count, padCount ?? count))) : use)
         {
             if (chosen.Count >= keep) break;
             if (n < 1 || n > count || other.Contains(n) || chosen.Contains(n - 1)) continue;

@@ -717,15 +717,9 @@ internal static class MemoryWriterPrompt
     /// <summary>
     /// A stated name fit for the system prompt: at most four words and 40 characters, of letters, apostrophes, hyphens and
     /// dots ("Anne-Marie O'Neill", "Jean de la Fontaine"); anything else (a sentence, an instruction) is not a name: null.
+    /// The rule is <see cref="MemoryUserNames.PlainName"/>, which recall reads the owner's name by too.
     /// </summary>
-    internal static string? PlainName(string? name)
-    {
-        var trimmed = name?.Trim();
-        return !string.IsNullOrEmpty(trimmed) && trimmed.Length <= 40 && Regex.IsMatch(trimmed, @"^\p{L}[\p{L}\p{M} .'\-]*$")
-               && trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 4
-            ? trimmed
-            : null;
-    }
+    internal static string? PlainName(string? name) => MemoryUserNames.PlainName(name);
 
     internal static bool IsUser(string? role) => string.Equals(role, "user", StringComparison.OrdinalIgnoreCase);
 }

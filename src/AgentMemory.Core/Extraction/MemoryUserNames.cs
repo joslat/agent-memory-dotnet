@@ -36,6 +36,20 @@ internal static class MemoryUserNames
     internal static bool IsNamingFact(ExtractedFact fact) => IsSelf(fact.Subject) && IsNamingPredicate(fact.Predicate);
 
     /// <summary>
+    /// A stated name the store-aware writer calls the owner by: at most four words and 40 characters, of letters,
+    /// apostrophes, hyphens and dots ("Anne-Marie O'Neill", "Jean de la Fontaine"); anything else (a sentence, an
+    /// instruction) is not a name: null. REFERENT-LANE recognises the owner by the same name.
+    /// </summary>
+    internal static string? PlainName(string? name)
+    {
+        var trimmed = name?.Trim();
+        return !string.IsNullOrEmpty(trimmed) && trimmed.Length <= 40 && System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^\p{L}[\p{L}\p{M} .'\-]*$")
+               && trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 4
+            ? trimmed
+            : null;
+    }
+
+    /// <summary>
     /// Whether this slot of the fact is the user and may be stored under their name: never in the
     /// naming fact itself, never in what the assistant said about itself ("I | recommend | …"), and
     /// as an object only "user" / "the user", and only when the subject is not itself the user.

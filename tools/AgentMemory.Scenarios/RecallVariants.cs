@@ -91,7 +91,7 @@ internal static class RecallVariants
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
-        bool reasoning = false, bool connections = false, bool partly = false, bool kept = false, bool one = false) =>
+        bool reasoning = false, bool connections = false, bool partly = false, bool kept = false, bool one = false, bool lane = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -170,6 +170,14 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKO", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "one-decision"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6 , FactSelectionExpansionRead = true }),
+            }
+            : [],
+        // REFERENT-LANE (--ask-referent-lane with --ask-past-kept, iteration 415): S60PEWK with the facts of whom the question
+        // refers to, as the owner's own lines settle it, offered to the reader after its pool (ten of them).
+        .. select && picks && past && partly && kept && lane
+            ? new Variant[]
+            {
+                new("S60PEWKL", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10 }),
             }
             : [],
     ];

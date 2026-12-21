@@ -151,6 +151,29 @@ public sealed record RecallOptions
     public const int MaxPickedConnections = 8;
 
     /// <summary>
+    /// REFERENT-LANE (strategy iteration 415): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall, a
+    /// question about someone it does not name ("where does my sister work now?") brings that one's facts to the reader. Recall
+    /// reads the owner's live facts about the owner (whose subject or object is "user", "user's ...", or the name the owner gave
+    /// in a stored naming fact), at most <see cref="MaxReferentLaneOwnerLines"/>, beside the fact search, and one pick-only call
+    /// through the same reader chooses the lines that say whom the question refers to. The capitalised words on the other end of
+    /// those lines (and the aliases of a stored entity of that name) are that one's names. When the question holds none of them,
+    /// this many of the owner's live facts that name them and that the reader's pool lacks, the closest to the question, follow
+    /// the pool's lines, and the reader is told whom the question's words refer to; it chooses among the pool and these with
+    /// the same cap, and a chosen one is a pick like any other. Nothing in the pool is replaced; the second read of
+    /// <see cref="FactSelectionExpansionRead"/> asks no anchor. <b>Opt-in; 0 (default) is off.</b> Pilot on recorded pools
+    /// (three development sets, 480 prompts, another model): 22 prompts gained, 1 lost, prompts with a forbidden fact up by 1;
+    /// not yet checked on a fresh sealed set. Off, with the reader off, with no owner, with a question that names the one it
+    /// refers to, with a read that fails or a store that cannot read an owner's facts by name, a reply it cannot read, or a
+    /// spent latency budget: recall is exactly as without it. Cost when on: one more read and one more model call a question
+    /// (the anchor's input is the owner's lines: about 5,500 tokens with 220); when it finds someone the question does not
+    /// name, a read of that one's stored names and one of their facts, and longer reader input.
+    /// </summary>
+    public int FactSelectionReferentLane { get; init; }
+
+    /// <summary>REFERENT-LANE: the most of the owner's facts about the owner the anchor call reads.</summary>
+    public const int MaxReferentLaneOwnerLines = 220;
+
+    /// <summary>
     /// EPISODES-STATUS (strategy iteration 381): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall,
     /// recall also searches that owner's other conversations (those their writes stamped as theirs) for this many messages, by the question's embedding and the same floor
     /// as the session search. A message every fact recorded from which has since been closed is left out: it holds only

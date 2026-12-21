@@ -24,6 +24,21 @@ internal sealed partial class MemoryContextAssembler
 
         /// <summary>CHAIN-POOL: the offered connections the reader picked, in its order.</summary>
         public IReadOnlyList<RecalledRelationship> Connections { get; set; } = [];
+
+        /// <summary>REFERENT-LANE: the owner's lines about the owner, read beside the fact search; null when off.</summary>
+        public Task<OwnerLines>? OwnerLines { get; init; }
+
+        /// <summary>REFERENT-LANE: how many of the referent's facts may follow the pool (the option's value); 0 when off.</summary>
+        public int LaneSize { get; init; }
+
+        /// <summary>REFERENT-LANE: the recall's scope, for the referent's names and facts.</summary>
+        public MemoryScope? Scope { get; init; }
+
+        /// <summary>REFERENT-LANE: the embedding the fact search used, which the referent's facts are ranked by.</summary>
+        public float[]? QueryEmbedding { get; set; }
+
+        /// <summary>REFERENT-LANE: the referent's facts the first read added after the pool; empty when it added none.</summary>
+        public IReadOnlyList<Fact> Lane { get; set; } = [];
     }
 
     /// <summary>CHAIN-POOL: a connection as the reader reads it, the form the writer states one in.</summary>
@@ -110,7 +125,7 @@ internal sealed partial class MemoryContextAssembler
         {
             var passages = facts.Select(NamesakeLineJudge.FactText).ToArray();
             if (select && _lineJudge is not null)
-                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome).ConfigureAwait(false));
+                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome, cancellationToken).ConfigureAwait(false));
             var scored = await TimedAsync("memory.recall.fact_rerank",
                 () => _passageScorer!.ScoreAsync(question!, passages, token)).ConfigureAwait(false);
             if (scored.Count != facts.Count)
@@ -190,18 +205,29 @@ internal sealed partial class MemoryContextAssembler
     /// first, then the search's order, without the lines it names as about another one (<see cref="FactSelectionReader"/>).
     /// A reply it cannot read keeps the search's own top <paramref name="keep"/>. A failed call throws to the caller, which
     /// keeps the search's top as it does for a failing scorer. PICKS-ONLY (<paramref name="picksOnly"/>,
-    /// <see cref="RecallOptions.FactSelectionPicksOnly"/>): the picks alone, with no fill from the search's order.
+    /// <see cref="RecallOptions.FactSelectionPicksOnly"/>): the picks alone, with no fill from the search's order. REFERENT-LANE
+    /// (<see cref="RecallOptions.FactSelectionReferentLane"/>, the first read only): the referent's facts the pool lacks follow
+    /// the pool's facts, the reader is told whom the question refers to, and it chooses among both; the fill stays the pool's.
+    /// <paramref name="cancellationToken"/> is the caller's: <paramref name="token"/> may also end with the latency budget.
     /// </summary>
     private async Task<IReadOnlyList<Fact>> SelectFactsAsync(string question, IReadOnlyList<Fact> facts,
         IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false,
-        FactSelectionOutcome? outcome = null)
+        FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default)
     {
         var offered = await OfferedConnectionsAsync(outcome).ConfigureAwait(false);
+        var lane = await ReadReferentLaneAsync(question, facts, outcome, token, cancellationToken).ConfigureAwait(false);
+        var pooled = facts.Count;
+        if (lane is not null)
+        {
+            facts = [.. facts, .. lane.Facts];
+            passages = [.. passages, .. lane.Facts.Select(NamesakeLineJudge.FactText)];
+            outcome!.Lane = lane.Facts;
+        }
         if (offered.Count > 0) passages = passages.Concat(offered.Select(ConnectionLine)).ToArray();
         var reply = await TimedAsync("memory.recall.fact_select", () => _lineJudge!.GetDecisionAsync(new IdentityAdjudicationRequest
         {
-            SystemInstructions = FactSelectionReader.Instructions,
-            DataJson = FactSelectionReader.Data(question, passages),
+            SystemInstructions = lane is null ? FactSelectionReader.Instructions : ReferentLane.WithAbout(FactSelectionReader.Instructions),
+            DataJson = FactSelectionReader.Data(question, passages, lane?.About),
             MaxOutputTokens = FactSelectionReader.OutputTokens,
             VerdictReply = true,
         }, token)).ConfigureAwait(false);
@@ -220,7 +246,8 @@ internal sealed partial class MemoryContextAssembler
             Activity.Current?.SetTag("memory.recall.fact_select.connections_picked", connections.Length);
             read = (read.Use.Where(i => i < facts.Count).ToArray(), read.Other.Where(i => i < facts.Count).ToHashSet());
         }
-        var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep, pad: !picksOnly).Select(i => facts[i]).ToArray();
+        var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep, pad: !picksOnly, padCount: pooled).Select(i => facts[i]).ToArray();
+        if (lane is not null) Activity.Current?.SetTag("memory.recall.referent_lane.picked", chosen.Count(f => lane.Facts.Contains(f)));
         if (picksOnly) Activity.Current?.SetTag("memory.recall.fact_select.picks_only", true);
         if (outcome is not null) outcome.Picked = true;
         Activity.Current?.SetTag("memory.recall.fact_select.pool", facts.Count);

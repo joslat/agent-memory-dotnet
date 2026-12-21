@@ -189,6 +189,21 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_with_the_referent_lane_the_kept_set_adds_S60PEWKL_offering_the_referents_facts_after_the_pool()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true);
+        var s60pewk = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWK"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEW", "S60PEWK", "S60PEWKL"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKL"))(arm).Should().Be(s60pewk with { FactSelectionReferentLane = 10 });
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true).Should().NotContain(v => v.Name == "S60PEWKL");
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, lane: true).Should().NotContain(v => v.Name == "S60PEWKL");
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true, lane: true).Select(v => v.Name)
+            .Should().EndWith(["S60PEWK", "S60PEWKO", "S60PEWKL"]);
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

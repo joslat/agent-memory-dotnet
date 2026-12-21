@@ -310,6 +310,31 @@ internal static class FactQueries
             + " RETURN f ORDER BY f.created_at, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id LIMIT $limit";
     }
 
+    /// <summary>
+    /// REFERENT-LANE: the owner's live facts whose subject or object contains one of <c>$names</c> (lower-cased by the caller),
+    /// leaving out <c>$excludeIds</c>, without their embeddings. <paramref name="byEmbedding"/>: the closest to <c>$embedding</c>
+    /// first (one without an embedding last); else oldest first, as <see cref="FindMentioning"/> orders them. Never another
+    /// owner's or a shared fact; live as the connection hop reads facts (not closed, not merged, not ended at <c>$now</c>).
+    /// </summary>
+    public static string FindOwnerMentioning(bool byEmbedding) =>
+        @"
+            MATCH (f:Fact {owner_id: $ownerId})
+            WHERE f.invalidated_at IS NULL AND f.merged_into IS NULL
+              AND (f.valid_until IS NULL OR f.valid_until > datetime($now))
+              AND NOT f.id IN $excludeIds
+              AND any(n IN $names WHERE toLower(f.subject) CONTAINS n OR toLower(f.object) CONTAINS n)"
+        + (byEmbedding
+            ? @"
+            WITH f, CASE WHEN f.embedding IS NOT NULL AND size(f.embedding) = size($embedding)
+                         THEN vector.similarity.cosine(f.embedding, $embedding) END AS score
+            ORDER BY coalesce(score, -1.0) DESC, f.created_at, f.id"
+            : @"
+            WITH f
+            ORDER BY f.created_at, toLower(f.subject), toLower(f.predicate), toLower(f.object), f.id")
+        + @"
+            LIMIT $limit
+            RETURN f {.*, embedding: NULL} AS f";
+
     /// <summary>K-4 (38.2). <see cref="GetBySubject"/>'s shape on the object side.</summary>
     public static string GetByObject(bool hasOwnerFilter, bool includeShared)
     {

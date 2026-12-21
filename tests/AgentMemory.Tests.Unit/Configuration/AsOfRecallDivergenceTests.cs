@@ -142,6 +142,10 @@ public sealed class AsOfRecallDivergenceTests
         // CHAIN-POOL (iteration 389), live path only: it offers the owner's connections to the reader for the relationship
         // section, and the relationship read is live-only (MaxRelationships).
         "FactSelectionConnections",
+        // REFERENT-LANE (iteration 415), live path only: whom the question refers to is read from the owner's live facts as
+        // they are now, and the referent's facts are read live, so inside a reconstruction of March it would add today's
+        // facts. Recorded here until those reads take the two clocks.
+        "FactSelectionReferentLane",
     ];
 
     [Fact]

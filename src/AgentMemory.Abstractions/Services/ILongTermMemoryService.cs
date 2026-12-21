@@ -174,6 +174,22 @@ public interface ILongTermMemoryService
         throw new NotSupportedException("This ILongTermMemoryService implementation cannot read an owner's relationships.");
 
     /// <summary>
+    /// REFERENT-LANE (<see cref="Options.RecallOptions.FactSelectionReferentLane"/>). The live facts of the owner
+    /// <paramref name="scope"/> names whose subject or object contains one of <paramref name="names"/> (ignoring case), as
+    /// <see cref="Repositories.IFactRepository.FindOwnerMentioningAsync"/> reads them. The default implementation throws
+    /// <see cref="NotSupportedException"/>, so existing implementations compile; recall then adds no lane.
+    /// </summary>
+    Task<IReadOnlyList<Fact>> FindOwnerFactsMentioningAsync(
+        IReadOnlyCollection<string> names,
+        float[]? queryEmbedding,
+        IReadOnlyCollection<string> excludeFactIds,
+        int limit,
+        DateTimeOffset now,
+        MemoryScope scope,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This ILongTermMemoryService implementation cannot read an owner's facts by name.");
+
+    /// <summary>
     /// Deletes a preference by identifier. When <paramref name="scope"/> is supplied (R1) the delete
     /// only affects the owner's own preference — never another owner's, and never shared/global ones.
     /// </summary>
