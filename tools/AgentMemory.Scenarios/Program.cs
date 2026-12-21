@@ -69,15 +69,16 @@ var profileAt = Array.IndexOf(args, "--identity-profile");
 if (profileAt >= 0)
 {
     var profile = profileAt + 1 < args.Length ? args[profileAt + 1] : "";
-    if (profile is not ("coverage" or "strict"))
+    var switches = IdentityProfiles.Resolve(profile);
+    if (switches is null)
     {
         Console.Error.WriteLine("--identity-profile takes coverage or strict.");
         return 2;
     }
-    Arms.OfferRefusedWriterReferences = true;
-    Arms.JoinExactNameThings = true;
-    Arms.FullNameMentions = true;
-    Arms.GatedCandidates = profile == "coverage";
+    Arms.OfferRefusedWriterReferences = switches.OfferRefusedWriterReferences;
+    Arms.JoinExactNameThings = switches.JoinExactNameThings;
+    Arms.FullNameMentions = switches.FullNameMentions;
+    Arms.GatedCandidates = switches.GatedCandidates;
     Console.WriteLine($"Identity profile: {profile} (--identity-profile).");
 }
 if (args.Contains("--identity-confirm-places-things")) Arms.ConfirmPlacesAndThings = true;

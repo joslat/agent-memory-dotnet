@@ -160,6 +160,37 @@ public sealed class IdentityResolutionOptions
         return this;
     }
 
+    /// <summary>
+    /// The measured identity Coverage profile (R9-PROFILE-COVERAGE; the scenario tool's <c>--identity-profile coverage</c>
+    /// runs exactly this): <see cref="ApplyCoverageLimits"/>, <see cref="OfferRefusedWriterReferences"/> and
+    /// <see cref="JoinExactNameThings"/> on, then <see cref="ApplyConversationalPolicies"/>. Opt-in: nothing else changes,
+    /// and <see cref="ConfirmPlacesAndThings"/> stays as set. Pair it with <c>LlmExtractionOptions.ApplyIdentityCoverage()</c>
+    /// (the writer half). Idempotent. Apply explicit overrides after it. Returns this instance.
+    /// </summary>
+    public IdentityResolutionOptions ApplyCoverageProfile()
+    {
+        ApplyCoverageLimits();
+        OfferRefusedWriterReferences = true;
+        JoinExactNameThings = true;
+        return ApplyConversationalPolicies();
+    }
+
+    /// <summary>
+    /// The identity switch and limits of the measured Coverage profile, without its option switches or policies:
+    /// <see cref="Enabled"/> true, <see cref="MaxCandidates"/> 4, <see cref="MaxAdjudicationsPerIngestion"/> 2,
+    /// <see cref="AdjudicatorMaxOutputTokens"/> 1,024 and <see cref="AdjudicationTimeout"/> 45 seconds. Idempotent.
+    /// Returns this instance.
+    /// </summary>
+    public IdentityResolutionOptions ApplyCoverageLimits()
+    {
+        Enabled = true;
+        MaxCandidates = 4;
+        MaxAdjudicationsPerIngestion = 2;
+        AdjudicatorMaxOutputTokens = 1_024;
+        AdjudicationTimeout = TimeSpan.FromSeconds(45);
+        return this;
+    }
+
     private static readonly string[] ConversationalTypes = ["EVENT", "PERSON", "ORGANIZATION"];
     private static readonly string[] PlaceAndThingTypes = ["LOCATION", "OBJECT"];
     private static readonly string[] ExactNameJoinTypes = ["OBJECT"];

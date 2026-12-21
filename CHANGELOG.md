@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The measured identity Coverage profile applies in one call (opt-in).**
+  `IdentityResolutionOptions.ApplyCoverageProfile()` (and `ApplyCoverageLimits()`) and
+  `LlmExtractionOptions.ApplyIdentityCoverage()` set what `--identity-profile coverage` measures; the scenario tool
+  now calls them. Defaults and `CreateRecommended()` are unchanged.
 - **The fact selection reader can be offered the facts of whom a question means
   (opt-in).** `RecallOptions.FactSelectionReferentLane` (default 0), with
   `FactSelectionReader` on and an owner resolved for the recall, reads the

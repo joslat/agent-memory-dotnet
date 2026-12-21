@@ -372,6 +372,22 @@ public sealed class LlmExtractionOptions
     }
 
     /// <summary>
+    /// The writer half of the measured identity Coverage profile (the scenario tool's <c>--identity-profile coverage</c>):
+    /// <see cref="CaptureIdentityAliases"/>, <see cref="MemoryWriterEventIdentities"/>, <see cref="MemoryWriterFullNameMentions"/>
+    /// and <see cref="MemoryWriterGatedCandidates"/> on. Opt-in; use it with <see cref="ApplyRecommended"/> (the store-aware
+    /// writer) and <c>IdentityResolutionOptions.ApplyCoverageProfile()</c>. The Strict profile is this with
+    /// <see cref="MemoryWriterGatedCandidates"/> set back to false afterwards. Idempotent. Returns this instance.
+    /// </summary>
+    public LlmExtractionOptions ApplyIdentityCoverage()
+    {
+        CaptureIdentityAliases = true;
+        MemoryWriterEventIdentities = true;
+        MemoryWriterFullNameMentions = true;
+        MemoryWriterGatedCandidates = true;
+        return this;
+    }
+
+    /// <summary>
     /// The extraction half of <paramref name="preset"/>: <see cref="ApplyRecommended"/>, <see cref="ApplyConversational"/>,
     /// or nothing for the low-level defaults. Returns this instance.
     /// </summary>

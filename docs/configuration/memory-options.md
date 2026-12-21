@@ -119,6 +119,17 @@ to 35.5 for the five other systems (labels that rest on a name); mentions under 
 (Coverage), 20.4% (Strict) and 34.7% for the best other system, which links far more mentions (83% against our 50%
 and 35%).
 
+**Applying the Coverage profile in one call (opt-in).** `new IdentityResolutionOptions().ApplyCoverageProfile()` sets
+the identity limits of the measured run (`Enabled` true, `MaxCandidates` 4, `MaxAdjudicationsPerIngestion` 2,
+`AdjudicatorMaxOutputTokens` 1,024, `AdjudicationTimeout` 45 s), turns on `OfferRefusedWriterReferences` and
+`JoinExactNameThings`, then calls `ApplyConversationalPolicies()`; `ApplyCoverageLimits()` sets only the limits.
+`new LlmExtractionOptions().ApplyRecommended().ApplyIdentityCoverage()` turns on the writer half
+(`CaptureIdentityAliases`, `MemoryWriterEventIdentities`, `MemoryWriterFullNameMentions`,
+`MemoryWriterGatedCandidates`); set `MemoryWriterGatedCandidates` back to false afterwards for Strict. The scenario
+tool's `--identity-profile` reads its values from these methods, so measured and shipped cannot drift.
+`ConfirmPlacesAndThings`, `MemoryOptions.CreateRecommended()` and every default are unchanged. Not in the profile yet:
+the recall options (the fact-reader stack is still being validated) and `NamesakeLineJudgePreferences`.
+
 **The answer judge, measured.** With `NamesakeLineJudge`, questions whose recalled context held every needed fact and
 no namesake's fact went from 57 to 79 of 112 on the v6 conversation (development data, read many times; no needed fact lost), and from 62 to 94 of
 168 on v9 (paired on the same stores; 3 questions newly failed and 4 needed facts lost). It is a recall-time filter

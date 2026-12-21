@@ -195,8 +195,7 @@ internal static class Arms
             Gate: null,
             Identity: o =>
             {
-                o.Enabled=true; o.MaxCandidates=4; o.MaxAdjudicationsPerIngestion=2;
-                o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
+                o.ApplyCoverageLimits();
                 o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
                 o.ApplyConversationalPolicies();
             }),
@@ -211,15 +210,14 @@ internal static class Arms
             "graph-identity-writer", "identity-writer",
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
-            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
+            o => { o.ApplyRecommended(); o.MaxRetries=0; o.ApplyIdentityCoverage();
                 o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates;
                 o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
             {
-                o.Enabled=true; o.MaxCandidates=4; o.MaxAdjudicationsPerIngestion=2;
-                o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
+                o.ApplyCoverageLimits();
                 o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
                 o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
                 o.JoinExactNameThings = JoinExactNameThings;
@@ -241,15 +239,14 @@ internal static class Arms
             "graph-identity-writer-filled", "identity-writer",
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
-            o => { o.ApplyRecommended(); o.MaxRetries=0; o.CaptureIdentityAliases=true; o.MemoryWriterEventIdentities=true;
+            o => { o.ApplyRecommended(); o.MaxRetries=0; o.ApplyIdentityCoverage();
                 o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates;
                 o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
             Identity: o =>
             {
-                o.Enabled=true; o.MaxCandidates=4; o.MaxAdjudicationsPerIngestion=2;
-                o.AdjudicatorMaxOutputTokens=1024; o.AdjudicationTimeout=TimeSpan.FromSeconds(45);
+                o.ApplyCoverageLimits();
                 o.ConfirmPlacesAndThings = ConfirmPlacesAndThings;
                 o.OfferRefusedWriterReferences = OfferRefusedWriterReferences;
                 o.JoinExactNameThings = JoinExactNameThings;
