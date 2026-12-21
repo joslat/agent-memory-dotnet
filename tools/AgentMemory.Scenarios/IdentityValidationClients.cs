@@ -37,7 +37,13 @@ internal sealed class IdentityValidationClients : IDisposable
     internal const int ProviderRefusalStop=5;
 
     internal const string Endpoint = "https://api-inference.bitdeer.ai/v1";
-    internal const string ChatModel = "zai-org/GLM-5.3-Flash";
+    /// <summary>
+    /// The planned chat model: GLM-5.3-Flash unless BITDEER_MODEL names another (21 Dec 2026: GLM refused or timed out
+    /// for nine hours, so a measurement series may run on another Bitdeer model; the provider settings must name the same).
+    /// </summary>
+    internal static readonly string ChatModel = Environment.GetEnvironmentVariable("BITDEER_MODEL") is { Length: > 0 } model ? model : "zai-org/GLM-5.3-Flash";
+    /// <summary>The reasoning effort a request that names none is sent with: "low" unless AM_SCENARIO_REASONING names another.</summary>
+    internal static readonly string DefaultReasoning = Environment.GetEnvironmentVariable("AM_SCENARIO_REASONING") is { Length: > 0 } effort ? effort : "low";
     internal const string EmbeddingModel = "BAAI/bge-m3";
     private readonly CampaignBudget _budget;
     private readonly List<HttpClient> _http = [];
@@ -59,7 +65,7 @@ internal sealed class IdentityValidationClients : IDisposable
         roles=new[] { "selected-writer-or-extractor-with-chat-update-fallback","identity-adjudication","answer","embedding" },
         extractionPath="Selected bounded arm, recorded as effectiveIngestion in the execution plan", maxCandidates=4, maxAdjudicationsPerIngestion=2, adjudicatorOutputTokens=1024, contextualConfirmationTypes=new[] { "EVENT", "PERSON", "ORGANIZATION" },
         maximumCampaignUsd=CampaignMaximumUsd,maximumChatHttpAttempts=FullScenarioChatAttempts,maximumEmbeddingHttpAttempts=CampaignEmbeddingAttempts,
-        maximumRequestBytes=32768,maximumOutputTokens=4096,reasoningEffort="low",httpTimeoutSeconds=45,sdkRetries=0,
+        maximumRequestBytes=32768,maximumOutputTokens=4096,reasoningEffort=DefaultReasoning,httpTimeoutSeconds=45,sdkRetries=0,
         accounting="Persistently reserve worst-case cost before dispatch; no refunds on unknown outcomes",
         inputTokenBound="UTF8 request bytes plus 4096 framing tokens; text-only requests",
         listPricesUsdPerMillion=new { chatInput=0.15m,chatOutput=0.50m,embeddingInput=0.01m },
@@ -131,7 +137,7 @@ internal sealed class IdentityValidationClients : IDisposable
                 // This fixed reasoning model otherwise defaults to maximum thinking, which can
                 // consume the whole cap without producing JSON. Keep the cap, limit the effort.
                 // PAST-REASON (iteration 388): a request that names its own effort keeps it; every other request is as before.
-                if(!planned.ContainsKey("reasoning_effort")) planned["reasoning_effort"]="low";
+                if(!planned.ContainsKey("reasoning_effort")) planned["reasoning_effort"]=DefaultReasoning;
                 bytes=JsonSerializer.SerializeToUtf8Bytes(planned);
                 if(bytes.Length>32768) throw new InvalidOperationException("The capped request exceeds its input budget.");
                 request.Content=new ByteArrayContent(bytes);
