@@ -174,11 +174,12 @@ internal static class RecallVariants
             }
             : [],
         // REFERENT-LANE (--ask-referent-lane with --ask-past-kept, iteration 415): S60PEWK with the facts of whom the question
-        // refers to, as the owner's own lines settle it, offered to the reader after its pool (ten of them).
+        // refers to, as the owner's own lines settle it, offered to the reader after its pool (ten of them). Built from the
+        // host preset RecallOptions.WithMeasuredSelection(), so the preset is what the sealed reads ran.
         .. select && picks && past && partly && kept && lane
             ? new Variant[]
             {
-                new("S60PEWKL", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10 }),
+                new("S60PEWKL", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane"], o => o.WithMeasuredSelection()),
             }
             : [],
         // RELATION-ANCHOR (--ask-relation-anchor with --ask-referent-lane, architecture review 4, rp_pilot.py ASK-SELECT 2 arm

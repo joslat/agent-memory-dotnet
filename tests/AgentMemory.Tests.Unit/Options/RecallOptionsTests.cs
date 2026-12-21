@@ -101,4 +101,34 @@ public class RecallOptionsTests
             "ranked retrieval evidence must be explicitly opt-in on each recall");
         property!.GetValue(new RecallOptions()).Should().Be(false);
     }
+
+    [Fact]
+    public void WithMeasuredSelection_sets_the_kept_stack_the_sealed_reads_measured_and_nothing_else()
+    {
+        var host = new RecallOptions { MaxFacts = 12, EventDetails = true, FactRerankPool = 50, NamesakeLineJudgePreferences = true };
+
+        host.WithMeasuredSelection().Should().Be(host with
+        {
+            NamesakeLineJudge = true,
+            NamesakeLineJudgePreferences = false,
+            FactRerankPool = RecallOptions.DefaultFactSelectionPool,
+            FactSelectionReader = true,
+            FactSelectionPicksOnly = true,
+            PastConversationMessages = 10,
+            PastMessagesWithheldWhenPartlyCorrected = true,
+            PastMessagesKept = 6,
+            FactSelectionReferentLane = 10,
+        });
+    }
+
+    [Fact]
+    public void WithMeasuredSelection_is_idempotent_and_leaves_the_defaults_alone()
+    {
+        var once = new RecallOptions().WithMeasuredSelection();
+
+        once.WithMeasuredSelection().Should().Be(once);
+        new RecallOptions().Should().Be(RecallOptions.Default, "a preset is a method, not a changed default");
+        RecallOptions.Default.FactSelectionReader.Should().BeFalse();
+        RecallOptions.Default.FactSelectionReferentLane.Should().Be(0);
+    }
 }

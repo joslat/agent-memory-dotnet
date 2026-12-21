@@ -131,6 +131,16 @@ tool's `--identity-profile` reads its values from these methods, so measured and
 `ConfirmPlacesAndThings`, `MemoryOptions.CreateRecommended()` and every default are unchanged. Not in the profile yet:
 the recall options (the fact-reader stack is still being validated) and `NamesakeLineJudgePreferences`.
 
+**Applying the measured fact-selection stack in one call (opt-in).** `options.Recall.WithMeasuredSelection()` returns
+the recall options with `NamesakeLineJudge` on and `NamesakeLineJudgePreferences` off, `FactRerankPool` 60
+(`RecallOptions.DefaultFactSelectionPool`), `FactSelectionReader` and `FactSelectionPicksOnly` on,
+`PastConversationMessages` 10 with `PastMessagesWithheldWhenPartlyCorrected` on and `PastMessagesKept` 6, and
+`FactSelectionReferentLane` 10; every other value stays as set. The scenario tool's `S60PEWKL` variant is built from it.
+On fresh sealed sets it measured, against the stack without the referent lane, +12 net prompts on v15s (DeepSeek,
+registered bar passed) and +6 (GLM, p 0.073, missed), and +18 (GLM) and +17 (DeepSeek) on v16s (reported). It makes model calls at recall
+time (the readers and the judge). The identity arms that measured it also set `EventDetails` and `PersonDetails` and
+used the Coverage profile above. `FactSelectionRelationAnchor` is not in it until its own sealed read decides.
+
 **The answer judge, measured.** With `NamesakeLineJudge`, questions whose recalled context held every needed fact and
 no namesake's fact went from 57 to 79 of 112 on the v6 conversation (development data, read many times; no needed fact lost), and from 62 to 94 of
 168 on v9 (paired on the same stores; 3 questions newly failed and 4 needed facts lost). It is a recall-time filter

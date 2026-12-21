@@ -656,6 +656,30 @@ public sealed record RecallOptions
     public static RecallOptions Default { get; } = new();
 
     /// <summary>
+    /// The recall half of the configuration the sealed who's-who reads measured (v14s to v17s; the scenario tool's
+    /// <c>S60PEWKL</c> variant is built from this method): the fact-selection reader over a pool of
+    /// <see cref="DefaultFactSelectionPool"/> facts showing only its picks, the namesake line judge (preferences left to the
+    /// reader), ten past conversation messages with those a later correction partly closed withheld and six of the past
+    /// reader's picks kept, and ten facts of whom the question refers to offered after the pool. Opt-in: every other value
+    /// stays as set, and the defaults do not change. It makes model calls at recall time (the readers and the judge).
+    /// The identity arms that measured it also set <see cref="EventDetails"/> and <see cref="PersonDetails"/>, wrote with
+    /// <c>LlmExtractionOptions.ApplyIdentityCoverage()</c> and resolved with <c>IdentityResolutionOptions.ApplyCoverageProfile()</c>.
+    /// Idempotent. Returns a new instance.
+    /// </summary>
+    public RecallOptions WithMeasuredSelection() => this with
+    {
+        NamesakeLineJudge = true,
+        NamesakeLineJudgePreferences = false,
+        FactRerankPool = DefaultFactSelectionPool,
+        FactSelectionReader = true,
+        FactSelectionPicksOnly = true,
+        PastConversationMessages = 10,
+        PastMessagesWithheldWhenPartlyCorrected = true,
+        PastMessagesKept = 6,
+        FactSelectionReferentLane = 10,
+    };
+
+    /// <summary>
     /// G5 "hard" tier. After the similarity-ranked facts are chosen, also returns every fact sharing
     /// their canonical predicates, so a relation arrives <b>whole</b>. Default off.
     /// </summary>
