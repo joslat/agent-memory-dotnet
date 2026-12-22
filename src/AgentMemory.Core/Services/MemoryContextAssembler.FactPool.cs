@@ -46,6 +46,9 @@ internal sealed partial class MemoryContextAssembler
         /// <summary>RELATION-ANCHOR: whether <see cref="RecallOptions.FactSelectionRelationAnchor"/> is on for this recall.</summary>
         public bool RelationAnchor { get; init; }
 
+        /// <summary>RELATION-EDGES: whether <see cref="RecallOptions.FactSelectionRelationEdges"/> is on beside the anchor.</summary>
+        public bool RelationEdges { get; init; }
+
         /// <summary>RELATION-ANCHOR: the owner's relation lines, read beside the fact search; null when off.</summary>
         public Task<RelationLines>? RelationLines { get; set; }
 

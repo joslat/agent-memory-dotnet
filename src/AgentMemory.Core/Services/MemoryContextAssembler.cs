@@ -612,6 +612,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 LaneSize = referentLane ? recallOpts.FactSelectionReferentLane : 0,
                 Scope = referentLane || relationAnchor ? scope : null,
                 RelationAnchor = relationAnchor,
+                RelationEdges = relationAnchor && recallOpts.FactSelectionRelationEdges,
             }
             : null;
 
@@ -751,7 +752,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // RELATION-ANCHOR: the owner's relation lines, ranked by the same embedding, are read now, beside the fact search.
             if (factSelection is { RelationAnchor: true, Scope: { } relationScope })
                 factSelection.RelationLines = Observed(ReadRelationLinesAsync(relationScope, _clock.GetUtcNow(),
-                    hasEmbedding ? queryEmbedding : null, cancellationToken));
+                    hasEmbedding ? queryEmbedding : null, factSelection.RelationEdges, cancellationToken));
             static Task<IReadOnlyList<T>> Empty<T>() => Task.FromResult<IReadOnlyList<T>>(Array.Empty<T>());
 
             // Every long-term/reasoning search below is ranked by the vector index and the service layer

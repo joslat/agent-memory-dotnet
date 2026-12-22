@@ -11,8 +11,23 @@ namespace AgentMemory.Core.Services;
 
 internal sealed partial class MemoryContextAssembler
 {
-    /// <summary>RELATION-ANCHOR: the owner's relation lines, the closest to the question first, and the words that mean the owner.</summary>
-    internal sealed record RelationLines(IReadOnlyList<Fact> Lines, ReferentLane.Owner Owner);
+    /// <summary>
+    /// RELATION-ANCHOR: the owner's relation lines, the closest to the question first, and the words that mean the owner; with
+    /// RELATION-EDGES, the connection lines after them and, by line id, the entities a connection's linked ends are.
+    /// </summary>
+    internal sealed record RelationLines(IReadOnlyList<Fact> Lines, ReferentLane.Owner Owner)
+    {
+        /// <summary>RELATION-EDGES: the entities of each connection line's linked ends, by the line's id; empty when off.</summary>
+        public IReadOnlyDictionary<string, IReadOnlyList<RecalledItemEntity>> EdgeEnds { get; init; } = NoEdgeEnds;
+
+        /// <summary>RELATION-EDGES: the ids of the connection lines; empty when off.</summary>
+        public IReadOnlySet<string> EdgeIds { get; init; } = NoEdgeIds;
+    }
+
+    private static readonly IReadOnlySet<string> NoEdgeIds = new HashSet<string>(StringComparer.Ordinal);
+
+    private static readonly IReadOnlyDictionary<string, IReadOnlyList<RecalledItemEntity>> NoEdgeEnds =
+        new Dictionary<string, IReadOnlyList<RecalledItemEntity>>(StringComparer.Ordinal);
 
     /// <summary>RELATION-ANCHOR: the referents' strict facts the reader's pool and the lane lack, and whom the question refers to.</summary>
     internal sealed record AnchoredLines(IReadOnlyList<Fact> Facts, IReadOnlyList<ReferentLane.Referent> About);
@@ -26,10 +41,11 @@ internal sealed partial class MemoryContextAssembler
     /// (the store's order, oldest first, without one), each text once, at most <see cref="RecallOptions.MaxReferentLaneOwnerLines"/>.
     /// Two reads: the facts that say "user", which hold the owner's naming fact and the owner's forms, and one ranking of every
     /// live fact of the owner with no name filter, which holds all the person-to-person lines. The ranked read comes first; the
-    /// "user" facts it does not hold follow it in their order.
+    /// "user" facts it does not hold follow it in their order. With <paramref name="edges"/> (RELATION-EDGES), the owner's live
+    /// connections follow them (<see cref="ReadEdgeLinesAsync"/>).
     /// </summary>
     private async Task<RelationLines> ReadRelationLinesAsync(MemoryScope scope, DateTimeOffset now, float[]? embedding,
-        CancellationToken cancellationToken)
+        bool edges, CancellationToken cancellationToken)
     {
         var read = await TimedAsync("memory.recall.relation_anchor.lines", () => _longTerm.FindOwnerFactsMentioningAsync(
             [ReferentLane.OwnerWord], embedding, [], RelationAnchor.ReadLimit, now, scope, cancellationToken)).ConfigureAwait(false);
@@ -40,12 +56,77 @@ internal sealed partial class MemoryContextAssembler
         var ranked = await TimedAsync("memory.recall.relation_anchor.lines", () => _longTerm.FindOwnerFactsClosestAsync(
             embedding, [], RelationAnchor.ReadLimit, now, scope, cancellationToken)).ConfigureAwait(false);
         var held = ranked.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
-        return new RelationLines(
-            [.. ranked.Concat(read.Where(f => !held.Contains(f.FactId)))
-                .Where(f => Live(f, now) && RelationAnchor.IsRelation(f, owner)).DistinctBy(NamesakeLineJudge.FactText)
-                .Take(RecallOptions.MaxReferentLaneOwnerLines)],
-            owner);
+        IReadOnlyList<Fact> lines = [.. ranked.Concat(read.Where(f => !held.Contains(f.FactId)))
+            .Where(f => Live(f, now) && RelationAnchor.IsRelation(f, owner)).DistinctBy(NamesakeLineJudge.FactText)
+            .Take(RecallOptions.MaxReferentLaneOwnerLines)];
+        if (!edges) return new RelationLines(lines, owner);
+        var (edgeLines, ends) = await ReadEdgeLinesAsync(lines, owner, scope, now, cancellationToken).ConfigureAwait(false);
+        return new RelationLines([.. lines, .. edgeLines], owner)
+        {
+            EdgeEnds = ends, EdgeIds = edgeLines.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal),
+        };
     }
+
+    /// <summary>
+    /// RELATION-EDGES (<see cref="RecallOptions.FactSelectionRelationEdges"/>): the owner's live connections, newest first, as
+    /// relation lines ("A r b", the relation's words in lower case), those that are relation lines
+    /// (<see cref="RelationAnchor.IsRelation"/>) and say what no line of <paramref name="lines"/> says, each text once, at most
+    /// <see cref="RecallOptions.MaxRelationEdgeLines"/>; and the entities each one's linked ends are, by its id. None when the
+    /// store cannot read connections or the read fails.
+    /// </summary>
+    private async Task<(IReadOnlyList<Fact> Lines, IReadOnlyDictionary<string, IReadOnlyList<RecalledItemEntity>> Ends)> ReadEdgeLinesAsync(
+        IReadOnlyList<Fact> lines, ReferentLane.Owner owner, MemoryScope scope, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<RecalledRelationship> read;
+        try
+        {
+            read = await TimedAsync("memory.recall.relation_anchor.edges", () => _longTerm.GetOwnerRelationshipsAsync(
+                RecallOptions.MaxRelationEdgeLines, now, scope, cancellationToken)).ConfigureAwait(false);
+        }
+        catch (NotSupportedException)
+        {
+            return ([], NoEdgeEnds);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _logger.LogWarning(error, "Reading the owner's connections for whom the question refers to failed; the anchor reads the fact lines alone.");
+            return ([], NoEdgeEnds);
+        }
+        var seen = lines.Select(NamesakeLineJudge.FactText).ToHashSet(StringComparer.Ordinal);
+        var edgeLines = new List<Fact>();
+        var ends = new Dictionary<string, IReadOnlyList<RecalledItemEntity>>(StringComparer.Ordinal);
+        foreach (var edge in read)
+        {
+            if (edgeLines.Count >= RecallOptions.MaxRelationEdgeLines) break;
+            var line = EdgeLine(edge, scope.OwnerId);
+            if (!Live(line, now) || !RelationAnchor.IsRelation(line, owner) || !seen.Add(NamesakeLineJudge.FactText(line))) continue;
+            edgeLines.Add(line);
+            var linked = new List<RecalledItemEntity>();
+            foreach (var (id, name) in new[] { (edge.Relationship.SourceEntityId, edge.SourceName), (edge.Relationship.TargetEntityId, edge.TargetName) })
+                if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
+                    linked.Add(new RecalledItemEntity
+                    {
+                        ItemId = line.FactId,
+                        Entity = new Entity { EntityId = id, Name = name, Type = "PERSON", Confidence = edge.Relationship.Confidence, CreatedAtUtc = edge.Relationship.CreatedAtUtc },
+                    });
+            if (linked.Count > 0) ends[line.FactId] = linked;
+        }
+        return (edgeLines, ends);
+    }
+
+    /// <summary>RELATION-EDGES: a connection as a relation line, its relation's words in lower case ("SISTER_OF" reads "sister of").</summary>
+    internal static Fact EdgeLine(RecalledRelationship edge, string? ownerId) => new()
+    {
+        FactId = edge.Relationship.RelationshipId,
+        Subject = edge.SourceName,
+        Predicate = string.Join(' ', (edge.Relationship.RelationshipType ?? string.Empty)
+            .Split(['_', ' ', '-'], StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant(),
+        Object = edge.TargetName,
+        Confidence = edge.Relationship.Confidence,
+        OwnerId = ownerId,
+        CreatedAtUtc = edge.Relationship.CreatedAtUtc,
+        ValidUntil = edge.Relationship.ValidUntil,
+    };
 
     /// <summary>
     /// RELATION-ANCHOR, second half, in the fact selection reader's first read: one pick-only call through the reader's judge
@@ -88,7 +169,7 @@ internal sealed partial class MemoryContextAssembler
             }
             Activity.Current?.SetTag("memory.recall.relation_anchor.refs", about.Count);
 
-            var evidence = await ReadStrictEvidenceAsync(refs, lines, owner, held, outcome.QueryEmbedding, scope, token).ConfigureAwait(false);
+            var evidence = await ReadStrictEvidenceAsync(refs, lines, owner, held, outcome.QueryEmbedding, scope, relation, token).ConfigureAwait(false);
             Activity.Current?.SetTag("memory.recall.relation_anchor.evidence", evidence.Count);
             return about.Count == 0 && evidence.Count == 0 ? null : new AnchoredLines(evidence, about);
         }
@@ -119,12 +200,19 @@ internal sealed partial class MemoryContextAssembler
     /// the unique-name rule alone; without readable people no name is unique.
     /// </summary>
     private async Task<IReadOnlyList<Fact>> ReadStrictEvidenceAsync(IReadOnlyList<ReferentLane.Ref> refs, IReadOnlyList<Fact> lines,
-        ReferentLane.Owner owner, IReadOnlyList<Fact> held, float[]? embedding, MemoryScope scope, CancellationToken token)
+        ReferentLane.Owner owner, IReadOnlyList<Fact> held, float[]? embedding, MemoryScope scope, RelationLines relation,
+        CancellationToken token)
     {
+        var edgeEnds = relation.EdgeEnds;
         var picked = refs.SelectMany(r => r.Lines).Distinct().Select(n => lines[n - 1]).DistinctBy(f => f.FactId).ToArray();
         var ends = picked.ToDictionary(f => f.FactId, f => RelationAnchor.EndNames(f, owner), StringComparer.Ordinal);
 
-        var linked = await BoundEntitiesAsync(picked, scope, token).ConfigureAwait(false);
+        // RELATION-EDGES: a connection is no fact, so its linked ends come with it; the store is asked for the facts' bindings only.
+        var facts = edgeEnds.Count == 0 ? picked : [.. picked.Where(f => !edgeEnds.ContainsKey(f.FactId))];
+        var linked = facts.Length == 0 ? NoEdgeEnds : await BoundEntitiesAsync(facts, scope, token).ConfigureAwait(false);
+        if (edgeEnds.Count > 0)
+            linked = linked.Concat(picked.Where(f => edgeEnds.ContainsKey(f.FactId)).Select(f => KeyValuePair.Create(f.FactId, edgeEnds[f.FactId])))
+                .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
         var people = picked.ToDictionary(f => f.FactId, f => (IReadOnlyList<RecalledItemEntity>)
             [.. (linked.TryGetValue(f.FactId, out var entities) ? entities : [])
                 .Where(e => ends[f.FactId].Any(end => KnownAs(e).Any(surface => RelationAnchor.Means(surface, end.Form))))
@@ -138,7 +226,9 @@ internal sealed partial class MemoryContextAssembler
             StringComparer.Ordinal);
         var unique = picked.ToDictionary(f => f.FactId, f => RelationAnchor.Unique(
             ends[f.FactId].SelectMany(n => ReferentLane.Forms([n], owner, NoSpellings)).Select(n => n.Form), holders), StringComparer.Ordinal);
-        if (unique.Values.All(u => u.Count == 0) && binds.Values.All(b => b.Count == 0)) return [];
+        // RELATION-EDGES: a picked connection is evidence itself; it is offered before the facts of whom it names.
+        var edges = picked.Where(f => relation.EdgeIds.Contains(f.FactId)).ToArray();
+        if (unique.Values.All(u => u.Count == 0) && binds.Values.All(b => b.Count == 0) && edges.Length == 0) return [];
 
         var search = ReferentLane.SearchNames(ends.Values.SelectMany(n => n).SelectMany(n => ReferentLane.Forms([n], owner, NoSpellings))
             .Concat(people.Values.SelectMany(p => p).SelectMany(KnownAs).Select(s => new ReferentLane.Name(ReferentLane.Words(s), s))));
@@ -153,6 +243,8 @@ internal sealed partial class MemoryContextAssembler
             foreach (var n in reference.Lines)
             {
                 var line = lines[n - 1];
+                if (relation.EdgeIds.Contains(line.FactId) && added.Count < RelationAnchor.MaxEvidence && seen.Add(NamesakeLineJudge.FactText(line)))
+                    added.Add(line);
                 var lineBinds = binds[line.FactId];
                 var boundIds = lineBinds.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
                 var forms = unique[line.FactId];

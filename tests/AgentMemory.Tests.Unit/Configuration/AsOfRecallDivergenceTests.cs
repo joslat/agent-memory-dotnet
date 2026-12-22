@@ -150,6 +150,8 @@ public sealed class AsOfRecallDivergenceTests
         // bindings and the referents' strict facts are read live, so inside a reconstruction of March it would add today's
         // facts. Recorded here until those reads take the two clocks.
         "FactSelectionRelationAnchor",
+        // RELATION-EDGES rides on the relation anchor: the owner's connections are read live with it.
+        "FactSelectionRelationEdges",
     ];
 
     [Fact]

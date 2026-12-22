@@ -198,6 +198,25 @@ public sealed record RecallOptions
     public bool FactSelectionRelationAnchor { get; init; }
 
     /// <summary>
+    /// RELATION-EDGES (strategy REGISTER, iteration 424): with <see cref="FactSelectionRelationAnchor"/> on, the relation
+    /// anchor's lines also hold the owner's live connections, the relationships the writer stated ("A -[R]-> B"), which the
+    /// store keeps as relationships and not as facts: after the fact lines, with their own cap, the
+    /// <see cref="MaxRelationEdgeLines"/> newest, each as "A r b" with the relation's words in lower case, each text once (a
+    /// connection that says what a fact line says is not shown twice). A picked connection is offered to the reader itself
+    /// (a connection can be what the question asks), and it brings the facts of whom it names as a picked fact line does:
+    /// the facts bound to its ends where the store has linked them to entities, and the facts naming a name only one stored
+    /// person holds. A question that reaches someone through another person can then reach them when only a connection joins
+    /// the two. <b>Opt-in; false (default) is off</b>: the anchor reads and asks exactly as
+    /// without it, and nothing changes with the anchor off. A store that cannot read the owner's connections, or a failed
+    /// read, leaves the anchor's lines as without it. Cost when on: one read of the owner's connections beside the fact
+    /// search, and up to <see cref="MaxRelationEdgeLines"/> more lines in the anchor's input.
+    /// </summary>
+    public bool FactSelectionRelationEdges { get; init; }
+
+    /// <summary>RELATION-EDGES (<see cref="FactSelectionRelationEdges"/>): the most connections the relation anchor is shown.</summary>
+    public const int MaxRelationEdgeLines = 100;
+
+    /// <summary>
     /// EPISODES-STATUS (strategy iteration 381): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall,
     /// recall also searches that owner's other conversations (those their writes stamped as theirs) for this many messages, by the question's embedding and the same floor
     /// as the session search. A message every fact recorded from which has since been closed is left out: it holds only

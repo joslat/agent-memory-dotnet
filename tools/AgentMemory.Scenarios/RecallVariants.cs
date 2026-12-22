@@ -92,7 +92,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
         bool reasoning = false, bool connections = false, bool partly = false, bool kept = false, bool one = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -217,6 +217,14 @@ internal static class RecallVariants
                 new("H-NOJUDGE", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "harvest"], o => o with { NamesakeLineJudge = false, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10, FactSelectionRelationAnchor = true }),
                 new("H-NOPAST", 1, ["selection", "pool-60", "picks-only", "referent-lane", "relation-anchor", "harvest"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 0, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10, FactSelectionRelationAnchor = true }),
                 new("H-NOKEPT", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "referent-lane", "relation-anchor", "harvest"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 3, FactSelectionReferentLane = 10, FactSelectionRelationAnchor = true }),
+            }
+            : [],
+        // RELATION-EDGES (--ask-edges with the measured stack, strategy iteration 424): S60PEWKLA with the owner's connections
+        // in the relation anchor's lines.
+        .. select && picks && past && partly && kept && lane && relation && edges
+            ? new Variant[]
+            {
+                new("S60PEWKLAE", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10, FactSelectionRelationAnchor = true, FactSelectionRelationEdges = true }),
             }
             : [],
     ];

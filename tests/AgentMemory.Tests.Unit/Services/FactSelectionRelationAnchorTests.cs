@@ -130,9 +130,31 @@ public sealed class FactSelectionRelationAnchorTests
         ["e-marta"] = [],
     };
 
+    // RELATION-EDGES: the owner's connections, newest first. The first two are new; the third says what the husband's fact line
+    // says; the fourth names nobody.
+    private IReadOnlyList<RecalledRelationship> _edges =
+    [
+        R("e1", "Marta Ruiz", "SISTER_OF", "Ines Costa", "e-marta", "e-ines"),
+        R("e2", "Leo Gil", "WORKS_WITH", "Rui Pinto"),
+        R("e3", "Tomas Gilabert", "IS_MARRIED_TO", "Marta Ruiz"),
+        R("e4", "user", "KNOWS", "the neighbour"),
+    ];
+
+    private static RecalledRelationship R(string id, string source, string type, string target, string sourceId = "", string targetId = "") => new()
+    {
+        Relationship = new Relationship
+        {
+            RelationshipId = id, SourceEntityId = sourceId, TargetEntityId = targetId, RelationshipType = type, Confidence = 0.9,
+            OwnerId = Owner, CreatedAtUtc = Now.AddDays(-2),
+        },
+        SourceName = source, TargetName = target,
+    };
+
     public FactSelectionRelationAnchorTests()
     {
         _clock.GetUtcNow().Returns(Now);
+        _longTerm.GetOwnerRelationshipsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(_edges));
         _embeddings.EmbedQueryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(_queryEmbedding));
         _longTerm.SearchEntitiesAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<Entity>>([]));
@@ -185,6 +207,8 @@ public sealed class FactSelectionRelationAnchorTests
     };
 
     private static RecallOptions On => Plain with { FactSelectionRelationAnchor = true };
+
+    private static RecallOptions Edges => On with { FactSelectionRelationEdges = true };
 
     private Task<MemoryContext> AskAsync(RecallOptions options, string question = Question, string? owner = Owner) =>
         new MemoryContextAssembler(_chat, _longTerm, _reasoning, null, _embeddings, _clock,
@@ -627,5 +651,119 @@ public sealed class FactSelectionRelationAnchorTests
     public void A_relation_line_holds_the_owner_and_a_name_or_a_name_at_both_ends(string subject, string predicate, string @object, bool relation)
     {
         RelationAnchor.IsRelation(T("x", subject, predicate, @object), new ReferentLane.Owner()).Should().Be(relation);
+    }
+
+    private static readonly string[] FactRelationLines =
+        ["Tomas Gilabert is married to Marta Ruiz", "user has sister Marta Ruiz", "user's brother is called Leo Gil"];
+
+    private Task ConnectionReads(int count) => _longTerm.Received(count).GetOwnerRelationshipsAsync(
+        Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope>(), Arg.Any<CancellationToken>());
+
+    [Fact]
+    public async Task Edges_are_off_by_default_and_the_anchor_alone_reads_no_connections()
+    {
+        RecallOptions.Default.FactSelectionRelationEdges.Should().BeFalse("RELATION-EDGES is opt-in until a sealed read");
+
+        await AskAsync(On);
+
+        await ConnectionReads(0);
+        Lines(Anchors.Single()).Should().Equal(FactRelationLines);
+    }
+
+    [Fact]
+    public async Task Edges_without_the_anchor_change_nothing()
+    {
+        await AskAsync(Plain with { FactSelectionRelationEdges = true });
+
+        await ConnectionReads(0);
+        Anchors.Should().BeEmpty();
+        ShouldReadAsWithoutIt();
+    }
+
+    [Fact]
+    public async Task With_edges_the_owners_connections_follow_the_fact_lines_each_text_once_and_only_relation_lines()
+    {
+        await AskAsync(Edges);
+
+        await _longTerm.Received(1).GetOwnerRelationshipsAsync(Arg.Is(RecallOptions.MaxRelationEdgeLines), Arg.Is(Now),
+            Arg.Is<MemoryScope>(s => s.OwnerId == Owner), Arg.Any<CancellationToken>());
+        Lines(Anchors.Single()).Should().Equal([.. FactRelationLines, "Marta Ruiz sister of Ines Costa", "Leo Gil works with Rui Pinto"]);
+    }
+
+    [Fact]
+    public async Task Connections_have_their_own_cap_beside_the_fact_lines_cap()
+    {
+        _relationRows = [.. Enumerable.Range(1, 300).Select(i => T($"m{i}", "user", "met", $"Person Number{i}", 1))];
+        _edges = [.. Enumerable.Range(1, 150).Select(i => R($"c{i}", $"Friend Number{i}", "KNOWS", $"Other Number{i}"))];
+
+        await AskAsync(Edges);
+
+        var lines = Lines(Anchors.Single());
+        lines.Should().HaveCount(RecallOptions.MaxReferentLaneOwnerLines + RecallOptions.MaxRelationEdgeLines);
+        lines[RecallOptions.MaxReferentLaneOwnerLines].Should().Be("Friend Number1 knows Other Number1");
+        lines[^1].Should().Be("Friend Number100 knows Other Number100");
+    }
+
+    [Fact]
+    public async Task A_picked_connection_with_linked_ends_brings_the_facts_bound_to_them()
+    {
+        _relationReply = """{"refs":[{"said":"my sister's sister-in-law","is":[4]}]}""";
+        _bound["e-ines"] = [T("i1", "Ines", "teaches", "piano", 19)];
+
+        await AskAsync(Edges);
+
+        await _longTerm.DidNotReceiveWithAnyArgs().GetRecalledItemEntitiesAsync(default!, default!, default, default);
+        await _longTerm.Received(1).GetPersonDetailsAsync(Arg.Is<IReadOnlyList<string>>(ids => ids.SequenceEqual(new[] { "e-ines" })),
+            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        var lines = Lines(Reads.Single());
+        lines.Should().ContainInOrder("Marta Ruiz sister of Ines Costa", "Ines teaches piano");
+        lines.Should().NotContain(FactRelationLines[0], "a picked fact line is not offered as itself");
+    }
+
+    [Fact]
+    public async Task A_picked_connection_without_linked_ends_brings_the_facts_of_a_name_one_person_holds()
+    {
+        _relationReply = """{"refs":[{"said":"my brother's colleague","is":[5]}]}""";
+        _people = _people with { People = [.. _people.People, new PersonIdentity { EntityId = "e-rui", Surfaces = ["Rui Pinto"], Confirmed = false }] };
+        _evidenceRows = [.. _evidenceRows, T("w1", "Rui Pinto", "lives in", "Porto", 20)];
+
+        await AskAsync(Edges);
+
+        await _longTerm.DidNotReceiveWithAnyArgs().GetPersonDetailsAsync(default!, default!, default, default, default);
+        Lines(Reads.Single()).Should().ContainInOrder("Leo Gil works with Rui Pinto", "Rui Pinto lives in Porto").And.NotContain("Tomas Lee lives in Faro");
+    }
+
+    [Fact]
+    public async Task A_picked_connection_whose_names_nobody_holds_alone_is_still_offered_itself()
+    {
+        _relationReply = """{"refs":[{"said":"my brother's colleague","is":[5]}]}""";
+
+        await AskAsync(Edges);
+
+        Lines(Reads.Single()).Should().Equal([.. PoolLines, "Leo Gil works with Rui Pinto"]);
+    }
+
+    [Fact]
+    public async Task A_store_that_cannot_read_connections_or_a_failing_read_leave_the_anchors_fact_lines_alone()
+    {
+        _longTerm.GetOwnerRelationshipsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new NotSupportedException());
+        await AskAsync(Edges);
+        Lines(Anchors.Single()).Should().Equal(FactRelationLines);
+
+        _requests.Clear();
+        _longTerm.GetOwnerRelationshipsAsync(Arg.Any<int>(), Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("down"));
+        await AskAsync(Edges);
+        Lines(Anchors.Single()).Should().Equal(FactRelationLines);
+    }
+
+    [Fact]
+    public void A_connection_reads_as_its_ends_and_its_relations_words_in_lower_case()
+    {
+        var line = MemoryContextAssembler.EdgeLine(R("e9", "Ana Ruiz", "WORKS_AT", "Atlas Labs"), Owner);
+        Text(line).Should().Be("Ana Ruiz works at Atlas Labs");
+        line.FactId.Should().Be("e9");
+        line.OwnerId.Should().Be(Owner);
     }
 }

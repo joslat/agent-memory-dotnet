@@ -246,6 +246,19 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_edges_the_measured_stack_adds_one_variant_with_the_anchors_connections_on()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true);
+        var la = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLA"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLA", "S60PEWKLAE"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE"))(arm).Should().Be(la with { FactSelectionRelationEdges = true });
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true)
+            .Should().NotContain(v => v.Name == "S60PEWKLAE");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();
