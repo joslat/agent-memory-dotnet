@@ -96,7 +96,7 @@ internal static class IdentityKindsScorer
                     decided.TryAdd(key, (identity, name, type));
                 if (said.Length == 0) unplaced++;
                 rows.Add(new DecisionRow(CreatedAt(observation), rows.Count, status, identity, MatchKeyOf(decision, status),
-                    observations.Count, said.Length));
+                    observations.Count, said.Length, decision.TryGetProperty("DecisionId", out var rowId) ? rowId.GetString() : null));
                 observations.AddRange(said.Select(n => new Observation(identity, name, type, n)));
             }
             // A fact bound to an identity places it in each of the fact's statements: a re-mention kept only as a fact is
@@ -185,7 +185,7 @@ internal static class IdentityKindsScorer
             .ToDictionary(g => g.Key, g => g.First().Words, StringComparer.Ordinal);
         var splitCauses = SplitCauses(gold, labelled, identitiesByThing, firstStatus, view);
         var attribution = view == IdentityGoldScorer.DecisionsView ? FactAttribution(store, Numbers, inStatement, thingsByIdentity) : null;
-        var (matchKeys, joins) = MatchKeyTallies(rows, labels);
+        var (matchKeys, joins, joinDetail) = MatchKeyTallies(rows, labels);
         // ER-YARD-TRACE: the yardstick of the identity win analysis (strategy 09-identity-win), on every label and on the labels
         // that rest on a name (not "the one thing of this type in the statement").
         var yardstick = Yardstick(gold, labelled);
@@ -219,6 +219,7 @@ internal static class IdentityKindsScorer
             Coverage = coverage,
             MatchKeys = matchKeys,
             JoinsByMatchKey = joins,
+            JoinDetail = joinDetail,
             Yardstick = yardstick,
             NameYardstick = nameYardstick,
             Records = records,
@@ -362,7 +363,7 @@ internal static class IdentityKindsScorer
     }
 
     /// <summary>One identity decision as the match-key tally reads it: when and in what order it came, and its observations.</summary>
-    private sealed record DecisionRow(DateTimeOffset? At, int Order, int Status, string Identity, string Key, int First, int Count);
+    private sealed record DecisionRow(DateTimeOffset? At, int Order, int Status, string Identity, string Key, int First, int Count, string? DecisionId = null);
 
     private static DateTimeOffset? CreatedAt(JsonElement observation) =>
         observation.TryGetProperty("CreatedAtUtc", out var at) && at.ValueKind == JsonValueKind.String
@@ -385,13 +386,15 @@ internal static class IdentityKindsScorer
     /// already holds a real thing scored by it: right when the mention's one labelled thing is among those held, wrong when it
     /// is not (the join that begins or grows a wrong merge). Decisions are read in the order they were made.
     /// </summary>
-    private static (IReadOnlyDictionary<string, int> Keys, IReadOnlyDictionary<string, IdentityKindsJoins> Joins) MatchKeyTallies(
+    private static (IReadOnlyDictionary<string, int> Keys, IReadOnlyDictionary<string, IdentityKindsJoins> Joins,
+        IReadOnlyList<IdentityKindsJoin> Detail) MatchKeyTallies(
         IReadOnlyList<DecisionRow> rows, IReadOnlyList<LabelledMention> labels)
     {
         var keys = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var right = new Dictionary<string, int>(StringComparer.Ordinal);
         var wrong = new Dictionary<string, int>(StringComparer.Ordinal);
         var held = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var detail = new List<IdentityKindsJoin>();
         foreach (var row in rows.OrderBy(r => r.At ?? DateTimeOffset.MinValue).ThenBy(r => r.Order))
         {
             keys[row.Key] = keys.GetValueOrDefault(row.Key) + 1;
@@ -402,13 +405,14 @@ internal static class IdentityKindsScorer
             {
                 var tally = before.Contains(thing) ? right : wrong;
                 tally[row.Key] = tally.GetValueOrDefault(row.Key) + 1;
+                detail.Add(new(row.Key, row.DecisionId, before.Contains(thing)));
             }
             before.UnionWith(things);
         }
         var joins = new SortedDictionary<string, IdentityKindsJoins>(StringComparer.Ordinal);
         foreach (var key in right.Keys.Union(wrong.Keys, StringComparer.Ordinal))
             joins[key] = new(right.GetValueOrDefault(key), wrong.GetValueOrDefault(key));
-        return (keys, joins);
+        return (keys, joins, detail);
     }
 
     /// <summary>
@@ -680,6 +684,11 @@ internal sealed record IdentityKindsScore(
     public IReadOnlyDictionary<string, int> MatchKeys { get; init; } = new Dictionary<string, int>();
     /// <summary>ER-EXPLAIN: the confirmations joining a mention to an identity already holding a real thing, right and wrong, by match key.</summary>
     public IReadOnlyDictionary<string, IdentityKindsJoins> JoinsByMatchKey { get; init; } = new Dictionary<string, IdentityKindsJoins>();
+    /// <summary>
+    /// GATED-NAMESAKE-HOLD's census: each join counted in <see cref="JoinsByMatchKey"/>, with its decision's id, so a join can
+    /// be traced to what decided it (decisions view only).
+    /// </summary>
+    public IReadOnlyList<IdentityKindsJoin> JoinDetail { get; init; } = [];
     /// <summary>ER-YARD-TRACE: the yardstick on every label.</summary>
     public IdentityKindsYardstick? Yardstick { get; init; }
     /// <summary>ER-YARD-TRACE: the yardstick on the labels that rest on a name.</summary>
@@ -698,6 +707,9 @@ internal sealed record IdentityKindsRecords(int Records, int Labelled, int Usabl
 
 /// <summary>ER-EXPLAIN: joins to an identity already holding a real thing: to that thing (right) or to another (wrong).</summary>
 internal sealed record IdentityKindsJoins(int Right, int Wrong);
+
+/// <summary>One join of <see cref="IdentityKindsScore.JoinDetail"/>: its match key, its decision and whether it was right.</summary>
+internal sealed record IdentityKindsJoin(string Key, string? DecisionId, bool Right);
 
 /// <summary>
 /// ER-YARD-TRACE: the identity win analysis's yardstick over the key's mentions (<see cref="KeyMentions"/>): linked, right

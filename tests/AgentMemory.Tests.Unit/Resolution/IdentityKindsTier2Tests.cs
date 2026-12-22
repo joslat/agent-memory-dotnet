@@ -327,6 +327,9 @@ public sealed class IdentityKindsTier2Tests
         {
             ["same by adjudicator"] = new(Right: 0, Wrong: 1), ["same by writer-reference"] = new(Right: 1, Wrong: 0),
         });
+        score.JoinDetail.Select(join => (join.Key, join.Right)).Should().BeEquivalentTo(
+            [("same by writer-reference", true), ("same by adjudicator", false)], "each counted join is listed once, with its decision");
+        score.JoinDetail.Should().HaveCount(2);
     }
 
     [Fact]
@@ -336,6 +339,7 @@ public sealed class IdentityKindsTier2Tests
 
         score.MatchKeys.Should().BeEmpty();
         score.JoinsByMatchKey.Should().BeEmpty();
+        score.JoinDetail.Should().BeEmpty();
     }
 
     [Fact]
