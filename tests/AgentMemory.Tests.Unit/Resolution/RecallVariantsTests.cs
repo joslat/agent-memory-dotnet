@@ -228,6 +228,24 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_the_harvest_the_measured_stack_adds_one_variant_per_part_with_only_that_part_off()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, harvest: true);
+        var la = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLA"))(arm);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLA", "H-NOJUDGE", "H-NOPAST", "H-NOKEPT"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "H-NOJUDGE"))(arm).Should().Be(la with { NamesakeLineJudge = false });
+        RecallVariants.Options(plan.Single(v => v.Name == "H-NOPAST"))(arm).Should().Be(la with { PastConversationMessages = 0 });
+        RecallVariants.Options(plan.Single(v => v.Name == "H-NOKEPT"))(arm).Should().Be(la with { PastMessagesKept = new RecallOptions().PastMessagesKept });
+
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true)
+            .Should().NotContain(v => v.Name.StartsWith("H-", StringComparison.Ordinal));
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, harvest: true)
+            .Should().NotContain(v => v.Name.StartsWith("H-", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();
