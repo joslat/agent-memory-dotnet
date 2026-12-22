@@ -109,6 +109,54 @@ public sealed class ProviderPaceTests : IDisposable
         _waits.Should().ContainSingle().Which.TotalSeconds.Should().BeApproximately(60, 0.01, "the refusal paused the next call");
     }
 
+    private static readonly InferenceProviderSettings Bitdeer = new()
+    {
+        Provider = InferenceProvider.Bitdeer, Endpoint = IdentityValidationClients.Endpoint, ApiKey = "fake-not-a-live-key",
+        Model = IdentityValidationClients.ChatModel, EmbeddingModel = IdentityValidationClients.EmbeddingModel, EmbeddingDimensions = 1024,
+    };
+
+    private static HttpResponseMessage Ok() => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent("{\"id\":\"t\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"zai-org/GLM-5.3-Flash\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"{}\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}", Encoding.UTF8, "application/json"),
+    };
+
+    [Fact]
+    public async Task A_wait_for_the_pace_does_not_count_against_the_request_timeout()
+    {
+        // v17s read G, 22 Dec 2026: the hour cap filled, the next call waited for the pace inside the HTTP client, and the
+        // client's 45 s timeout ended the whole read. The pace may wait as long as it must; only the request is timed.
+        var hits = 0;
+        var pace = new ProviderPace("test", new(PerMinute: 1), _folder, () => _clock,
+            async (wait, token) => { _waits.Add(wait); _clock += wait; await Task.Delay(TimeSpan.FromMilliseconds(600), token); });
+        using var clients = new IdentityValidationClients(Bitdeer, Path.Combine(_folder, "campaign.jsonl"), Path.Combine(_folder, "calls.jsonl"),
+            _ => new Answering(() => { hits++; return Ok(); }), pace: pace, requestTimeout: TimeSpan.FromMilliseconds(250));
+        await clients.Writer.GetResponseAsync([new ChatMessage(ChatRole.User, "one")]);
+        await clients.Answer.GetResponseAsync([new ChatMessage(ChatRole.User, "two")]);
+        hits.Should().Be(2);
+        _waits.Should().ContainSingle("the second call waited for the minute cap, longer than the request timeout");
+    }
+
+    [Fact]
+    public async Task A_slow_reply_still_times_out_as_an_http_timeout_and_is_recorded_as_failed()
+    {
+        var clients = new IdentityValidationClients(Bitdeer, Path.Combine(_folder, "campaign.jsonl"), Path.Combine(_folder, "calls.jsonl"),
+            _ => new Slow(TimeSpan.FromSeconds(5)), pace: Pace(new()), requestTimeout: TimeSpan.FromMilliseconds(200));
+        var ask = () => clients.Answer.GetResponseAsync([new ChatMessage(ChatRole.User, "one")]);
+        var thrown = await ask.Should().ThrowAsync<OperationCanceledException>();
+        thrown.Which.InnerException.Should().BeOfType<TimeoutException>("the scenario tool treats a timed-out answer as a recorded failure and goes on");
+        clients.Dispose();
+        File.ReadAllText(Path.Combine(_folder, "calls.jsonl")).Should().Contain("\"phase\":\"failed\"");
+    }
+
+    private sealed class Slow(TimeSpan delay) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(delay, cancellationToken);
+            return Ok();
+        }
+    }
+
     private sealed class Answering(Func<HttpResponseMessage> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(answer());

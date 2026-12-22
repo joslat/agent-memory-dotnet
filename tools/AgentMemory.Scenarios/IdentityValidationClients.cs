@@ -74,7 +74,7 @@ internal sealed class IdentityValidationClients : IDisposable
             "https://www.bitdeer.ai/en/services/ai-inference/mdl-da4tifpllsks739jr5gg" }
     };
 
-    public IdentityValidationClients(InferenceProviderSettings settings,string campaignPath,string callsPath,Func<string,HttpMessageHandler>? transportFactory=null,bool writerMode=false,bool fullScenario=false,ProviderPace? pace=null,RecordedReplies? replay=null)
+    public IdentityValidationClients(InferenceProviderSettings settings,string campaignPath,string callsPath,Func<string,HttpMessageHandler>? transportFactory=null,bool writerMode=false,bool fullScenario=false,ProviderPace? pace=null,RecordedReplies? replay=null,TimeSpan? requestTimeout=null)
     {
         if(settings.Provider!=InferenceProvider.Bitdeer || settings.Endpoint.TrimEnd('/')!=Endpoint ||
             settings.Model!=ChatModel || settings.EffectiveExtractionModel!=ChatModel || settings.EmbeddingModel!=EmbeddingModel ||
@@ -89,11 +89,13 @@ internal sealed class IdentityValidationClients : IDisposable
             // R9-REPLAY: a dry replay has no route to the provider at all, so even a defect cannot send a request.
             var transport=replay is { Misses:ReplayMisses.Fail } ? new NoRouteHandler()
                 : transportFactory?.Invoke(role) ?? new SocketsHttpHandler { AllowAutoRedirect=false };
-            var http=new HttpClient(new BudgetHandler(_budget,role,credential,pace,replay)
-            { InnerHandler=transport }) { Timeout=TimeSpan.FromSeconds(45) };
+            // The request is timed inside the budget handler, after the pace admitted it: a wait for the pace (an hour cap, a
+            // refusal's pause) must not count against the request's own timeout (v17s read G, 22 Dec 2026).
+            var http=new HttpClient(new BudgetHandler(_budget,role,credential,pace,replay,requestTimeout??TimeSpan.FromSeconds(45))
+            { InnerHandler=transport }) { Timeout=Timeout.InfiniteTimeSpan };
             _http.Add(http);
             return new(new ApiKeyCredential(credential),new OpenAIClientOptions
-            { Endpoint=new Uri(Endpoint),NetworkTimeout=TimeSpan.FromSeconds(45),RetryPolicy=new ClientRetryPolicy(0),
+            { Endpoint=new Uri(Endpoint),NetworkTimeout=Timeout.InfiniteTimeSpan,RetryPolicy=new ClientRetryPolicy(0),
                 Transport=new HttpClientPipelineTransport(http) });
         }
         Writer=Client(writerMode?"store-aware-writer-and-update-fallback":"unified-extraction").GetChatClient(ChatModel).AsIChatClient();
@@ -116,7 +118,7 @@ internal sealed class IdentityValidationClients : IDisposable
             throw new InvalidOperationException("A dry replay sends nothing to the provider.");
     }
 
-    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey,ProviderPace? pace,RecordedReplies? replay) : DelegatingHandler
+    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey,ProviderPace? pace,RecordedReplies? replay,TimeSpan requestTimeout) : DelegatingHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
         {
@@ -189,10 +191,12 @@ internal sealed class IdentityValidationClients : IDisposable
             // may never reach either completion branch, while its durable cost reservation remains.
             budget.Record(new { phase="admitted",role,attempt=reserved.Attempt,reservedUsd=reserved.Usd,
                 requestedOutputTokens=output,atUtc=DateTimeOffset.UtcNow,request=Redact(Encoding.UTF8.GetString(bytes)) });
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(requestTimeout);
             try
             {
-                var response=await base.SendAsync(request,cancellationToken).ConfigureAwait(false);
-                var body=await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var response=await base.SendAsync(request,timeout.Token).ConfigureAwait(false);
+                var body=await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
                 budget.Answered((int)response.StatusCode);
                 pace?.Answered((int)response.StatusCode,response.Headers.RetryAfter?.Delta);
                 budget.Record(new { phase="completed",role,attempt=reserved.Attempt,reservedUsd=reserved.Usd,ms=started.ElapsedMilliseconds,
@@ -204,6 +208,11 @@ internal sealed class IdentityValidationClients : IDisposable
             {
                 budget.Record(new { phase="failed",role,attempt=reserved.Attempt,reservedUsd=reserved.Usd,ms=started.ElapsedMilliseconds,
                     error=error.GetType().Name,request=Redact(Encoding.UTF8.GetString(bytes)) });
+                // A timeout surfaces as HttpClient's does (a TaskCanceledException over a TimeoutException), so the scenario
+                // tool records a timed-out answer and goes on; a cancellation by the caller is rethrown as it came.
+                if(error is OperationCanceledException && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                    throw new TaskCanceledException($"The request timed out after {requestTimeout.TotalSeconds:0.###} s (the pace's wait not counted).",
+                        new TimeoutException($"No reply within {requestTimeout.TotalSeconds:0.###} s."));
                 throw;
             }
         }
