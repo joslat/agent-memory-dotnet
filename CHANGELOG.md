@@ -26,8 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stored person holds alone) that the reader's pool and the referent lane lack,
   ten a line and thirty in all, the closest to the question, follow the pool's
   and the lane's lines, and the reader is told whom the question refers to
-  (these first, then the lane's); with `FactSelectionExpansionRead` the second
-  read is told the same. The lines come from one new read,
+  (these first, then the lane's). The lines come from one new read,
   `IFactRepository.FindOwnerClosestAsync` (through
   `ILongTermMemoryService.FindOwnerFactsClosestAsync`; implemented by the Neo4j
   repository): an owner's live facts, the closest to an embedding first, at
@@ -71,27 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers from `SearchOwnerPastMessagesAsync`, so a search that does not know
   more withholds nothing more). Off, recall makes no other search and is
   byte-identical.
-- **The fact selection reader can see the owner's connections (opt-in).**
-  `RecallOptions.FactSelectionConnections` (default 0), with
-  `FactSelectionReader` on and an owner resolved for the recall, reads that
-  many of the owner's live connections, newest first, beside the fact search,
-  and offers them to the reader after the facts as "Source -[RELATION]->
-  Target". The connections it picks, at most eight and never one it names as
-  about another one, lead the relationships section; its fact picks are chosen
-  among the facts alone, as before. New `ILongTermMemoryService.GetOwnerRelationshipsAsync`
-  and `IRelationshipRepository.GetLiveOfOwnerAsync` (implemented by the Neo4j
-  repository, for both relationship stores; the defaults throw
-  `NotSupportedException`, and recall then offers none). With identity on, a
-  connection whose two people identity has not both linked is offered too, by
-  the writer's names and with empty entity ids. Off, with no owner or
-  with a failed read, recall is byte-identical.
-- **The past-message reader can reason at a chosen effort (opt-in).**
-  `RecallOptions.PastMessageReasoning` (default null) sets the reasoning effort
-  that the reader of `PastConversationMessages` asks the model for, through the
-  new `IdentityAdjudicationRequest.ReasoningEffort`, which the chat adjudicator
-  passes on as `ChatOptions.Reasoning`. Only that one call changes; the fact
-  selection reader is not affected. Set it only with a reasoning model. Null
-  sends no effort, and recall is byte-identical.
+- **A chat adjudication request can ask for a reasoning effort.** New
+  `IdentityAdjudicationRequest.ReasoningEffort` (default null), which the chat
+  adjudicator passes on as `ChatOptions.Reasoning`. Null sends no effort.
 - **The profile block can yield to the fact selection reader (opt-in).**
   `RecallOptions.FactSelectionDropsProfile` (default false), with
   `FactSelectionReader` on, leaves the profile block out once the reader has

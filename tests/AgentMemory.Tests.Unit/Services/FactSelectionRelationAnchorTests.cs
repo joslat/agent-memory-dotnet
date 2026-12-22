@@ -546,24 +546,6 @@ public sealed class FactSelectionRelationAnchorTests
         context.RelevantFacts.Items.Select(f => f.FactId).Should().Equal("b1", "f1", "f2", "f3", "f4", "f5", "f6");
     }
 
-    [Fact]
-    public async Task The_one_decision_second_read_is_told_the_same_about_and_keeps_the_referents_facts_in_its_pool()
-    {
-        _expansion = [P(7)];
-        _readerReply = """{"use":[7],"other":[]}""";
-
-        var context = await AskAsync(On with { FactSelectionReferentLane = 10, ExpandFactsByIdentity = true, FactSelectionExpansionRead = true });
-
-        Anchors.Should().ContainSingle();
-        Reads.Should().HaveCount(2);
-        var second = Reads[1];
-        second.SystemInstructions.Should().Be(ReferentLane.WithAbout(FactSelectionReader.Instructions));
-        About(second).Should().Equal("my sister's husband=tomas gilabert", "my sister=marta ruiz", "my brother=leo gil");
-        Lines(second).Should().Equal([.. PoolLines, "Marta Ruiz works at Hospital Santa Maria", "Leo Gil lives in Braga",
-            "Tomás Gilabert works at Porto Port", "Tomas plays chess", "Mr G coaches rowing", "Person 7 plays game 7"]);
-        context.RelevantFacts.Items.Select(f => f.FactId).Should().Equal("l1");
-    }
-
     [Theory]
     [InlineData("not json")]
     [InlineData("""{"refs":[{"said":"my sister's husband","is":[42],"maybe":["1"]}]}""")]

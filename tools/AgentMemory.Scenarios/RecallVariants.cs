@@ -91,7 +91,7 @@ internal static class RecallVariants
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
-        bool reasoning = false, bool connections = false, bool partly = false, bool kept = false, bool one = false, bool lane = false,
+        bool partly = false, bool kept = false, bool lane = false,
         bool relation = false, bool depth = false, bool harvest = false, bool edges = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -130,27 +130,6 @@ internal static class RecallVariants
                 new("S60PEX", 1, ["selection", "pool-60", "picks-only", "past-messages", "profile-yields"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, FactSelectionDropsProfile = true }),
             }
             : [],
-        // PAST-REASON (--ask-past-reasoning, iteration 388): S60PE with the past-message reader asking for high reasoning effort.
-        .. select && picks && past && reasoning
-            ? new Variant[]
-            {
-                new("S60PER", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-reasoning"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessageReasoning = Microsoft.Extensions.AI.ReasoningEffort.High }),
-            }
-            : [],
-        // CHAIN-POOL (--ask-connections, iteration 389): S60PE with the owner's 40 newest connections in the fact reader's pool.
-        .. select && picks && past && connections
-            ? new Variant[]
-            {
-                new("S60PEC", 1, ["selection", "pool-60", "picks-only", "past-messages", "connections"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, FactSelectionConnections = 40 }),
-            }
-            : [],
-        // BOTH (--ask-past-reasoning with --ask-connections, iteration 389): S60PER with the owner's connections too.
-        .. select && picks && past && reasoning && connections
-            ? new Variant[]
-            {
-                new("S60PERC", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-reasoning", "connections"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessageReasoning = Microsoft.Extensions.AI.ReasoningEffort.High, FactSelectionConnections = 40 }),
-            }
-            : [],
         // STALE-SOURCE (--ask-past-partly, iteration 392): S60PE with a past message withheld when any fact from it is closed.
         .. select && picks && past && partly
             ? new Variant[]
@@ -163,14 +142,6 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWK", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6 }),
-            }
-            : [],
-        // ONE-DECISION (--ask-one-decision with --ask-past-kept, iteration 405): S60PEWK with the facts recall adds after the
-        // reader's picks read by the reader with its pool.
-        .. select && picks && past && partly && kept && one
-            ? new Variant[]
-            {
-                new("S60PEWKO", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "one-decision"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6 , FactSelectionExpansionRead = true }),
             }
             : [],
         // REFERENT-LANE (--ask-referent-lane with --ask-past-kept, iteration 415): S60PEWK with the facts of whom the question
@@ -197,14 +168,6 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLAD", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "lane-depth"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 40, FactSelectionRelationAnchor = true }),
-            }
-            : [],
-        // RELATION-ANCHOR with ONE-DECISION (--ask-relation-anchor with --ask-referent-lane and --ask-one-decision): S60PEWKLA
-        // with the facts recall adds after the reader's picks read again, told the same "about".
-        .. select && picks && past && partly && kept && lane && relation && one
-            ? new Variant[]
-            {
-                new("S60PEWKLAX", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "one-decision"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10, FactSelectionRelationAnchor = true, FactSelectionExpansionRead = true }),
             }
             : [],
         // HARVEST (--ask-harvest with the measured stack, strategy review 6 step 2): S60PEWKLA with one part off at a time, so

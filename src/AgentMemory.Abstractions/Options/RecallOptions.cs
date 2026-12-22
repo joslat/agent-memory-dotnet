@@ -120,37 +120,6 @@ public sealed record RecallOptions
     public bool FactSelectionDropsProfile { get; init; }
 
     /// <summary>
-    /// ONE-DECISION (strategy iteration 405): with <see cref="FactSelectionReader"/> and <see cref="FactSelectionPicksOnly"/> on,
-    /// the facts recall adds after the reader's picks (identity expansion, event and person details, connections) do not
-    /// follow the picks unread: when any were added, the reader reads its pool again with the added facts it did not hold
-    /// after it, before the context budget, and the facts are its picks from that reply (at most <see cref="MaxFacts"/> plus
-    /// the number added). Those steps reach facts by names and aliases, so they can bring in a namesake's facts no step
-    /// weighed against the question. Facts for a related person placed later in spare room are not read again.
-    /// <b>Opt-in.</b> Pilot on recorded pools (three development sets, 480 prompts, another model): 7 prompts gained, 1 lost,
-    /// prompts with a forbidden fact 55 to 49; it does not remove stale values. Off (default), with the reader or picks only
-    /// off, or when nothing was added: exactly as before, one read. A second reply it cannot read, a failed second call or a
-    /// spent budget keeps the picks followed by the added facts, as without it. One more reader call when facts were added.
-    /// </summary>
-    public bool FactSelectionExpansionRead { get; init; }
-
-    /// <summary>
-    /// CHAIN-POOL (strategy iteration 389): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall, this
-    /// many of the owner's live connections, newest first, follow the facts in the reader's pool, each as
-    /// "Source -[RELATION]-> Target"; the ones it picks (at most <see cref="MaxPickedConnections"/>, never one it names as about
-    /// another one) lead the relationships section. A question about "my sister's husband" names nobody, so the connection
-    /// between the two was found only around recalled entities and the names of the picked facts. <b>Opt-in; 0 (default) is
-    /// off.</b> Off, with the reader off, with no owner, with a read that fails or a store that cannot read an owner's
-    /// connections: recall is exactly as without it. One extra read a question, run beside the fact search, and longer
-    /// reader input when on. An owner with more connections than this offers only the newest. With identity on, a connection
-    /// whose two people identity has not both linked (its ends are linked only within its own conversation turn) is offered
-    /// too, by the names the writer gave and with empty entity ids.
-    /// </summary>
-    public int FactSelectionConnections { get; init; }
-
-    /// <summary>CHAIN-POOL: the most connections the fact selection reader's picks add to the relationships section.</summary>
-    public const int MaxPickedConnections = 8;
-
-    /// <summary>
     /// REFERENT-LANE (strategy iteration 415): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall, a
     /// question about someone it does not name ("where does my sister work now?") brings that one's facts to the reader. Recall
     /// reads the owner's live facts about the owner (whose subject or object is "user", "user's ...", or the name the owner gave
@@ -159,8 +128,7 @@ public sealed record RecallOptions
     /// those lines (and the aliases of a stored entity of that name) are that one's names. When the question holds none of them,
     /// this many of the owner's live facts that name them and that the reader's pool lacks, the closest to the question, follow
     /// the pool's lines, and the reader is told whom the question's words refer to; it chooses among the pool and these with
-    /// the same cap, and a chosen one is a pick like any other. Nothing in the pool is replaced; the second read of
-    /// <see cref="FactSelectionExpansionRead"/> asks no anchor. <b>Opt-in; 0 (default) is off.</b> Pilot on recorded pools
+    /// the same cap, and a chosen one is a pick like any other. Nothing in the pool is replaced. <b>Opt-in; 0 (default) is off.</b> Pilot on recorded pools
     /// (three development sets, 480 prompts, another model): 22 prompts gained, 1 lost, prompts with a forbidden fact up by 1;
     /// not yet checked on a fresh sealed set. Off, with the reader off, with no owner, with a question that names the one it
     /// refers to, with a read that fails or a store that cannot read an owner's facts by name, a reply it cannot read, or a
@@ -186,8 +154,7 @@ public sealed record RecallOptions
     /// entities) to the person the picked line's end names, and the facts naming that end's name or its first word when only
     /// one stored person holds it; of these, the ten closest to the question that the reader's pool and the referent lane do
     /// not hold, a picked line, at most thirty, follow them. The reader is told whom the question's words refer to (these
-    /// referents first, then the referent lane's); with <see cref="FactSelectionExpansionRead"/> its second read is told the
-    /// same. It chooses among all of them with the same cap, the fill stays the pool's. <b>Opt-in; false (default) is
+    /// referents first, then the referent lane's). It chooses among all of them with the same cap, the fill stays the pool's. <b>Opt-in; false (default) is
     /// off.</b> Pilot on recorded pools (passed its registered bars). Off, with the reader off, with no owner, with a store
     /// that cannot read an owner's facts by name, a failed read or call, a reply that names nobody or a spent latency budget:
     /// recall is exactly as without it. A store that cannot read bindings adds the facts by a unique name alone; one that
@@ -229,17 +196,6 @@ public sealed record RecallOptions
     /// (<see cref="Services.IWritableMemoryOwnerContext"/>), so a host that names the user only per write finds nothing.
     /// </summary>
     public int PastConversationMessages { get; init; }
-
-    /// <summary>
-    /// PAST-REASON (strategy iteration 388): the reasoning effort the past-message reader of <see cref="PastConversationMessages"/>
-    /// asks the model for. Choosing between an old and a newer statement of the same thing by their dates is where a reasoning
-    /// model at its lowest effort fails most (iteration 387: an old value picked in 20 of 27 current-value questions at low
-    /// effort, 3 at high). <b>Opt-in; null (default) sends no effort</b>, so the request is exactly as without it. Set it only
-    /// with a reasoning model: others may refuse the call, which then adds nothing, as any failed reader call. Costs output
-    /// tokens and time on that one call (about 300 tokens and 1.7 s more at high in the measurement); the fact selection
-    /// reader is not affected.
-    /// </summary>
-    public Microsoft.Extensions.AI.ReasoningEffort? PastMessageReasoning { get; init; }
 
     /// <summary>
     /// STALE-SOURCE (strategy iteration 392): with <see cref="PastConversationMessages"/> on, a past message is also left out

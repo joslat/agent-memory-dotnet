@@ -380,24 +380,6 @@ public sealed class FactSelectionReferentLaneTests
     }
 
     [Fact]
-    public async Task The_one_decision_second_read_asks_no_anchor_and_keeps_the_lane_in_its_pool()
-    {
-        _expansion = [P(7)];
-        _readerReply = """{"use":[7],"other":[]}""";
-
-        var context = await AskAsync(On with { ExpandFactsByIdentity = true, FactSelectionExpansionRead = true });
-
-        Anchors.Should().ContainSingle();
-        Reads.Should().HaveCount(2);
-        var second = Reads[1];
-        second.SystemInstructions.Should().Be(FactSelectionReader.Instructions);
-        second.DataJson.Should().NotContain("\"about\"");
-        Lines(second).Should().Equal([.. _pool.Select(f => $"{f.Subject} {f.Predicate} {f.Object}"),
-            "Marta Ruiz works at Hospital Santa Maria", "Tomas Gil is married to Marta Ruiz", "Marta Ruiz lives in Porto", "Person 7 plays game 7"]);
-        context.RelevantFacts.Items.Select(f => f.FactId).Should().Equal("l1");
-    }
-
-    [Fact]
     public void The_anchor_and_about_texts_are_the_pilots_verbatim()
     {
         ReferentLane.AnchorInstructions.Should().Be(

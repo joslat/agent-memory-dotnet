@@ -161,10 +161,10 @@ public interface ILongTermMemoryService
         GetRelationshipsAmongAsync(entityIds, limit, now, scope, cancellationToken);
 
     /// <summary>
-    /// CHAIN-POOL (<see cref="Options.RecallOptions.FactSelectionConnections"/>). The live relationships of the owner
-    /// <paramref name="scope"/> names, newest first, at most <paramref name="limit"/>, with both entities' names. The default
-    /// implementation throws <see cref="NotSupportedException"/>, so existing implementations compile; recall then offers
-    /// its reader no connections.
+    /// The owner's live relationships read, used by RELATION-EDGES (<see cref="Options.RecallOptions.FactSelectionRelationEdges"/>).
+    /// The live relationships of the owner <paramref name="scope"/> names, newest first, at most <paramref name="limit"/>, with
+    /// both entities' names. The default implementation throws <see cref="NotSupportedException"/>, so existing implementations
+    /// compile; recall then shows the relation anchor no connections.
     /// </summary>
     Task<IReadOnlyList<RecalledRelationship>> GetOwnerRelationshipsAsync(
         int limit,

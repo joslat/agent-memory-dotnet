@@ -111,45 +111,6 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
-    public void Asked_with_past_reasoning_the_past_set_adds_S60PER_as_S60PE_with_the_past_reader_at_high_effort()
-    {
-        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
-        var plan = RecallVariants.Areas(select: true, picks: true, past: true, reasoning: true);
-        var s60pe = RecallVariants.Options(plan.Single(v => v.Name == "S60PE"))(arm);
-
-        plan.Select(v => v.Name).Should().EndWith(["S60P", "S60PE", "S60PER"]);
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PER"))(arm).Should()
-            .Be(s60pe with { PastMessageReasoning = Microsoft.Extensions.AI.ReasoningEffort.High });
-        RecallVariants.Areas(select: true, picks: true, past: true).Should().NotContain(v => v.Name == "S60PER");
-        RecallVariants.Areas(select: true, picks: true, past: false, reasoning: true).Should().NotContain(v => v.Name == "S60PER");
-    }
-
-    [Fact]
-    public void Asked_with_connections_the_past_set_adds_S60PEC_as_S60PE_offering_the_owners_connections()
-    {
-        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
-        var plan = RecallVariants.Areas(select: true, picks: true, past: true, connections: true);
-        var s60pe = RecallVariants.Options(plan.Single(v => v.Name == "S60PE"))(arm);
-
-        plan.Select(v => v.Name).Should().EndWith(["S60P", "S60PE", "S60PEC"]);
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEC"))(arm).Should().Be(s60pe with { FactSelectionConnections = 40 });
-        RecallVariants.Areas(select: true, picks: true, past: true).Should().NotContain(v => v.Name == "S60PEC");
-    }
-
-    [Fact]
-    public void Asked_with_past_reasoning_and_connections_the_past_set_adds_S60PERC_with_both()
-    {
-        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
-        var plan = RecallVariants.Areas(select: true, picks: true, past: true, reasoning: true, connections: true);
-        var s60per = RecallVariants.Options(plan.Single(v => v.Name == "S60PER"))(arm);
-
-        plan.Select(v => v.Name).Should().EndWith(["S60PER", "S60PEC", "S60PERC"]);
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PERC"))(arm).Should().Be(s60per with { FactSelectionConnections = 40 });
-        RecallVariants.Areas(select: true, picks: true, past: true, reasoning: true).Should().NotContain(v => v.Name == "S60PERC");
-        RecallVariants.Areas(select: true, picks: true, past: true, connections: true).Should().NotContain(v => v.Name == "S60PERC");
-    }
-
-    [Fact]
     public void Asked_with_past_partly_the_past_set_adds_S60PEW_withholding_partly_corrected_messages()
     {
         var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
@@ -176,19 +137,6 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
-    public void Asked_with_one_decision_the_kept_set_adds_S60PEWKO_reading_what_recall_adds_after_the_picks()
-    {
-        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
-        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true);
-        var s60pewk = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWK"))(arm);
-
-        plan.Select(v => v.Name).Should().EndWith(["S60PEW", "S60PEWK", "S60PEWKO"]);
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKO"))(arm).Should().Be(s60pewk with { FactSelectionExpansionRead = true });
-        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true).Should().NotContain(v => v.Name == "S60PEWKO");
-        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, one: true).Should().NotContain(v => v.Name == "S60PEWKO");
-    }
-
-    [Fact]
     public void Asked_with_the_referent_lane_the_kept_set_adds_S60PEWKL_offering_the_referents_facts_after_the_pool()
     {
         var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
@@ -201,12 +149,10 @@ public sealed class RecallVariantsTests
             "the host preset is the configuration the sealed reads ran as S60PEWKL");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true).Should().NotContain(v => v.Name == "S60PEWKL");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, lane: true).Should().NotContain(v => v.Name == "S60PEWKL");
-        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true, lane: true).Select(v => v.Name)
-            .Should().EndWith(["S60PEWK", "S60PEWKO", "S60PEWKL"]);
     }
 
     [Fact]
-    public void Asked_with_the_relation_anchor_the_lane_set_adds_S60PEWKLA_and_with_one_decision_S60PEWKLAX()
+    public void Asked_with_the_relation_anchor_the_lane_set_adds_S60PEWKLA()
     {
         var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
         var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true);
@@ -215,15 +161,10 @@ public sealed class RecallVariantsTests
         plan.Select(v => v.Name).Should().EndWith(["S60PEWK", "S60PEWKL", "S60PEWKLA"]);
         var s60pewkla = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLA"))(arm);
         s60pewkla.Should().Be(s60pewkl with { FactSelectionRelationAnchor = true });
-        plan.Should().NotContain(v => v.Name == "S60PEWKLAX");
 
-        var both = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true, lane: true, relation: true);
-        both.Select(v => v.Name).Should().EndWith(["S60PEWKO", "S60PEWKL", "S60PEWKLA", "S60PEWKLAX"]);
-        RecallVariants.Options(both.Single(v => v.Name == "S60PEWKLAX"))(arm).Should().Be(s60pewkla with { FactSelectionExpansionRead = true });
-
-        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true, lane: true)
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true)
             .Should().NotContain(v => v.Name.StartsWith("S60PEWKLA", StringComparison.Ordinal));
-        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, one: true, relation: true)
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, relation: true)
             .Should().NotContain(v => v.Name.StartsWith("S60PEWKLA", StringComparison.Ordinal));
     }
 

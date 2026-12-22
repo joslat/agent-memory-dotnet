@@ -589,10 +589,6 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             ? Observed(_workingMemory.GetAsync(scope.OwnerId!, cancellationToken))
             : null;
         // PROFILE-YIELDS (RecallOptions.FactSelectionDropsProfile): the fact reader marks a readable pick; the profile then yields.
-        // CHAIN-POOL (RecallOptions.FactSelectionConnections): the owner's connections are read now, beside the fact search,
-        // and offered to the fact reader after the facts.
-        var offersConnections = recallOpts.FactSelectionConnections > 0 && recallOpts.FactSelectionReader && _lineJudge is not null
-            && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
         // REFERENT-LANE (RecallOptions.FactSelectionReferentLane): the owner's lines about the owner are read now, beside the fact
         // search, for the anchor call in the fact reader's first read.
         var referentLane = recallOpts.FactSelectionReferentLane > 0 && recallOpts.FactSelectionReader && _lineJudge is not null
@@ -601,13 +597,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // once the query embedding is known (below), for a second anchor call in the fact reader's first read.
         var relationAnchor = recallOpts.FactSelectionRelationAnchor && recallOpts.FactSelectionReader && _lineJudge is not null
             && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
-        (IReadOnlyList<Fact> Pool, IReadOnlyList<Fact> Picked, string? Owner, IReadOnlyList<Resolution.ReferentLane.Referent>? About)? oneDecision = null;
-        var factSelection = (recallOpts.FactSelectionDropsProfile || offersConnections || referentLane || relationAnchor || ReadsExpansion(recallOpts)) && recallOpts.FactSelectionReader && _lineJudge is not null
+        var factSelection = (recallOpts.FactSelectionDropsProfile || referentLane || relationAnchor) && recallOpts.FactSelectionReader && _lineJudge is not null
             ? new FactSelectionOutcome
             {
-                Offered = offersConnections
-                    ? Observed(_longTerm.GetOwnerRelationshipsAsync(recallOpts.FactSelectionConnections, _clock.GetUtcNow(), scope!, cancellationToken))
-                    : null,
                 OwnerLines = referentLane ? Observed(ReadOwnerLinesAsync(scope!, _clock.GetUtcNow(), cancellationToken)) : null,
                 LaneSize = referentLane ? recallOpts.FactSelectionReferentLane : 0,
                 Scope = referentLane || relationAnchor ? scope : null,
@@ -1055,20 +1047,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 (facts, factScores) = KeepCurrent(facts, factScores, poolTime);
 
             // AREAS-P3-RERANK: the passage scorer reads the pool with the question; recall keeps MaxFacts, best first.
-            var readerPool = facts;
             var splitOwner = LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null;
             if (factLimit != recallOpts.MaxFacts)
                 (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                     recallOpts.MaxFacts, splitOwner,
                     Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken, recallOpts.FactSelectionReader,
                     recallOpts.FactSelectionPicksOnly, factSelection).ConfigureAwait(false);
-
-            // ONE-DECISION (RecallOptions.FactSelectionExpansionRead): the reader's pool and picks, for the facts added after them.
-            // REFERENT-LANE: the pool the first read chose from held the referent's facts after the search's, so the second does too.
-            // RELATION-ANCHOR: and the second read is told what the first was told about whom the question refers to.
-            if (ReadsExpansion(recallOpts) && factSelection?.Picked == true)
-                oneDecision = (factSelection.Lane.Count == 0 ? readerPool : [.. readerPool, .. factSelection.Lane], facts, splitOwner,
-                    factSelection.RelationAnchor ? factSelection.About : null);
 
             if (period is null)
                 facts = await ExpandByIdentityAsync(
@@ -1179,16 +1163,6 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (currentAt is { } detailTime)
             (facts, factScores) = KeepCurrent(facts, factScores, detailTime);
 
-        // ONE-DECISION (RecallOptions.FactSelectionExpansionRead): the facts added after the reader's picks (identity expansion,
-        // event and person details, connections) are read with its pool before the budget, instead of following the picks unread.
-        if (oneDecision is { } one && facts.Any(f => !one.Picked.Any(p => p.FactId == f.FactId)))
-        {
-            facts = await ReadExpansionAsync(request.Question ?? request.Query, one.Pool, one.Picked, facts, recallOpts.MaxFacts,
-                one.Owner, Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken, one.About).ConfigureAwait(false);
-            var keptIds = facts.Select(f => f.FactId).ToHashSet(StringComparer.Ordinal);
-            factScores = factScores.Where(s => keptIds.Contains(s.Fact.FactId)).ToArray();
-        }
-
         // PR260-N3, REV1-L10: the details above arrive after the hand-over to current values, so a value a begun plan
         // replaced could come back with them. Hand over again over everything recall now holds, the dated sections'
         // facts included as competitors (a plan found by date still replaces the old value), dropping only from the
@@ -1254,7 +1228,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // see them as any recalled turn.
         (relevantMessages, relevantMessageScores) = WithPastMessages(relevantMessages, relevantMessageScores,
             await ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, Remaining(recallOpts.LatencyBudget, budgetClock),
-                cancellationToken, recallOpts.PastMessageReasoning, recallOpts.PastMessagesKept).ConfigureAwait(false));
+                cancellationToken, recallOpts.PastMessagesKept).ConfigureAwait(false));
 
         // RECALL-NAMESAKE-LEAK: once the fact and message sections are final (fan-out included) and before the budget, the
         // items about a namesake of the one the question means leave. Off by default, and then nothing is read.
@@ -1421,12 +1395,6 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         var relationships = period is null && recallOpts.MaxRelationships > 0 && (entities.Count > 0 || boundIds.Count > 0 || factNames.Count > 0)
             ? await RelationshipsAmongAsync(entities, boundIds, factNames, recallOpts.MaxRelationships, scope, cancellationToken).ConfigureAwait(false)
             : periodRelationships;
-        // CHAIN-POOL: the connections the fact reader picked lead the section, each once.
-        if (factSelection?.Connections is { Count: > 0 } pickedConnections)
-        {
-            var pickedIds = pickedConnections.Select(r => r.Relationship.RelationshipId).ToHashSet(StringComparer.Ordinal);
-            relationships = pickedConnections.Concat(relationships.Where(r => !pickedIds.Contains(r.Relationship.RelationshipId))).ToArray();
-        }
 
         var context = new MemoryContext
         {
@@ -1754,7 +1722,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             .Where(m => m.TimestampUtc <= systemAsOf && (m.InvalidatedAtUtc is null || m.InvalidatedAtUtc > systemAsOf))];
         relevantMessages = WithPastMessages(relevantMessages, [],
             await ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, remaining: null, cancellationToken,
-                recallOpts.PastMessageReasoning, recallOpts.PastMessagesKept).ConfigureAwait(false)).Messages;
+                recallOpts.PastMessagesKept).ConfigureAwait(false)).Messages;
 
         // Scores for the sections that were searched with the scored contract; empty — never fabricated —
         // for any section that was not.
