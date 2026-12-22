@@ -92,7 +92,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
         bool reasoning = false, bool connections = false, bool partly = false, bool kept = false, bool one = false, bool lane = false,
-        bool relation = false) =>
+        bool relation = false, bool depth = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -189,6 +189,14 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLA", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10, FactSelectionRelationAnchor = true }),
+            }
+            : [],
+        // LANE-DEPTH (--ask-lane-depth with --ask-relation-anchor, iteration 416): S60PEWKLA with the lane offering up to 40
+        // of the referent's facts the pool lacks, not 10 (the 10 was set on stores of 100 to 250 entities).
+        .. select && picks && past && partly && kept && lane && relation && depth
+            ? new Variant[]
+            {
+                new("S60PEWKLAD", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "lane-depth"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 40, FactSelectionRelationAnchor = true }),
             }
             : [],
         // RELATION-ANCHOR with ONE-DECISION (--ask-relation-anchor with --ask-referent-lane and --ask-one-decision): S60PEWKLA
