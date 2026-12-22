@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The relation anchor can read the owner's connections (opt-in).**
+  `RecallOptions.FactSelectionRelationEdges` (default false), with
+  `FactSelectionRelationAnchor` on, adds the owner's live connections (the
+  relationships the writer stated, "A -[R]-> B") to the anchor's lines, after
+  the fact lines, at most `RecallOptions.MaxRelationEdgeLines` (100), newest
+  first. A connection the anchor picks is offered to the fact reader and brings
+  the facts of whom it names, so a question that reaches someone through another
+  person can reach them when only a connection joins the two. New
+  `ILongTermMemoryService.GetOwnerRelationshipsAsync` and
+  `IRelationshipRepository.GetLiveOfOwnerAsync` (implemented by the Neo4j
+  repository, for both relationship stores; the defaults throw
+  `NotSupportedException`, and the anchor then reads none). With identity on, a
+  connection whose two people identity has not both linked is read too, by the
+  writer's names and with empty entity ids. Off, with the anchor off or with a
+  failed read, recall is byte-identical.
 - **The measured fact-selection stack applies in one call (opt-in).**
   `RecallOptions.WithMeasuredSelection()` returns the options with the recall
   half the sealed who's-who reads ran (the selection reader over a pool of 60
