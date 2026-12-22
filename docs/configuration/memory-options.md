@@ -137,9 +137,13 @@ the recall options with `NamesakeLineJudge` on and `NamesakeLineJudgePreferences
 `PastConversationMessages` 10 with `PastMessagesWithheldWhenPartlyCorrected` on and `PastMessagesKept` 6, and
 `FactSelectionReferentLane` 10; every other value stays as set. The scenario tool's `S60PEWKL` variant is built from it.
 On fresh sealed sets it measured, against the stack without the referent lane, +12 net prompts on v15s (DeepSeek,
-registered bar passed) and +6 (GLM, p 0.073, missed), and +18 (GLM) and +17 (DeepSeek) on v16s (reported). It makes model calls at recall
-time (the readers and the judge). The identity arms that measured it also set `EventDetails` and `PersonDetails` and
-used the Coverage profile above. `FactSelectionRelationAnchor` is not in it until its own sealed read decides.
+registered bar passed) and +6 (GLM, p 0.073, missed), +18 (GLM) and +17 (DeepSeek) on v16s (reported), and +2 on both
+models on v17s (registered, missed). It makes model calls at recall time (the readers and the judge). The identity arms
+that measured it also set `EventDetails` and `PersonDetails` and used the Coverage profile above.
+`FactSelectionRelationAnchor` stays out of it: its registered sealed read (v17s) missed on both models (+2 and 0 net).
+**Scale matters.** These gains were measured on stores of about 100 to 250 entities. On v17s (about 430 stored
+entities and 800 live facts for one owner) every configuration fell, the best to 29 of 192 questions, because most
+needed facts no longer reached the reader's pool of 60 similarity candidates.
 
 **The answer judge, measured.** With `NamesakeLineJudge`, questions whose recalled context held every needed fact and
 no namesake's fact went from 57 to 79 of 112 on the v6 conversation (development data, read many times; no needed fact lost), and from 62 to 94 of
