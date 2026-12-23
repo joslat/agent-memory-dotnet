@@ -203,6 +203,21 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_judged_past_messages_the_shipped_profile_adds_one_variant_whose_judge_also_reads_the_turns()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, pastJudged: true);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAET"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAET"))(arm).Should().Be(
+            arm.WithMeasuredSelection() with { NamesakeLineJudgeTurns = true },
+            "PAST-JUDGED (review 8 rank 1) is the shipped profile with the line judge shown the recalled turns, nothing else");
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true)
+            .Should().NotContain(v => v.Name == "S60PEWKLAET");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();

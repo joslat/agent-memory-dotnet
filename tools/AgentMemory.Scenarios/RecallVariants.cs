@@ -92,7 +92,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -188,6 +188,14 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLAE", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges"], o => o.WithMeasuredSelection()),
+            }
+            : [],
+        // PAST-JUDGED (--ask-past-judged with the shipped stack, strategy review 8 rank 1): S60PEWKLAE with the line judge
+        // also shown the recalled turns that say a name in play (RecallOptions.NamesakeLineJudgeTurns).
+        .. select && picks && past && partly && kept && lane && relation && edges && pastJudged
+            ? new Variant[]
+            {
+                new("S60PEWKLAET", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "judge-turns"], o => o.WithMeasuredSelection() with { NamesakeLineJudgeTurns = true }),
             }
             : [],
     ];

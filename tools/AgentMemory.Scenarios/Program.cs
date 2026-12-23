@@ -194,6 +194,7 @@ var askRelationAnchor = args.Contains("--ask-relation-anchor");
 var askLaneDepth = args.Contains("--ask-lane-depth");
 var askHarvest = args.Contains("--ask-harvest");
 var askEdges = args.Contains("--ask-edges");
+var askPastJudged = args.Contains("--ask-past-judged");
 if (askPastMessages) Arms.StampOwner = true;
 RecallOverride.Enabled = askVariants;
 var variants = new List<object>();
@@ -898,7 +899,7 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants)
     {
-        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askProfileYields, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges) : RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askProfileYields, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged) : RecallVariants.All();
         // R9-SAME-REPEATS: from here on a repeated request gets the reply its first asking got (see RecordedReplies).
         if (replay is not null && args.Contains("--replay-same-repeats")) replay.SameRepeats = true;
         // --ask-only S60,S60P: just those variants (measurement runs that re-ask a stored run under a few switches).
