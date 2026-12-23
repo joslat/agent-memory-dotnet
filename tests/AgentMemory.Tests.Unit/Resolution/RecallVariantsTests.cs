@@ -205,19 +205,46 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
-    public void Asked_for_source_quotes_the_shipped_profile_adds_one_variant_that_attaches_each_facts_sentence()
+    public void Asked_for_source_quotes_the_shipped_profile_adds_one_variant_that_attaches_each_facts_sentence_to_the_hosts_projection()
     {
+        // QUOTE-LINE, corrected (23 Dec): a recall's own Projection replaces the memory-level one, so the first variant
+        // (S60PEWKLAEQ) also dropped the host's supersession notes. This one keeps the host's projection and adds the sentence.
         var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
         var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
             edges: true, pastJudged: true, quotes: true);
+        var host = new MemoryProjectionOptions { ResolveSupersessions = true };
 
-        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAET", "S60PEWKLAEQ"]);
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAET", "S60PEWKLAES"]);
+        plan.Should().NotContain(v => v.Name == "S60PEWKLAEQ", "the variant that replaced the host's projection is retired");
         var shipped = arm.WithMeasuredSelection();
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEQ"))(arm).Should().Be(
-            shipped with { Projection = shipped.Projection with { AttachSourceQuotes = true } },
-            "QUOTE-LINE is the shipped profile with the projection's source sentence on each fact line, nothing else");
+        RecallOverride.HostProjection.Value = host;
+        try
+        {
+            RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAES"))(arm).Should().Be(
+                shipped with { Projection = host with { AttachSourceQuotes = true } },
+                "QUOTE-LINE is the shipped profile with the host's projection plus the source sentence on each fact line, nothing else");
+        }
+        finally { RecallOverride.HostProjection.Value = null; }
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
-            pastJudged: true).Should().NotContain(v => v.Name == "S60PEWKLAEQ");
+            pastJudged: true).Should().NotContain(v => v.Name == "S60PEWKLAES");
+    }
+
+    [Fact]
+    public async Task The_wrapped_service_shows_its_hosts_projection_to_the_change()
+    {
+        var inner = Substitute.For<IMemoryService>();
+        inner.RecallAsync(Arg.Any<RecallRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new RecallResult { Context = new MemoryContext { SessionId = "s", AssembledAtUtc = DateTimeOffset.UnixEpoch } }));
+        var host = new MemoryProjectionOptions { ResolveSupersessions = true };
+        var wrapped = RecallOverride.Wrap(inner, new RecallOptions(), host);
+        MemoryProjectionOptions? shown = null;
+
+        RecallOverride.Current.Value = o => { shown = RecallOverride.HostProjection.Value; return o; };
+        try { await wrapped.RecallAsync(new RecallRequest { SessionId = "s", Query = "q" }); }
+        finally { RecallOverride.Current.Value = null; }
+
+        shown.Should().BeSameAs(host, "a variant that adds to the projection must start from the host's, not replace it");
+        RecallOverride.HostProjection.Value.Should().BeNull("the host's projection is shown only while the change runs");
     }
 
     [Fact]

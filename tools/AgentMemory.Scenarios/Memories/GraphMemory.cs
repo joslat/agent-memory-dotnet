@@ -163,7 +163,7 @@ internal sealed class GraphMemory : IMemory
             services.Remove(registered);
             services.Add(ServiceDescriptor.Describe(typeof(IMemoryService), sp => RecallOverride.Wrap((IMemoryService)(
                 registered.ImplementationInstance ?? registered.ImplementationFactory?.Invoke(sp)
-                ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)), options.Recall), registered.Lifetime));
+                ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)), options.Recall, options.Projection), registered.Lifetime));
         }
 
         var provider = services.BuildServiceProvider();

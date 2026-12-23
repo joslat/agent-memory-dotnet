@@ -20,15 +20,24 @@ public class RecallOverride : DispatchProxy
     /// <summary>The change the recalls of this asking run under; null: the arm's own options.</summary>
     internal static readonly AsyncLocal<Func<RecallOptions, RecallOptions>?> Current = new();
 
+    /// <summary>
+    /// QUOTE-LINE, corrected: the host's memory-level projection, shown to <see cref="Current"/> while it runs. A recall's own
+    /// <see cref="RecallOptions.Projection"/> replaces the memory-level one, so a variant that adds a projection feature must
+    /// start from this one, or it also drops what the host turned on (the supersession notes).
+    /// </summary>
+    internal static readonly AsyncLocal<MemoryProjectionOptions?> HostProjection = new();
+
     private IMemoryService _inner = null!;
     private RecallOptions _defaults = null!;
+    private MemoryProjectionOptions? _projection;
 
-    internal static IMemoryService Wrap(IMemoryService inner, RecallOptions defaults)
+    internal static IMemoryService Wrap(IMemoryService inner, RecallOptions defaults, MemoryProjectionOptions? projection = null)
     {
         var proxy = Create<IMemoryService, RecallOverride>();
         var self = (RecallOverride)(object)proxy;
         self._inner = inner;
         self._defaults = defaults;
+        self._projection = projection;
         return proxy;
     }
 
@@ -37,8 +46,12 @@ public class RecallOverride : DispatchProxy
         ArgumentNullException.ThrowIfNull(targetMethod);
         if (targetMethod.Name == nameof(IMemoryRecall.RecallAsync) && args is { Length: > 0 } && args[0] is RecallRequest request
             && Current.Value is { } change)
+        {
             // A request left at RecallOptions.Default runs with the host's configured options (EffectiveRecall); so does this.
-            args[0] = request with { Options = change(request.Options is null || ReferenceEquals(request.Options, RecallOptions.Default) ? _defaults : request.Options) };
+            HostProjection.Value = _projection;
+            try { args[0] = request with { Options = change(request.Options is null || ReferenceEquals(request.Options, RecallOptions.Default) ? _defaults : request.Options) }; }
+            finally { HostProjection.Value = null; }
+        }
         try
         {
             return targetMethod.Invoke(_inner, args);
@@ -191,11 +204,13 @@ internal static class RecallVariants
             }
             : [],
         // QUOTE-LINE (--ask-source-quotes with the shipped stack): S60PEWKLAE with the projection's source sentence on each
-        // fact line (MemoryProjectionOptions.AttachSourceQuotes), for the detail a triple dropped and its sentence kept.
+        // fact line (MemoryProjectionOptions.AttachSourceQuotes), for the detail a triple dropped and its sentence kept. The
+        // host's projection is kept and the sentence added to it: the first variant (S60PEWKLAEQ, 23 Dec) set a projection of
+        // its own, which replaced the host's and so also dropped the supersession notes; it is retired.
         .. select && picks && past && partly && kept && lane && relation && edges && quotes
             ? new Variant[]
             {
-                new("S60PEWKLAEQ", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "source-quotes"], o => o.WithMeasuredSelection() is var m ? m with { Projection = m.Projection with { AttachSourceQuotes = true } } : m),
+                new("S60PEWKLAES", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "source-quotes"], o => o.WithMeasuredSelection() is var m ? m with { Projection = (RecallOverride.HostProjection.Value ?? m.Projection) with { AttachSourceQuotes = true } } : m),
             }
             : [],
     ];
