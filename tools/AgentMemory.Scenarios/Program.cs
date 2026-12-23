@@ -370,6 +370,19 @@ var graphArms = Arms.Graph.Where(arm => armNames.Contains(arm.Name)).Select(arm 
 // WRITER-QUOTES-REQUIRED's arm B: every graph arm's writer requires its quotes (LlmExtractionOptions.MemoryWriterRequireQuotes).
 if (args.Contains("--writer-require-quotes"))
     graphArms = [.. graphArms.Select(arm => arm with { Extraction = o => { arm.Extraction(o); o.MemoryWriterRequireQuotes = true; } })];
+// PRESET-EQUALITY (--preset-evidence-selection): the identity writer arm built from the library's evidence-selection preset
+// (MemoryOptions.CreateEvidenceSelection and the two ApplyEvidenceSelection halves) instead of the tool's flags, so a replay
+// shows whether what ships equals what the sealed reads measured. Retries stay off, as in every scenario arm.
+if (args.Contains("--preset-evidence-selection"))
+{
+    graphArms = [.. graphArms.Select(arm => arm.Writes != "identity-writer" ? arm : arm with
+    {
+        Memory = AgentMemory.Abstractions.Options.MemoryOptions.CreateEvidenceSelection,
+        Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
+        Identity = o => o.ApplyEvidenceSelection(),
+    })];
+    Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
+}
 var budgetFrom = Argument("--budget-from") ?? graphArms.FirstOrDefault()?.Name;
 var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
 var output = Path.GetFullPath(Argument("--output") ?? Path.Combine(root, "artifacts", "evaluation", "scenarios", $"{scenario.Name}-{stamp}"));

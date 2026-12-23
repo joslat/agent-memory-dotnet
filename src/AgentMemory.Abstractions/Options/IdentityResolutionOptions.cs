@@ -176,6 +176,21 @@ public sealed class IdentityResolutionOptions
     }
 
     /// <summary>
+    /// The identity half of the evidence-selection preset (<c>MemoryOptions.CreateEvidenceSelection()</c>; the sealed
+    /// who's-who reads measured it): <see cref="ApplyCoverageProfile"/>, then facts filed by a whole name word
+    /// (<see cref="FileFactsByNameWord"/>) and the gated reader reading unresolved-mention records
+    /// (<see cref="ReadUnresolvedMentions"/>). Opt-in; register identity adjudication with it. Idempotent. Returns this
+    /// instance.
+    /// </summary>
+    public IdentityResolutionOptions ApplyEvidenceSelection()
+    {
+        ApplyCoverageProfile();
+        FileFactsByNameWord = true;
+        ReadUnresolvedMentions = true;
+        return this;
+    }
+
+    /// <summary>
     /// The identity switch and limits of the measured Coverage profile, without its option switches or policies:
     /// <see cref="Enabled"/> true, <see cref="MaxCandidates"/> 4, <see cref="MaxAdjudicationsPerIngestion"/> 2,
     /// <see cref="AdjudicatorMaxOutputTokens"/> 1,024 and <see cref="AdjudicationTimeout"/> 45 seconds. Idempotent.

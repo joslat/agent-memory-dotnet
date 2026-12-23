@@ -569,4 +569,33 @@ public sealed record MemoryOptions
             Recall = options.Recall with { Upcoming = true, TimeWindows = true, OverlapExpansion = true },
         };
     }
+
+    /// <summary>
+    /// The evidence-selection preset: the memory and recall half of the configuration the sealed who's-who reads measured
+    /// (v18s and v19s; the scenario tool's identity-writer arm asking <c>S60PEWKLAE</c>). It is
+    /// <see cref="CreateRecommended"/> with four read-only context turns for the extractors
+    /// (<see cref="ExtractionOptions.ExtractionContextTurns"/>), recall for people and events
+    /// (<see cref="RecallOptions.PersonDetails"/>, <see cref="RecallOptions.EventDetails"/>) and the measured selection
+    /// (<see cref="RecallOptions.WithMeasuredSelection"/>: the fact-selection reader, the namesake line judge, past
+    /// messages, the referent lane and the relation anchor).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Opt-in: <see cref="CreateRecommended"/> and the defaults do not change. Pair it with
+    /// <c>LlmExtractionOptions.ApplyEvidenceSelection()</c> (the writer half) and
+    /// <c>IdentityResolutionOptions.ApplyEvidenceSelection()</c> (the identity half); the measured reads used all three,
+    /// with identity adjudication registered and a cross-encoder reranker ranking the selection pool (without one the pool
+    /// is ranked by similarity, which was not measured).
+    /// </para>
+    /// <para>
+    /// Cost: recall makes model calls (the selection reader, the past-message reader, the relation anchor and the line
+    /// judge), and the median prompt measured about 750 tokens. Every option stays individually settable afterwards.
+    /// </para>
+    /// </remarks>
+    public static MemoryOptions CreateEvidenceSelection()
+    {
+        var options = CreateRecommended();
+        options.Extraction.ExtractionContextTurns = 4;
+        return options with { Recall = (options.Recall with { EventDetails = true, PersonDetails = true }).WithMeasuredSelection() };
+    }
 }

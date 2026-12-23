@@ -388,6 +388,20 @@ public sealed class LlmExtractionOptions
     }
 
     /// <summary>
+    /// The writer half of the evidence-selection preset (<c>MemoryOptions.CreateEvidenceSelection()</c>; the sealed who's-who
+    /// reads measured it): <see cref="ApplyRecommended"/> and <see cref="ApplyIdentityCoverage"/>, with mentions no kept
+    /// identity path confirms kept as unresolved-mention records (<see cref="MemoryWriterUnresolvedMentions"/>, no model
+    /// call). Opt-in; Recommended does not change. Idempotent. Returns this instance.
+    /// </summary>
+    public LlmExtractionOptions ApplyEvidenceSelection()
+    {
+        ApplyRecommended();
+        ApplyIdentityCoverage();
+        MemoryWriterUnresolvedMentions = true;
+        return this;
+    }
+
+    /// <summary>
     /// The extraction half of <paramref name="preset"/>: <see cref="ApplyRecommended"/>, <see cref="ApplyConversational"/>,
     /// or nothing for the low-level defaults. Returns this instance.
     /// </summary>

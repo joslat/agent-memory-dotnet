@@ -1418,6 +1418,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The evidence-selection preset (opt-in).** `MemoryOptions.CreateEvidenceSelection()`,
+  `LlmExtractionOptions.ApplyEvidenceSelection()` and `IdentityResolutionOptions.ApplyEvidenceSelection()` give a host,
+  in three calls, the configuration the sealed who's-who reads measured: Recommended with four extraction context
+  turns, recall for people and events and the measured selection (`RecallOptions.WithMeasuredSelection()`); the
+  writer's identity coverage with unresolved-mention records; the identity Coverage profile with name-word filing and
+  record reading. Register identity adjudication and, as measured, a cross-encoder reranker. Recall makes model calls.
+  `CreateRecommended()` and the defaults do not change.
 - **Ids that sort in the order they were made (opt-in).** `OrderedIdGenerator` (in `AgentMemory.Core.Stubs`) is an
   `IIdGenerator` whose ids are 32 lowercase hexadecimal characters, like the default `GuidIdGenerator`'s, made of the
   wall-clock millisecond, a counter within it and a number drawn once for the generator. Store queries end their ties
