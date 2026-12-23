@@ -32,7 +32,7 @@ internal sealed partial class IdentityIngestion
     {
         _configuration = configuration; _clock = clock;
         if (!Enabled) return;
-        _entities = configuration.DecideStoredFactEnds ? entities : null;
+        _entities = configuration.DecideStoredFactEnds || configuration.BindStoredFactEnds ? entities : null;
         _fitting = entities;
         if (candidates is null || repository is not { IsEnabled: true, SupportsAtomicIngestion: true } || embeddings is null || ids is null)
             throw new InvalidOperationException("Evidence-based identity requires its enabled schema, bounded candidates and atomic ingestion storage.");
@@ -139,6 +139,9 @@ internal sealed partial class IdentityIngestion
         // LINK-FACT-ENDS: a fact end the store looked up (not the writer's reference), counted under its own code.
         if (implied && mention.Reference is { FactEnd: true })
             plan = plan with { Diagnostics = [.. plan.Diagnostics, "identity_fact_end"] };
+        // FACT-END-BIND: a fact end bound by its stored name with no reader, counted under its own code as well.
+        if (implied && mention.Reference is { FactEnd: true, Gated: false })
+            plan = plan with { Diagnostics = [.. plan.Diagnostics, "identity_fact_end_bound"] };
         if (_contextual is not null && !implied)
             plan = await _contextual.ApplyAsync(mention, plan, budget ?? CreateAdjudicationBudget(), cancellationToken,
                 owner, scope?.IncludeShared ?? false).ConfigureAwait(false);

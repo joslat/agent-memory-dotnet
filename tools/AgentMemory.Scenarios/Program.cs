@@ -119,6 +119,11 @@ if (args.Contains("--identity-name-word-review"))
     Arms.NameWordReview = true;
     Console.WriteLine("NAME-WORD-REVIEW: a short form inside a stored name (or the reverse) is held for the adjudicator (--identity-name-word-review).");
 }
+if (args.Contains("--identity-bind-fact-ends"))
+{
+    Arms.BindFactEnds = true;
+    Console.WriteLine("FACT-END-BIND: a fact end holding the whole name of one undisputed stored person, organisation or place is bound to it, no model call (--identity-bind-fact-ends).");
+}
 if (Arms.ReadUnresolvedMentions)
     Console.WriteLine("READ-RECORDS: scanned unresolved-mention records are read by the gated reader (--identity-read-records).");
 var identityFullScenario = args.Contains("--identity-full-scenario");

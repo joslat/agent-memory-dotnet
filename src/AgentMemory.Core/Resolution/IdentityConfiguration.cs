@@ -18,6 +18,9 @@ internal sealed record IdentityConfiguration
     public bool OfferRefusedWriterReferences { get; private init; }
     /// <summary>LINK-FACT-ENDS: <see cref="IdentityResolutionOptions.DecideStoredFactEnds"/>.</summary>
     public bool DecideStoredFactEnds { get; private init; }
+
+    /// <summary>FACT-END-BIND: <see cref="IdentityResolutionOptions.BindStoredFactEnds"/>.</summary>
+    public bool BindStoredFactEnds { get; private init; }
     /// <summary>READ-RECORDS: <see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>.</summary>
     public bool ReadUnresolvedMentions { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
@@ -110,6 +113,7 @@ internal sealed record IdentityConfiguration
             AdjudicatorMaxOutputTokens = options.AdjudicatorMaxOutputTokens, AdjudicationTimeout = options.AdjudicationTimeout,
             OfferRefusedWriterReferences = options.OfferRefusedWriterReferences,
             DecideStoredFactEnds = options.DecideStoredFactEnds,
+            BindStoredFactEnds = options.BindStoredFactEnds,
             ReadUnresolvedMentions = options.ReadUnresolvedMentions,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
             FileFactsByNameWord = options.FileFactsByNameWord,

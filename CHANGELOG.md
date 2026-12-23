@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Identity can bind a fact end to the one stored person it names, with no
+  model call (opt-in).** `IdentityResolutionOptions.BindStoredFactEnds`
+  (default false). Most mentions a store leaves unlinked are in turns whose fact
+  names someone the store already holds while no identity decision covers that
+  turn. With the option on, each fact end of the turn that is not the user, that
+  no mention of the turn holds, and that is the stored name (or an alias) of
+  exactly one live person, organisation or place of the owner becomes an
+  implied, non-gated mention of it, which identity checks as any writer
+  reference (vetoes, the quote, the type policy: it binds only where the policy
+  allows contextual confirmation, as `ApplyConversationalPolicies` sets). Two
+  holders, no holder, an end
+  that says more than the name, or a name the store has seen disputed (an owned
+  unresolved-mention record the reader refused as a different or unsure person)
+  bind nothing. One fitting read per end (at most eight a turn) and one dispute
+  read per turn. New `IIdentityDecisionRepository.ListRefusedNameRecordsAsync`
+  (implemented by the Neo4j repository; the default returns null, and nothing is
+  then bound). Takes precedence over `DecideStoredFactEnds`. Off, behaviour is
+  unchanged.
 - **Identity can hold a short form inside a stored name for review (opt-in).**
   `IdentityResolutionOptions.ReviewNameWordContainment` (default false) sets
   the new `EntityIdentityPolicy.ReviewNameWordContainment` for people and

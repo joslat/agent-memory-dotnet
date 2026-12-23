@@ -63,6 +63,16 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This identity backend does not keep unresolved-mention records.");
 
     /// <summary>
+    /// FACT-END-BIND (<see cref="Options.IdentityResolutionOptions.BindStoredFactEnds"/>): the owner's unresolved-mention records
+    /// of refused references (<see cref="UnresolvedMention.RefusedOrigin"/>) whose refusal code is <c>gated_different</c> or
+    /// <c>gated_unsure</c> and whose candidates hold one of <paramref name="candidateIds"/> (at most 32): evidence that the
+    /// store has met someone the reader would not take for that entity. At most 64 records, by id. Null when the backend
+    /// cannot tell, and the caller then binds nothing on a name alone.
+    /// </summary>
+    Task<IReadOnlyList<UnresolvedMention>?> ListRefusedNameRecordsAsync(IReadOnlyCollection<string> candidateIds, string ownerId,
+        CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<UnresolvedMention>?>(null);
+
+    /// <summary>
     /// AREAS-P1-FILE (<see cref="Options.IdentityResolutionOptions.FileFactsByNameWord"/>): files each fact under the
     /// decision whose name it says, apart from the bindings, inside the turn's scoped ingestion. Only the owner's facts;
     /// a filing already kept is kept once. Returns how many facts were written. Filings never change an entity, a decision

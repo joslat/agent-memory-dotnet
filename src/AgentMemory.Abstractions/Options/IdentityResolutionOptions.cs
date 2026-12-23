@@ -107,6 +107,23 @@ public sealed class IdentityResolutionOptions
     public bool DecideStoredFactEnds { get; set; }
 
     /// <summary>
+    /// FACT-END-BIND; opt-in. Most mentions a store leaves unlinked sit in a turn whose fact names a person the store already
+    /// holds while no identity decision covers that turn (strategy 20-rearchitecture/REGISTER.md, 23 Dec: 89 of 129 and 131 of
+    /// 161 on two sealed reads). When set, each fact end of the turn that is not the user and that no mention of the turn holds
+    /// is read by its words (a possessive's owner and a common noun's place left out: "Lucia's brother" names the brother) and
+    /// matched against the owner's live people, organisations and places: when exactly one holds a name (or alias) whose every
+    /// word is in the end, and the store has not seen that name disputed (an owned unresolved-mention record the reader
+    /// refused as a different or unsure person, said with that whole name), the end becomes an implied, non-gated mention of
+    /// it, which identity re-checks as any writer reference (vetoes, the quote, the type policy) and keeps only as a
+    /// confirmation, so it binds only where the type's policy allows contextual confirmation
+    /// (<see cref="ApplyConversationalPolicies"/>). No model call; one fitting read per end (at most eight a turn) and one dispute read per turn. Two
+    /// holders, no holder, an end that says more than the stored name or alias, or a dispute bind nothing. Takes precedence over <see cref="DecideStoredFactEnds"/>. Needs a backend
+    /// that keeps unresolved-mention records (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>); one that cannot
+    /// tell disputes binds nothing. Off by default.
+    /// </summary>
+    public bool BindStoredFactEnds { get; set; }
+
+    /// <summary>
     /// READ-RECORDS; opt-in, with <c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>. A name the scan finds in the
     /// message, that fits live stored entities of the owner and that no decision of the turn covers, is kept today as an
     /// unresolved-mention record and decided by nobody. When set, each such scanned record becomes an implied, gated

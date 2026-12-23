@@ -7,6 +7,20 @@ namespace AgentMemory.Neo4j.Queries;
 internal static class UnresolvedMentionQueries
 {
     /// <summary>
+    /// FACT-END-BIND: the owner's records of refused references with one of the given refusal codes whose candidates hold
+    /// one of the given entity ids, by id, at most 64. Read through the owner-scope index.
+    /// </summary>
+    internal const string RefusedNames = """
+        MATCH (u:UnresolvedMention)
+        WHERE u.owner_scope = 'owned:' + $ownerId AND u.owner_id = $ownerId AND u.origin = $origin AND u.refusal_code IN $codes
+          AND any(c IN coalesce(u.identity_candidate_ids, []) WHERE c IN $ids)
+        RETURN u.id AS id, u.said AS said, u.said_canonical AS saidCanonical, u.origin AS origin,
+               u.refusal_code AS refusal, coalesce(u.identity_candidate_ids, []) AS candidateIds
+        ORDER BY u.id
+        LIMIT 64
+        """;
+
+    /// <summary>
     /// Writes a turn's records in its identity transaction, after its facts are bound: each by its content id (a retry
     /// writes the same node), only where the record is the owner's, with a link from each of the owner's facts named.
     /// </summary>

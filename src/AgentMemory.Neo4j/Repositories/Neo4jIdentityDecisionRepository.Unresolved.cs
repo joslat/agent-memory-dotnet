@@ -11,6 +11,35 @@ internal sealed partial class Neo4jIdentityDecisionRepository
 
     public bool SupportsUnresolvedMentions => IsEnabled;
 
+    // FACT-END-BIND: a turn asks once for at most this many entities.
+    private const int MaxRefusedNameCandidates = 32;
+
+    public async Task<IReadOnlyList<UnresolvedMention>?> ListRefusedNameRecordsAsync(IReadOnlyCollection<string> candidateIds,
+        string ownerId, CancellationToken cancellationToken = default)
+    {
+        Check(cancellationToken); Text(ownerId);
+        ArgumentNullException.ThrowIfNull(candidateIds);
+        if (!IsEnabled) return null;
+        var ids = candidateIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).Take(MaxRefusedNameCandidates).ToArray();
+        if (ids.Length == 0) return [];
+        return await tx.ReadAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(UnresolvedMentionQueries.RefusedNames, new Dictionary<string, object?>
+            {
+                ["ownerId"] = ownerId, ["ids"] = ids, ["origin"] = UnresolvedMention.RefusedOrigin,
+                ["codes"] = new[] { "gated_different", "gated_unsure" },
+            }).ConfigureAwait(false);
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return (IReadOnlyList<UnresolvedMention>?)rows.Select(row => new UnresolvedMention
+            {
+                Id = row["id"].As<string>(), OwnerId = ownerId, Said = row["said"].As<string>() ?? "",
+                SaidCanonical = row["saidCanonical"].As<string>() ?? "", Origin = row["origin"].As<string>(),
+                RefusalCode = row["refusal"].As<string>(), CandidateIds = row["candidateIds"].As<List<string>>(),
+            }).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<int> SaveUnresolvedMentionsAsync(IReadOnlyList<UnresolvedMention> mentions, string ownerId,
         CancellationToken cancellationToken = default)
     {
