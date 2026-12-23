@@ -92,7 +92,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -196,6 +196,14 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLAET", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "judge-turns"], o => o.WithMeasuredSelection() with { NamesakeLineJudgeTurns = true }),
+            }
+            : [],
+        // QUOTE-LINE (--ask-source-quotes with the shipped stack): S60PEWKLAE with the projection's source sentence on each
+        // fact line (MemoryProjectionOptions.AttachSourceQuotes), for the detail a triple dropped and its sentence kept.
+        .. select && picks && past && partly && kept && lane && relation && edges && quotes
+            ? new Variant[]
+            {
+                new("S60PEWKLAEQ", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "source-quotes"], o => o.WithMeasuredSelection() is var m ? m with { Projection = m.Projection with { AttachSourceQuotes = true } } : m),
             }
             : [],
     ];

@@ -218,6 +218,22 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_source_quotes_the_shipped_profile_adds_one_variant_that_attaches_each_facts_sentence()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, pastJudged: true, quotes: true);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAET", "S60PEWKLAEQ"]);
+        var shipped = arm.WithMeasuredSelection();
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEQ"))(arm).Should().Be(
+            shipped with { Projection = shipped.Projection with { AttachSourceQuotes = true } },
+            "QUOTE-LINE is the shipped profile with the projection's source sentence on each fact line, nothing else");
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+            pastJudged: true).Should().NotContain(v => v.Name == "S60PEWKLAEQ");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_recalls_under_the_change_set_for_this_asking_and_unchanged_otherwise()
     {
         var inner = Substitute.For<IMemoryService>();
