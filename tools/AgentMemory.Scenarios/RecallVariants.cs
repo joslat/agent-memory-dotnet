@@ -221,6 +221,14 @@ internal static class RecallVariants
                 new("S60PEWKLAE3", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept-3", "referent-lane", "relation-anchor", "relation-edges"], o => o.WithMeasuredSelection() with { PastMessagesKept = 3 }),
             }
             : [],
+        // LANE-DEPTH on the shipped stack (--ask-lane-depth with --ask-edges, strategy REGISTER LEGO-RETEST, block 416):
+        // S60PEWKLAE with the referent lane offering up to 40 of the referent's facts, so it pairs with S60PEWKLAE on one store.
+        .. select && picks && past && partly && kept && lane && relation && edges && depth
+            ? new Variant[]
+            {
+                new("S60PEWKLAED", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "lane-depth"], o => o.WithMeasuredSelection() with { FactSelectionReferentLane = 40 }),
+            }
+            : [],
         // ONE-GATE (--ask-one-gate with the shipped stack, strategy REGISTER ONE-GATE): S60PEWKLAE without the two recall
         // steps that add facts after the reader has chosen (RecallOptions.PersonDetails and EventDetails, which the
         // identity arm turns on), so the facts block holds only what the reader picked.

@@ -190,6 +190,19 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_lane_depth_with_edges_the_shipped_stack_gains_a_variant_with_the_deeper_lane()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, depth: true, edges: true);
+
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAED"))(arm).Should().Be(
+            arm.WithMeasuredSelection() with { FactSelectionReferentLane = 40 },
+            "LEGO-RETEST asks 416's deeper lane on the shipped stack, so it pairs with S60PEWKLAE on one store");
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true)
+            .Should().NotContain(v => v.Name == "S60PEWKLAED");
+    }
+
+    [Fact]
     public void Asked_for_one_gate_the_measured_stack_adds_one_variant_without_the_steps_that_add_facts_after_the_reader()
     {
         var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
