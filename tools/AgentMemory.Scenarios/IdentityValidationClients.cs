@@ -129,6 +129,7 @@ internal sealed class IdentityValidationClients : IDisposable
                 uri.AbsolutePath is not ("/v1/chat/completions" or "/v1/embeddings"))
                 throw new InvalidOperationException("An unplanned inference route or oversize request was refused before dispatch.");
             var embedding=uri.AbsolutePath=="/v1/embeddings";
+            var routed=false;
             if(!embedding)
             {
                 var planned=JsonNode.Parse(bytes)!.AsObject();
@@ -140,6 +141,8 @@ internal sealed class IdentityValidationClients : IDisposable
                 // consume the whole cap without producing JSON. Keep the cap, limit the effort.
                 // PAST-REASON (iteration 388): a request that names its own effort keeps it; every other request is as before.
                 if(!planned.ContainsKey("reasoning_effort")) planned["reasoning_effort"]=DefaultReasoning;
+                // MODEL-BENCH end-to-end step: the line judge's requests alone may go to another model (JudgeRoute).
+                routed=JudgeRoute.Apply(planned,JudgeRoute.Model,JudgeRoute.Reasoning);
                 bytes=JsonSerializer.SerializeToUtf8Bytes(planned);
                 if(bytes.Length>32768) throw new InvalidOperationException("The capped request exceeds its input budget.");
                 request.Content=new ByteArrayContent(bytes);
@@ -147,7 +150,7 @@ internal sealed class IdentityValidationClients : IDisposable
             }
             using var document=JsonDocument.Parse(bytes);
             var root=document.RootElement;
-            if(root.GetProperty("model").GetString()!=(embedding?EmbeddingModel:ChatModel))
+            if(root.GetProperty("model").GetString()!=(embedding?EmbeddingModel:routed?JudgeRoute.Model:ChatModel))
                 throw new InvalidOperationException("An unplanned model was refused before dispatch.");
             var output=0;
             if(!embedding)
@@ -169,7 +172,8 @@ internal sealed class IdentityValidationClients : IDisposable
             if(replay is not null)
             {
                 var text=Encoding.UTF8.GetString(bytes);
-                if(replay.TryReply(role,text,out var recorded))
+                // A routed judge request is never answered from the recordings (JudgeRoute); a dry replay still refuses it below.
+                if(!routed && replay.TryReply(role,text,out var recorded))
                 {
                     budget.Record(new { phase="replayed",role,request=Redact(text),response=Redact(recorded) });
                     return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
