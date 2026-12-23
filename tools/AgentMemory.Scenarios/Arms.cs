@@ -114,6 +114,12 @@ internal static class Arms
     /// </summary>
     public static bool ExactVectorScores { get; set; } = new AgentMemory.Neo4j.Infrastructure.Neo4jOptions().ExactVectorScores;
 
+    /// <summary>
+    /// DETERMINISTIC-IDS: each store's ids sort in the order they were made (<see cref="AgentMemory.Core.Stubs.OrderedIdGenerator"/>),
+    /// so the store's ties end the same on every rebuild and a recorded run replays exactly (<c>--ordered-ids</c>; off: random ids).
+    /// </summary>
+    public static bool OrderedIds { get; set; }
+
     /// <summary>R9-REL-BY-ID: connections of placed facts found by identity (<c>--recall-relationships-by-id</c>; the library's default, off).</summary>
     public static bool RelationshipsById { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().RelationshipsByBoundIdentity;
 

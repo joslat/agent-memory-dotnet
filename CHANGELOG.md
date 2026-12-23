@@ -1418,6 +1418,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Ids that sort in the order they were made (opt-in).** `OrderedIdGenerator` (in `AgentMemory.Core.Stubs`) is an
+  `IIdGenerator` whose ids are 32 lowercase hexadecimal characters, like the default `GuidIdGenerator`'s, made of the
+  wall-clock millisecond, a counter within it and a number drawn once for the generator. Store queries end their ties
+  on the id (the items one turn writes share one `created_at`), so with random ids a store rebuilt from the same
+  conversation and the same model replies can keep other items where a limit cuts a tie, and drift from the first. With
+  these ids the tie resolves in write order, the same on every rebuild. Register it before the memory services
+  (`services.AddSingleton<IIdGenerator, OrderedIdGenerator>()`); without it nothing changes.
+
 - `ampack --json` (DIST-2): `lint`, `verify`, `inspect`, `diff`, `test`, `scan`, `install`, `uninstall` and `list` answer
   with one JSON document on standard output, the same shape for every command, so a wrapper in another language and the
   hub's checks read results without parsing text: `{"format": "ampack.result/1", "command", "ok", "exitCode",
