@@ -230,6 +230,21 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_three_kept_past_picks_the_shipped_profile_adds_one_variant_that_keeps_three_not_six()
+    {
+        // KEPT-3 (review 8 rank 2): the shipped profile keeps six of the past reader's picks; this variant keeps three.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, keptThree: true);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAE3"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE3"))(arm).Should().Be(
+            arm.WithMeasuredSelection() with { PastMessagesKept = 3 }, "KEPT-3 differs from the shipped profile by the kept count alone");
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true)
+            .Should().NotContain(v => v.Name == "S60PEWKLAE3");
+    }
+
+    [Fact]
     public async Task The_wrapped_service_shows_its_hosts_projection_to_the_change()
     {
         var inner = Substitute.For<IMemoryService>();

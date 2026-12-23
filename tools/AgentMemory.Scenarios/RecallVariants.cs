@@ -104,7 +104,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -211,6 +211,14 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLAES", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "source-quotes"], o => o.WithMeasuredSelection() is var m ? m with { Projection = (RecallOverride.HostProjection.Value ?? m.Projection) with { AttachSourceQuotes = true } } : m),
+            }
+            : [],
+        // KEPT-3 (--ask-past-kept3 with the shipped stack, strategy review 8 rank 2): S60PEWKLAE keeping three of the past
+        // reader's picks instead of six (RecallOptions.PastMessagesKept); six stays only if it measures +4 or more.
+        .. select && picks && past && partly && kept && lane && relation && edges && keptThree
+            ? new Variant[]
+            {
+                new("S60PEWKLAE3", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept-3", "referent-lane", "relation-anchor", "relation-edges"], o => o.WithMeasuredSelection() with { PastMessagesKept = 3 }),
             }
             : [],
     ];
