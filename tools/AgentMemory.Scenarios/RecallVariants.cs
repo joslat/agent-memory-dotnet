@@ -104,7 +104,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -219,6 +219,15 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLAE3", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept-3", "referent-lane", "relation-anchor", "relation-edges"], o => o.WithMeasuredSelection() with { PastMessagesKept = 3 }),
+            }
+            : [],
+        // ONE-GATE (--ask-one-gate with the shipped stack, strategy REGISTER ONE-GATE): S60PEWKLAE without the two recall
+        // steps that add facts after the reader has chosen (RecallOptions.PersonDetails and EventDetails, which the
+        // identity arm turns on), so the facts block holds only what the reader picked.
+        .. select && picks && past && partly && kept && lane && relation && edges && oneGate
+            ? new Variant[]
+            {
+                new("S60PEWKLAEG", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false }),
             }
             : [],
     ];
