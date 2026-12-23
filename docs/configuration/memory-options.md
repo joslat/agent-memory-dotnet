@@ -133,13 +133,21 @@ the recall options (the fact-reader stack is still being validated) and `Namesak
 **Applying the measured fact-selection stack in one call (opt-in).** `options.Recall.WithMeasuredSelection()` returns
 the recall options with `NamesakeLineJudge` on and `NamesakeLineJudgePreferences` off, `FactRerankPool` 60
 (`RecallOptions.DefaultFactSelectionPool`), `FactSelectionReader` and `FactSelectionPicksOnly` on,
-`PastConversationMessages` 10 with `PastMessagesWithheldWhenPartlyCorrected` on and `PastMessagesKept` 6, and
-`FactSelectionReferentLane` 10; every other value stays as set. The scenario tool's `S60PEWKL` variant is built from it.
+`PastConversationMessages` 10 with `PastMessagesWithheldWhenPartlyCorrected` on and `PastMessagesKept` 6,
+`FactSelectionReferentLane` 10, and `FactSelectionRelationAnchor` and `FactSelectionRelationEdges` on; every other value
+stays as set. The scenario tool's `S60PEWKLAE` variant is built from it; `S60PEWKL` keeps the stack without the anchor and
+its connections, as the reads below measured it.
 On fresh sealed sets it measured, against the stack without the referent lane, +12 net prompts on v15s (DeepSeek,
 registered bar passed) and +6 (GLM, p 0.073, missed), +18 (GLM) and +17 (DeepSeek) on v16s (reported), and +2 on both
 models on v17s (registered, missed). It makes model calls at recall time (the readers and the judge). The identity arms
 that measured it also set `EventDetails` and `PersonDetails` and used the Coverage profile above.
-`FactSelectionRelationAnchor` stays out of it: its registered sealed read (v17s) missed on both models (+2 and 0 net).
+**The anchor and its connections (added after the v18s reads).** The anchor alone missed its registered sealed read on
+v17s (+2 and 0 net) and gained +6 net on v18s read G (p 0.055, reported). With the owner's connections in its lines it
+passed its registered v18s claim against the anchor alone (read G +22 / −1, net +21 of 192 questions, p < 0.0001,
+forbidden prompts unchanged at 58; read D2 on DeepSeek +12 / −2, net +10, p 0.0065, forbidden 49 against 48), and
+against the stack before it (`S60PEWKL`) read G gained 29 and lost 2 (two-hop questions 2 to 23) and read D2 gained 19
+and lost 4 (p 0.0013). Its cost: one more model call a question (the anchor) and one read of the owner's
+connections.
 **Scale matters.** These gains were measured on stores of about 100 to 250 entities. On v17s (about 430 stored
 entities and 800 live facts for one owner) every configuration fell, the best to 29 of 192 questions, because most
 needed facts no longer reached the reader's pool of 60 similarity candidates.

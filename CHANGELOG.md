@@ -25,9 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RecallOptions.WithMeasuredSelection()` returns the options with the recall
   half the sealed who's-who reads ran (the selection reader over a pool of 60
   showing only its picks, the namesake line judge, ten past messages with partly
-  corrected ones withheld and six kept, and the referent lane of ten); the
-  scenario tool's `S60PEWKL` variant is built from it. Defaults and
-  `CreateRecommended()` are unchanged.
+  corrected ones withheld and six kept, the referent lane of ten, and the
+  relation anchor shown the owner's connections); the scenario tool's
+  `S60PEWKLAE` variant is built from it. Before the v18s sealed reads it held
+  neither the anchor nor its connections (the `S60PEWKL` variant, kept as
+  measured). Defaults and `CreateRecommended()` are unchanged.
 - **The fact selection reader can be offered the facts of whom a question
   reaches through another person (opt-in).**
   `RecallOptions.FactSelectionRelationAnchor` (default false), with

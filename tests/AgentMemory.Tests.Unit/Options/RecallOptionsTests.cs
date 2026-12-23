@@ -118,6 +118,8 @@ public class RecallOptionsTests
             PastMessagesWithheldWhenPartlyCorrected = true,
             PastMessagesKept = 6,
             FactSelectionReferentLane = 10,
+            FactSelectionRelationAnchor = true,
+            FactSelectionRelationEdges = true,
         });
     }
 
@@ -130,5 +132,7 @@ public class RecallOptionsTests
         new RecallOptions().Should().Be(RecallOptions.Default, "a preset is a method, not a changed default");
         RecallOptions.Default.FactSelectionReader.Should().BeFalse();
         RecallOptions.Default.FactSelectionReferentLane.Should().Be(0);
+        RecallOptions.Default.FactSelectionRelationAnchor.Should().BeFalse();
+        RecallOptions.Default.FactSelectionRelationEdges.Should().BeFalse();
     }
 }

@@ -150,7 +150,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane
             ? new Variant[]
             {
-                new("S60PEWKL", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane"], o => o.WithMeasuredSelection()),
+                new("S60PEWKL", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10 }),
             }
             : [],
         // RELATION-ANCHOR (--ask-relation-anchor with --ask-referent-lane, architecture review 4, rp_pilot.py ASK-SELECT 2 arm
@@ -187,7 +187,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges
             ? new Variant[]
             {
-                new("S60PEWKLAE", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, PastMessagesWithheldWhenPartlyCorrected = true, PastMessagesKept = 6, FactSelectionReferentLane = 10, FactSelectionRelationAnchor = true, FactSelectionRelationEdges = true }),
+                new("S60PEWKLAE", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges"], o => o.WithMeasuredSelection()),
             }
             : [],
     ];

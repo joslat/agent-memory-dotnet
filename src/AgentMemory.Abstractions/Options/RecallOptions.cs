@@ -631,12 +631,15 @@ public sealed record RecallOptions
     public static RecallOptions Default { get; } = new();
 
     /// <summary>
-    /// The recall half of the configuration the sealed who's-who reads measured (v14s to v17s; the scenario tool's
-    /// <c>S60PEWKL</c> variant is built from this method): the fact-selection reader over a pool of
+    /// The recall half of the configuration the sealed who's-who reads measured (the scenario tool's <c>S60PEWKLAE</c>
+    /// variant is built from this method; v18s measured it): the fact-selection reader over a pool of
     /// <see cref="DefaultFactSelectionPool"/> facts showing only its picks, the namesake line judge (preferences left to the
     /// reader), ten past conversation messages with those a later correction partly closed withheld and six of the past
-    /// reader's picks kept, and ten facts of whom the question refers to offered after the pool. Opt-in: every other value
-    /// stays as set, and the defaults do not change. It makes model calls at recall time (the readers and the judge).
+    /// reader's picks kept, ten facts of whom the question refers to offered after the pool, and the relation anchor
+    /// (<see cref="FactSelectionRelationAnchor"/>) shown the owner's connections (<see cref="FactSelectionRelationEdges"/>).
+    /// Until v18s it held neither of the last two (the v14s to v17s reads, <c>S60PEWKL</c>). Opt-in: every other value
+    /// stays as set, and the defaults do not change. It makes model calls at recall time (the readers, the anchor and the
+    /// judge).
     /// The identity arms that measured it also set <see cref="EventDetails"/> and <see cref="PersonDetails"/>, wrote with
     /// <c>LlmExtractionOptions.ApplyIdentityCoverage()</c> and resolved with <c>IdentityResolutionOptions.ApplyCoverageProfile()</c>.
     /// Idempotent. Returns a new instance.
@@ -652,6 +655,8 @@ public sealed record RecallOptions
         PastMessagesWithheldWhenPartlyCorrected = true,
         PastMessagesKept = 6,
         FactSelectionReferentLane = 10,
+        FactSelectionRelationAnchor = true,
+        FactSelectionRelationEdges = true,
     };
 
     /// <summary>

@@ -145,8 +145,9 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEW", "S60PEWK", "S60PEWKL"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKL"))(arm).Should().Be(s60pewk with { FactSelectionReferentLane = 10 });
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKL"))(arm).Should().Be(arm.WithMeasuredSelection(),
-            "the host preset is the configuration the sealed reads ran as S60PEWKL");
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKL"))(arm).Should().Be(arm.WithMeasuredSelection() with
+            { FactSelectionRelationAnchor = false, FactSelectionRelationEdges = false },
+            "S60PEWKL stays the stack the v14s to v17s sealed reads measured; the preset has since added the anchor and its edges");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true).Should().NotContain(v => v.Name == "S60PEWKL");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, lane: true).Should().NotContain(v => v.Name == "S60PEWKL");
     }
@@ -195,6 +196,8 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLA", "S60PEWKLAE"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE"))(arm).Should().Be(la with { FactSelectionRelationEdges = true });
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE"))(arm).Should().Be(arm.WithMeasuredSelection(),
+            "the host preset is the configuration the v18s sealed reads ran as S60PEWKLAE");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAE");
     }
