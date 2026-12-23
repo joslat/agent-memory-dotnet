@@ -110,16 +110,6 @@ public sealed record RecallOptions
     public bool FactSelectionPicksOnly { get; init; }
 
     /// <summary>
-    /// PROFILE-YIELDS (strategy iteration 384): with <see cref="FactSelectionReader"/> on, once the reader has picked the
-    /// facts from a readable reply, recall leaves the profile block (the owner's compiled working memory) out: the reader has
-    /// chosen this question's evidence, and the question-agnostic profile carried namesakes' facts past it. The reader's
-    /// request is unchanged. A reply it cannot read, a failed call or a spent budget keeps the profile, as before.
-    /// <b>Opt-in.</b> Off (default), or with the reader off: exactly as before. A broad question the profile answers by
-    /// itself ("what do you know about me?") is not measured yet.
-    /// </summary>
-    public bool FactSelectionDropsProfile { get; init; }
-
-    /// <summary>
     /// REFERENT-LANE (strategy iteration 415): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall, a
     /// question about someone it does not name ("where does my sister work now?") brings that one's facts to the reader. Recall
     /// reads the owner's live facts about the owner (whose subject or object is "user", "user's ...", or the name the owner gave
@@ -562,16 +552,6 @@ public sealed record RecallOptions
     /// the recalled entities and every name the recalled facts say, as before.
     /// </summary>
     public bool RelationshipsByBoundIdentity { get; init; }
-
-    /// <summary>
-    /// R9-JUDGE-IDENTITY: with <see cref="NamesakeLineJudge"/> on, each recalled fact (and, with
-    /// <see cref="NamesakeLineJudgeTurns"/>, each recalled turn) the reader is shown carries what identity recorded about it:
-    /// who the line is about, with what that one is known as ("about"), and the others identity has not yet told apart
-    /// from that one ("undecided"). The reader is told these records are usually right but can be wrong. The judge read text
-    /// only; in the v9 runs 40% of the namesake facts it left in sat on lines identity had already placed. One more read
-    /// a judged question. Lines with no record are shown as before; off (default), the judge asks exactly what it asked.
-    /// </summary>
-    public bool NamesakeLineJudgeIdentity { get; init; }
 
     /// <summary>
     /// R9-QUESTION-RESOLVE: with person details on, a name the question says that two or more people hold ("Ana"), or that a

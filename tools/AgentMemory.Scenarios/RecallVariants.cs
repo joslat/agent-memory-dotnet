@@ -67,7 +67,6 @@ internal static class RecallVariants
     internal static readonly IReadOnlyList<Switch> Switches =
     [
         new("judge-turns", o => o with { NamesakeLineJudgeTurns = true }),
-        new("judge-identity", o => o with { NamesakeLineJudgeIdentity = true }),
         new("relationships-by-id", o => o with { RelationshipsByBoundIdentity = true }),
         new("resolve-contested", o => o with { ResolveContestedNames = true }),
     ];
@@ -75,7 +74,7 @@ internal static class RecallVariants
     /// <summary>The judge on and every switch off: what each variant is read against.</summary>
     internal static RecallOptions AllOff(RecallOptions arm) => arm with
     {
-        NamesakeLineJudge = true, NamesakeLineJudgeTurns = false, NamesakeLineJudgeIdentity = false, RelationshipsByBoundIdentity = false,
+        NamesakeLineJudge = true, NamesakeLineJudgeTurns = false, RelationshipsByBoundIdentity = false,
         ResolveContestedNames = false, NamesakeLineJudgePreferences = false,
     };
 
@@ -90,7 +89,7 @@ internal static class RecallVariants
     /// reranker on (the arm's own pool: unset is the library's default with the scorer registered); O, the judge off and the
     /// reranker off; OR, the judge off and the reranker on. The wave-59 switches stay off in every one.
     /// </summary>
-    internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false, bool yields = false,
+    internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
         bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false) =>
     [
@@ -121,13 +120,6 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PE", 1, ["selection", "pool-60", "picks-only", "past-messages"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10 }),
-            }
-            : [],
-        // PROFILE-YIELDS (--ask-profile-yields, iteration 384): S60PE with no profile block once the reader has picked the facts.
-        .. select && picks && past && yields
-            ? new Variant[]
-            {
-                new("S60PEX", 1, ["selection", "pool-60", "picks-only", "past-messages", "profile-yields"], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = RecallOptions.DefaultFactSelectionPool, FactSelectionReader = true, FactSelectionPicksOnly = true, PastConversationMessages = 10, FactSelectionDropsProfile = true }),
             }
             : [],
         // STALE-SOURCE (--ask-past-partly, iteration 392): S60PE with a past message withheld when any fact from it is closed.

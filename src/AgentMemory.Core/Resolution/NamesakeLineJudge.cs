@@ -63,34 +63,19 @@ internal static class NamesakeLineJudge
         Answer with JSON only: {"different": [numbers of the lines about a different one], "unsure": [numbers you cannot tell]}
         """;
 
-    /// <summary>
-    /// R9-JUDGE-IDENTITY: <see cref="Instructions"/> with what the identity records on a line mean, used only when at least
-    /// one line carries one.
-    /// </summary>
-    internal static readonly string IdentityInstructions = Instructions.Replace(
-        "Answer with JSON only:",
-        "Some lines also carry \"about\": who the memory system recorded the line as being about, with what that one is known"
-        + " as, and \"undecided\": others the system has not yet told apart from that one. These records are usually right but"
-        + " can be wrong. When \"about\" clearly names a different one than the question asks about (another surname,"
-        + " relation, role or kind of thing), count the line as different. When \"undecided\" lists the one the question asks"
-        + " about, the line may be about either: do not count it as different on \"about\" alone."
-        + (Instructions.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n") + "Answer with JSON only:",
-        StringComparison.Ordinal);
-
     /// <summary>R9-QUESTION-RESOLVE: what the instructions add when recall resolved whom the question asks about.</summary>
     internal const string ResolvedSentence =
         "The data may also say whom the question asks about (\"asked\"), as the memory system resolved it, and mark a line"
         + " \"store\": \"the one asked\" or \"a different person\". Count a line marked \"a different person\" as different"
         + " unless its own words show it is the one asked; never count a line marked \"the one asked\" as different.";
 
-    /// <summary>The instructions for one call: with what identity records mean when a line carries one, and with
-    /// <see cref="ResolvedSentence"/> when recall resolved whom the question asks about.</summary>
-    internal static string InstructionsFor(bool identity, bool resolved)
+    /// <summary>The instructions for one call: <see cref="Instructions"/>, with <see cref="ResolvedSentence"/> when recall
+    /// resolved whom the question asks about.</summary>
+    internal static string InstructionsFor(bool resolved)
     {
-        var text = identity ? IdentityInstructions : Instructions;
-        if (!resolved) return text;
+        if (!resolved) return Instructions;
         var nl = Instructions.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        return text.Replace("Answer with JSON only:", ResolvedSentence + nl + "Answer with JSON only:", StringComparison.Ordinal);
+        return Instructions.Replace("Answer with JSON only:", ResolvedSentence + nl + "Answer with JSON only:", StringComparison.Ordinal);
     }
 
     /// <summary>R9-QUESTION-RESOLVE: one name the question says and whom recall resolved it to.</summary>
@@ -115,30 +100,6 @@ internal static class NamesakeLineJudge
             else if (about.All(different.Contains)) marks[i + 1] = "a different person";
         }
         return marks;
-    }
-
-    /// <summary>R9-JUDGE-IDENTITY: what identity recorded about one line: who it is about, and who is undecided with them.</summary>
-    internal sealed record LineIdentity(IReadOnlyList<string> About, IReadOnlyList<string> Undecided);
-
-    /// <summary>
-    /// R9-JUDGE-IDENTITY: the identity records of the fact and turn lines (1-based line number to record), from the
-    /// entities each recalled item is bound or linked to. A line with none has no entry.
-    /// </summary>
-    internal static IReadOnlyDictionary<int, LineIdentity> Labels(IReadOnlyList<Line> lines, IReadOnlyList<RecalledItemEntity> links)
-    {
-        var byItem = links.GroupBy(l => l.ItemId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-        var result = new Dictionary<int, LineIdentity>();
-        for (var i = 0; i < lines.Count; i++)
-        {
-            if (lines[i].Kind is not (LineKind.Fact or LineKind.Turn) || !byItem.TryGetValue(lines[i].Key, out var found)) continue;
-            var ordered = found.OrderBy(l => l.Entity.Name, StringComparer.Ordinal).ThenBy(l => l.Entity.Type, StringComparer.Ordinal).ToList();
-            var about = ordered.Select(l => l.KnownAs.Count == 0 ? $"{l.Entity.Name} ({l.Entity.Type})"
-                    : $"{l.Entity.Name} ({l.Entity.Type}), known as: {string.Join("; ", l.KnownAs.Take(2))}")
-                .Distinct(StringComparer.Ordinal).Take(3).ToList();
-            var undecided = ordered.SelectMany(l => l.UndecidedWith).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(4).ToList();
-            if (about.Count > 0) result[i + 1] = new(about, undecided);
-        }
-        return result;
     }
 
     /// <summary>Lower case, accents removed.</summary>
@@ -281,21 +242,15 @@ internal static class NamesakeLineJudge
 
     /// <summary>The reader's data: the question and the numbered lines, each with the sentence it was said in.</summary>
     internal static string Data(string question, IReadOnlyList<Line> lines, IReadOnlyDictionary<string, string> messages,
-        IReadOnlySet<string> words, IReadOnlyDictionary<int, LineIdentity>? identity = null, IReadOnlyList<Asked>? asked = null,
-        IReadOnlyDictionary<int, string>? marks = null)
+        IReadOnlySet<string> words, IReadOnlyList<Asked>? asked = null, IReadOnlyDictionary<int, string>? marks = null)
     {
-        if (identity is { Count: > 0 } || asked is { Count: > 0 } || marks is { Count: > 0 })
+        if (asked is { Count: > 0 } || marks is { Count: > 0 })
         {
             var labelled = lines.Select((line, i) =>
             {
                 var item = new Dictionary<string, object> { ["n"] = i + 1, ["line"] = line.Kind == LineKind.Turn ? line.Text : Cap(line.Text) };
                 var said = Said(line.SourceMessageIds.Where(messages.ContainsKey).Select(id => messages[id]), words);
                 if (said.Length > 0 && Norm(said) != Norm(line.Text)) item["said"] = said;
-                if (identity is not null && identity.TryGetValue(i + 1, out var record))
-                {
-                    item["about"] = record.About;
-                    if (record.Undecided.Count > 0) item["undecided"] = record.Undecided;
-                }
                 if (marks is not null && marks.TryGetValue(i + 1, out var mark)) item["store"] = mark;
                 return item;
             }).ToList();

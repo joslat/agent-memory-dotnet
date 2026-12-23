@@ -588,7 +588,6 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         var workingMemoryRead = _workingMemory is not null && !string.IsNullOrWhiteSpace(scope.OwnerId) && !ProfileBlockAfterSearches
             ? Observed(_workingMemory.GetAsync(scope.OwnerId!, cancellationToken))
             : null;
-        // PROFILE-YIELDS (RecallOptions.FactSelectionDropsProfile): the fact reader marks a readable pick; the profile then yields.
         // REFERENT-LANE (RecallOptions.FactSelectionReferentLane): the owner's lines about the owner are read now, beside the fact
         // search, for the anchor call in the fact reader's first read.
         var referentLane = recallOpts.FactSelectionReferentLane > 0 && recallOpts.FactSelectionReader && _lineJudge is not null
@@ -597,7 +596,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // once the query embedding is known (below), for a second anchor call in the fact reader's first read.
         var relationAnchor = recallOpts.FactSelectionRelationAnchor && recallOpts.FactSelectionReader && _lineJudge is not null
             && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
-        var factSelection = (recallOpts.FactSelectionDropsProfile || referentLane || relationAnchor) && recallOpts.FactSelectionReader && _lineJudge is not null
+        var factSelection = (referentLane || relationAnchor) && recallOpts.FactSelectionReader && _lineJudge is not null
             ? new FactSelectionOutcome
             {
                 OwnerLines = referentLane ? Observed(ReadOwnerLinesAsync(scope!, _clock.GetUtcNow(), cancellationToken)) : null,
@@ -1404,7 +1403,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             Projection = projection,
             SeparatesSharedKnowledge = SharedBudgetFor(scope, _options.SharedRecallBudget) is not null,
             RelevantRelationships = new MemoryContextSection<RecalledRelationship> { Items = relationships },
-            WorkingMemoryBlock = recallOpts.FactSelectionDropsProfile && factSelection?.Picked == true ? null : workingMemory?.Text,
+            WorkingMemoryBlock = workingMemory?.Text,
             WorkingMemoryBuiltAtUtc = workingMemory?.BuiltAtUtc,
             // 30.10. Null unless the planner ran at all -- see RecallFanOutReport's remarks: null,
             // declined, and fired-but-useless are three states that must stay distinguishable.
@@ -1520,7 +1519,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // relationships), the lines about a namesake of the one the question asks about leave. Off by default: nothing read.
         if (includeMemory && recallOpts.NamesakeLineJudge)
             context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
-                recallOpts.NamesakeLineJudgePreferences, recallOpts.NamesakeLineJudgeIdentity, resolved, scope, cancellationToken,
+                recallOpts.NamesakeLineJudgePreferences, resolved, scope, cancellationToken,
                 Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         return context;
@@ -1991,7 +1990,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // leaves lines out, so the reconstruction gains nothing of the present; with the option off nothing is read.
         if (recallOpts.NamesakeLineJudge)
             context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
-                recallOpts.NamesakeLineJudgePreferences, recallOpts.NamesakeLineJudgeIdentity, resolved: null, scope, cancellationToken,
+                recallOpts.NamesakeLineJudgePreferences, resolved: null, scope, cancellationToken,
                 remaining: null).ConfigureAwait(false);
 
         return context;

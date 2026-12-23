@@ -36,7 +36,6 @@ using Testcontainers.Neo4j;
 //   ... --rerank-model <dir> [--recall-fact-rerank-pool <n>]: the identity arms register a local cross-encoder (model.onnx and
 //       tokenizer.json in dir); their fact search fetches the measured pool (50), or n (0: off), and it keeps MaxFacts (AREAS-P3-RERANK)
 //   ... --recall-relationships-by-id: recall finds the connections of facts identity has placed by id, not name (R9-REL-BY-ID)
-//   ... --recall-line-judge-identity: with --recall-line-judge, each judged line carries identity's record (R9-JUDGE-IDENTITY)
 //   ... --measure: a measurement run on a test set: the identity acceptance checks are reported as a count, not a gate,
 //       and never print question ids or mentions; an incomplete run still exits 1
 //   ... --ask-variants [areas]: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
@@ -160,12 +159,9 @@ if (args.Contains("--recall-relationships-by-id")) Arms.RelationshipsById = true
 if (args.Contains("--exact-vector-scores")) Arms.ExactVectorScores = true;
 if (Arms.ExactVectorScores)
     Console.WriteLine("R9-EXACT-VECTOR-SCORES: vector searches score the index's candidates with the exact cosine (--exact-vector-scores).");
-if (args.Contains("--recall-line-judge-identity")) Arms.LineJudgeIdentity = true;
 if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;
 if (Arms.ResolveContested)
     Console.WriteLine("R9-QUESTION-RESOLVE: recall resolves contested names by the question's own words (--recall-resolve-contested).");
-if (Arms.LineJudgeIdentity)
-    Console.WriteLine("R9-JUDGE-IDENTITY: the line judge sees identity's records on its lines (--recall-line-judge-identity; nothing without --recall-line-judge).");
 if (Arms.RelationshipsById)
     Console.WriteLine("R9-REL-BY-ID: recall finds the connections of placed facts by identity (--recall-relationships-by-id).");
 if (Arms.LineJudgeTurns)
@@ -186,7 +182,6 @@ var areasVariants = askVariantsAt >= 0 && askVariantsAt + 1 < args.Length && arg
 var askSelect = args.Contains("--ask-select");
 var askSelectPicks = args.Contains("--ask-select-picks");
 var askPastMessages = args.Contains("--ask-past-messages");
-var askProfileYields = args.Contains("--ask-profile-yields");
 var askPastPartly = args.Contains("--ask-past-partly");
 var askPastKept = args.Contains("--ask-past-kept");
 var askReferentLane = args.Contains("--ask-referent-lane");
@@ -900,7 +895,7 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants)
     {
-        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askProfileYields, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes) : RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes) : RecallVariants.All();
         // R9-SAME-REPEATS: from here on a repeated request gets the reply its first asking got (see RecordedReplies).
         if (replay is not null && args.Contains("--replay-same-repeats")) replay.SameRepeats = true;
         // --ask-only S60,S60P: just those variants (measurement runs that re-ask a stored run under a few switches).

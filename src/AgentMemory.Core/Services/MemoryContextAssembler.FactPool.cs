@@ -11,14 +11,9 @@ internal sealed partial class MemoryContextAssembler
 {
     private static int s_warnedNoScorer;
 
-    /// <summary>
-    /// PROFILE-YIELDS (<see cref="RecallOptions.FactSelectionDropsProfile"/>): set by the fact selection reader once a readable
-    /// reply picked the facts, so recall knows the profile block may yield to them.
-    /// </summary>
+    /// <summary>What the fact selection reader reads and adds beside the fact search (the referent lane, the relation anchor).</summary>
     internal sealed class FactSelectionOutcome
     {
-        public bool Picked { get; set; }
-
         /// <summary>REFERENT-LANE: the owner's lines about the owner, read beside the fact search; null when off.</summary>
         public Task<OwnerLines>? OwnerLines { get; init; }
 
@@ -188,7 +183,6 @@ internal sealed partial class MemoryContextAssembler
         if (lane is not null) Activity.Current?.SetTag("memory.recall.referent_lane.picked", chosen.Count(f => lane.Facts.Contains(f)));
         if (anchored is not null) Activity.Current?.SetTag("memory.recall.relation_anchor.picked", chosen.Count(f => anchored.Facts.Contains(f)));
         if (picksOnly) Activity.Current?.SetTag("memory.recall.fact_select.picks_only", true);
-        if (outcome is not null) outcome.Picked = true;
         Activity.Current?.SetTag("memory.recall.fact_select.pool", facts.Count);
         Activity.Current?.SetTag("memory.recall.fact_select.picked", read.Use.Count);
         Activity.Current?.SetTag("memory.recall.fact_select.other", read.Other.Count);

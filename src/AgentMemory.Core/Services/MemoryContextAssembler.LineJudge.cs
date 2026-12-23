@@ -18,7 +18,7 @@ internal sealed partial class MemoryContextAssembler
     /// and one call; none when no adjudicator is registered, the question names no one, no recalled line says a name in
     /// play, or the latency budget is spent. Any failure, a reply it cannot read included, leaves the context unchanged.
     /// </summary>
-    private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context, bool turns, bool preferences, bool identity,
+    private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context, bool turns, bool preferences,
         QuestionResolution? resolved, MemoryScope? scope, CancellationToken cancellationToken, TimeSpan? remaining)
     {
         if (_lineJudge is null)
@@ -57,17 +57,15 @@ internal sealed partial class MemoryContextAssembler
             }
             // R9-QUESTION-RESOLVE: whom recall resolved the question's contested names to, when it resolved any.
             var resolution = resolved is { Chosen.Count: > 0 } ? resolved : null;
-            var links = identity || resolution is not null ? await LineLinksAsync(lines, scope, token).ConfigureAwait(false) : null;
-            var labels = identity && links is not null && NamesakeLineJudge.Labels(lines, links) is { Count: > 0 } found ? found : null;
-            if (labels is not null) Activity.Current?.SetTag("memory.recall.line_judge.identity_lines", labels.Count);
+            var links = resolution is not null ? await LineLinksAsync(lines, scope, token).ConfigureAwait(false) : null;
             var marks = resolution is not null
                 ? NamesakeLineJudge.Marks(lines, links ?? [], [.. resolution.Chosen.Keys], resolution.Different) : null;
             var asked = resolution?.Names.Where(r => r.Chosen is not null)
                 .Select(r => new NamesakeLineJudge.Asked(r.Name, Describe(resolution.Chosen[r.Chosen!]))).ToList();
             var reply = await TimedAsync("memory.recall.line_judge", () => _lineJudge.GetDecisionAsync(new IdentityAdjudicationRequest
             {
-                SystemInstructions = NamesakeLineJudge.InstructionsFor(labels is not null, asked is { Count: > 0 }),
-                DataJson = NamesakeLineJudge.Data(question, lines, sources, words, labels, asked, marks),
+                SystemInstructions = NamesakeLineJudge.InstructionsFor(asked is { Count: > 0 }),
+                DataJson = NamesakeLineJudge.Data(question, lines, sources, words, asked, marks),
                 MaxOutputTokens = NamesakeLineJudge.OutputTokens,
                 VerdictReply = true,
             }, token)).ConfigureAwait(false);
@@ -93,7 +91,7 @@ internal sealed partial class MemoryContextAssembler
         : $"{holder.Entity.Name} ({holder.Entity.Type}), known as: {string.Join("; ", holder.KnownAs.Take(2))}";
 
     /// <summary>
-    /// R9-JUDGE-IDENTITY, R9-QUESTION-RESOLVE: whom identity places the judged fact and turn lines with; null when there
+    /// R9-QUESTION-RESOLVE: whom identity places the judged fact and turn lines with; null when there
     /// are none, and when the read fails (the judge then reads the lines' text only).
     /// </summary>
     private async Task<IReadOnlyList<RecalledItemEntity>?> LineLinksAsync(

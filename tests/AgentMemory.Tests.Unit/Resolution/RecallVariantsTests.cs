@@ -30,15 +30,15 @@ public sealed class RecallVariantsTests
     [Fact]
     public void A_variant_turns_the_judge_on_its_switches_on_and_the_others_off_whatever_the_arm_had()
     {
-        var arm = new RecallOptions { MaxRelationships = 5, NamesakeLineJudgeIdentity = true, RelationshipsByBoundIdentity = true, ResolveContestedNames = true };
+        var arm = new RecallOptions { MaxRelationships = 5, RelationshipsByBoundIdentity = true, ResolveContestedNames = true };
 
         var allOff = RecallVariants.Options(new("all-off", 1, []))(arm);
         var turns = RecallVariants.Options(new("judge-turns", 1, ["judge-turns"]))(arm);
         var all = RecallVariants.Options(RecallVariants.All().Last())(arm);
 
-        allOff.Should().Be(arm with { NamesakeLineJudge = true, NamesakeLineJudgeIdentity = false, RelationshipsByBoundIdentity = false, ResolveContestedNames = false, NamesakeLineJudgePreferences = false });
+        allOff.Should().Be(arm with { NamesakeLineJudge = true, RelationshipsByBoundIdentity = false, ResolveContestedNames = false, NamesakeLineJudgePreferences = false });
         turns.Should().Be(allOff with { NamesakeLineJudgeTurns = true });
-        all.Should().Be(allOff with { NamesakeLineJudgeTurns = true, NamesakeLineJudgeIdentity = true, RelationshipsByBoundIdentity = true, ResolveContestedNames = true });
+        all.Should().Be(allOff with { NamesakeLineJudgeTurns = true, RelationshipsByBoundIdentity = true, ResolveContestedNames = true });
     }
 
     [Fact]
@@ -95,19 +95,6 @@ public sealed class RecallVariantsTests
         RecallVariants.Options(plan.Single(v => v.Name == "S60PE"))(arm).Should().Be(s60p with { PastConversationMessages = 10 });
         RecallVariants.Areas(select: true, picks: false, past: true).Should().NotContain(v => v.Name == "S60PE");
         RecallVariants.Areas(select: true, picks: true).Should().NotContain(v => v.Name == "S60PE");
-    }
-
-    [Fact]
-    public void Asked_with_profile_yields_the_past_set_adds_S60PEX_as_S60PE_dropping_the_profile_under_selection()
-    {
-        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };
-        var plan = RecallVariants.Areas(select: true, picks: true, past: true, yields: true);
-        var s60pe = RecallVariants.Options(plan.Single(v => v.Name == "S60PE"))(arm);
-
-        plan.Select(v => v.Name).Should().EndWith(["S60P", "S60PE", "S60PEX"]);
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEX"))(arm).Should().Be(s60pe with { FactSelectionDropsProfile = true });
-        RecallVariants.Areas(select: true, picks: true, past: true).Should().NotContain(v => v.Name == "S60PEX");
-        RecallVariants.Areas(select: true, picks: true, past: false, yields: true).Should().NotContain(v => v.Name == "S60PEX");
     }
 
     [Fact]

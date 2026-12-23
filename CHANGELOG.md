@@ -90,12 +90,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A chat adjudication request can ask for a reasoning effort.** New
   `IdentityAdjudicationRequest.ReasoningEffort` (default null), which the chat
   adjudicator passes on as `ChatOptions.Reasoning`. Null sends no effort.
-- **The profile block can yield to the fact selection reader (opt-in).**
-  `RecallOptions.FactSelectionDropsProfile` (default false), with
-  `FactSelectionReader` on, leaves the profile block out once the reader has
-  picked the facts from a readable reply. The reader's request is unchanged; an
-  unreadable reply, a failed call or a spent budget keeps the profile. Off,
-  recall is byte-identical.
 - **Recall can read the owner's earlier conversations (opt-in).**
   `RecallOptions.PastConversationMessages` (default 0, off), with
   `FactSelectionReader` on and an owner resolved for the recall, searches that
@@ -332,14 +326,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arm's store is asked every question again under all off (the answer judge on), every subset of the wave-59 recall
   switches once, and all off, each alone and all a second time, through the prompt path; each prompt is scored as the
   run's own are (no answer calls) and written to the report as `variants`.
-
-- **The answer judge sees identity's records** (R9-JUDGE-IDENTITY, opt-in: `RecallOptions.NamesakeLineJudgeIdentity`,
-  with `NamesakeLineJudge`). The judge read text only, though in the v9 runs 40% of the namesake facts it left in sat on
-  lines identity had already placed. On, each judged fact (and turn) identity has placed carries "about" (who, and what
-  that one is known as) and "undecided" (whom identity has not yet told apart from them), and the judge's instructions
-  say what those mean and that they can be wrong. `RecalledItemEntity.UndecidedWith` is read from open decisions, either
-  way round, until the decision is closed. A failed read leaves the judge asking as without the option. The scenario
-  tool's `--recall-line-judge-identity`.
 
 - **Recall finds a placed fact's connections by identity** (R9-REL-BY-ID, opt-in:
   `RecallOptions.RelationshipsByBoundIdentity`). The connections recall adds for what the recalled facts name were found
@@ -1526,6 +1512,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   they come from the statement the Neo4j reader already runs (no extra round trip), and no reason, score or order
   changes. Packs and the in-memory store hold one version per key, so they always report `Current` and no dangling
   links.
+
+### Removed
+
+- The unreleased opt-in options `RecallOptions.NamesakeLineJudgeIdentity` and `RecallOptions.FactSelectionDropsProfile`,
+  with their code paths, the scenario tool's `--recall-line-judge-identity` and `--ask-profile-yields` flags and the
+  `judge-identity` and `S60PEX` variants, were removed because no measured run kept them. Both were off by default and
+  never released, so recall is unchanged.
 
 ## [2.3.1] - 2026-11-15
 
