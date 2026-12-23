@@ -114,6 +114,11 @@ if (identityValidation && Arms.DecideStoredFactEnds)
     Console.WriteLine("LINK-FACT-ENDS: fact ends naming one live stored entity the writer was not shown are looked up for the gated reader (--identity-fact-ends).");
 // READ-RECORDS: opt-in identity option, off unless named.
 if (args.Contains("--identity-read-records")) Arms.ReadUnresolvedMentions = true;
+if (args.Contains("--identity-name-word-review"))
+{
+    Arms.NameWordReview = true;
+    Console.WriteLine("NAME-WORD-REVIEW: a short form inside a stored name (or the reverse) is held for the adjudicator (--identity-name-word-review).");
+}
 if (Arms.ReadUnresolvedMentions)
     Console.WriteLine("READ-RECORDS: scanned unresolved-mention records are read by the gated reader (--identity-read-records).");
 var identityFullScenario = args.Contains("--identity-full-scenario");

@@ -85,6 +85,17 @@ public sealed class IdentityResolutionOptions
     public bool JoinExactNameThings { get; set; }
 
     /// <summary>
+    /// NAME-WORD-REVIEW; opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) sets
+    /// <see cref="EntityIdentityPolicy.ReviewNameWordContainment"/> for people and organisations (PERSON, ORGANIZATION): a
+    /// stored candidate whose name holds every word of the mention's name, or whose every word the mention's name holds
+    /// ("Ana" and "Ana Lopez"), is held for review instead of being dropped for a low spelling score. On a 430-entity
+    /// conversation store, 74 of 75 identities split across two entities shared a name word with the earlier one and none
+    /// had the same name. Review only: the contextual adjudicator decides, vetoes and cannot-link rules still apply, and
+    /// more review can mean more adjudication calls (bounded by <see cref="MaxAdjudicationsPerIngestion"/>). Off by default.
+    /// </summary>
+    public bool ReviewNameWordContainment { get; set; }
+
+    /// <summary>
     /// LINK-FACT-ENDS; opt-in. A store-aware writer is shown a bounded set of stored entities, so a fact naming a stored
     /// person it was not shown reaches the store as text, with no identity decision on that name (on the strategy's
     /// measurements, a third of the named, held, unlinked mentions). When set, the extraction stage looks up each fact end
@@ -157,6 +168,12 @@ public sealed class IdentityResolutionOptions
                 var current = Policies.TryGetValue(type, out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
                 Policies[type] = current with { JoinSoleExactNameCandidate = true };
             }
+        if (ReviewNameWordContainment)
+            foreach (var type in NameWordReviewTypes)
+            {
+                var current = Policies.TryGetValue(type, out var existing) && existing is not null ? existing : new EntityIdentityPolicy();
+                Policies[type] = current with { ReviewNameWordContainment = true };
+            }
         return this;
     }
 
@@ -209,6 +226,7 @@ public sealed class IdentityResolutionOptions
     private static readonly string[] ConversationalTypes = ["EVENT", "PERSON", "ORGANIZATION"];
     private static readonly string[] PlaceAndThingTypes = ["LOCATION", "OBJECT"];
     private static readonly string[] ExactNameJoinTypes = ["OBJECT"];
+    private static readonly string[] NameWordReviewTypes = ["PERSON", "ORGANIZATION"];
 }
 
 /// <summary>Domain rules for one entity type. Similarity thresholds only select review candidates.</summary>
@@ -255,4 +273,13 @@ public sealed record EntityIdentityPolicy
     /// Default false. <see cref="IdentityResolutionOptions.JoinExactNameThings"/> sets it for things.
     /// </summary>
     public bool JoinSoleExactNameCandidate { get; init; }
+    /// <summary>
+    /// NAME-WORD-REVIEW. A same-type candidate whose name holds every word of the mention's name, or whose every word the
+    /// mention's name holds (words of letters and digits, case aside, not the same name, the shorter holding a word of three
+    /// letters or more: "Ana" and "Ana Lopez", not "Al" and "Al Green", not "Ana" and "Anabel"), is held for review with the
+    /// reason <c>name_word_review</c> even when its spelling and meaning scores are under the review thresholds. Review only,
+    /// never confirmation. Default false. <see cref="IdentityResolutionOptions.ReviewNameWordContainment"/> sets it for
+    /// people and organisations.
+    /// </summary>
+    public bool ReviewNameWordContainment { get; init; }
 }

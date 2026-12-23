@@ -150,6 +150,12 @@ internal static class IdentityPolicy
                 review.Add(id);
                 reasons[id] = "candidate_for_review";
             }
+            else if (policy.ReviewNameWordContainment && NameWordsContained(mention.Name, entity.Name))
+            {
+                // NAME-WORD-REVIEW: "Ana" and "Ana Lopez" reach the adjudicator although their spelling score is low.
+                review.Add(id);
+                reasons[id] = NameWordReview;
+            }
             else if (candidate.Signals.ContextRooted && policy.ReviewContextRootedCandidates)
             {
                 // Nominated only by turn proximity: a quoted "different" verdict may withdraw it (no name to review).
@@ -362,6 +368,35 @@ internal static class IdentityPolicy
     /// </summary>
     internal static bool HasProperNameWord(string name) =>
         ProperWord.Matches(name).Any(match => !SmallNameWords.Contains(match.Value.ToLowerInvariant()));
+
+    /// <summary>The review reason of <see cref="EntityIdentityPolicy.ReviewNameWordContainment"/>.</summary>
+    internal const string NameWordReview = "name_word_review";
+
+    /// <summary>
+    /// NAME-WORD-REVIEW: whether one name's words (letters and digits, case aside) are all among the other's, the names are
+    /// not the same, and the shorter holds a word of three letters or more ("Ana" in "Ana Lopez"; not "Al" in "Al Green",
+    /// not "Ana" in "Anabel Cruz").
+    /// </summary>
+    internal static bool NameWordsContained(string mention, string stored)
+    {
+        if (SameName(mention, stored)) return false;
+        static List<string> Words(string name) =>
+            [.. NameWord.Matches(name.ToLowerInvariant()).Select(match => match.Value)];
+        var (a, b) = (Words(mention), Words(stored));
+        if (a.Count == 0 || b.Count == 0 || a.Count == b.Count) return false;
+        var (part, whole) = a.Count < b.Count ? (a, b) : (b, a);
+        if (!part.Any(word => word.Count(char.IsLetter) >= 3)) return false;
+        var left = whole.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+        foreach (var word in part)
+        {
+            if (!left.TryGetValue(word, out var n) || n == 0) return false;
+            left[word] = n - 1;
+        }
+        return true;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex NameWord = new(@"[\p{L}\p{N}]+",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant, IdentityPatterns.Timeout);
 
     private static bool SameName(string left, string right) =>
         string.Equals(string.Join(" ", left.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),

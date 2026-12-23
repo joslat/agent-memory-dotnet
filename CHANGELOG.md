@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Identity can hold a short form inside a stored name for review (opt-in).**
+  `IdentityResolutionOptions.ReviewNameWordContainment` (default false) sets
+  the new `EntityIdentityPolicy.ReviewNameWordContainment` for people and
+  organisations: a stored candidate whose name holds every word of the mention's
+  name, or the reverse ("Ana" and "Ana Lopez"), is held for review instead of
+  being dropped for a low spelling score. Review only: the adjudicator decides,
+  and more review can mean more adjudication calls. Off, behaviour is unchanged.
+
 - **The relation anchor can read the owner's connections (opt-in).**
   `RecallOptions.FactSelectionRelationEdges` (default false), with
   `FactSelectionRelationAnchor` on, adds the owner's live connections (the

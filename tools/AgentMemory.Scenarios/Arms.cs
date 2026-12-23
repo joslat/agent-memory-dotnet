@@ -120,6 +120,9 @@ internal static class Arms
     /// </summary>
     public static bool OrderedIds { get; set; }
 
+    /// <summary>NAME-WORD-REVIEW, re-measured by outcome (<c>--identity-name-word-review</c>; IdentityResolutionOptions.ReviewNameWordContainment, the library's default, off).</summary>
+    public static bool NameWordReview { get; set; } = new AgentMemory.Abstractions.Options.IdentityResolutionOptions().ReviewNameWordContainment;
+
     /// <summary>R9-REL-BY-ID: connections of placed facts found by identity (<c>--recall-relationships-by-id</c>; the library's default, off).</summary>
     public static bool RelationshipsById { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().RelationshipsByBoundIdentity;
 
@@ -227,6 +230,7 @@ internal static class Arms
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.FileFactsByNameWord = FileFactsByNameWord;
                 o.ReadUnresolvedMentions = ReadUnresolvedMentions;
+                o.ReviewNameWordContainment = NameWordReview;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -256,6 +260,7 @@ internal static class Arms
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.FileFactsByNameWord = FileFactsByNameWord;
                 o.ReadUnresolvedMentions = ReadUnresolvedMentions;
+                o.ReviewNameWordContainment = NameWordReview;
                 o.ApplyConversationalPolicies();
             }),
     ];
