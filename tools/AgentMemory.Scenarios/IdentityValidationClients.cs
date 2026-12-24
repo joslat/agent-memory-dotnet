@@ -146,6 +146,7 @@ internal sealed class IdentityValidationClients : IDisposable
                 throw new InvalidOperationException("An unplanned inference route or oversize request was refused before dispatch.");
             var embedding=uri.AbsolutePath=="/v1/embeddings";
             var routed=false;
+            string? routedModel=null;
             if(!embedding)
             {
                 var planned=JsonNode.Parse(bytes)!.AsObject();
@@ -157,8 +158,10 @@ internal sealed class IdentityValidationClients : IDisposable
                 // consume the whole cap without producing JSON. Keep the cap, limit the effort.
                 // PAST-REASON (iteration 388): a request that names its own effort keeps it; every other request is as before.
                 if(!planned.ContainsKey("reasoning_effort")) planned["reasoning_effort"]=DefaultReasoning;
-                // MODEL-BENCH end-to-end step: the line judge's requests alone may go to another model (JudgeRoute).
-                routed=JudgeRoute.Apply(planned,JudgeRoute.Model,JudgeRoute.Reasoning);
+                // MODEL-BENCH end-to-end step: the line judge's requests alone may go to another model (JudgeRoute); and
+                // EDITOR-FRESH-LIB: the evidence editor's alone, to its own.
+                routedModel=JudgeRoute.Route(planned,JudgeRoute.Model,JudgeRoute.Reasoning,JudgeRoute.EditorModel,JudgeRoute.EditorReasoning);
+                routed=routedModel is not null;
                 bytes=JsonSerializer.SerializeToUtf8Bytes(planned);
                 // The same 128 KiB as the route guard above, after the caps are added (EDITOR-LIB3 hit this one next).
                 if(bytes.Length>131072) throw new InvalidOperationException("The capped request exceeds its input budget.");
@@ -167,7 +170,7 @@ internal sealed class IdentityValidationClients : IDisposable
             }
             using var document=JsonDocument.Parse(bytes);
             var root=document.RootElement;
-            if(root.GetProperty("model").GetString()!=(embedding?EmbeddingModel:routed?JudgeRoute.Model:ChatModel))
+            if(root.GetProperty("model").GetString()!=(embedding?EmbeddingModel:routedModel??ChatModel))
                 throw new InvalidOperationException("An unplanned model was refused before dispatch.");
             var output=0;
             if(!embedding)
@@ -189,7 +192,7 @@ internal sealed class IdentityValidationClients : IDisposable
             if(replay is not null)
             {
                 var text=Encoding.UTF8.GetString(bytes);
-                // A routed judge request is never answered from the recordings (JudgeRoute); a dry replay still refuses it below.
+                // A routed judge or editor request is never answered from the recordings (JudgeRoute); a dry replay still refuses it below.
                 if(!routed && replay.TryReply(role,text,out var recorded))
                 {
                     budget.Record(new { phase="replayed",role,request=Redact(text),response=Redact(recorded) });

@@ -76,4 +76,55 @@ public sealed class JudgeRouteTests
 
         request.ToJsonString().Should().Be(before);
     }
+
+    // EDITOR-FRESH-LIB (strategy REGISTER, 24 Dec 2026): the evidence editor's requests alone may go to another model, so a
+    // library replay of a store another model wrote measures the editor on the model it was developed with.
+    [Fact]
+    public void An_editor_request_goes_to_the_editor_model_with_the_editor_effort()
+    {
+        var request = Request("You prepare the evidence an assistant will use to answer one question ...", effort: "none");
+
+        JudgeRoute.Route(request, judgeModel: null, judgeReasoning: null, editorModel: "zai-org/GLM-5.3-Flash", editorReasoning: "low")
+            .Should().Be("zai-org/GLM-5.3-Flash");
+
+        request["model"]!.GetValue<string>().Should().Be("zai-org/GLM-5.3-Flash");
+        request["reasoning_effort"]!.GetValue<string>().Should().Be("low");
+    }
+
+    [Fact]
+    public void The_judge_model_does_not_take_editor_requests_nor_the_editor_model_judge_requests()
+    {
+        var editor = Request("You prepare the evidence an assistant will use to answer one question ...");
+        var judge = Request("You check recalled memory lines for ONE question.");
+        var editorBefore = editor.ToJsonString();
+        var judgeBefore = judge.ToJsonString();
+
+        JudgeRoute.Route(editor, "deepseek-ai/DeepSeek-V4.1-Flash-1214", "none", null, null).Should().BeNull();
+        JudgeRoute.Route(judge, null, null, "zai-org/GLM-5.3", "low").Should().BeNull();
+
+        editor.ToJsonString().Should().Be(editorBefore);
+        judge.ToJsonString().Should().Be(judgeBefore);
+    }
+
+    [Fact]
+    public void With_both_models_named_each_request_goes_to_its_own()
+    {
+        var editor = Request("You prepare the evidence an assistant will use to answer one question ...");
+        var judge = Request("You check recalled memory lines for ONE question.");
+
+        JudgeRoute.Route(judge, "Qwen/Qwen3.8-27B", null, "zai-org/GLM-5.3-Flash", "low").Should().Be("Qwen/Qwen3.8-27B");
+        JudgeRoute.Route(editor, "Qwen/Qwen3.8-27B", null, "zai-org/GLM-5.3-Flash", "low").Should().Be("zai-org/GLM-5.3-Flash");
+    }
+
+    [Fact]
+    public void With_neither_model_named_no_request_is_routed()
+    {
+        var editor = Request("You prepare the evidence an assistant will use to answer one question ...");
+        var before = editor.ToJsonString();
+
+        JudgeRoute.Route(editor, null, null, null, null).Should().BeNull();
+        JudgeRoute.Route(editor, "", "none", "", "low").Should().BeNull();
+
+        editor.ToJsonString().Should().Be(before);
+    }
 }
