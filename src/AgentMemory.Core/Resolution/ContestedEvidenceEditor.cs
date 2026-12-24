@@ -68,20 +68,13 @@ internal static class ContestedEvidenceEditor
         """;
 
     /// <summary>
-    /// LINE-SOURCES (<c>RecallOptions.EvidenceEditorLineSessions</c>): the instructions when each recalled line names
-    /// the sessions it was said in.
-    /// </summary>
-    internal const string InstructionsWithLineSessions = Instructions + " A recalled line says which of the sessions it was "
-        + "said in: read that session to tell who or what the line is about and whether a later message replaced its value.";
-
-    /// <summary>
     /// One recalled line as the editor is shown it, and the messages it was said in; <paramref name="Fact"/> marks a line of the
     /// facts block (the names the name hop follows).
     /// </summary>
     internal sealed record Line(string Text, IReadOnlyList<string> SourceMessageIds, bool Fact = false);
 
-    /// <summary>One session as the editor is shown it: its date and its messages, in order (and its id, for LINE-SOURCES).</summary>
-    internal sealed record Session(string Date, IReadOnlyList<string> Messages, string? Id = null);
+    /// <summary>One session as the editor is shown it: its date and its messages, in order.</summary>
+    internal sealed record Session(string Date, IReadOnlyList<string> Messages);
 
     /// <summary>
     /// The folded name words of a text: each word of two or more letters that starts with a capital, without a possessive
@@ -271,33 +264,15 @@ internal static class ContestedEvidenceEditor
     }
 
     /// <summary>The editor's data: the question, the recalled lines and the sessions, as the replay measured it.</summary>
-    internal static string Data(string question, IReadOnlyList<Line> lines, IReadOnlyList<Session> sessions,
-        IReadOnlyDictionary<string, string>? sourceSessions = null)
+    internal static string Data(string question, IReadOnlyList<Line> lines, IReadOnlyList<Session> sessions)
     {
         var sb = new StringBuilder();
         sb.Append("Question: ").Append(question).Append("\n\nRecalled lines:\n");
-        sb.Append(string.Join('\n', lines.Select(l => "- " + l.Text + SaidIn(l, sessions, sourceSessions))));
+        sb.Append(string.Join('\n', lines.Select(l => "- " + l.Text)));
         sb.Append("\n\nSessions:\n");
         sb.Append(string.Join('\n', sessions.Select((s, i) =>
             $"Session {(i + 1).ToString(CultureInfo.InvariantCulture)} ({s.Date}):\n" + string.Join('\n', s.Messages.Select(m => "- " + m)))));
         return sb.ToString();
-    }
-
-    /// <summary>
-    /// LINE-SOURCES: " (said in session 2)" or " (said in sessions 1, 3)", the numbers of the shown sessions the line's source
-    /// messages are in; empty when off, or when none of them is shown.
-    /// </summary>
-    private static string SaidIn(Line line, IReadOnlyList<Session> sessions, IReadOnlyDictionary<string, string>? sourceSessions)
-    {
-        if (sourceSessions is null || line.SourceMessageIds.Count == 0) return string.Empty;
-        var numbers = line.SourceMessageIds
-            .Select(id => sourceSessions.TryGetValue(id, out var sid) ? sid : null)
-            .Where(sid => sid is not null)
-            .Select(sid => sessions.Select((s, i) => (s, i)).FirstOrDefault(x => string.Equals(x.s.Id, sid, StringComparison.Ordinal)))
-            .Where(x => x.s is not null).Select(x => x.i + 1).Distinct().Order().ToList();
-        if (numbers.Count == 0) return string.Empty;
-        return (numbers.Count == 1 ? " (said in session " : " (said in sessions ")
-            + string.Join(", ", numbers.Select(n => n.ToString(CultureInfo.InvariantCulture))) + ")";
     }
 
     /// <summary>

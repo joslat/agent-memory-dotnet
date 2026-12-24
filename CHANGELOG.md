@@ -40,13 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps the newest order for a backend that cannot rank; the Neo4j repository ranks. Off by
   default and outside the presets. Not yet measured end to end.
 
-- **Each line the evidence editor is shown names its sessions (opt-in,
-  `RecallOptions.EvidenceEditorLineSessions`).** A recalled line carries the numbers of
-  the shown sessions its source messages are in, and the editor is asked to read that
-  session to tell whose line it is and whether a later message replaced it. Off by
-  default and outside the presets; off, the editor's request is unchanged. Not yet
-  measured end to end.
-
 - **The measured selection adds no facts after the reader has chosen (opt-in preset
   change).** `RecallOptions.WithMeasuredSelection()` now sets `PersonDetails` and
   `EventDetails` to false, and `MemoryOptions.CreateEvidenceSelection()` no longer

@@ -566,15 +566,6 @@ public sealed record RecallOptions
     public bool EvidenceEditorHopByQuestion { get; init; }
 
     /// <summary>
-    /// LINE-SOURCES (opt-in, measured on development data only): with <see cref="ContestedEvidenceEditor"/> on, each recalled
-    /// line the editor is shown names the shown sessions it was said in ("(said in session 3)"), and the editor is asked to
-    /// read that session to tell who or what the line is about and whether a later message replaced its value. Without it
-    /// the editor must find a line in the sessions itself, and a namesake's line is kept with the session that says whose it
-    /// is. Off by default.
-    /// </summary>
-    public bool EvidenceEditorLineSessions { get; init; }
-
-    /// <summary>
     /// R9-JUDGE-TURNS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled conversation turns
     /// (<c>RelevantMessages</c>) that say a name in play, each as the sentences that say it (at most two, at most 12 turns
     /// beside the 40 lines), and a turn it lists as about a different one leaves the context too. In the stored runs of the

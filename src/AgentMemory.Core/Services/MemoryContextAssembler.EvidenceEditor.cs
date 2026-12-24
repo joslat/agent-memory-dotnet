@@ -32,7 +32,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<MemoryContext> EditContestedEvidenceAsync(string question, MemoryContext context, MemoryScope? scope,
         CancellationToken cancellationToken, TimeSpan? remaining, bool everyQuestion = false, bool nameHop = false,
-        bool hopByQuestion = false, bool lineSessions = false)
+        bool hopByQuestion = false)
     {
         if (_lineJudge is null)
         {
@@ -90,15 +90,13 @@ internal sealed partial class MemoryContextAssembler
                 ? await HopNamesAsync(lines, said, people, scope, token).ConfigureAwait(false)
                 : (IReadOnlyList<string>)[];
             if (nameHop) Activity.Current?.SetTag("memory.recall.evidence_editor.hop_names", hop.Count);
-            // LINE-SOURCES: which session each source message is in, so a line can name the shown sessions it was said in.
-            var sourceSessions = lineSessions ? new Dictionary<string, string>(StringComparer.Ordinal) : null;
             var sessions = await EditorSessionsAsync(lines, said, hop, owner, context.SessionId, token,
-                hopByQuestion ? ContestedEvidenceEditor.RankWords(question) : null, sourceSessions).ConfigureAwait(false);
+                hopByQuestion ? ContestedEvidenceEditor.RankWords(question) : null).ConfigureAwait(false);
             Activity.Current?.SetTag("memory.recall.evidence_editor.sessions", sessions.Count);
             var reply = await TimedAsync("memory.recall.evidence_editor", () => _lineJudge.GetDecisionAsync(new IdentityAdjudicationRequest
             {
-                SystemInstructions = lineSessions ? ContestedEvidenceEditor.InstructionsWithLineSessions : ContestedEvidenceEditor.Instructions,
-                DataJson = ContestedEvidenceEditor.Data(question, lines, sessions, sourceSessions),
+                SystemInstructions = ContestedEvidenceEditor.Instructions,
+                DataJson = ContestedEvidenceEditor.Data(question, lines, sessions),
                 MaxOutputTokens = ContestedEvidenceEditor.OutputTokens,
                 VerdictReply = true,
                 ReasoningEffort = Microsoft.Extensions.AI.ReasoningEffort.Low,
@@ -156,8 +154,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<IReadOnlyList<ContestedEvidenceEditor.Session>> EditorSessionsAsync(
         IReadOnlyList<ContestedEvidenceEditor.Line> lines, IReadOnlyList<string> said, IReadOnlyList<string> hop, string owner,
-        string currentSessionId, CancellationToken token, IReadOnlyList<string>? rankWords = null,
-        Dictionary<string, string>? sourceSessions = null)
+        string currentSessionId, CancellationToken token, IReadOnlyList<string>? rankWords = null)
     {
         if (_messages is null) return [];
         var ids = new List<string>();
@@ -167,9 +164,6 @@ internal sealed partial class MemoryContextAssembler
             var read = await TimedAsync("memory.recall.evidence_editor.sources",
                 () => _messages.GetByIdsAsync(sources, token)).ConfigureAwait(false);
             ids.AddRange(read.OrderBy(m => m.TimestampUtc).Select(m => m.SessionId));
-            if (sourceSessions is not null)
-                foreach (var m in read.Where(m => !string.IsNullOrWhiteSpace(m.MessageId) && !string.IsNullOrWhiteSpace(m.SessionId)))
-                    sourceSessions[m.MessageId] = m.SessionId;
         }
         if (_shortTerm is IOwnerPastMessageSearch search && !string.IsNullOrWhiteSpace(currentSessionId))
         {
@@ -205,7 +199,7 @@ internal sealed partial class MemoryContextAssembler
             chars += messages.Sum(m => m.Content.Length);
             shown.Add((messages[0].TimestampUtc, new(
                 messages[0].TimestampUtc.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                messages.Select(m => m.Content.Trim()).ToList(), id)));
+                messages.Select(m => m.Content.Trim()).ToList())));
         }
         return shown.OrderBy(s => s.At).Select(s => s.Session).ToList();
     }

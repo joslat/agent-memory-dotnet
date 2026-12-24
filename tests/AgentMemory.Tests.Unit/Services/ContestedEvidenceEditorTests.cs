@@ -561,58 +561,6 @@ public sealed class ContestedEvidenceEditorTests
         Neo4jMessageRepository.FulltextWords([]).Should().BeEmpty();
     }
 
-    // ---- LINE-SOURCES (opt-in: each recalled line names the shown sessions it was said in) ----
-
-    [Fact]
-    public void With_line_sessions_each_line_names_the_shown_sessions_its_messages_are_in()
-    {
-        var data = ContestedEvidenceEditor.Data("Where does Ana work?",
-            [new("Ana works at the bank", ["m2"]), new("Ana works at the bakery", ["m1", "m3"]), new("Ana is kind", ["m9"]),
-             new("Ana likes tea", [])],
-            [new("2026-11-01", ["Ana started at the bakery."], "s1"), new("2026-12-01", ["Ana works at the bank."], "s2")],
-            new Dictionary<string, string> { ["m1"] = "s1", ["m2"] = "s2", ["m3"] = "s2", ["m9"] = "s9" });
-
-        data.Should().Be("Question: Where does Ana work?\n\nRecalled lines:\n- Ana works at the bank (said in session 2)\n"
-            + "- Ana works at the bakery (said in sessions 1, 2)\n- Ana is kind\n- Ana likes tea\n\nSessions:\n"
-            + "Session 1 (2026-11-01):\n- Ana started at the bakery.\nSession 2 (2026-12-01):\n- Ana works at the bank.");
-        ContestedEvidenceEditor.Data("Where does Ana work?", [new("Ana works at the bank", ["m2"])],
-                [new("2026-12-01", ["Ana works at the bank."], "s2")])
-            .Should().Be("Question: Where does Ana work?\n\nRecalled lines:\n- Ana works at the bank\n\nSessions:\n"
-                + "Session 1 (2026-12-01):\n- Ana works at the bank.");
-    }
-
-    [Fact]
-    public async Task With_line_sessions_on_the_editor_is_told_each_line_s_session_and_to_read_it()
-    {
-        _relevant = [Bakery, Bank];
-        _people = [P("e1", "Ana Ruiz"), P("e2", "Ana")];
-        ReaderSays("""{"lines": ["x"]}""");
-
-        await AskAsync(Question, On with { EvidenceEditorLineSessions = true });
-
-        var asked = Asked();
-        asked.SystemInstructions.Should().Be(ContestedEvidenceEditor.InstructionsWithLineSessions)
-            .And.StartWith(ContestedEvidenceEditor.Instructions.TrimEnd());
-        asked.DataJson.Should().Contain("- Ana works at the bakery on Elm Street (said in session 1)")
-            .And.Contain("- Ana works at the city bank (said in session 2)")
-            .And.Contain("Session 3 (2026-12-19):\n- Ana, my cousin, now manages the bakery.");
-    }
-
-    [Fact]
-    public async Task Without_line_sessions_the_request_is_as_before()
-    {
-        _relevant = [Bakery, Bank];
-        _people = [P("e1", "Ana Ruiz"), P("e2", "Ana")];
-        ReaderSays("""{"lines": ["x"]}""");
-
-        await AskAsync(Question, On);
-
-        Asked().SystemInstructions.Should().Be(ContestedEvidenceEditor.Instructions);
-        Asked().DataJson.Should().NotContain("(said in");
-        RecallOptions.Default.EvidenceEditorLineSessions.Should().BeFalse();
-        RecallOptions.Default.WithMeasuredSelection().EvidenceEditorLineSessions.Should().BeFalse();
-    }
-
     // ---- HOP-RANK (opt-in: the hop's sessions ranked by the question, not by date) ----
 
     [Fact]
