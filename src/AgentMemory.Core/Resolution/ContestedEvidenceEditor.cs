@@ -200,6 +200,49 @@ internal static class ContestedEvidenceEditor
         Word.Matches(question ?? string.Empty).Select(m => WithoutPossessive(m.Value)).Skip(1)
             .Where(w => w.Length > 1 && char.IsUpper(w[0])).Distinct(StringComparer.Ordinal).ToList();
 
+    /// <summary>The most rank words a question gives the ranked hop (HOP-RANK).</summary>
+    internal const int MaxRankWords = 12;
+
+    // HOP-RANK: English function words and the verbs a question is asked with, left out of the rank words (the list the
+    // free ceiling was measured with, 24 Dec 2026).
+    private static readonly HashSet<string> FunctionWords = new(StringComparer.Ordinal)
+    {
+        "the", "and", "for", "are", "was", "were", "with", "that", "this", "have", "has", "had", "you", "your", "yours", "our",
+        "ours", "his", "her", "hers", "him", "she", "they", "them", "their", "theirs", "what", "which", "who", "whom", "whose",
+        "when", "where", "why", "how", "did", "does", "doing", "done", "can", "could", "would", "should", "will", "shall", "may",
+        "might", "must", "not", "any", "all", "some", "each", "from", "into", "onto", "about", "over", "under", "after",
+        "before", "again", "then", "than", "there", "here", "been", "being", "also", "just", "only", "very", "more", "most",
+        "much", "many", "such", "own", "same", "other", "out", "off", "too", "yet", "nor", "its", "it's", "let", "get", "got",
+        "make", "made", "like", "know", "think", "want", "need", "tell", "told", "say", "said", "ask", "asked",
+    };
+
+    private static readonly Regex QuestionWord = new(@"[\p{L}][\p{L}'’\-]*", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// HOP-RANK: the words the hop's sessions are ranked by: the question's words of three letters or more, folded, in the
+    /// order said, without function words and without its names (a capitalised word after the first, also said
+    /// possessively), at most <see cref="MaxRankWords"/>.
+    /// </summary>
+    internal static IReadOnlyList<string> RankWords(string question)
+    {
+        var found = new List<string>();
+        if (string.IsNullOrWhiteSpace(question)) return found;
+        var matches = QuestionWord.Matches(question);
+        var names = matches.Skip(1).Where(m => char.IsUpper(m.Value[0]))
+            .Select(m => Possessive(m.Value).ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        foreach (Match m in matches)
+        {
+            var word = m.Value.ToLowerInvariant();
+            if (word.Length < 3 || FunctionWords.Contains(word) || names.Contains(Possessive(word)) || found.Contains(word)) continue;
+            found.Add(word);
+            if (found.Count == MaxRankWords) break;
+        }
+        return found;
+
+        static string Possessive(string w) =>
+            w.EndsWith("'s", StringComparison.OrdinalIgnoreCase) || w.EndsWith("’s", StringComparison.OrdinalIgnoreCase) ? w[..^2] : w;
+    }
+
     /// <summary>
     /// EDITOR-HOP: the capitalised words the recalled facts say, as said, the most said first and, among equals, in the order
     /// first said; a word whose folded form is in <paramref name="excluded"/> (the names the question says) is left out. The

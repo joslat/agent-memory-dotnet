@@ -561,6 +561,95 @@ public sealed class ContestedEvidenceEditorTests
         Neo4jMessageRepository.FulltextWords([]).Should().BeEmpty();
     }
 
+    // ---- HOP-RANK (opt-in: the hop's sessions ranked by the question, not by date) ----
+
+    [Fact]
+    public void The_rank_words_are_the_question_s_content_words_without_its_names_or_function_words()
+    {
+        ContestedEvidenceEditor.RankWords("Where does my sister's husband work these days?")
+            .Should().Equal("sister's", "husband", "work", "these", "days");
+        // a name the question says, also said possessively, is the hop's to search, not a rank word
+        ContestedEvidenceEditor.RankWords("Where did Ana's husband BOB work, and with whom?").Should().Equal("husband", "work");
+        ContestedEvidenceEditor.RankWords("Who is it?").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_ranked_hop_asks_for_the_hop_name_s_sessions_ranked_by_the_question_s_words()
+    {
+        var married = F("married", "Ana", "is married to", "Bob", "m1");
+        _relevant = [married, Bank];
+        _people = [P("e1", "Ana Ruiz"), P("e2", "Ana"), P("e3", "Bob Lind")];
+        ((IOwnerPastMessageSearch)_shortTerm).FindOwnerSessionsSayingRankedAsync(Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<string>>(["s5", "s1"]));
+        _messages.GetAllBySessionAsync("s5", Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Message>>([
+            M("m11", "s5", "Bob's new job at the harbour office is going well.", 40),
+        ]));
+        ReaderSays("""{"lines": ["Ana's husband Bob works at the harbour office."]}""");
+
+        await AskAsync("Where does Ana's husband work?",
+            On with { EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true, EvidenceEditorHopByQuestion = true });
+
+        await ((IOwnerPastMessageSearch)_shortTerm).Received(1).FindOwnerSessionsSayingRankedAsync("owner", "now",
+            Arg.Is<IReadOnlyCollection<string>>(w => w.SequenceEqual(new[] { "bob" })),
+            Arg.Is<IReadOnlyCollection<string>>(w => w.SequenceEqual(new[] { "husband", "work" })), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await ((IOwnerPastMessageSearch)_shortTerm).DidNotReceive().FindOwnerSessionsSayingAsync(Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Is<IReadOnlyCollection<string>>(w => w.Contains("bob")), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        Asked().DataJson.Should().Contain("- Bob's new job at the harbour office is going well.");
+    }
+
+    [Fact]
+    public async Task Without_the_ranked_hop_the_hop_s_sessions_are_the_most_recent()
+    {
+        var married = F("married", "Ana", "is married to", "Bob", "m1");
+        _relevant = [married, Bank];
+        _people = [P("e1", "Ana Ruiz"), P("e2", "Ana"), P("e3", "Bob Lind")];
+        ReaderSays("""{"lines": ["x"]}""");
+
+        await AskAsync("Where does Ana's husband work?", On with { EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true });
+
+        await ((IOwnerPastMessageSearch)_shortTerm).Received(1).FindOwnerSessionsSayingAsync("owner", "now",
+            Arg.Is<IReadOnlyCollection<string>>(w => w.SequenceEqual(new[] { "bob" })), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await ((IOwnerPastMessageSearch)_shortTerm).DidNotReceiveWithAnyArgs().FindOwnerSessionsSayingRankedAsync(
+            default!, default!, default!, default!, default, default);
+    }
+
+    [Fact]
+    public void The_ranked_hop_is_off_by_default_and_outside_the_preset()
+    {
+        RecallOptions.Default.EvidenceEditorHopByQuestion.Should().BeFalse();
+        RecallOptions.Default.WithMeasuredSelection().EvidenceEditorHopByQuestion.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_backend_that_cannot_rank_falls_back_to_the_most_recent_sessions()
+    {
+        IOwnerPastMessageSearch plain = new NewestOnly();
+
+        (await plain.FindOwnerSessionsSayingRankedAsync("owner", "now", ["bob"], ["husband"], 3)).Should().Equal("n1", "n2");
+    }
+
+    private sealed class NewestOnly : IOwnerPastMessageSearch
+    {
+        public Task<IReadOnlyList<(Message Message, double Score, bool Corrected)>> SearchOwnerPastMessagesAsync(string ownerId,
+            string currentSessionId, float[] queryEmbedding, int limit, double minScore, DateTimeOffset? asOfUtc,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<string>> FindOwnerSessionsSayingAsync(string ownerId, string currentSessionId,
+            IReadOnlyCollection<string> words, int limit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>(["n1", "n2"]);
+    }
+
+    [Fact]
+    public void The_ranked_search_requires_a_hop_name_and_lets_the_rank_words_score()
+    {
+        // The names' clause is required and nearly weightless, so a message's score is its rank words'; each rank word quoted.
+        Neo4jMessageRepository.FulltextRanked(["Bob"], ["husband", "o\"k"]).Should().Be(
+            "+(\"Bob\" OR \"Bob's\" OR \"Bob’s\")^0.0001 \"husband\" \"o\\\"k\"");
+        Neo4jMessageRepository.FulltextRanked(["Bob"], []).Should().Be("+(\"Bob\" OR \"Bob's\" OR \"Bob’s\")^0.0001");
+        Neo4jMessageRepository.FulltextRanked([], ["husband"]).Should().BeEmpty();
+    }
+
     private sealed class WarningCounter : ILogger<MemoryContextAssembler>
     {
         public List<string> Warnings { get; } = [];

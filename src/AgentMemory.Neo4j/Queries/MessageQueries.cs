@@ -46,6 +46,21 @@ internal static class MessageQueries
         """;
 
     /// <summary>
+    /// HOP-RANK: <see cref="OwnerSessionsSaying"/>'s sessions ranked by their best message's fulltext score (the query
+    /// requires a name and lets the rank words score; rounded so that a message's own name weight does not reorder messages
+    /// that say no rank word), then the most recently spoken first.
+    /// </summary>
+    public const string OwnerSessionsSayingRanked = """
+        CALL db.index.fulltext.queryNodes('message_content', $query) YIELD node AS m, score
+        MATCH (c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m)
+        WHERE c.session_id <> $sessionId AND m.session_id = c.session_id AND m.conversation_id = c.id
+          AND m.invalidated_at IS NULL AND toLower(m.role) = 'user'
+          AND NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(m) WHERE other <> c }
+        WITH c.session_id AS sid, round(max(score), 3) AS best, max(m.timestamp) AS last
+        RETURN sid ORDER BY best DESC, last DESC, sid LIMIT $limit
+        """;
+
+    /// <summary>
     /// EPISODES-STATUS: the owner's messages from their other conversations, with the owned search's visibility and dispute
     /// checks, highest scoring first; <c>corrected</c> when facts were recorded from the message and every one was closed
     /// (live: <c>invalidated_at</c> set; as of an instant: closed by then).

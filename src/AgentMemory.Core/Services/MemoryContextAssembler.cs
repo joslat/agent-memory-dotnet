@@ -1532,7 +1532,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (includeMemory && recallOpts.ContestedEvidenceEditor)
             context = await EditContestedEvidenceAsync(request.Question ?? request.Query, context, scope, cancellationToken,
                 Remaining(recallOpts.LatencyBudget, budgetClock), recallOpts.EvidenceEditorEveryQuestion,
-                recallOpts.EvidenceEditorNameHop).ConfigureAwait(false);
+                recallOpts.EvidenceEditorNameHop, recallOpts.EvidenceEditorHopByQuestion).ConfigureAwait(false);
 
         return context;
     }

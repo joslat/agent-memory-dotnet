@@ -557,6 +557,15 @@ public sealed record RecallOptions
     public bool EvidenceEditorNameHop { get; init; }
 
     /// <summary>
+    /// HOP-RANK (opt-in, measured on development data only): with <see cref="EvidenceEditorNameHop"/>, the hop's sessions are
+    /// the ones whose best message saying a hop name also says most of the question's words (a fulltext ranking; the
+    /// question's names and function words left out), not the most recent. A name said in dozens of sessions otherwise
+    /// shows only its newest few, and the one that answers the question is cut by date. Without a backend that can rank
+    /// message text, the most recent. Off by default.
+    /// </summary>
+    public bool EvidenceEditorHopByQuestion { get; init; }
+
+    /// <summary>
     /// R9-JUDGE-TURNS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled conversation turns
     /// (<c>RelevantMessages</c>) that say a name in play, each as the sentences that say it (at most two, at most 12 turns
     /// beside the 40 lines), and a turn it lists as about a different one leaves the context too. In the stored runs of the

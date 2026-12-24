@@ -278,6 +278,14 @@ public sealed class RecallVariantsTests
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
                 oneGate: true, editor: true)
             .Should().NotContain(v => v.Name.StartsWith("S60PEWKLAEGXA", StringComparison.Ordinal));
+
+        // HOP-RANK: the ranked hop is one more variant on top of the hop, asked for by its own switch.
+        var ranked = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, editor: true, editorEvery: true, editorHop: true, editorHopRank: true);
+        ranked.Select(v => v.Name).Should().EndWith(["S60PEWKLAEGXAH", "S60PEWKLAEGXAHR"]);
+        RecallVariants.Options(ranked.Single(v => v.Name == "S60PEWKLAEGXAHR"))(arm).Should().Be(
+            x with { EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true, EvidenceEditorHopByQuestion = true });
+        plan.Should().NotContain(v => v.Name == "S60PEWKLAEGXAHR");
     }
 
     [Fact]

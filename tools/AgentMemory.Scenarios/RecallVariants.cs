@@ -104,7 +104,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -261,6 +261,12 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLAEGXAH", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor", "editor-every", "editor-hop"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true, EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true }),
+            }
+            : [],
+        .. select && picks && past && partly && kept && lane && relation && edges && editor && editorEvery && editorHop && editorHopRank
+            ? new Variant[]
+            {
+                new("S60PEWKLAEGXAHR", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor", "editor-every", "editor-hop", "editor-hop-rank"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true, EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true, EvidenceEditorHopByQuestion = true }),
             }
             : [],
         // V20-VALIDATE (--ask-details-on with the shipped stack, strategy review 9): the stack with both post-selection detail

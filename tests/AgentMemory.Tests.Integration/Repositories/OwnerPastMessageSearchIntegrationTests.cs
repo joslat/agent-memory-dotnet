@@ -161,6 +161,31 @@ public sealed class OwnerPastMessageSearchIntegrationTests : IAsyncLifetime
         (await _messages.FindOwnerSessionsSayingAsync("alice", "now", [], limit: 10)).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// HOP-RANK: the ranked search finds the same sessions (a live user message of the owner's other sessions saying one of
+    /// the names whole), ranked by how well such a message also says the rank words; a session counts by its best message,
+    /// and sessions whose messages say none of them come most recent first. With no rank word it is the plain search.
+    /// </summary>
+    [Fact]
+    public async Task The_ranked_search_orders_the_sessions_saying_a_name_by_the_rank_words()
+    {
+        await SaidAsync("husband", "alice", ("h1", "user", "Cara's husband is a nurse at the clinic.", 30));
+        await SaidAsync("dinner", "alice", ("d1", "user", "Cara came over for dinner with the kids.", 3));
+        await SaidAsync("call", "alice", ("k1", "user", "Cara called me.", 1));
+        await SaidAsync("no-name", "alice", ("x1", "user", "My husband cooked.", 2));
+        await SaidAsync("bobs", "bob", ("b1", "user", "Cara's husband visited.", 1));
+        await SaidAsync("now", "alice", ("c1", "user", "Where does Cara's husband work?", 0));
+
+        var ranked = await _messages.FindOwnerSessionsSayingRankedAsync("alice", "now", ["cara"], ["husband", "work"], limit: 10);
+        var one = await _messages.FindOwnerSessionsSayingRankedAsync("alice", "now", ["cara"], ["husband"], limit: 1);
+        var none = await _messages.FindOwnerSessionsSayingRankedAsync("alice", "now", ["cara"], [], limit: 10);
+
+        ranked.Should().Equal("husband", "call", "dinner");
+        one.Should().Equal("husband");
+        none.Should().Equal(await _messages.FindOwnerSessionsSayingAsync("alice", "now", ["cara"], limit: 10)).And.Equal("call", "dinner", "husband");
+        (await _messages.FindOwnerSessionsSayingRankedAsync("alice", "now", [], ["husband"], limit: 10)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task The_limit_applies_and_a_disputed_or_forgotten_message_is_never_returned()
     {

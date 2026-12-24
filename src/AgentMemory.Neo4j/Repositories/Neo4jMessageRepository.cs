@@ -390,6 +390,40 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<string>> FindOwnerSessionsSayingRankedAsync(string ownerId, string currentSessionId,
+        IReadOnlyCollection<string> words, IReadOnlyCollection<string> rankWords, int limit,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rankWords);
+        var query = FulltextRanked(words ?? [], rankWords);
+        if (rankWords.All(w => string.IsNullOrWhiteSpace(w)) || query.Length == 0)
+            return await FindOwnerSessionsSayingAsync(ownerId, currentSessionId, words ?? [], limit, cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(currentSessionId);
+        if (limit <= 0) return [];
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(MessageQueries.OwnerSessionsSayingRanked,
+                new { ownerId, sessionId = currentSessionId, query, limit }).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            return (IReadOnlyList<string>)records.Select(r => r["sid"].As<string>()).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// HOP-RANK: a fulltext query that requires one of the names (<see cref="FulltextWords"/>, boosted to almost nothing, so a
+    /// message's score is its rank words') and lets each rank word, quoted, add to the score. No name gives an empty query.
+    /// </summary>
+    internal static string FulltextRanked(IReadOnlyCollection<string> words, IReadOnlyCollection<string> rankWords)
+    {
+        var names = FulltextWords(words);
+        if (names.Length == 0) return string.Empty;
+        var rank = rankWords.Select(w => w?.Trim() ?? string.Empty).Where(w => w.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(w => " \"" + w.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"");
+        return "+(" + names + ")^0.0001" + string.Concat(rank);
+    }
+
     /// <summary>
     /// EVIDENCE-EDITOR: a fulltext query for any of the words, each quoted as a phrase (Lucene's reserved characters
     /// inside a quoted phrase are only the quote and the backslash, which are escaped), and each also as said

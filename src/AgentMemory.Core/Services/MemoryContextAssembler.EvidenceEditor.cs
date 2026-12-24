@@ -27,10 +27,12 @@ internal sealed partial class MemoryContextAssembler
     /// <para><paramref name="everyQuestion"/> (<see cref="RecallOptions.EvidenceEditorEveryQuestion"/>): every question with
     /// recalled lines is edited, whether or not it names a contested person. <paramref name="nameHop"/> (<see
     /// cref="RecallOptions.EvidenceEditorNameHop"/>): the sessions that say a stored name the recalled facts say are shown
-    /// too (<see cref="HopNamesAsync"/>).</para>
+    /// too (<see cref="HopNamesAsync"/>). <paramref name="hopByQuestion"/> (<see cref="RecallOptions.EvidenceEditorHopByQuestion"/>):
+    /// those sessions are ranked by the question's words (<see cref="ContestedEvidenceEditor.RankWords"/>), not by date.</para>
     /// </summary>
     private async Task<MemoryContext> EditContestedEvidenceAsync(string question, MemoryContext context, MemoryScope? scope,
-        CancellationToken cancellationToken, TimeSpan? remaining, bool everyQuestion = false, bool nameHop = false)
+        CancellationToken cancellationToken, TimeSpan? remaining, bool everyQuestion = false, bool nameHop = false,
+        bool hopByQuestion = false)
     {
         if (_lineJudge is null)
         {
@@ -88,7 +90,8 @@ internal sealed partial class MemoryContextAssembler
                 ? await HopNamesAsync(lines, said, people, scope, token).ConfigureAwait(false)
                 : (IReadOnlyList<string>)[];
             if (nameHop) Activity.Current?.SetTag("memory.recall.evidence_editor.hop_names", hop.Count);
-            var sessions = await EditorSessionsAsync(lines, said, hop, owner, context.SessionId, token).ConfigureAwait(false);
+            var sessions = await EditorSessionsAsync(lines, said, hop, owner, context.SessionId, token,
+                hopByQuestion ? ContestedEvidenceEditor.RankWords(question) : null).ConfigureAwait(false);
             Activity.Current?.SetTag("memory.recall.evidence_editor.sessions", sessions.Count);
             var reply = await TimedAsync("memory.recall.evidence_editor", () => _lineJudge.GetDecisionAsync(new IdentityAdjudicationRequest
             {
@@ -151,7 +154,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<IReadOnlyList<ContestedEvidenceEditor.Session>> EditorSessionsAsync(
         IReadOnlyList<ContestedEvidenceEditor.Line> lines, IReadOnlyList<string> said, IReadOnlyList<string> hop, string owner,
-        string currentSessionId, CancellationToken token)
+        string currentSessionId, CancellationToken token, IReadOnlyList<string>? rankWords = null)
     {
         if (_messages is null) return [];
         var ids = new List<string>();
@@ -171,9 +174,14 @@ internal sealed partial class MemoryContextAssembler
             if (hop.Count > 0)
             {
                 var have = ids.Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.Ordinal);
-                var more = await TimedAsync("memory.recall.evidence_editor.by_hop", () => search.FindOwnerSessionsSayingAsync(
-                    owner, currentSessionId, hop, Math.Min(ContestedEvidenceEditor.MaxHopSessions + have.Count,
-                        ContestedEvidenceEditor.MaxNameSessions), token)).ConfigureAwait(false);
+                var window = Math.Min(ContestedEvidenceEditor.MaxHopSessions + have.Count, ContestedEvidenceEditor.MaxNameSessions);
+                // HOP-RANK: ranked by the question's words, so the one session of a much-said name that answers it is not
+                // cut by date; otherwise the most recent.
+                var more = rankWords is not null
+                    ? await TimedAsync("memory.recall.evidence_editor.by_hop_ranked", () => search.FindOwnerSessionsSayingRankedAsync(
+                        owner, currentSessionId, hop, rankWords, window, token)).ConfigureAwait(false)
+                    : await TimedAsync("memory.recall.evidence_editor.by_hop", () => search.FindOwnerSessionsSayingAsync(
+                        owner, currentSessionId, hop, window, token)).ConfigureAwait(false);
                 ids.AddRange(more.Where(id => !have.Contains(id)).Take(ContestedEvidenceEditor.MaxHopSessions));
             }
         }

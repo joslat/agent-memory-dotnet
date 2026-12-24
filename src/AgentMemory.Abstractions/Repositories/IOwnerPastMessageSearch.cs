@@ -42,4 +42,15 @@ public interface IOwnerPastMessageSearch
     Task<IReadOnlyList<string>> FindOwnerSessionsSayingAsync(string ownerId, string currentSessionId,
         IReadOnlyCollection<string> words, int limit, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+
+    /// <summary>
+    /// HOP-RANK: the sessions <see cref="FindOwnerSessionsSayingAsync"/> finds, ranked by how well a message of the session
+    /// that says one of <paramref name="words"/> also says <paramref name="rankWords"/> (a session counts by its best such
+    /// message; sessions whose messages say none of them, the most recently spoken first), at most <paramref name="limit"/>.
+    /// With no rank word, and by default for a backend that cannot rank message text, the most recently spoken first.
+    /// </summary>
+    Task<IReadOnlyList<string>> FindOwnerSessionsSayingRankedAsync(string ownerId, string currentSessionId,
+        IReadOnlyCollection<string> words, IReadOnlyCollection<string> rankWords, int limit,
+        CancellationToken cancellationToken = default) =>
+        FindOwnerSessionsSayingAsync(ownerId, currentSessionId, words, limit, cancellationToken);
 }

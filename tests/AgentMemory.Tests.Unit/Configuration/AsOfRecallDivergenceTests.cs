@@ -153,6 +153,7 @@ public sealed class AsOfRecallDivergenceTests
         // EDITOR-ALLQ and EDITOR-HOP ride on the editor: its scope and the name hop read live with it.
         "EvidenceEditorEveryQuestion",
         "EvidenceEditorNameHop",
+        "EvidenceEditorHopByQuestion",
     ];
 
     [Fact]

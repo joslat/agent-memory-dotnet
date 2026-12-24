@@ -31,6 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before. Measured so far only offline on development stores (576 questions: 450 to 457 to
   480 passed; multi-hop questions 58 to 73 of 96).
 
+- **The name hop's sessions ranked by the question (opt-in,
+  `RecallOptions.EvidenceEditorHopByQuestion`).** With the name hop on, its sessions come
+  from one fulltext query that requires a hop name and ranks each session by its best
+  message's match with the question's words, not by date, so the one session of a
+  much-mentioned person that answers the question is not cut by the newest few.
+  `IOwnerPastMessageSearch` gains `FindOwnerSessionsSayingRankedAsync`, a default method that
+  keeps the newest order for a backend that cannot rank; the Neo4j repository ranks. Off by
+  default and outside the presets. Not yet measured end to end.
+
 - **The measured selection adds no facts after the reader has chosen (opt-in preset
   change).** `RecallOptions.WithMeasuredSelection()` now sets `PersonDetails` and
   `EventDetails` to false, and `MemoryOptions.CreateEvidenceSelection()` no longer
