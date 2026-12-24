@@ -78,7 +78,7 @@ internal sealed class IdentityValidationClients : IDisposable
         roles=new[] { "selected-writer-or-extractor-with-chat-update-fallback","identity-adjudication","answer","embedding" },
         extractionPath="Selected bounded arm, recorded as effectiveIngestion in the execution plan", maxCandidates=4, maxAdjudicationsPerIngestion=2, adjudicatorOutputTokens=1024, contextualConfirmationTypes=new[] { "EVENT", "PERSON", "ORGANIZATION" },
         maximumCampaignUsd=CampaignMaximumUsd,maximumChatHttpAttempts=ChatAttemptLimit(),maximumEmbeddingHttpAttempts=CampaignEmbeddingAttempts,
-        maximumRequestBytes=32768,maximumOutputTokens=4096,reasoningEffort=DefaultReasoning,httpTimeoutSeconds=45,sdkRetries=0,
+        maximumRequestBytes=131072,maximumOutputTokens=4096,reasoningEffort=DefaultReasoning,httpTimeoutSeconds=45,sdkRetries=0,
         accounting="Persistently reserve worst-case cost before dispatch; no refunds on unknown outcomes",
         inputTokenBound="UTF8 request bytes plus 4096 framing tokens; text-only requests",
         listPricesUsdPerMillion=new { chatInput=0.15m,chatOutput=0.50m,embeddingInput=0.01m },
@@ -160,7 +160,8 @@ internal sealed class IdentityValidationClients : IDisposable
                 // MODEL-BENCH end-to-end step: the line judge's requests alone may go to another model (JudgeRoute).
                 routed=JudgeRoute.Apply(planned,JudgeRoute.Model,JudgeRoute.Reasoning);
                 bytes=JsonSerializer.SerializeToUtf8Bytes(planned);
-                if(bytes.Length>32768) throw new InvalidOperationException("The capped request exceeds its input budget.");
+                // The same 128 KiB as the route guard above, after the caps are added (EDITOR-LIB3 hit this one next).
+                if(bytes.Length>131072) throw new InvalidOperationException("The capped request exceeds its input budget.");
                 request.Content=new ByteArrayContent(bytes);
                 request.Content.Headers.ContentType=new("application/json");
             }
