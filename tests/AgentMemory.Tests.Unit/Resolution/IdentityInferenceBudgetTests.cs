@@ -206,6 +206,22 @@ public sealed class IdentityInferenceBudgetTests : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>response(request);
     }
+    // v20s (24 Dec 2026): a sealed read whose questions need more chat attempts than the fixed cap stopped part way; the
+    // cap may be raised per run (AM_SCENARIO_CHAT_ATTEMPTS), and unset it stays the fixed one.
+    [Theory]
+    [InlineData(null,IdentityValidationClients.FullScenarioChatAttempts)] [InlineData("",IdentityValidationClients.FullScenarioChatAttempts)]
+    [InlineData("9000",9000)] [InlineData(" 7200 ",7200)] [InlineData("1",1)] [InlineData("20000",20000)]
+    public void The_chat_attempt_cap_is_the_fixed_one_unless_a_valid_override_is_given(string? value,int expected)
+        => IdentityValidationClients.ChatAttemptLimit(value).Should().Be(expected);
+
+    [Theory]
+    [InlineData("0")] [InlineData("-5")] [InlineData("20001")] [InlineData("lots")] [InlineData("9000.5")]
+    public void An_invalid_chat_attempt_override_is_refused_rather_than_ignored(string value)
+    {
+        var act=()=>IdentityValidationClients.ChatAttemptLimit(value);
+        act.Should().Throw<ArgumentException>().WithMessage("*AM_SCENARIO_CHAT_ATTEMPTS*");
+    }
+
     public void Dispose()
     {
         if(Directory.Exists(_folder)) Directory.Delete(_folder,recursive:true);

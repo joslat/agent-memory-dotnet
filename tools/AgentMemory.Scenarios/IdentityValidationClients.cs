@@ -29,6 +29,19 @@ internal sealed class IdentityValidationClients : IDisposable
     /// ledger is never reset.
     /// </summary>
     internal const int FullScenarioChatAttempts=5400; // stays below the dollar cap even at full-size requests
+    /// <summary>
+    /// v20s (24 Dec 2026): a sealed read whose questions needed about 7,200 chat attempts stopped at the fixed cap after 137
+    /// of 200 questions. AM_SCENARIO_CHAT_ATTEMPTS raises (or lowers) the cap for one run, 1 to 20,000; unset or empty it is
+    /// <see cref="FullScenarioChatAttempts"/>, and anything else is refused, never ignored. The dollar cap still holds.
+    /// </summary>
+    internal static int ChatAttemptLimit(string? value)
+    {
+        if(string.IsNullOrWhiteSpace(value)) return FullScenarioChatAttempts;
+        if(int.TryParse(value.Trim(),System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var limit) && limit is >= 1 and <= 20000)
+            return limit;
+        throw new ArgumentException($"AM_SCENARIO_CHAT_ATTEMPTS must be a whole number from 1 to 20000, not '{value}'.");
+    }
+    internal static int ChatAttemptLimit() => ChatAttemptLimit(Environment.GetEnvironmentVariable("AM_SCENARIO_CHAT_ATTEMPTS"));
     internal const int CampaignEmbeddingAttempts=10000;
     internal const decimal CampaignMaximumUsd=32m;
     // 3 Dec 2026: with no retries the tool moved on after each refusal at about 30 calls a second, and a provider block
@@ -64,7 +77,7 @@ internal sealed class IdentityValidationClients : IDisposable
         kind="budget_execution_plan",profile=profile ?? (fullScenario?"bariloche-49":"identity-four-cases"), endpoint=Endpoint,chatModel=ChatModel,embeddingModel=EmbeddingModel,
         roles=new[] { "selected-writer-or-extractor-with-chat-update-fallback","identity-adjudication","answer","embedding" },
         extractionPath="Selected bounded arm, recorded as effectiveIngestion in the execution plan", maxCandidates=4, maxAdjudicationsPerIngestion=2, adjudicatorOutputTokens=1024, contextualConfirmationTypes=new[] { "EVENT", "PERSON", "ORGANIZATION" },
-        maximumCampaignUsd=CampaignMaximumUsd,maximumChatHttpAttempts=FullScenarioChatAttempts,maximumEmbeddingHttpAttempts=CampaignEmbeddingAttempts,
+        maximumCampaignUsd=CampaignMaximumUsd,maximumChatHttpAttempts=ChatAttemptLimit(),maximumEmbeddingHttpAttempts=CampaignEmbeddingAttempts,
         maximumRequestBytes=32768,maximumOutputTokens=4096,reasoningEffort=DefaultReasoning,httpTimeoutSeconds=45,sdkRetries=0,
         accounting="Persistently reserve worst-case cost before dispatch; no refunds on unknown outcomes",
         inputTokenBound="UTF8 request bytes plus 4096 framing tokens; text-only requests",
@@ -235,7 +248,7 @@ internal sealed class IdentityValidationClients : IDisposable
 
         public CampaignBudget(string campaignPath,string callsPath,bool fullScenario)
         {
-            _maximumChat=FullScenarioChatAttempts;
+            _maximumChat=ChatAttemptLimit();
             _maximumEmbedding=CampaignEmbeddingAttempts;
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(campaignPath))!);
             // One writer per campaign on every platform. FileShare.None is an exclusive lock on Windows and on Unix (an
