@@ -286,6 +286,21 @@ public sealed class RecallVariantsTests
         RecallVariants.Options(ranked.Single(v => v.Name == "S60PEWKLAEGXAHR"))(arm).Should().Be(
             x with { EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true, EvidenceEditorHopByQuestion = true });
         plan.Should().NotContain(v => v.Name == "S60PEWKLAEGXAHR");
+
+        // LINE-SOURCES: each line names its sessions, on top of the hop, and on top of the ranked hop when that is asked too.
+        var sourced = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, editor: true, editorEvery: true, editorHop: true, editorLineSessions: true);
+        sourced.Select(v => v.Name).Should().EndWith(["S60PEWKLAEGXAH", "S60PEWKLAEGXAHO"]);
+        RecallVariants.Options(sourced.Single(v => v.Name == "S60PEWKLAEGXAHO"))(arm).Should().Be(
+            x with { EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true, EvidenceEditorLineSessions = true });
+        var both = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, editor: true, editorEvery: true, editorHop: true, editorHopRank: true, editorLineSessions: true);
+        both.Select(v => v.Name).Should().EndWith(["S60PEWKLAEGXAH", "S60PEWKLAEGXAHR", "S60PEWKLAEGXAHO", "S60PEWKLAEGXAHRO"]);
+        RecallVariants.Options(both.Single(v => v.Name == "S60PEWKLAEGXAHRO"))(arm).Should().Be(x with
+        {
+            EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true, EvidenceEditorHopByQuestion = true,
+            EvidenceEditorLineSessions = true,
+        });
     }
 
     [Fact]

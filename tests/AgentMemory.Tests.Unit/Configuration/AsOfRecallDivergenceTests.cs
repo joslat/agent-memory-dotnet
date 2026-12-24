@@ -154,6 +154,7 @@ public sealed class AsOfRecallDivergenceTests
         "EvidenceEditorEveryQuestion",
         "EvidenceEditorNameHop",
         "EvidenceEditorHopByQuestion",
+        "EvidenceEditorLineSessions",
     ];
 
     [Fact]
