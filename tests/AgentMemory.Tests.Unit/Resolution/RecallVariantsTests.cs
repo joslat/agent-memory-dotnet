@@ -247,6 +247,26 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_details_on_the_shipped_stack_adds_one_variant_with_both_detail_steps_on_whatever_the_arm_sets()
+    {
+        // V20-VALIDATE (review 9, 24 Dec): a store built through the host preset has both detail steps off, so there
+        // S60PEWKLAE equals S60PEWKLAEG and ONE-GATE has no control. S60PEWKLAEP turns both on explicitly: the stack as
+        // measured before ONE-GATE, on any arm.
+        var presetArm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = false, EventDetails = false };
+        var detailsArm = presetArm with { PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, detailsOn: true);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAEG", "S60PEWKLAEP"]);
+        var on = plan.Single(v => v.Name == "S60PEWKLAEP");
+        RecallVariants.Options(on)(presetArm).Should().Be(presetArm.WithMeasuredSelection() with { PersonDetails = true, EventDetails = true });
+        RecallVariants.Options(on)(detailsArm).Should().Be(RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE"))(detailsArm),
+            "on an arm with both steps on, it asks exactly what S60PEWKLAE asks");
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true, oneGate: true)
+            .Should().NotContain(v => v.Name == "S60PEWKLAEP");
+    }
+
+    [Fact]
     public void Asked_for_judged_past_messages_the_shipped_profile_adds_one_variant_whose_judge_also_reads_the_turns()
     {
         var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50 };

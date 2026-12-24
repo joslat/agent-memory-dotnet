@@ -104,7 +104,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -237,6 +237,15 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLAEG", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false }),
+            }
+            : [],
+        // V20-VALIDATE (--ask-details-on with the shipped stack, strategy review 9): the stack with both post-selection detail
+        // steps on whatever the arm sets. A store built through the host preset has them off, so there S60PEWKLAE equals
+        // S60PEWKLAEG; this is ONE-GATE's control on such a store, and equals S60PEWKLAE on an arm that sets both.
+        .. select && picks && past && partly && kept && lane && relation && edges && detailsOn
+            ? new Variant[]
+            {
+                new("S60PEWKLAEP", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "details-on"], o => o.WithMeasuredSelection() with { PersonDetails = true, EventDetails = true }),
             }
             : [],
     ];
