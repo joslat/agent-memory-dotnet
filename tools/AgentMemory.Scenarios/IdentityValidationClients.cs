@@ -136,7 +136,10 @@ internal sealed class IdentityValidationClients : IDisposable
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
         {
             var bytes=request.Content is null?[]:await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-            if(bytes.Length is 0 or >32768 || request.Method!=HttpMethod.Post ||
+            // 128 KiB: the evidence editor sends up to 48,000 characters of sessions and 120 lines (EDITOR-LIB2: five of its
+            // 146 requests passed the old 32 KiB and were refused, so the editor was skipped on them). Still a guard on a
+            // runaway request; the money guard caps what is spent.
+            if(bytes.Length is 0 or >131072 || request.Method!=HttpMethod.Post ||
                 request.RequestUri is not { Scheme:"https",Host:"api-inference.bitdeer.ai",IsDefaultPort:true } uri ||
                 !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.UserInfo) ||
                 uri.AbsolutePath is not ("/v1/chat/completions" or "/v1/embeddings"))
