@@ -11,13 +11,25 @@ namespace AgentMemory.Tests.Unit.OptionsTests;
 public sealed class EvidenceSelectionPresetTests
 {
     [Fact]
-    public void CreateEvidenceSelection_IsRecommended_WithFourContextTurns_PeopleAndEventDetails_AndTheMeasuredSelection()
+    public void CreateEvidenceSelection_IsRecommended_WithFourContextTurns_AndTheMeasuredSelection()
     {
         var expected = MemoryOptions.CreateRecommended();
         expected.Extraction.ExtractionContextTurns = 4;
-        expected = expected with { Recall = (expected.Recall with { EventDetails = true, PersonDetails = true }).WithMeasuredSelection() };
+        expected = expected with { Recall = expected.Recall.WithMeasuredSelection() };
 
         MemoryOptions.CreateEvidenceSelection().Should().BeEquivalentTo(expected);
+    }
+
+    [Fact]
+    public void CreateEvidenceSelection_AddsNoFactsAfterTheReaderHasChosen()
+    {
+        // ONE-GATE (24 Dec, three sealed stores): without person and event details the facts block holds only the reader's
+        // picks; set explicitly, so what ships is what was measured (the scenario arm had both on, a host's null meant
+        // person details off and event details on).
+        var recall = MemoryOptions.CreateEvidenceSelection().Recall;
+
+        recall.PersonDetails.Should().BeFalse();
+        recall.EventDetails.Should().BeFalse();
     }
 
     [Fact]

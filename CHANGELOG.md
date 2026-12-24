@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The measured selection adds no facts after the reader has chosen (opt-in preset
+  change).** `RecallOptions.WithMeasuredSelection()` now sets `PersonDetails` and
+  `EventDetails` to false, and `MemoryOptions.CreateEvidenceSelection()` no longer
+  turns them on, so the facts block holds only the reader's picks. On three sealed
+  who's-who stores it measured +8 / -1 prompts, seven fewer prompts carrying a wrong
+  person's or a stale fact, no needed fact lost, and a quarter fewer fact lines.
+  Hosts that want either step set it after the call. Defaults and
+  `CreateRecommended()` are unchanged.
 - **Identity can bind a fact end to the one stored person it names, with no
   model call (opt-in).** `IdentityResolutionOptions.BindStoredFactEnds`
   (default false). Most mentions a store leaves unlinked are in turns whose fact
@@ -1447,7 +1455,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The evidence-selection preset (opt-in).** `MemoryOptions.CreateEvidenceSelection()`,
   `LlmExtractionOptions.ApplyEvidenceSelection()` and `IdentityResolutionOptions.ApplyEvidenceSelection()` give a host,
   in three calls, the configuration the sealed who's-who reads measured: Recommended with four extraction context
-  turns, recall for people and events and the measured selection (`RecallOptions.WithMeasuredSelection()`); the
+  turns and the measured selection (`RecallOptions.WithMeasuredSelection()`); the
   writer's identity coverage with unresolved-mention records; the identity Coverage profile with name-word filing and
   record reading. Register identity adjudication and, as measured, a cross-encoder reranker. Recall makes model calls.
   `CreateRecommended()` and the defaults do not change.

@@ -574,10 +574,10 @@ public sealed record MemoryOptions
     /// The evidence-selection preset: the memory and recall half of the configuration the sealed who's-who reads measured
     /// (v18s and v19s; the scenario tool's identity-writer arm asking <c>S60PEWKLAE</c>). It is
     /// <see cref="CreateRecommended"/> with four read-only context turns for the extractors
-    /// (<see cref="ExtractionOptions.ExtractionContextTurns"/>), recall for people and events
-    /// (<see cref="RecallOptions.PersonDetails"/>, <see cref="RecallOptions.EventDetails"/>) and the measured selection
+    /// (<see cref="ExtractionOptions.ExtractionContextTurns"/>) and the measured selection
     /// (<see cref="RecallOptions.WithMeasuredSelection"/>: the fact-selection reader, the namesake line judge, past
-    /// messages, the referent lane and the relation anchor).
+    /// messages, the referent lane and the relation anchor, with no person or event details added after the reader has
+    /// chosen; the reads before 24 Dec 2026 had both on).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -596,6 +596,6 @@ public sealed record MemoryOptions
     {
         var options = CreateRecommended();
         options.Extraction.ExtractionContextTurns = 4;
-        return options with { Recall = (options.Recall with { EventDetails = true, PersonDetails = true }).WithMeasuredSelection() };
+        return options with { Recall = options.Recall.WithMeasuredSelection() };
     }
 }

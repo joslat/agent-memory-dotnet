@@ -105,10 +105,14 @@ public class RecallOptionsTests
     [Fact]
     public void WithMeasuredSelection_sets_the_kept_stack_the_sealed_reads_measured_and_nothing_else()
     {
-        var host = new RecallOptions { MaxFacts = 12, EventDetails = true, FactRerankPool = 50, NamesakeLineJudgePreferences = true };
+        var host = new RecallOptions { MaxFacts = 12, EventDetails = true, PersonDetails = true, FactRerankPool = 50, NamesakeLineJudgePreferences = true };
 
         host.WithMeasuredSelection().Should().Be(host with
         {
+            // ONE-GATE (24 Dec): the facts block holds only what the reader picked, so neither step that adds facts after
+            // the reader has chosen runs, whatever the host set.
+            PersonDetails = false,
+            EventDetails = false,
             NamesakeLineJudge = true,
             NamesakeLineJudgePreferences = false,
             FactRerankPool = RecallOptions.DefaultFactSelectionPool,

@@ -132,9 +132,12 @@ the recall options (the fact-reader stack is still being validated) and `Namesak
 the recall options with `NamesakeLineJudge` on and `NamesakeLineJudgePreferences` off, `FactRerankPool` 60
 (`RecallOptions.DefaultFactSelectionPool`), `FactSelectionReader` and `FactSelectionPicksOnly` on,
 `PastConversationMessages` 10 with `PastMessagesWithheldWhenPartlyCorrected` on and `PastMessagesKept` 6,
-`FactSelectionReferentLane` 10, and `FactSelectionRelationAnchor` and `FactSelectionRelationEdges` on; every other value
-stays as set. The scenario tool's `S60PEWKLAE` variant is built from it; `S60PEWKL` keeps the stack without the anchor and
-its connections, as the reads below measured it.
+`FactSelectionReferentLane` 10, `FactSelectionRelationAnchor` and `FactSelectionRelationEdges` on, and `PersonDetails`
+and `EventDetails` off, so the facts block holds only what the reader picked; every other value stays as set. Turning the
+two detail steps off (24 Dec 2026, ONE-GATE) measured, on three sealed stores, +8 / -1 prompts and seven fewer prompts
+carrying a wrong person's or a stale fact, with no needed fact lost and a quarter fewer fact lines. The scenario tool's
+`S60PEWKLAEG` variant is the preset since then; `S60PEWKLAE` keeps the identity arm's detail steps, as the reads before
+measured it, and `S60PEWKL` keeps the stack without the anchor and its connections.
 On fresh sealed sets it measured, against the stack without the referent lane, +12 net prompts on v15s (DeepSeek,
 registered bar passed) and +6 (GLM, p 0.073, missed), +18 (GLM) and +17 (DeepSeek) on v16s (reported), and +2 on both
 models on v17s (registered, missed). It makes model calls at recall time (the readers and the judge). The identity arms

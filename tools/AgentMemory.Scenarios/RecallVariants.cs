@@ -192,7 +192,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges
             ? new Variant[]
             {
-                new("S60PEWKLAE", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges"], o => o.WithMeasuredSelection()),
+                new("S60PEWKLAE", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges"], o => Measured(o)),
             }
             : [],
         // PAST-JUDGED (--ask-past-judged with the shipped stack, strategy review 8 rank 1): S60PEWKLAE with the line judge
@@ -200,7 +200,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && pastJudged
             ? new Variant[]
             {
-                new("S60PEWKLAET", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "judge-turns"], o => o.WithMeasuredSelection() with { NamesakeLineJudgeTurns = true }),
+                new("S60PEWKLAET", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "judge-turns"], o => Measured(o) with { NamesakeLineJudgeTurns = true }),
             }
             : [],
         // QUOTE-LINE (--ask-source-quotes with the shipped stack): S60PEWKLAE with the projection's source sentence on each
@@ -210,7 +210,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && quotes
             ? new Variant[]
             {
-                new("S60PEWKLAES", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "source-quotes"], o => o.WithMeasuredSelection() is var m ? m with { Projection = (RecallOverride.HostProjection.Value ?? m.Projection) with { AttachSourceQuotes = true } } : m),
+                new("S60PEWKLAES", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "source-quotes"], o => Measured(o) is var m ? m with { Projection = (RecallOverride.HostProjection.Value ?? m.Projection) with { AttachSourceQuotes = true } } : m),
             }
             : [],
         // KEPT-3 (--ask-past-kept3 with the shipped stack, strategy review 8 rank 2): S60PEWKLAE keeping three of the past
@@ -218,7 +218,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && keptThree
             ? new Variant[]
             {
-                new("S60PEWKLAE3", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept-3", "referent-lane", "relation-anchor", "relation-edges"], o => o.WithMeasuredSelection() with { PastMessagesKept = 3 }),
+                new("S60PEWKLAE3", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept-3", "referent-lane", "relation-anchor", "relation-edges"], o => Measured(o) with { PastMessagesKept = 3 }),
             }
             : [],
         // LANE-DEPTH on the shipped stack (--ask-lane-depth with --ask-edges, strategy REGISTER LEGO-RETEST, block 416):
@@ -226,12 +226,13 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && depth
             ? new Variant[]
             {
-                new("S60PEWKLAED", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "lane-depth"], o => o.WithMeasuredSelection() with { FactSelectionReferentLane = 40 }),
+                new("S60PEWKLAED", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "lane-depth"], o => Measured(o) with { FactSelectionReferentLane = 40 }),
             }
             : [],
         // ONE-GATE (--ask-one-gate with the shipped stack, strategy REGISTER ONE-GATE): S60PEWKLAE without the two recall
         // steps that add facts after the reader has chosen (RecallOptions.PersonDetails and EventDetails, which the
-        // identity arm turns on), so the facts block holds only what the reader picked.
+        // identity arm turns on), so the facts block holds only what the reader picked. Kept 24 Dec 2026: it equals the
+        // host preset from then on.
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate
             ? new Variant[]
             {
@@ -239,6 +240,14 @@ internal static class RecallVariants
             }
             : [],
     ];
+
+    /// <summary>
+    /// The shipped stack as the sealed reads measured it (S60PEWKLAE): the host preset <c>RecallOptions.WithMeasuredSelection()</c>
+    /// with the arm's own person and event detail steps. The preset turns both off since ONE-GATE (24 Dec 2026); the
+    /// variants named before then keep their meaning, so a replay of an earlier store asks what was measured.
+    /// </summary>
+    internal static RecallOptions Measured(RecallOptions o) =>
+        o.WithMeasuredSelection() with { PersonDetails = o.PersonDetails, EventDetails = o.EventDetails };
 
     /// <summary>Every subset once ("all off" first, "all" last), then "all off", each alone and "all" again.</summary>
     internal static IReadOnlyList<Variant> All()

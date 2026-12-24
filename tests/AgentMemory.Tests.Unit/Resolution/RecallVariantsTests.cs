@@ -132,7 +132,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEW", "S60PEWK", "S60PEWKL"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKL"))(arm).Should().Be(s60pewk with { FactSelectionReferentLane = 10 });
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKL"))(arm).Should().Be(arm.WithMeasuredSelection() with
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKL"))(arm).Should().Be(Measured(arm) with
             { FactSelectionRelationAnchor = false, FactSelectionRelationEdges = false },
             "S60PEWKL stays the stack the v14s to v17s sealed reads measured; the preset has since added the anchor and its edges");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true).Should().NotContain(v => v.Name == "S60PEWKL");
@@ -183,8 +183,8 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLA", "S60PEWKLAE"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE"))(arm).Should().Be(la with { FactSelectionRelationEdges = true });
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE"))(arm).Should().Be(arm.WithMeasuredSelection(),
-            "the host preset is the configuration the v18s sealed reads ran as S60PEWKLAE");
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE"))(arm).Should().Be(Measured(arm),
+            "S60PEWKLAE is the configuration the v18s and v19s sealed reads ran, with the arm's own detail steps");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAE");
     }
@@ -196,10 +196,38 @@ public sealed class RecallVariantsTests
         var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, depth: true, edges: true);
 
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAED"))(arm).Should().Be(
-            arm.WithMeasuredSelection() with { FactSelectionReferentLane = 40 },
+            Measured(arm) with { FactSelectionReferentLane = 40 },
             "LEGO-RETEST asks 416's deeper lane on the shipped stack, so it pairs with S60PEWKLAE on one store");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAED");
+    }
+
+    /// <summary>
+    /// The stack the sealed reads measured as S60PEWKLAE: the host preset with the arm's own person and event detail steps,
+    /// which the preset turns off since ONE-GATE (24 Dec). Variants named before then keep that meaning.
+    /// </summary>
+    private static RecallOptions Measured(RecallOptions arm) =>
+        arm.WithMeasuredSelection() with { PersonDetails = arm.PersonDetails, EventDetails = arm.EventDetails };
+
+    [Fact]
+    public void The_shipped_stack_variant_keeps_the_arms_detail_steps_after_the_preset_turned_them_off()
+    {
+        // ONE-GATE-PRESET (24 Dec): WithMeasuredSelection() now turns person and event details off. S60PEWKLAE and the
+        // variants built on it were measured with the identity arm's details on, so they keep the arm's values and a replay
+        // of an earlier store still asks what was measured.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, pastJudged: true, quotes: true, keptThree: true, depth: true, oneGate: true);
+
+        foreach (var name in new[] { "S60PEWKLAE", "S60PEWKLAET", "S60PEWKLAES", "S60PEWKLAE3", "S60PEWKLAED" })
+        {
+            var options = RecallVariants.Options(plan.Single(v => v.Name == name))(arm);
+            options.PersonDetails.Should().BeTrue(name);
+            options.EventDetails.Should().BeTrue(name);
+        }
+        var gate = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm);
+        gate.PersonDetails.Should().BeFalse();
+        gate.EventDetails.Should().BeFalse();
     }
 
     [Fact]
@@ -212,6 +240,8 @@ public sealed class RecallVariantsTests
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).Should().Be(
             arm.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false },
             "only the two post-selection steps change; the reader's pool and every other option stay as S60PEWKLAE");
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).Should().Be(arm.WithMeasuredSelection(),
+            "ONE-GATE was kept (24 Dec): the host preset is S60PEWKLAEG from then on");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAEG");
     }
@@ -225,7 +255,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAET"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAET"))(arm).Should().Be(
-            arm.WithMeasuredSelection() with { NamesakeLineJudgeTurns = true },
+            Measured(arm) with { NamesakeLineJudgeTurns = true },
             "PAST-JUDGED (review 8 rank 1) is the shipped profile with the line judge shown the recalled turns, nothing else");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAET");
@@ -243,7 +273,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAET", "S60PEWKLAES"]);
         plan.Should().NotContain(v => v.Name == "S60PEWKLAEQ", "the variant that replaced the host's projection is retired");
-        var shipped = arm.WithMeasuredSelection();
+        var shipped = Measured(arm);
         RecallOverride.HostProjection.Value = host;
         try
         {
@@ -266,7 +296,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAE3"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE3"))(arm).Should().Be(
-            arm.WithMeasuredSelection() with { PastMessagesKept = 3 }, "KEPT-3 differs from the shipped profile by the kept count alone");
+            Measured(arm) with { PastMessagesKept = 3 }, "KEPT-3 differs from the shipped profile by the kept count alone");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAE3");
     }

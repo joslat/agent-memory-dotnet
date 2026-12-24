@@ -620,12 +620,17 @@ public sealed record RecallOptions
     /// Until v18s it held neither of the last two (the v14s to v17s reads, <c>S60PEWKL</c>). Opt-in: every other value
     /// stays as set, and the defaults do not change. It makes model calls at recall time (the readers, the anchor and the
     /// judge).
-    /// The identity arms that measured it also set <see cref="EventDetails"/> and <see cref="PersonDetails"/>, wrote with
-    /// <c>LlmExtractionOptions.ApplyIdentityCoverage()</c> and resolved with <c>IdentityResolutionOptions.ApplyCoverageProfile()</c>.
+    /// It turns <see cref="PersonDetails"/> and <see cref="EventDetails"/> off, so the facts block holds only what the reader
+    /// picked: on three sealed stores (24 Dec 2026, ONE-GATE) that removed a quarter of the fact lines and seven prompts
+    /// carrying a wrong person's or a stale fact, for no needed fact lost. The identity arms that measured the stack before
+    /// then had both on; they wrote with <c>LlmExtractionOptions.ApplyIdentityCoverage()</c> and resolved with
+    /// <c>IdentityResolutionOptions.ApplyCoverageProfile()</c>.
     /// Idempotent. Returns a new instance.
     /// </summary>
     public RecallOptions WithMeasuredSelection() => this with
     {
+        PersonDetails = false,
+        EventDetails = false,
         NamesakeLineJudge = true,
         NamesakeLineJudgePreferences = false,
         FactRerankPool = DefaultFactSelectionPool,
