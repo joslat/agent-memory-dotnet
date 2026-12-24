@@ -208,6 +208,9 @@ var askPastKeptThree = args.Contains("--ask-past-kept3");
 var askOneGate = args.Contains("--ask-one-gate");
 var askDetailsOn = args.Contains("--ask-details-on");
 var askEvidenceEditor = args.Contains("--ask-evidence-editor");
+// EDITOR-LIB4: the editor on every question (S60PEWKLAEGXA), and with the name hop as well (S60PEWKLAEGXAH).
+var askEditorEvery = args.Contains("--ask-editor-every");
+var askEditorHop = args.Contains("--ask-editor-hop");
 if (askPastMessages) Arms.StampOwner = true;
 RecallOverride.Enabled = askVariants;
 var variants = new List<object>();
@@ -925,7 +928,7 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants)
     {
-        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes, askPastKeptThree, askOneGate, askDetailsOn, askEvidenceEditor) : RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes, askPastKeptThree, askOneGate, askDetailsOn, askEvidenceEditor, askEditorEvery, askEditorHop) : RecallVariants.All();
         // R9-SAME-REPEATS: from here on a repeated request gets the reply its first asking got (see RecordedReplies).
         if (replay is not null && args.Contains("--replay-same-repeats")) replay.SameRepeats = true;
         // --ask-only S60,S60P: just those variants (measurement runs that re-ask a stored run under a few switches).

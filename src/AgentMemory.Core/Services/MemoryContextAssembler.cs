@@ -1531,7 +1531,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // person gets its evidence written. Off by default: nothing read.
         if (includeMemory && recallOpts.ContestedEvidenceEditor)
             context = await EditContestedEvidenceAsync(request.Question ?? request.Query, context, scope, cancellationToken,
-                Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+                Remaining(recallOpts.LatencyBudget, budgetClock), recallOpts.EvidenceEditorEveryQuestion,
+                recallOpts.EvidenceEditorNameHop).ConfigureAwait(false);
 
         return context;
     }

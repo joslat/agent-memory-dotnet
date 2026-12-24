@@ -20,6 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   offline replay on three development stores (net +20 questions of 576, namesake
   questions +15); it is not yet validated on a fresh sealed set.
 
+- **Two opt-in steps for the evidence editor: every question and the name hop
+  (`RecallOptions.EvidenceEditorEveryQuestion`, `RecallOptions.EvidenceEditorNameHop`).**
+  With the editor on, the first edits every question recall has lines for, not only one
+  naming a contested person; the second also shows the editor the owner's sessions that say
+  a stored name the recalled facts say and the question does not (at most four names and six
+  sessions, newest first), so a question that reaches one person through another ("where
+  does my sister's husband work?") gets the second person's own sessions. Both off by
+  default and outside the presets; with them off the editor asks exactly what it asked
+  before. Measured so far only offline on development stores (576 questions: 450 to 457 to
+  480 passed; multi-hop questions 58 to 73 of 96).
+
 - **The measured selection adds no facts after the reader has chosen (opt-in preset
   change).** `RecallOptions.WithMeasuredSelection()` now sets `PersonDetails` and
   `EventDetails` to false, and `MemoryOptions.CreateEvidenceSelection()` no longer

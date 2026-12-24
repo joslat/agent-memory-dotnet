@@ -264,6 +264,23 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_every_question_and_the_name_hop_the_editor_adds_its_two_steps_each_changing_one_switch()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, editor: true, editorEvery: true, editorHop: true);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAEGX", "S60PEWKLAEGXA", "S60PEWKLAEGXAH"]);
+        var x = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEGX"))(arm);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEGXA"))(arm).Should().Be(x with { EvidenceEditorEveryQuestion = true });
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEGXAH"))(arm).Should().Be(
+            x with { EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true });
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+                oneGate: true, editor: true)
+            .Should().NotContain(v => v.Name.StartsWith("S60PEWKLAEGXA", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Asked_for_details_on_the_shipped_stack_adds_one_variant_with_both_detail_steps_on_whatever_the_arm_sets()
     {
         // V20-VALIDATE (review 9, 24 Dec): a store built through the host preset has both detail steps off, so there

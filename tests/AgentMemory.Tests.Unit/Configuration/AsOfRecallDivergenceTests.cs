@@ -150,6 +150,9 @@ public sealed class AsOfRecallDivergenceTests
         // and the sessions shown are read as they are now, so inside a reconstruction of March it would show sessions said
         // after the instant. Recorded here until those reads take the two clocks.
         "ContestedEvidenceEditor",
+        // EDITOR-ALLQ and EDITOR-HOP ride on the editor: its scope and the name hop read live with it.
+        "EvidenceEditorEveryQuestion",
+        "EvidenceEditorNameHop",
     ];
 
     [Fact]

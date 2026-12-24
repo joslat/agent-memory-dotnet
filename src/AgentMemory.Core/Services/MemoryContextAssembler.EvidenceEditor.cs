@@ -24,9 +24,13 @@ internal sealed partial class MemoryContextAssembler
     /// session shown; one call. None when no adjudicator is
     /// registered, the question names no contested person, the store cannot list its people, or the latency budget is
     /// spent. Any failure, a reply it cannot read or a reply with no lines leaves the context unchanged.
+    /// <para><paramref name="everyQuestion"/> (<see cref="RecallOptions.EvidenceEditorEveryQuestion"/>): every question with
+    /// recalled lines is edited, whether or not it names a contested person. <paramref name="nameHop"/> (<see
+    /// cref="RecallOptions.EvidenceEditorNameHop"/>): the sessions that say a stored name the recalled facts say are shown
+    /// too (<see cref="HopNamesAsync"/>).</para>
     /// </summary>
     private async Task<MemoryContext> EditContestedEvidenceAsync(string question, MemoryContext context, MemoryScope? scope,
-        CancellationToken cancellationToken, TimeSpan? remaining)
+        CancellationToken cancellationToken, TimeSpan? remaining, bool everyQuestion = false, bool nameHop = false)
     {
         if (_lineJudge is null)
         {
@@ -40,7 +44,7 @@ internal sealed partial class MemoryContextAssembler
         if (string.IsNullOrWhiteSpace(question) || scope?.OwnerId is not { Length: > 0 } owner) return context;
         if (remaining is { } left && left <= TimeSpan.Zero) return context;
         var words = ContestedEvidenceEditor.QuestionWords(question);
-        if (words.Count == 0) return context;
+        if (words.Count == 0 && !everyQuestion) return context;
 
         using var expiry = remaining is not null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
         if (expiry is not null) expiry.CancelAfter(remaining!.Value);
@@ -53,7 +57,7 @@ internal sealed partial class MemoryContextAssembler
             if (page.BoundReached) return context;
             var people = page.People;
             var held = words.Where(w => ContestedEvidenceEditor.Holders(w, people).Count > 0).ToHashSet(StringComparer.Ordinal);
-            if (held.Count == 0) return context;
+            if (held.Count == 0 && !everyQuestion) return context;
             IReadOnlySet<string> refused = new HashSet<string>(StringComparer.Ordinal);
             var holders = held.SelectMany(w => ContestedEvidenceEditor.Holders(w, people)).Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal).Take(32).ToList();
@@ -65,7 +69,7 @@ internal sealed partial class MemoryContextAssembler
             }
             var contested = ContestedEvidenceEditor.Contested(held, people, refused);
             Activity.Current?.SetTag("memory.recall.evidence_editor.contested", contested.Count);
-            if (contested.Count == 0) return context;
+            if (contested.Count == 0 && !everyQuestion) return context;
             var lines = ContestedEvidenceEditor.Lines(context);
             Activity.Current?.SetTag("memory.recall.evidence_editor.lines", lines.Count);
             if (lines.Count == 0) return context;
@@ -80,7 +84,11 @@ internal sealed partial class MemoryContextAssembler
                     name, includeAliases: true, scope, token)).ConfigureAwait(false);
                 if (named is { Count: > 0 }) said.Add(word);
             }
-            var sessions = await EditorSessionsAsync(lines, said, owner, context.SessionId, token).ConfigureAwait(false);
+            var hop = nameHop
+                ? await HopNamesAsync(lines, said, people, scope, token).ConfigureAwait(false)
+                : (IReadOnlyList<string>)[];
+            if (nameHop) Activity.Current?.SetTag("memory.recall.evidence_editor.hop_names", hop.Count);
+            var sessions = await EditorSessionsAsync(lines, said, hop, owner, context.SessionId, token).ConfigureAwait(false);
             Activity.Current?.SetTag("memory.recall.evidence_editor.sessions", sessions.Count);
             var reply = await TimedAsync("memory.recall.evidence_editor", () => _lineJudge.GetDecisionAsync(new IdentityAdjudicationRequest
             {
@@ -108,14 +116,42 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
+    /// EDITOR-HOP: the stored names the recalled facts say and the question does not (<paramref name="said"/>), folded: the
+    /// facts' capitalised words, most said first, that a person holds (no read) or that a stored entity is named by (a name
+    /// lookup, at most <see cref="ContestedEvidenceEditor.MaxHopLookups"/>), at most <see
+    /// cref="ContestedEvidenceEditor.MaxHopNames"/>.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> HopNamesAsync(IReadOnlyList<ContestedEvidenceEditor.Line> lines,
+        IReadOnlyList<string> said, IReadOnlyList<PersonIdentity> people, MemoryScope? scope, CancellationToken token)
+    {
+        var found = new List<string>();
+        var lookups = 0;
+        var candidates = ContestedEvidenceEditor.HopCandidates(lines.Where(l => l.Fact).Select(l => l.Text),
+            said.ToHashSet(StringComparer.Ordinal));
+        foreach (var word in candidates)
+        {
+            if (found.Count == ContestedEvidenceEditor.MaxHopNames) break;
+            var folded = word.ToLowerInvariant();
+            if (found.Contains(folded)) continue;
+            if (ContestedEvidenceEditor.Holders(folded, people).Count > 0) { found.Add(folded); continue; }
+            if (lookups++ == ContestedEvidenceEditor.MaxHopLookups) break;
+            var named = await TimedAsync("memory.recall.evidence_editor.hop_entity", () => _longTerm.GetEntitiesByNameAsync(
+                word, includeAliases: true, scope, token)).ConfigureAwait(false);
+            if (named is { Count: > 0 }) found.Add(folded);
+        }
+        return found;
+    }
+
+    /// <summary>
     /// EVIDENCE-EDITOR: the sessions shown, in the order they were spoken: first those the lines' source messages were said
-    /// in, then the owner's sessions that say one of <paramref name="said"/> (most recent first), until <see
-    /// cref="ContestedEvidenceEditor.MaxSessions"/> sessions or <see cref="ContestedEvidenceEditor.MaxSessionChars"/>
+    /// in, then the owner's sessions that say one of <paramref name="said"/> (most recent first), then (EDITOR-HOP) at most
+    /// <see cref="ContestedEvidenceEditor.MaxHopSessions"/> more that say one of <paramref name="hop"/> (most recent first),
+    /// until <see cref="ContestedEvidenceEditor.MaxSessions"/> sessions or <see cref="ContestedEvidenceEditor.MaxSessionChars"/>
     /// characters of the owner's own messages. None without a message store.
     /// </summary>
     private async Task<IReadOnlyList<ContestedEvidenceEditor.Session>> EditorSessionsAsync(
-        IReadOnlyList<ContestedEvidenceEditor.Line> lines, IReadOnlyList<string> said, string owner, string currentSessionId,
-        CancellationToken token)
+        IReadOnlyList<ContestedEvidenceEditor.Line> lines, IReadOnlyList<string> said, IReadOnlyList<string> hop, string owner,
+        string currentSessionId, CancellationToken token)
     {
         if (_messages is null) return [];
         var ids = new List<string>();
@@ -127,8 +163,20 @@ internal sealed partial class MemoryContextAssembler
             ids.AddRange(read.OrderBy(m => m.TimestampUtc).Select(m => m.SessionId));
         }
         if (_shortTerm is IOwnerPastMessageSearch search && !string.IsNullOrWhiteSpace(currentSessionId))
-            ids.AddRange(await TimedAsync("memory.recall.evidence_editor.by_name", () => search.FindOwnerSessionsSayingAsync(
-                owner, currentSessionId, said, ContestedEvidenceEditor.MaxNameSessions, token)).ConfigureAwait(false));
+        {
+            // A question that names no one (EDITOR-ALLQ) has no name to search: its lines' sessions are shown alone.
+            if (said.Count > 0)
+                ids.AddRange(await TimedAsync("memory.recall.evidence_editor.by_name", () => search.FindOwnerSessionsSayingAsync(
+                    owner, currentSessionId, said, ContestedEvidenceEditor.MaxNameSessions, token)).ConfigureAwait(false));
+            if (hop.Count > 0)
+            {
+                var have = ids.Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.Ordinal);
+                var more = await TimedAsync("memory.recall.evidence_editor.by_hop", () => search.FindOwnerSessionsSayingAsync(
+                    owner, currentSessionId, hop, Math.Min(ContestedEvidenceEditor.MaxHopSessions + have.Count,
+                        ContestedEvidenceEditor.MaxNameSessions), token)).ConfigureAwait(false);
+                ids.AddRange(more.Where(id => !have.Contains(id)).Take(ContestedEvidenceEditor.MaxHopSessions));
+            }
+        }
 
         var shown = new List<(DateTimeOffset At, ContestedEvidenceEditor.Session Session)>();
         var chars = 0;

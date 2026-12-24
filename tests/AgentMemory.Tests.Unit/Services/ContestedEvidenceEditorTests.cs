@@ -343,6 +343,108 @@ public sealed class ContestedEvidenceEditorTests
         await _longTerm.DidNotReceive().GetEntitiesByNameAsync("Ana", Arg.Any<bool>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
     }
 
+    // ---- EDITOR-ALLQ and EDITOR-HOP (opt-in scope and name hop) ----
+
+    [Fact]
+    public void The_hop_candidates_are_the_facts_capitalised_words_most_said_first_without_the_question_s_names()
+    {
+        ContestedEvidenceEditor.HopCandidates(
+                ["Ana is married to Bob Lee", "Bob Lee works at Acme", "Ana's sister Cara-Mae visits Bob"],
+                new HashSet<string>(StringComparer.Ordinal) { "ana" })
+            .Should().Equal("Bob", "Lee", "Acme", "Cara-Mae");
+        ContestedEvidenceEditor.HopCandidates(["the bakery on elm street"], new HashSet<string>()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Only_the_facts_block_lines_are_marked_as_facts()
+    {
+        var context = new MemoryContext
+        {
+            SessionId = "now", AssembledAtUtc = Now,
+            RelevantFacts = new MemoryContextSection<Fact> { Items = [Bakery] },
+            RelevantMessages = new MemoryContextSection<Message> { Items = [M("m5", "s5", "Bob came by.", 3)] },
+        };
+
+        ContestedEvidenceEditor.Lines(context).Select(l => l.Fact).Should().Equal(true, false);
+    }
+
+    [Fact]
+    public async Task On_every_question_a_question_naming_no_contested_person_is_edited_too()
+    {
+        _relevant = [Bakery];
+        _people = [P("e1", "Ana Ruiz"), P("e3", "Bo Lind")];
+        ReaderSays("""{"lines": ["Ana works at the bakery on Elm Street."]}""");
+
+        var context = await AskAsync(Question, On with { EvidenceEditorEveryQuestion = true });
+
+        context.EditedEvidence.Should().Equal("Ana works at the bakery on Elm Street.");
+        Asked().DataJson.Should().Contain("Session 1 (2026-11-24):\n- My cousin Ana started at the bakery on Elm Street.");
+    }
+
+    [Fact]
+    public async Task On_every_question_a_question_with_no_name_is_edited_from_its_lines_sessions_without_a_name_search()
+    {
+        _relevant = [Bakery];
+        _people = [P("e1", "Ana Ruiz")];
+        ReaderSays("""{"lines": ["Ana works at the bakery on Elm Street."]}""");
+
+        var context = await AskAsync("where do they work now?", On with { EvidenceEditorEveryQuestion = true });
+
+        context.EditedEvidence.Should().Equal("Ana works at the bakery on Elm Street.");
+        await ((IOwnerPastMessageSearch)_shortTerm).DidNotReceiveWithAnyArgs().FindOwnerSessionsSayingAsync(default!, default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task The_name_hop_adds_the_sessions_of_a_stored_name_the_facts_say_and_the_question_does_not()
+    {
+        var married = F("married", "Ana", "is married to", "Bob", "m1");
+        _relevant = [married, Bank];
+        _people = [P("e1", "Ana Ruiz"), P("e2", "Ana"), P("e3", "Bob Lind")];
+        _longTerm.GetEntitiesByNameAsync("Monday", Arg.Any<bool>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<Entity>>([]));
+        ((IOwnerPastMessageSearch)_shortTerm).FindOwnerSessionsSayingAsync(Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Is<IReadOnlyCollection<string>>(w => w.Contains("bob")), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<string>>(["s4", "s3", "s1"]));
+        _messages.GetAllBySessionAsync("s4", Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<Message>>([
+            M("m10", "s4", "Bob just started at the harbour office.", 2),
+        ]));
+        ReaderSays("""{"lines": ["Ana's husband Bob works at the harbour office."]}""");
+
+        await AskAsync("Where does Ana's husband work since Monday?", On with { EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true });
+
+        // the question's own names first, then one hop: Bob, a stored person the facts say; the sessions already shown stay once
+        await ((IOwnerPastMessageSearch)_shortTerm).Received(1).FindOwnerSessionsSayingAsync("owner", "now",
+            Arg.Is<IReadOnlyCollection<string>>(w => w.SequenceEqual(new[] { "bob" })), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        Asked().DataJson.Should().Contain("- Bob just started at the harbour office.")
+            .And.Contain("- Ana, my cousin, now manages the bakery.");
+        Asked().DataJson.Split("Session ").Length.Should().Be(1 + 4, "s1, s2, s3 and the hop's s4, each once");
+    }
+
+    [Fact]
+    public async Task Without_the_name_hop_only_the_question_s_names_are_searched()
+    {
+        var married = F("married", "Ana", "is married to", "Bob", "m1");
+        _relevant = [married, Bank];
+        _people = [P("e1", "Ana Ruiz"), P("e2", "Ana"), P("e3", "Bob Lind")];
+        ReaderSays("""{"lines": ["x"]}""");
+
+        await AskAsync("Where does Ana's husband work?", On with { EvidenceEditorEveryQuestion = true });
+
+        await ((IOwnerPastMessageSearch)_shortTerm).Received(1).FindOwnerSessionsSayingAsync("owner", "now",
+            Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await ((IOwnerPastMessageSearch)_shortTerm).DidNotReceive().FindOwnerSessionsSayingAsync(Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Is<IReadOnlyCollection<string>>(w => w.Contains("bob")), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void The_scope_and_the_hop_are_off_by_default_and_outside_the_preset()
+    {
+        RecallOptions.Default.EvidenceEditorEveryQuestion.Should().BeFalse();
+        RecallOptions.Default.EvidenceEditorNameHop.Should().BeFalse();
+        RecallOptions.Default.WithMeasuredSelection().EvidenceEditorEveryQuestion.Should().BeFalse();
+        RecallOptions.Default.WithMeasuredSelection().EvidenceEditorNameHop.Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_single_holder_whose_same_name_mention_was_refused_is_contested()
     {

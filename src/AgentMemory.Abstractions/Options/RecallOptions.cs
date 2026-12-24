@@ -538,6 +538,25 @@ public sealed record RecallOptions
     public bool ContestedEvidenceEditor { get; init; }
 
     /// <summary>
+    /// EDITOR-ALLQ: with <see cref="ContestedEvidenceEditor"/> on, the editor writes the evidence of every question recall has
+    /// lines for, not only of a question that names a contested person (one call per question). Measured offline on the
+    /// recorded prompts of three development stores (576 questions): passed 450 to 457 against the editor on contested
+    /// questions alone, prompts with a wrong person's or replaced value 49 to 41. Off (default): only a question naming a
+    /// contested person is edited. Nothing with the editor off.
+    /// </summary>
+    public bool EvidenceEditorEveryQuestion { get; init; }
+
+    /// <summary>
+    /// EDITOR-HOP: with <see cref="ContestedEvidenceEditor"/> on, the editor is also shown the owner's sessions that say a
+    /// stored name the recalled facts say and the question does not (at most four names, most said first, and six sessions,
+    /// newest first), so a question that reaches a person through another ("where does my sister's husband work?") gets the
+    /// second person's own sessions. Measured offline with <see cref="EvidenceEditorEveryQuestion"/> on the same 576
+    /// questions: passed 457 to 480, multi-hop questions 58 to 73 of 96; requests 28% larger. Off (default): the editor sees
+    /// the lines' sessions and those saying a name the question says. Nothing with the editor off.
+    /// </summary>
+    public bool EvidenceEditorNameHop { get; init; }
+
+    /// <summary>
     /// R9-JUDGE-TURNS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled conversation turns
     /// (<c>RelevantMessages</c>) that say a name in play, each as the sentences that say it (at most two, at most 12 turns
     /// beside the 40 lines), and a turn it lists as about a different one leaves the context too. In the stored runs of the
