@@ -82,7 +82,7 @@ public sealed class IdentityInferenceBudgetTests : IDisposable
     public async Task Excess_output_or_input_is_refused_without_sending_or_reserving(int output,bool oversizedInput)
     {
         using var clients=Client();
-        var act=()=>Ask(clients.Writer,new ChatOptions { MaxOutputTokens=output },oversizedInput?new string('x',40000):"short");
+        var act=()=>Ask(clients.Writer,new ChatOptions { MaxOutputTokens=output },oversizedInput?new string('x',140000):"short");
         await act.Should().ThrowAsync<Exception>();
         _hits.Should().Be(0); ReadCampaign().Should().BeEmpty();
     }
