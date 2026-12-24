@@ -33,4 +33,13 @@ public interface IOwnerPastMessageSearch
         DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default) =>
         (await SearchOwnerPastMessagesAsync(ownerId, currentSessionId, queryEmbedding, limit, minScore, asOfUtc, cancellationToken)
             .ConfigureAwait(false)).Select(m => (m.Message, m.Score, m.Corrected, m.Corrected)).ToArray();
+
+    /// <summary>
+    /// EVIDENCE-EDITOR: the ids of the owner's sessions, other than <paramref name="currentSessionId"/>, with a live message
+    /// that says one of <paramref name="words"/> as a whole word (case-insensitive), the most recently spoken first, at
+    /// most <paramref name="limit"/>. The default, for a backend that cannot search message text, finds none.
+    /// </summary>
+    Task<IReadOnlyList<string>> FindOwnerSessionsSayingAsync(string ownerId, string currentSessionId,
+        IReadOnlyCollection<string> words, int limit, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
 }

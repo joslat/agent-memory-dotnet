@@ -106,6 +106,58 @@ public sealed class OwnerPastMessageSearchIntegrationTests : IAsyncLifetime
         found.Where(f => f.PartlyCorrected).Select(f => f.Message.MessageId).Should().BeEquivalentTo("closed", "mixed");
     }
 
+    private async Task SaidAsync(string session, string owner, params (string Id, string Role, string Content, int DaysAgo)[] messages)
+    {
+        var conversation = await _conversations.UpsertAsync(new Conversation
+        {
+            ConversationId = $"conv-{session}", SessionId = session,
+            CreatedAtUtc = DateTimeOffset.UtcNow.AddDays(-30), UpdatedAtUtc = DateTimeOffset.UtcNow,
+        });
+        await _fixture.TransactionRunner.WriteAsync(async runner =>
+        {
+            await runner.RunAsync("MATCH (c:Conversation {id:$id}) SET c.user_id = $owner", new { id = conversation.ConversationId, owner });
+        });
+        foreach (var (id, role, content, daysAgo) in messages)
+            await _messages.AddAsync(new Message
+            {
+                MessageId = id, ConversationId = conversation.ConversationId, SessionId = session, Role = role,
+                Content = content, TimestampUtc = DateTimeOffset.UtcNow.AddDays(-daysAgo),
+            });
+    }
+
+    /// <summary>
+    /// EVIDENCE-EDITOR: the sessions where the owner said a name are the owner's other sessions with a live user message that
+    /// says one of the words whole (any case), most recently spoken first; never the current session, another owner's, a
+    /// session where only the assistant said it, a disputed or a forgotten message.
+    /// </summary>
+    [Fact]
+    public async Task The_sessions_saying_a_name_are_the_owners_own_where_they_said_it_most_recent_first()
+    {
+        await SaidAsync("old", "alice", ("o1", "user", "My cousin Ana started at the bakery.", 30));
+        await SaidAsync("newer", "alice", ("n1", "user", "ANA called me about Porto.", 10));
+        await SaidAsync("porto", "alice", ("p1", "user", "We flew to Porto in May.", 5));
+        await SaidAsync("anagram", "alice", ("g1", "user", "I solved an anagram and met Anabel.", 4));
+        await SaidAsync("assistant", "alice", ("a1", "user", "Tell me a story.", 3), ("a2", "assistant", "Once, Ana sailed away.", 3));
+        await SaidAsync("forgotten", "alice", ("f1", "user", "Ana moved again.", 2));
+        await SaidAsync("disputed", "alice", ("d1", "user", "Ana is back.", 2));
+        await SaidAsync("bobs", "bob", ("b1", "user", "Ana is my neighbour.", 1));
+        await SaidAsync("now", "alice", ("c1", "user", "Where does Ana work?", 0));
+        await _fixture.TransactionRunner.WriteAsync(async runner =>
+        {
+            await runner.RunAsync("MATCH (m:Message {id:'f1'}) SET m.invalidated_at = datetime()");
+            await runner.RunAsync("MATCH (m:Message {id:'d1'}), (c:Conversation {id:'conv-old'}) MERGE (c)-[:HAS_MESSAGE]->(m)");
+        });
+
+        var both = await _messages.FindOwnerSessionsSayingAsync("alice", "now", ["ana", "porto"], limit: 10);
+        var ana = await _messages.FindOwnerSessionsSayingAsync("alice", "now", ["ana"], limit: 10);
+        var one = await _messages.FindOwnerSessionsSayingAsync("alice", "now", ["ana", "porto"], limit: 1);
+
+        both.Should().Equal("porto", "newer", "old");
+        ana.Should().Equal("newer", "old");
+        one.Should().Equal("porto");
+        (await _messages.FindOwnerSessionsSayingAsync("alice", "now", [], limit: 10)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task The_limit_applies_and_a_disputed_or_forgotten_message_is_never_returned()
     {

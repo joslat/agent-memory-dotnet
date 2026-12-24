@@ -209,6 +209,13 @@ internal sealed class ShortTermMemoryService : IShortTermMemoryService, IScoredM
             : Task.FromResult<IReadOnlyList<(Message, double, bool, bool)>>([]);
 
     /// <inheritdoc/>
+    public Task<IReadOnlyList<string>> FindOwnerSessionsSayingAsync(string ownerId, string currentSessionId,
+        IReadOnlyCollection<string> words, int limit, CancellationToken cancellationToken = default) =>
+        _messageRepo is IOwnerPastMessageSearch past
+            ? past.FindOwnerSessionsSayingAsync(ownerId, currentSessionId, words, limit, cancellationToken)
+            : Task.FromResult<IReadOnlyList<string>>([]);
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<Message>> GetRecentMessagesAsync(
         string sessionId,
         int? limit = null,

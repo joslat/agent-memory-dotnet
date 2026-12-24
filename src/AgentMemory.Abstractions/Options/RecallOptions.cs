@@ -522,6 +522,22 @@ public sealed record RecallOptions
     public bool NamesakeLineJudge { get; init; }
 
     /// <summary>
+    /// EVIDENCE-EDITOR: on a question that names a contested person (a name word two or more stored people hold, or one
+    /// whose same-name mention evidence-based identity refused), one call to the registered <c>IIdentityAdjudicator</c>
+    /// gets the question, every recalled line, the sessions those lines come from and the sessions that say the contested
+    /// name, and writes the evidence for this question: lines about a different person with the same name and values a
+    /// later message replaced leave, a needed fact the sessions show is added. Its lines become the recalled context
+    /// (<see cref="Domain.MemoryContext.EditedEvidence"/>), rendered as one block. A filter that drops recalled lines cannot
+    /// undo a merge of two people who share a name; a reader that writes the evidence with the question in view can.
+    /// Measured offline on recorded prompts of three development stores (432 questions): questions passed 316 to 332
+    /// (22 gained, 6 lost), namesake questions 33 to 44 of 72, prompts with a wrong person's or replaced value 55 to 38;
+    /// not yet measured live. No call when the question names no contested person, when no adjudicator is registered,
+    /// when the store cannot list its people, or when the latency budget is spent; any failure, or a reply it cannot
+    /// read, leaves the context as it was. Runs after the namesake line judge. Off (default): nothing is read or asked.
+    /// </summary>
+    public bool ContestedEvidenceEditor { get; init; }
+
+    /// <summary>
     /// R9-JUDGE-TURNS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled conversation turns
     /// (<c>RelevantMessages</c>) that say a name in play, each as the sentences that say it (at most two, at most 12 turns
     /// beside the 40 lines), and a turn it lists as about a different one leaves the context too. In the stored runs of the

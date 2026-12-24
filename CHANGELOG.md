@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The evidence editor (opt-in: `RecallOptions.ContestedEvidenceEditor`).** On a
+  question that names a contested person (a name two or more stored people hold, or one
+  whose same-name mention identity refused to join), the identity adjudicator is shown
+  every recalled line and the owner's own sessions behind them (the lines' sessions and
+  those that say a person, place or group the question names) and writes the evidence for
+  the question, which replaces the recalled lines in an `evidence` block. One call on a
+  routed question, none otherwise; a failure or an unreadable reply keeps the context as
+  it was. Live recall only (its reads have no point-in-time form). Off by default and
+  outside the presets, so recall without it is byte-identical. Measured so far only as an
+  offline replay on three development stores (net +20 questions of 576, namesake
+  questions +15); it is not yet validated on a fresh sealed set.
+
 - **The measured selection adds no facts after the reader has chosen (opt-in preset
   change).** `RecallOptions.WithMeasuredSelection()` now sets `PersonDetails` and
   `EventDetails` to false, and `MemoryOptions.CreateEvidenceSelection()` no longer

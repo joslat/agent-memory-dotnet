@@ -146,6 +146,10 @@ public sealed class AsOfRecallDivergenceTests
         "FactSelectionRelationAnchor",
         // RELATION-EDGES rides on the relation anchor: the owner's connections are read live with it.
         "FactSelectionRelationEdges",
+        // EVIDENCE-EDITOR (24 December 2026), live path only: the people's names, the name search over the owner's messages
+        // and the sessions shown are read as they are now, so inside a reconstruction of March it would show sessions said
+        // after the instant. Recorded here until those reads take the two clocks.
+        "ContestedEvidenceEditor",
     ];
 
     [Fact]

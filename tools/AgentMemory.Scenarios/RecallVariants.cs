@@ -104,7 +104,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -237,6 +237,15 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLAEG", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false }),
+            }
+            : [],
+        // EVIDENCE-EDITOR (--ask-evidence-editor with the shipped stack, strategy REGISTER EDITOR-BUILD): S60PEWKLAEG with
+        // RecallOptions.ContestedEvidenceEditor on, so a question naming a contested person gets its evidence written by the
+        // identity reader from the recalled lines and their sessions; pairs with S60PEWKLAEG on one store.
+        .. select && picks && past && partly && kept && lane && relation && edges && editor
+            ? new Variant[]
+            {
+                new("S60PEWKLAEGX", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true }),
             }
             : [],
         // V20-VALIDATE (--ask-details-on with the shipped stack, strategy review 9): the stack with both post-selection detail

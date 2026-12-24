@@ -342,6 +342,12 @@ internal static class MafTypeMapper
         var (ownRelationships, sharedRelationships) = SharedKnowledge.Split(
             context, context.RelevantRelationships.Items, r => r.Relationship.OwnerId);
 
+        // EVIDENCE-EDITOR (RecallOptions.ContestedEvidenceEditor): the evidence written for this question, in place of the
+        // recalled lines it was written from. Empty unless the editor ran, so a recall without it is byte-identical.
+        if (context.EditedEvidence.Count > 0)
+            memory.AddRange(CategoryMessages("evidence", context.EditedEvidence, line => line,
+                _ => MemoryTrustLevel.Untrusted, "Evidence: ", "\n"));
+
         if (options.IncludeEntities && ownEntities.Count > 0)
             memory.AddRange(CategoryMessages("entities", ownEntities, DescribeEntity,
                 e => e.Metadata.GetTrustLevel(), "Relevant entities: ", ", ", e => e.EntityId));

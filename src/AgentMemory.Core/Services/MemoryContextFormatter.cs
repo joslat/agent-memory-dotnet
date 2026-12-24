@@ -104,6 +104,10 @@ internal static class MemoryContextFormatter
         var (ownFacts, sharedFacts) = SharedKnowledge.Split(
             ctx, ProjectionRenderer.Reorder("facts", ctx.RelevantFacts.Items, f => f.FactId, projection), f => f.OwnerId);
         var (ownPreferences, sharedPreferences) = SharedKnowledge.Split(ctx, ctx.RelevantPreferences.Items, p => p.OwnerId);
+        // EVIDENCE-EDITOR (RecallOptions.ContestedEvidenceEditor): the evidence written for this question, in place of the
+        // recalled lines it was written from. Empty unless the editor ran, so a recall without it appends nothing.
+        AppendCategory(sb, "evidence", "### Evidence", ctx.EditedEvidence, line => "- " + line,
+            _ => MemoryTrustLevel.Untrusted, opts, logger);
         AppendCategory(sb, "entities", "### Known Entities", ownEntities, DescribeEntity,
             e => e.Metadata.GetTrustLevel(), opts, logger, projection, e => e.EntityId);
         string DescribeFact(Fact f) => MemoryContextFormatter.DescribeFact(f) + (opts.IncludeDates ? FactDates.Suffix(f) : string.Empty);

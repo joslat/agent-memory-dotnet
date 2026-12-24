@@ -247,6 +247,23 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_the_evidence_editor_the_measured_stack_adds_one_variant_that_is_the_preset_with_the_editor_on()
+    {
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, editor: true);
+
+        plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAEG", "S60PEWKLAEGX"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEGX"))(arm).Should().Be(
+            arm.WithMeasuredSelection() with { ContestedEvidenceEditor = true },
+            "only the editor changes against S60PEWKLAEG, the host preset");
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true, oneGate: true)
+            .Should().NotContain(v => v.Name == "S60PEWKLAEGX");
+        RecallOptions.Default.ContestedEvidenceEditor.Should().BeFalse();
+        RecallOptions.Default.WithMeasuredSelection().ContestedEvidenceEditor.Should().BeFalse("the editor is opt-in, outside the preset");
+    }
+
+    [Fact]
     public void Asked_for_details_on_the_shipped_stack_adds_one_variant_with_both_detail_steps_on_whatever_the_arm_sets()
     {
         // V20-VALIDATE (review 9, 24 Dec): a store built through the host preset has both detail steps off, so there

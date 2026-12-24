@@ -32,6 +32,20 @@ internal static class MessageQueries
         """;
 
     /// <summary>
+    /// EVIDENCE-EDITOR: the owner's sessions, other than the current one, where the owner said (a live user message the
+    /// content fulltext index matches for <c>$query</c>: whole words, any of them) a name, the most recently spoken first.
+    /// </summary>
+    public const string OwnerSessionsSaying = """
+        CALL db.index.fulltext.queryNodes('message_content', $query) YIELD node AS m
+        MATCH (c:Conversation {user_id:$ownerId})-[:HAS_MESSAGE]->(m)
+        WHERE c.session_id <> $sessionId AND m.session_id = c.session_id AND m.conversation_id = c.id
+          AND m.invalidated_at IS NULL AND toLower(m.role) = 'user'
+          AND NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(m) WHERE other <> c }
+        WITH c.session_id AS sid, max(m.timestamp) AS last
+        RETURN sid ORDER BY last DESC, sid LIMIT $limit
+        """;
+
+    /// <summary>
     /// EPISODES-STATUS: the owner's messages from their other conversations, with the owned search's visibility and dispute
     /// checks, highest scoring first; <c>corrected</c> when facts were recorded from the message and every one was closed
     /// (live: <c>invalidated_at</c> set; as of an instant: closed by then).

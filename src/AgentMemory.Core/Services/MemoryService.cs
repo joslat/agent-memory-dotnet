@@ -211,6 +211,9 @@ internal sealed class MemoryService : IMemoryService
         }
 
         int totalItems = context.RecentMessages.Items.Count
+            // EVIDENCE-EDITOR: counted for the formatter's zero-items early return, as the reminders below are; empty unless
+            // the editor ran.
+            + context.EditedEvidence.Count
             + context.RelevantMessages.Items.Count
             + context.RelevantEntities.Items.Count
             + context.RelevantPreferences.Items.Count
@@ -450,6 +453,9 @@ internal sealed class MemoryService : IMemoryService
         // contract and the live RecallAsync path. SimilarTraces and (B-6) RelevantMessages are populated on the as-of
         // path too, so both are included.
         int totalItems = context.RecentMessages.Items.Count
+            // EVIDENCE-EDITOR: counted for the formatter's zero-items early return, as the reminders below are; empty unless
+            // the editor ran.
+            + context.EditedEvidence.Count
             + context.RelevantMessages.Items.Count
             + context.RelevantEntities.Items.Count
             + context.RelevantPreferences.Items.Count

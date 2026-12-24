@@ -249,6 +249,14 @@ public sealed record MemoryContext
     /// </remarks>
     public string? WorkingMemoryBlock { get; init; }
 
+    /// <summary>
+    /// EVIDENCE-EDITOR (<see cref="Options.RecallOptions.ContestedEvidenceEditor"/>): the evidence lines written for this
+    /// question in place of the recalled lines they were written from (the profile, entities, facts, preferences,
+    /// relationships and recalled turns are then empty). Empty unless the editor ran, so a recall without it renders
+    /// exactly as before.
+    /// </summary>
+    public IReadOnlyList<string> EditedEvidence { get; init; } = Array.Empty<string>();
+
     /// <summary>When the working-memory block was last recompiled. Null when there is no block.</summary>
     public DateTimeOffset? WorkingMemoryBuiltAtUtc { get; init; }
 

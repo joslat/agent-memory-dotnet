@@ -373,6 +373,33 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<string>> FindOwnerSessionsSayingAsync(string ownerId, string currentSessionId,
+        IReadOnlyCollection<string> words, int limit, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(currentSessionId);
+        ArgumentNullException.ThrowIfNull(words);
+        var query = FulltextWords(words);
+        if (limit <= 0 || query.Length == 0) return [];
+        return await _tx.ReadSingleAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(MessageQueries.OwnerSessionsSaying,
+                new { ownerId, sessionId = currentSessionId, query, limit }).ConfigureAwait(false);
+            var records = await cursor.ToListAsync().ConfigureAwait(false);
+            return (IReadOnlyList<string>)records.Select(r => r["sid"].As<string>()).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// EVIDENCE-EDITOR: a fulltext query for any of the words, each quoted as a phrase (Lucene's reserved characters
+    /// inside a quoted phrase are only the quote and the backslash, which are escaped). Words that are empty after
+    /// trimming are left out; none gives an empty query.
+    /// </summary>
+    internal static string FulltextWords(IReadOnlyCollection<string> words) => string.Join(" OR ", words
+        .Select(w => w?.Trim() ?? string.Empty).Where(w => w.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+        .Select(w => "\"" + w.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\""));
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<(Message Message, double Score, bool Corrected, bool PartlyCorrected)>> SearchOwnerPastMessageClosuresAsync(
         string ownerId, string currentSessionId, float[] queryEmbedding, int limit, double minScore,
         DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default)

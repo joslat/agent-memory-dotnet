@@ -38,6 +38,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     // when RecallOptions.NamesakeLineJudge is on.
     private readonly IIdentityAdjudicator? _lineJudge;
     private readonly IMessageRepository? _messages;
+    // EVIDENCE-EDITOR: the refused same-name records; optional, and read only when RecallOptions.ContestedEvidenceEditor is on.
+    private readonly IIdentityDecisionRepository? _identityDecisions;
     private readonly IPassageRelevanceScorer? _passageScorer;
 
     /// <summary>
@@ -92,7 +94,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         IMessageRepository? messages = null,
         // AREAS-P3-RERANK: optional and last; a host with no scorer registered never fetches a deeper fact pool.
         IPassageRelevanceScorer? passageScorer = null,
-        IOptions<MemoryIsolationOptions>? isolationOptions = null)
+        IOptions<MemoryIsolationOptions>? isolationOptions = null,
+        // EVIDENCE-EDITOR: optional and last; without it the editor's gate reads no refused records.
+        IIdentityDecisionRepository? identityDecisions = null)
     {
         _shortTerm = shortTerm;
         _longTerm = longTerm;
@@ -118,6 +122,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _lineJudge = lineJudge;
         _messages = messages;
         _passageScorer = passageScorer;
+        _identityDecisions = identityDecisions;
         _truncationStrategies = BuildStrategyMap(truncationStrategies);
         _logger = logger;
         _isolationPolicy = isolationPolicy;
@@ -1520,6 +1525,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (includeMemory && recallOpts.NamesakeLineJudge)
             context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
                 recallOpts.NamesakeLineJudgePreferences, resolved, scope, cancellationToken,
+                Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+
+        // EVIDENCE-EDITOR: after the line judge, on the context as it will reach the prompt; a question naming a contested
+        // person gets its evidence written. Off by default: nothing read.
+        if (includeMemory && recallOpts.ContestedEvidenceEditor)
+            context = await EditContestedEvidenceAsync(request.Question ?? request.Query, context, scope, cancellationToken,
                 Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
 
         return context;
