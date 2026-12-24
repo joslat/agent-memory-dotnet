@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   those that say a person, place or group the question names) and writes the evidence for
   the question, which replaces the recalled lines in an `evidence` block. One call on a
   routed question, none otherwise; a failure or an unreadable reply keeps the context as
-  it was. Live recall only (its reads have no point-in-time form). Off by default and
+  it was. A name said possessively ("Ana's", "Ana’s") is the name, in the question and in
+  the sessions searched, and each line reads as the prompt shows it (its dates and change
+  notes). Live recall only (its reads have no point-in-time form). Off by default and
   outside the presets, so recall without it is byte-identical. Measured so far only as an
   offline replay on three development stores (net +20 questions of 576, namesake
   questions +15); it is not yet validated on a fresh sealed set.

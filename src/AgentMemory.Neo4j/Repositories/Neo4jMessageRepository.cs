@@ -392,11 +392,13 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
 
     /// <summary>
     /// EVIDENCE-EDITOR: a fulltext query for any of the words, each quoted as a phrase (Lucene's reserved characters
-    /// inside a quoted phrase are only the quote and the backslash, which are escaped). Words that are empty after
-    /// trimming are left out; none gives an empty query.
+    /// inside a quoted phrase are only the quote and the backslash, which are escaped), and each also as said
+    /// possessively: the index's analyzer keeps an apostrophe between letters, so "Ana's" is a word of its own that "Ana"
+    /// does not match. Words that are empty after trimming are left out; none gives an empty query.
     /// </summary>
     internal static string FulltextWords(IReadOnlyCollection<string> words) => string.Join(" OR ", words
         .Select(w => w?.Trim() ?? string.Empty).Where(w => w.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+        .SelectMany(w => new[] { w, w + "'s", w + "’s" })
         .Select(w => "\"" + w.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\""));
 
     /// <inheritdoc/>

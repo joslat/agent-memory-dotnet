@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Core.Services;
+using AgentMemory.Core.Services.Projection;
 
 namespace AgentMemory.Core.Resolution;
 
@@ -60,13 +61,29 @@ internal static class ContestedEvidenceEditor
     /// <summary>One session as the editor is shown it: its date and its messages, in order.</summary>
     internal sealed record Session(string Date, IReadOnlyList<string> Messages);
 
-    /// <summary>The folded name words of a text: each word of two or more letters that starts with a capital.</summary>
+    /// <summary>
+    /// The folded name words of a text: each word of two or more letters that starts with a capital, without a possessive
+    /// ending ("Ana's", "Ana’s" and "James'" name Ana and James).
+    /// </summary>
     internal static IReadOnlySet<string> NameWords(string? text)
     {
         var words = new HashSet<string>(StringComparer.Ordinal);
         foreach (Match m in Word.Matches(text ?? string.Empty))
-            if (m.Value.Length > 1 && char.IsUpper(m.Value[0])) words.Add(m.Value.ToLowerInvariant());
+        {
+            var word = WithoutPossessive(m.Value);
+            if (word.Length > 1 && char.IsUpper(word[0])) words.Add(word.ToLowerInvariant());
+        }
         return words;
+    }
+
+    /// <summary>
+    /// A word without its possessive ending: a final "'s" or "’s", or a final apostrophe. An apostrophe inside a name
+    /// ("O'Brien") stays.
+    /// </summary>
+    internal static string WithoutPossessive(string word)
+    {
+        if (word.Length > 2 && word[^1] is 's' or 'S' && word[^2] is '\'' or '’') return word[..^2];
+        return word.Length > 1 && word[^1] is '\'' or '’' ? word[..^1] : word;
     }
 
     /// <summary>The question's name words after its first word (a sentence's first word is capitalised whatever it is).</summary>
@@ -120,7 +137,7 @@ internal static class ContestedEvidenceEditor
 
     /// <summary>
     /// Every recalled line the prompt would show, as the editor is shown it and in the replay's order: the facts block (with
-    /// dates, each with the messages it was recorded from); then the other blocks in the prompt's order (the profile's items,
+    /// dates, each with the messages it was recorded from); then the other blocks in the prompt's order (the profile's lines,
     /// the due, expiring, window, upcoming and overlapping facts, the entities, the preferences and the relationships); then
     /// the recalled turns (with their dates, each its own message). Only the facts block and the turns bring their sessions,
     /// as in the replay that passed: an entity's or a preference's many mentions would crowd the sessions shown. At most
@@ -134,21 +151,26 @@ internal static class ContestedEvidenceEditor
         {
             if (lines.Count < MaxLines && !string.IsNullOrWhiteSpace(text)) lines.Add(new(text.Trim(), sources));
         }
+        // Each item as the prompt shows it: its derivation, its dates, and the projection's notes on it (when it was said,
+        // what it replaced). EDITOR-EG found the editor without the notes was shown less than the prompt it edits.
+        string Shown(string text, string id) => ProjectionRenderer.AnnotateLine(text, id, context.Projection);
         void AddFact(Fact f, bool withSources)
         {
-            if (seen.Add(f.FactId)) Add(NamesakeLineJudge.FactText(f) + FactDates.Suffix(f), withSources ? f.SourceMessageIds : []);
+            if (seen.Add(f.FactId))
+                Add(Shown(DerivedFactRenderer.Append(NamesakeLineJudge.FactText(f), f) + FactDates.Suffix(f), f.FactId),
+                    withSources ? f.SourceMessageIds : []);
         }
 
         foreach (var f in context.RelevantFacts.Items) AddFact(f, withSources: true);
         if (!string.IsNullOrWhiteSpace(context.WorkingMemoryBlock))
             foreach (var line in context.WorkingMemoryBlock!.Split('\n'))
-                if (NamesakeLineJudge.IsProfileItem(line)) Add(line, []);
+                Add(line, []);
         foreach (var f in context.DueFacts.Items.Concat(context.ExpiringFacts.Items).Concat(context.WindowFacts.Items)
                      .Concat(context.UpcomingFacts.Items).Concat(context.OverlappingFacts.Items))
             AddFact(f, withSources: false);
         foreach (var e in context.RelevantEntities.Items)
-            Add(string.IsNullOrWhiteSpace(e.Description) ? NamesakeLineJudge.EntityText(e) : $"{NamesakeLineJudge.EntityText(e)}: {e.Description}", []);
-        foreach (var p in context.RelevantPreferences.Items) Add(p.PreferenceText, []);
+            Add(Shown(string.IsNullOrWhiteSpace(e.Description) ? NamesakeLineJudge.EntityText(e) : $"{NamesakeLineJudge.EntityText(e)}: {e.Description}", e.EntityId), []);
+        foreach (var p in context.RelevantPreferences.Items) Add(Shown(p.PreferenceText, p.PreferenceId), []);
         foreach (var r in context.RelevantRelationships.Items) Add(SharedKnowledge.Describe(r), []);
         foreach (var m in context.RelevantMessages.Items)
             Add($"[{m.TimestampUtc.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}] {m.Content}", [m.MessageId]);
@@ -160,7 +182,7 @@ internal static class ContestedEvidenceEditor
     /// stored entity names, so the sessions that say a place or a group the question names are shown too, as in the replay.
     /// </summary>
     internal static IReadOnlyList<string> QuestionNames(string question) =>
-        Word.Matches(question ?? string.Empty).Select(m => m.Value).Skip(1)
+        Word.Matches(question ?? string.Empty).Select(m => WithoutPossessive(m.Value)).Skip(1)
             .Where(w => w.Length > 1 && char.IsUpper(w[0])).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>The editor's data: the question, the recalled lines and the sessions, as the replay measured it.</summary>

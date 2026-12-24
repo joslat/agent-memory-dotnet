@@ -223,6 +223,40 @@ public sealed class ContestedEvidenceEditorTests
     }
 
     [Fact]
+    public void A_name_said_possessively_is_the_name_and_other_apostrophes_stay()
+    {
+        ContestedEvidenceEditor.QuestionNames("Where does Ana's brother live, and James' sister, and Ana’s aunt O'Brien?")
+            .Should().Equal("Ana", "James", "O'Brien");
+        ContestedEvidenceEditor.QuestionWords("Where does Ana's brother live, with James' sister and Ana’s aunt O'Brien?")
+            .Should().BeEquivalentTo(["ana", "james", "o'brien"]);
+        ContestedEvidenceEditor.NameWords("Ana's").Should().BeEquivalentTo(["ana"]);
+    }
+
+    [Fact]
+    public void A_fact_line_reads_as_the_prompt_shows_it_with_its_change_note_and_the_profile_keeps_its_headings()
+    {
+        var moved = F("moved", "Ana", "lives in", "Porto", "m9");
+        var context = new MemoryContext
+        {
+            SessionId = "now", AssembledAtUtc = Now, WorkingMemoryBlock = "### Profile\nStable facts:\n- Ana lives in Porto",
+            RelevantFacts = new MemoryContextSection<Fact> { Items = [moved] },
+            RelevantEntities = new MemoryContextSection<Entity> { Items = [new Entity { EntityId = "e1", Name = "Ana Ruiz", Type = "PERSON", Confidence = 0.9, CreatedAtUtc = Now }] },
+            Projection = new ProjectedContext
+            {
+                Annotations = new Dictionary<string, ProjectedItemAnnotation>(StringComparer.Ordinal)
+                {
+                    ["moved"] = new() { SupersessionNote = "(since 2026-05-01; previously Lisbon)" },
+                    ["e1"] = new() { SourceDate = "said 2026-04-02" },
+                },
+            },
+        };
+
+        ContestedEvidenceEditor.Lines(context).Select(l => l.Text).Should().Equal(
+            "Ana lives in Porto (since 2026-05-01; previously Lisbon)", "### Profile", "Stable facts:", "- Ana lives in Porto",
+            "Ana Ruiz (PERSON) (said 2026-04-02)");
+    }
+
+    [Fact]
     public void The_data_shows_the_question_the_lines_and_the_sessions_in_order()
     {
         var data = ContestedEvidenceEditor.Data("Where does Ana work?",
@@ -419,7 +453,9 @@ public sealed class ContestedEvidenceEditorTests
     [Fact]
     public void The_name_search_quotes_each_word_and_escapes_quotes()
     {
-        Neo4jMessageRepository.FulltextWords(["Ana", " ", "O\"Neil", "ana"]).Should().Be("\"Ana\" OR \"O\\\"Neil\"");
+        // Each word also as said possessively: the index's analyzer keeps "Ana's" as one word.
+        Neo4jMessageRepository.FulltextWords(["Ana", " ", "O\"Neil", "ana"]).Should().Be(
+            "\"Ana\" OR \"Ana's\" OR \"Ana’s\" OR \"O\\\"Neil\" OR \"O\\\"Neil's\" OR \"O\\\"Neil’s\"");
         Neo4jMessageRepository.FulltextWords([]).Should().BeEmpty();
     }
 

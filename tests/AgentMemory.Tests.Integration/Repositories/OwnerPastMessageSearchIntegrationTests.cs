@@ -141,6 +141,8 @@ public sealed class OwnerPastMessageSearchIntegrationTests : IAsyncLifetime
         await SaidAsync("forgotten", "alice", ("f1", "user", "Ana moved again.", 2));
         await SaidAsync("disputed", "alice", ("d1", "user", "Ana is back.", 2));
         await SaidAsync("bobs", "bob", ("b1", "user", "Ana is my neighbour.", 1));
+        await SaidAsync("possessive", "alice", ("s1", "user", "We had dinner at Ana's flat.", 6));
+        await SaidAsync("curly", "alice", ("s2", "user", "Ana’s brother came too.", 7));
         await SaidAsync("now", "alice", ("c1", "user", "Where does Ana work?", 0));
         await _fixture.TransactionRunner.WriteAsync(async runner =>
         {
@@ -152,8 +154,9 @@ public sealed class OwnerPastMessageSearchIntegrationTests : IAsyncLifetime
         var ana = await _messages.FindOwnerSessionsSayingAsync("alice", "now", ["ana"], limit: 10);
         var one = await _messages.FindOwnerSessionsSayingAsync("alice", "now", ["ana", "porto"], limit: 1);
 
-        both.Should().Equal("porto", "newer", "old");
-        ana.Should().Equal("newer", "old");
+        // A name said possessively ("Ana's", "Ana’s") is the name said: the index keeps such a word whole.
+        both.Should().Equal("porto", "possessive", "curly", "newer", "old");
+        ana.Should().Equal("possessive", "curly", "newer", "old");
         one.Should().Equal("porto");
         (await _messages.FindOwnerSessionsSayingAsync("alice", "now", [], limit: 10)).Should().BeEmpty();
     }
