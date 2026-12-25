@@ -247,6 +247,23 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_recommended_one_variant_is_todays_recommended_recall_with_the_requests_scope()
+    {
+        // DEFAULT-EVIDENCE (strategy review 10, step 3): the lean preset against today's Recommended, recall only, on one
+        // store. REC is MemoryOptions.CreateRecommended()'s recall as it ships; only the request's scope (the owner and the
+        // isolation the host set) is kept from the arm.
+        var scope = MemoryScope.For("owner-1", false);
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, NamesakeLineJudge = true, FactSelectionReader = true, Scope = scope };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, recommended: true);
+
+        RecallVariants.Options(plan.Single(v => v.Name == "REC"))(arm).Should().Be(
+            MemoryOptions.CreateRecommended().Recall with { Scope = scope });
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+            oneGate: true).Should().NotContain(v => v.Name == "REC");
+    }
+
+    [Fact]
     public void Asked_for_the_evidence_editor_the_measured_stack_adds_one_variant_that_is_the_preset_with_the_editor_on()
     {
         var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };

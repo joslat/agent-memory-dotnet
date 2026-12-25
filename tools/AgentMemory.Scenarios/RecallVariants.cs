@@ -104,7 +104,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false, bool profileGate = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false, bool profileGate = false, bool recommended = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -286,6 +286,12 @@ internal static class RecallVariants
             {
                 new("S60PEWKLAEP", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "details-on"], o => o.WithMeasuredSelection() with { PersonDetails = true, EventDetails = true }),
             }
+            : [],
+        // DEFAULT-EVIDENCE (--ask-recommended, strategy review 10 step 3): today's MemoryOptions.CreateRecommended() recall as it
+        // ships, with only the request's scope kept, so the lean preset pairs with Recommended on one store (recall only; it
+        // makes no model call).
+        .. recommended
+            ? new Variant[] { new("REC", 1, ["recommended"], o => AgentMemory.Abstractions.Options.MemoryOptions.CreateRecommended().Recall with { Scope = o.Scope }) }
             : [],
     ];
 
