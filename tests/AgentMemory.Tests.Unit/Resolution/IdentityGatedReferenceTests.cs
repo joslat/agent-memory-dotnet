@@ -42,10 +42,11 @@ public sealed class IdentityGatedReferenceTests
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
     }
 
-    private static IdentityCandidate Stored(string name = "Iggy", string type = "PERSON", string id = StoredId, string? owner = "bruna") => new()
+    private static IdentityCandidate Stored(string name = "Iggy", string type = "PERSON", string id = StoredId, string? owner = "bruna",
+        int minutes = 0) => new()
     {
         Entity = new() { EntityId = id, Name = name, Type = type, OwnerId = owner, Confidence = 1,
-            SourceMessageIds = ["prior"], CreatedAtUtc = DateTimeOffset.UnixEpoch },
+            SourceMessageIds = ["prior"], CreatedAtUtc = DateTimeOffset.UnixEpoch.AddMinutes(minutes) },
         KnownFacts = ["Iggy | fixed | the shed door", "Iggy | lives | next door"],
         SourceTexts = ["Our neighbour Iggy fixed the shed door for us."],
     };
@@ -64,14 +65,14 @@ public sealed class IdentityGatedReferenceTests
     }
 
     private Task<IdentityDecisionWrite> Plan(ExtractedEntityReference? reference, bool reader = true, bool allowContextualConfirmation = true,
-        IIdentityCandidateProvider? provider = null, string type = "PERSON")
+        IIdentityCandidateProvider? provider = null, string type = "PERSON", bool place = false)
     {
         var store = Substitute.For<IIdentityDecisionRepository>();
         store.IsEnabled.Returns(true); store.SupportsAtomicIngestion.Returns(true);
         var embeddings = Substitute.For<IEmbeddingOrchestrator>();
         embeddings.EmbedEntityAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<float>());
         var ids = Substitute.For<IIdGenerator>(); ids.GenerateId().Returns("temporary");
-        var options = new IdentityResolutionOptions { Enabled = true, MaxCandidates = 4, MaxAdjudicationsPerIngestion = 2 };
+        var options = new IdentityResolutionOptions { Enabled = true, MaxCandidates = 4, MaxAdjudicationsPerIngestion = 2, PlaceSharedNames = place };
         options.Policies[type] = new() { AllowContextualConfirmation = allowContextualConfirmation };
         var ingestion = new IdentityIngestion(IdentityConfiguration.Capture(options), new FixedClock(),
             provider ?? Provider(Stored(type: type)), store, embeddings, ids, adjudicator: reader ? _model : null);
@@ -197,4 +198,121 @@ public sealed class IdentityGatedReferenceTests
     [InlineData("[]", "reader_invalid")]
     public void The_verdict_is_read_from_one_json_object(string reply, string verdict) =>
         IdentityIngestion.ParseVerdict(reply).Should().Be(verdict);
+
+    // SHARED-NAME-PLACE: the held Iggy (first said a minute after the other) and a namesake neighbour of the same name.
+    private static IdentityCandidate Namesake(string? owner = "bruna") =>
+        Stored(id: "person-b", owner: owner) with { SourceTexts = ["Iggy from my climbing club broke his wrist."], KnownFacts = ["Iggy | climbs | at the club"] };
+
+    private static IIdentityCandidateProvider TwoIggys(string? namesakeOwner = "bruna") =>
+        Provider(Stored(minutes: 1), Namesake(namesakeOwner));
+
+    [Fact]
+    public void Placement_is_off_by_default() => new IdentityResolutionOptions().PlaceSharedNames.Should().BeFalse();
+
+    [Fact]
+    public async Task Off_the_reader_judges_the_held_candidate_alone_even_beside_a_namesake()
+    {
+        var plan = await Plan(Gated(), provider: TwoIggys());
+
+        _asked.Should().ContainSingle().Which.SystemInstructions.Should().Be(IdentityIngestion.GatedReadInstructions);
+        plan.Decision.ConfirmedEntityId.Should().Be(StoredId);
+        plan.Decision.Diagnostics.Should().NotContain("gated_place_other");
+    }
+
+    [Fact]
+    public async Task On_without_a_namesake_the_reader_judges_the_held_candidate_as_before()
+    {
+        var plan = await Plan(Gated(), place: true);
+
+        _asked.Should().ContainSingle().Which.SystemInstructions.Should().Be(IdentityIngestion.GatedReadInstructions);
+        plan.Decision.ConfirmedEntityId.Should().Be(StoredId);
+    }
+
+    [Fact]
+    public async Task On_a_sure_pick_of_the_held_candidate_confirms_it()
+    {
+        _reply = "{\"pick\":\"2\",\"confidence\":\"sure\"}";
+        var plan = await Plan(Gated(), provider: TwoIggys(), place: true);
+
+        _asked.Should().ContainSingle().Which.SystemInstructions.Should().Be(IdentityIngestion.PlaceReadInstructions);
+        plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        plan.Decision.ConfirmedEntityId.Should().Be(StoredId, "candidates are listed oldest first: the namesake is 1, the held Iggy 2");
+        plan.Decision.Diagnostics.Should().Contain("gated_same").And.NotContain("gated_place_other");
+    }
+
+    [Fact]
+    public async Task On_a_sure_pick_of_the_namesake_moves_the_link_to_it()
+    {
+        _reply = "{\"pick\":\"1\",\"confidence\":\"sure\"}";
+        var plan = await Plan(Gated(), provider: TwoIggys(), place: true);
+
+        plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        plan.Decision.ConfirmedEntityId.Should().Be("person-b");
+        plan.Decision.Diagnostics.Should().Contain(["gated_same", "gated_place_other"]);
+        plan.Decision.ContextualEvidence!.CandidateId.Should().Be("person-b");
+    }
+
+    [Theory]
+    [InlineData("{\"pick\":\"1\",\"confidence\":\"unsure\"}", "gated_place_unsure")]
+    [InlineData("{\"pick\":\"cannot tell\",\"confidence\":\"sure\"}", "gated_place_cannot_tell")]
+    [InlineData("{\"pick\":\"3\",\"confidence\":\"sure\"}", "gated_place_reader_invalid")]
+    [InlineData("{\"verdict\":\"same\"}", "gated_place_reader_invalid")]
+    [InlineData(null, "gated_place_reader_invalid")]
+    public async Task On_anything_but_a_sure_pick_leaves_the_name_unconfirmed(string? reply, string diagnostic)
+    {
+        _reply = reply;
+        var plan = await Plan(Gated(), provider: TwoIggys(), place: true);
+
+        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
+        plan.Decision.Diagnostics.Should().Contain(diagnostic);
+    }
+
+    [Fact]
+    public async Task On_a_pick_of_shared_knowledge_is_never_joined()
+    {
+        _reply = "{\"pick\":\"1\",\"confidence\":\"sure\"}";
+        var plan = await Plan(Gated(), provider: TwoIggys(namesakeOwner: null), place: true);
+
+        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
+        plan.Decision.ConfirmedEntityId.Should().NotBe("person-b");
+    }
+
+    [Fact]
+    public void The_placement_reader_sees_every_namesake_alike_oldest_first_by_its_first_message_only()
+    {
+        var held = Stored(minutes: 1);
+        var namesake = Namesake();
+        var possession = Stored(name: "Iggy's bike", type: "OBJECT", id: "thing-c");
+        var window = new ExtractionWindow
+        {
+            Targets = [new() { MessageId = "current", Content = CurrentText, Role = "user", SessionId = "s", ConversationId = "c", TimestampUtc = DateTimeOffset.UnixEpoch }],
+            Context = [new() { MessageId = "before", Content = "The gate blew open in the storm.", Role = "user", SessionId = "s", ConversationId = "c", TimestampUtc = DateTimeOffset.UnixEpoch }],
+        };
+
+        var shared = IdentityIngestion.SharedNameCandidates("Iggy", held, [held, namesake, possession]);
+        shared.Select(candidate => candidate.Entity.EntityId).Should().Equal(["person-b", StoredId]);
+        using var data = JsonDocument.Parse(IdentityIngestion.PlaceReadData("Iggy", shared, window));
+        var root = data.RootElement;
+
+        root.GetProperty("name").GetString().Should().Be("Iggy");
+        var candidates = root.GetProperty("candidates").EnumerateArray().ToArray();
+        candidates.Select(c => c.GetProperty("id").GetString()).Should().Equal(["1", "2"]);
+        candidates.Select(c => c.GetProperty("firstSaid").GetString()).Should().Equal(
+            ["Iggy from my climbing club broke his wrist.", "Our neighbour Iggy fixed the shed door for us."]);
+        candidates.Select(c => c.TryGetProperty("facts", out var facts)).Should().OnlyContain(has => !has, "no candidate is shown by what was filed under it");
+        root.TryGetProperty("held", out _).Should().BeFalse("no candidate is marked as the held one");
+        root.GetProperty("earlier").EnumerateArray().Select(t => t.GetString()).Should().Equal(["The gate blew open in the storm."]);
+        root.GetProperty("message").GetString().Should().Be(CurrentText);
+    }
+
+    [Theory]
+    [InlineData("{\"pick\":\"2\",\"confidence\":\"sure\"}", 2, 1, "sure")]
+    [InlineData("ok {\"pick\": 1, \"confidence\": \"Sure\"}", 2, 0, "sure")]
+    [InlineData("{\"pick\":\"2\"}", 2, null, "unsure")]
+    [InlineData("{\"pick\":\"Cannot tell\",\"confidence\":\"unsure\"}", 2, null, "cannot_tell")]
+    [InlineData("{\"pick\":\"0\",\"confidence\":\"sure\"}", 2, null, "reader_invalid")]
+    [InlineData("{\"pick\":\"-1\",\"confidence\":\"sure\"}", 2, null, "reader_invalid")]
+    [InlineData("[]", 2, null, "reader_invalid")]
+    public void The_placement_is_read_from_one_json_object(string reply, int count, int? index, string outcome) =>
+        IdentityIngestion.ParsePlacement(reply, count).Should().Be((index, outcome));
 }

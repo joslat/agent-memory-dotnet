@@ -114,6 +114,7 @@ if (identityValidation && Arms.DecideStoredFactEnds)
     Console.WriteLine("LINK-FACT-ENDS: fact ends naming one live stored entity the writer was not shown are looked up for the gated reader (--identity-fact-ends).");
 // READ-RECORDS: opt-in identity option, off unless named.
 if (args.Contains("--identity-read-records")) Arms.ReadUnresolvedMentions = true;
+if (args.Contains("--identity-place-names")) Arms.PlaceSharedNames = true;
 if (args.Contains("--identity-name-word-review"))
 {
     Arms.NameWordReview = true;
@@ -126,6 +127,8 @@ if (args.Contains("--identity-bind-fact-ends"))
 }
 if (Arms.ReadUnresolvedMentions)
     Console.WriteLine("READ-RECORDS: scanned unresolved-mention records are read by the gated reader (--identity-read-records).");
+if (Arms.PlaceSharedNames)
+    Console.WriteLine("SHARED-NAME-PLACE: the gated reader chooses among same-named candidates (--identity-place-names).");
 var identityFullScenario = args.Contains("--identity-full-scenario");
 // NAMESAKE-FILTER-WHERE-IT-LEAKS: every question is also recalled twice on the same store, RecallOptions.NamesakeFilter off
 // and on, both rendered alike from the recalled items, and each scored for its needs and namesake mentions.

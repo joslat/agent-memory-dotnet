@@ -135,6 +135,16 @@ public sealed class IdentityResolutionOptions
     public bool ReadUnresolvedMentions { get; set; }
 
     /// <summary>
+    /// SHARED-NAME-PLACE; opt-in. Where the gated reader decides a name (a writer's gated reference, or a scanned record with
+    /// <see cref="ReadUnresolvedMentions"/>) and the store holds two or more things of a comparable kind under it, the reader
+    /// chooses among all of them, each shown only by the message it was first said in, instead of judging the held one
+    /// alone, and may answer "cannot tell". Only a sure pick confirms, under the same checks (a live candidate, the owner's
+    /// own, the type policy), and a pick of another candidate moves the link to it. One reader call as before. Off by
+    /// default: requests and decisions are unchanged.
+    /// </summary>
+    public bool PlaceSharedNames { get; set; }
+
+    /// <summary>
     /// Keep a reviewable observation when a user explicitly distinguishes a person named in
     /// a fact from an existing person of the same full name. A subsequent fact cannot safely
     /// treat the original as the only person with that name. Off by default with no extra

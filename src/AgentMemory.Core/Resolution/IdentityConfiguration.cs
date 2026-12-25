@@ -23,6 +23,8 @@ internal sealed record IdentityConfiguration
     public bool BindStoredFactEnds { get; private init; }
     /// <summary>READ-RECORDS: <see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>.</summary>
     public bool ReadUnresolvedMentions { get; private init; }
+    /// <summary>SHARED-NAME-PLACE: <see cref="IdentityResolutionOptions.PlaceSharedNames"/>.</summary>
+    public bool PlaceSharedNames { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
     /// <summary>AREAS-P1-FILE: <see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
     public bool FileFactsByNameWord { get; private init; }
@@ -115,6 +117,7 @@ internal sealed record IdentityConfiguration
             DecideStoredFactEnds = options.DecideStoredFactEnds,
             BindStoredFactEnds = options.BindStoredFactEnds,
             ReadUnresolvedMentions = options.ReadUnresolvedMentions,
+            PlaceSharedNames = options.PlaceSharedNames,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
             FileFactsByNameWord = options.FileFactsByNameWord,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)

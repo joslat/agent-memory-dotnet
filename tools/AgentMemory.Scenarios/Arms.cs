@@ -80,6 +80,13 @@ internal static class Arms
         new AgentMemory.Abstractions.Options.IdentityResolutionOptions().ReadUnresolvedMentions;
 
     /// <summary>
+    /// SHARED-NAME-PLACE: the gated reader chooses among same-named candidates
+    /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.PlaceSharedNames"/>; <c>--identity-place-names</c>).
+    /// </summary>
+    public static bool PlaceSharedNames { get; set; } =
+        new AgentMemory.Abstractions.Options.IdentityResolutionOptions().PlaceSharedNames;
+
+    /// <summary>
     /// AREAS-P1-FILE: each fact filed under its turn's decision whose name it says, for the store only
     /// (<see cref="AgentMemory.Abstractions.Options.IdentityResolutionOptions.FileFactsByNameWord"/>; <c>--identity-file-by-name</c>).
     /// </summary>
@@ -233,6 +240,7 @@ internal static class Arms
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.FileFactsByNameWord = FileFactsByNameWord;
                 o.ReadUnresolvedMentions = ReadUnresolvedMentions;
+                o.PlaceSharedNames = PlaceSharedNames;
                 o.ReviewNameWordContainment = NameWordReview;
                 o.BindStoredFactEnds = BindFactEnds;
                 o.ApplyConversationalPolicies();
@@ -264,6 +272,7 @@ internal static class Arms
                 o.DecideStoredFactEnds = DecideStoredFactEnds;
                 o.FileFactsByNameWord = FileFactsByNameWord;
                 o.ReadUnresolvedMentions = ReadUnresolvedMentions;
+                o.PlaceSharedNames = PlaceSharedNames;
                 o.ReviewNameWordContainment = NameWordReview;
                 o.BindStoredFactEnds = BindFactEnds;
                 o.ApplyConversationalPolicies();

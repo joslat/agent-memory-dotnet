@@ -423,6 +423,9 @@ internal sealed class ExtractionStage : IExtractionStage
                     if (occurrence > 0) plan = IdentityIngestion.WithOccurrence(plan, occurrence);
                     identityPlans.Add(plan);
                     if (extracted.Reference is { } kept) keptReferences?.Add(kept.EntityId);
+                    // SHARED-NAME-PLACE: a link the reader moved to another candidate keeps that one too.
+                    if (plan.Decision.Diagnostics.Contains("gated_place_other", StringComparer.Ordinal) && plan.Decision.ConfirmedEntityId is { } moved)
+                        keptReferences?.Add(moved);
                     continue;
                 }
                 var deferPersistence = failFast || _options.UseCoalescedPersistenceTransactions;
@@ -514,6 +517,8 @@ internal sealed class ExtractionStage : IExtractionStage
                         if (occurrence > 0) plan = IdentityIngestion.WithOccurrence(plan, occurrence);
                         identityPlans.Add(plan);
                         keptReferences?.Add(reference.Reference!.EntityId);
+                        if (plan.Decision.Diagnostics.Contains("gated_place_other", StringComparer.Ordinal) && plan.Decision.ConfirmedEntityId is { } placed)
+                            keptReferences?.Add(placed);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                     catch (Exception ex)
