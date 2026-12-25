@@ -54,7 +54,7 @@ internal sealed partial class IdentityIngestion
 
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
         MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
-        bool readerOnly = false)
+        bool readerOnly = false, IReadOnlyList<string>? recordCandidates = null)
     {
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -126,7 +126,7 @@ internal sealed partial class IdentityIngestion
         else if (mention.Reference is { Gated: true })
         {
             budget ??= CreateAdjudicationBudget();
-            plan = await ReadGatedAsync(mention, plan, window, owner, budget, cancellationToken, readerOnly).ConfigureAwait(false);
+            plan = await ReadGatedAsync(mention, plan, window, owner, budget, cancellationToken, readerOnly, recordCandidates).ConfigureAwait(false);
         }
         else plan = IdentityWriterReference.Apply(mention, plan, _configuration.PolicyFor(mention.Type));
         // ER-BIND-REMENTIONS: a reference the writer implied (a fact naming a stored entity by its stored name) is kept only
