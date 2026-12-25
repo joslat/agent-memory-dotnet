@@ -191,6 +191,9 @@ var askOther = args.Contains("--ask-other");
 var askVariants = args.Contains("--ask-variants");
 // 12 Dec: a measurement run on a test set; the identity acceptance checks are counted, not a gate (see the run's end).
 var measureRun = args.Contains("--measure");
+// STORE-ONLY (25 Dec 2026): write the stores and the report, but ask no question (neither owner's, no variant): a linking
+// change is scored from the stores alone, at the write phase's cost. Off, nothing changes.
+var skipAsking = args.Contains("--skip-asking");
 // AREAS-SEALED-RUN: "--ask-variants areas" asks the six arms of the sealed run's register instead of the wave-59 subsets.
 var askVariantsAt = Array.IndexOf(args, "--ask-variants");
 var areasVariants = askVariantsAt >= 0 && askVariantsAt + 1 < args.Length && args[askVariantsAt + 1] == "areas";
@@ -727,7 +730,7 @@ try
     Console.WriteLine();
     Console.WriteLine($"ASKING  on {scenario.AskedOn:dddd, MMMM d, yyyy}");
 
-    foreach (var question in scenario.Questions)
+    foreach (var question in scenario.Questions.Take(skipAsking ? 0 : scenario.Questions.Count))
     {
         if (ledger.Exhausted || bounded?.Exhausted == true)
         {
@@ -867,7 +870,7 @@ try
         clock.UtcNow = otherScenario.AskedAt;
         Console.WriteLine();
         Console.WriteLine($"ASKING  the other owner: {otherScenario.Questions.Count} questions");
-        foreach (var question in otherScenario.Questions)
+        foreach (var question in otherScenario.Questions.Take(skipAsking ? 0 : otherScenario.Questions.Count))
         {
             if (ledger.Exhausted || bounded?.Exhausted == true)
             {
@@ -931,7 +934,7 @@ try
 
     // R9-ASK-ONLY: the finished stores asked again under each variant of the recall switches. A pass is scored as the
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
-    if (askVariants)
+    if (askVariants && !skipAsking)
     {
         var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes, askPastKeptThree, askOneGate, askDetailsOn, askEvidenceEditor, askEditorEvery, askEditorHop, askEditorHopRank) : RecallVariants.All();
         // R9-SAME-REPEATS: from here on a repeated request gets the reply its first asking got (see RecordedReplies).
