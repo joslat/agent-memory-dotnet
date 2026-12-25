@@ -38,6 +38,9 @@ internal sealed partial class IdentityIngestion
     /// <summary>READ-RECORDS: whether scanned records are read (<see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>).</summary>
     internal bool ReadsUnresolvedMentions => KeepsUnresolvedMentions && _configuration.ReadUnresolvedMentions && _reader is not null;
 
+    /// <summary>SHARED-NAME-PLACE: whether the placement reader is on (<see cref="IdentityResolutionOptions.PlaceSharedNames"/>).</summary>
+    internal bool PlacesSharedNames => _configuration.PlaceSharedNames;
+
     /// <summary>
     /// READ-RECORDS: the gated reference a scanned record stands for, its said words pointing at its first candidate and
     /// typed as that entity. Null for a record that is not a scan, or whose candidate is gone or not the owner's own.

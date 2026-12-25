@@ -499,7 +499,14 @@ internal sealed class ExtractionStage : IExtractionStage
                     {
                         var reference = identityPlans.Count < _identity.MaxMentions
                             ? await _identity.RecordReferenceAsync(record, recordOwner, cancellationToken).ConfigureAwait(false) : null;
-                        if (reference is null) { remaining.Add(record); continue; }
+                        if (reference is null)
+                        {
+                            // SHARED-NAME-PLACE (trace only, with the placement reader on): why a record was not read.
+                            if (_identity.PlacesSharedNames)
+                                SpanCounts.Add(resolutionActivity, "identity.unresolved_mention.kept." +
+                                    (identityPlans.Count >= _identity.MaxMentions ? "mention_cap" : "no_reference"));
+                            remaining.Add(record); continue;
+                        }
                         var plan = await _identity.PlanAsync(reference, window, scope, cancellationToken, identityBudget,
                             readerOnly: true).ConfigureAwait(false);
                         // Only the reader's own "same" confirms a scanned name; a rule's confirmation alone keeps the record.
@@ -507,6 +514,11 @@ internal sealed class ExtractionStage : IExtractionStage
                             !plan.Decision.Diagnostics.Contains("gated_same", StringComparer.Ordinal))
                         {
                             SpanCounts.Add(resolutionActivity, "identity.unresolved_mention.read_kept");
+                            // SHARED-NAME-PLACE (trace only, with the placement reader on): the last check that kept it.
+                            if (_identity.PlacesSharedNames)
+                                SpanCounts.Add(resolutionActivity, "identity.unresolved_mention.kept." + (plan.Decision.Diagnostics.LastOrDefault(code =>
+                                    code.StartsWith("gated_", StringComparison.Ordinal) || code.StartsWith("writer_reference_", StringComparison.Ordinal) &&
+                                    code != "writer_reference_implied") ?? (plan.Decision.Status == IdentityDecisionKind.Confirmed ? "rule_only" : "no_code")));
                             remaining.Add(record);
                             continue;
                         }
