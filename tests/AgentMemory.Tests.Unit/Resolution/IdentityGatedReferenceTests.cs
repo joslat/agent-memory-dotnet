@@ -27,13 +27,14 @@ public sealed class IdentityGatedReferenceTests
     private readonly IIdentityAdjudicator _model = Substitute.For<IIdentityAdjudicator>();
     private readonly List<IdentityAdjudicationRequest> _asked = [];
     private string? _reply = Same;
+    private readonly Queue<string?> _replies = new();
 
     public IdentityGatedReferenceTests()
     {
         _model.GetDecisionAsync(Arg.Any<IdentityAdjudicationRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             _asked.Add(call.ArgAt<IdentityAdjudicationRequest>(0));
-            return _reply;
+            return _replies.Count > 0 ? _replies.Dequeue() : _reply;
         });
     }
 
@@ -65,7 +66,8 @@ public sealed class IdentityGatedReferenceTests
     }
 
     private Task<IdentityDecisionWrite> Plan(ExtractedEntityReference? reference, bool reader = true, bool allowContextualConfirmation = true,
-        IIdentityCandidateProvider? provider = null, string type = "PERSON", bool place = false)
+        IIdentityCandidateProvider? provider = null, string type = "PERSON", bool place = false, bool readerOnly = false,
+        string name = "Iggy", string text = CurrentText)
     {
         var store = Substitute.For<IIdentityDecisionRepository>();
         store.IsEnabled.Returns(true); store.SupportsAtomicIngestion.Returns(true);
@@ -76,10 +78,10 @@ public sealed class IdentityGatedReferenceTests
         options.Policies[type] = new() { AllowContextualConfirmation = allowContextualConfirmation };
         var ingestion = new IdentityIngestion(IdentityConfiguration.Capture(options), new FixedClock(),
             provider ?? Provider(Stored(type: type)), store, embeddings, ids, adjudicator: reader ? _model : null);
-        return ingestion.PlanAsync(new() { Name = "Iggy", Type = type, Confidence = 1, Reference = reference },
-            new() { Targets = [new() { MessageId = "current", Content = CurrentText, Role = "user", SessionId = "s",
+        return ingestion.PlanAsync(new() { Name = name, Type = type, Confidence = 1, Reference = reference },
+            new() { Targets = [new() { MessageId = "current", Content = text, Role = "user", SessionId = "s",
                 ConversationId = "c", TimestampUtc = DateTimeOffset.UnixEpoch }] },
-            MemoryScope.For("bruna", false), default);
+            MemoryScope.For("bruna", false), default, readerOnly: readerOnly);
     }
 
     [Fact]
@@ -310,9 +312,116 @@ public sealed class IdentityGatedReferenceTests
     [InlineData("ok {\"pick\": 1, \"confidence\": \"Sure\"}", 2, 0, "sure")]
     [InlineData("{\"pick\":\"2\"}", 2, null, "unsure")]
     [InlineData("{\"pick\":\"Cannot tell\",\"confidence\":\"unsure\"}", 2, null, "cannot_tell")]
+    [InlineData("{\"pick\":\"None\",\"confidence\":\"sure\"}", 2, null, "none")]
     [InlineData("{\"pick\":\"0\",\"confidence\":\"sure\"}", 2, null, "reader_invalid")]
     [InlineData("{\"pick\":\"-1\",\"confidence\":\"sure\"}", 2, null, "reader_invalid")]
     [InlineData("[]", 2, null, "reader_invalid")]
     public void The_placement_is_read_from_one_json_object(string reply, int count, int? index, string outcome) =>
         IdentityIngestion.ParsePlacement(reply, count).Should().Be((index, outcome));
+
+    // PLACE-2: a scanned "Ana" beside a stored "Ana Lopez" and "Ana Silva": the planner holds neither for review (New).
+    private const string AnaText = "Ana brought the cake to the party.";
+    private static IIdentityCandidateProvider TwoAnas() => Provider(
+        Stored(name: "Ana Lopez", id: "person-l", minutes: 1) with { SourceTexts = ["My cousin Ana Lopez moved to Porto."] },
+        Stored(name: "Ana Silva", id: "person-s", minutes: 2) with { SourceTexts = ["Ana Silva runs the bakery on our street."] });
+    private static ExtractedEntityReference ScannedAna() => new() { EntityId = "person-l", Quote = "Ana", Implied = true, Gated = true };
+
+    private Task<IdentityDecisionWrite> PlanAna(bool place = true, bool readerOnly = true, IIdentityCandidateProvider? provider = null) =>
+        Plan(ScannedAna(), provider: provider ?? TwoAnas(), place: place, readerOnly: readerOnly, name: "Ana", text: AnaText);
+
+    [Fact]
+    public async Task Off_a_scanned_name_the_planner_leaves_new_is_never_read()
+    {
+        var plan = await PlanAna(place: false);
+
+        _asked.Should().BeEmpty();
+        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
+        plan.Decision.Diagnostics.Should().Contain("gated_not_candidate");
+    }
+
+    [Fact]
+    public async Task On_a_scanned_name_the_planner_leaves_new_is_placed_among_its_namesakes()
+    {
+        _reply = "{\"pick\":\"2\",\"confidence\":\"sure\"}";
+        var plan = await PlanAna();
+
+        _asked.Should().ContainSingle().Which.SystemInstructions.Should().Be(IdentityIngestion.PlaceReadInstructions);
+        plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        plan.Decision.ConfirmedEntityId.Should().Be("person-s");
+        plan.Decision.Diagnostics.Should().Contain(["gated_same", "gated_place_other"]);
+    }
+
+    [Fact]
+    public async Task On_a_sure_pick_of_the_record_s_own_candidate_is_named_as_opened()
+    {
+        _reply = "{\"pick\":\"1\",\"confidence\":\"sure\"}";
+        var plan = await PlanAna();
+
+        plan.Decision.ConfirmedEntityId.Should().Be("person-l");
+        plan.Decision.Diagnostics.Should().Contain(["gated_same", "gated_place_opened"]);
+    }
+
+    [Theory]
+    [InlineData("{\"pick\":\"none\",\"confidence\":\"sure\"}", "gated_place_none")]
+    [InlineData("{\"pick\":\"cannot tell\",\"confidence\":\"unsure\"}", "gated_place_cannot_tell")]
+    public async Task On_an_opened_name_without_a_sure_pick_stays_unlinked_and_the_held_reader_is_not_asked(string reply, string diagnostic)
+    {
+        _reply = reply;
+        var plan = await PlanAna();
+
+        _asked.Should().ContainSingle();
+        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
+        plan.Decision.Diagnostics.Should().Contain(diagnostic);
+    }
+
+    [Fact]
+    public async Task On_a_writer_s_gated_reference_is_not_opened_when_the_planner_leaves_it_new()
+    {
+        var plan = await PlanAna(readerOnly: false);
+
+        _asked.Should().BeEmpty();
+        plan.Decision.Diagnostics.Should().Contain(code => code.StartsWith("gated_not_candidate", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task On_an_opened_name_with_no_namesake_left_is_never_read()
+    {
+        var plan = await PlanAna(provider: Provider(Stored(name: "Ana Lopez", id: "person-l") with { SourceTexts = ["My cousin Ana Lopez moved to Porto."] }));
+
+        _asked.Should().BeEmpty();
+        plan.Decision.Diagnostics.Should().Contain("gated_place_single");
+    }
+
+    [Fact]
+    public async Task On_a_placement_that_cannot_tell_asks_the_held_candidate_reader_as_before()
+    {
+        _replies.Enqueue("{\"pick\":\"cannot tell\",\"confidence\":\"unsure\"}");
+        _replies.Enqueue(Same);
+        var plan = await Plan(Gated(), provider: TwoIggys(), place: true);
+
+        _asked.Select(request => request.SystemInstructions).Should().Equal(
+            [IdentityIngestion.PlaceReadInstructions, IdentityIngestion.GatedReadInstructions]);
+        plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        plan.Decision.ConfirmedEntityId.Should().Be(StoredId);
+        plan.Decision.Diagnostics.Should().Contain(["gated_same", "gated_place_held"]);
+    }
+
+    [Fact]
+    public async Task On_a_placement_that_says_none_does_not_ask_the_held_candidate_reader()
+    {
+        _reply = "{\"pick\":\"none\",\"confidence\":\"sure\"}";
+        var plan = await Plan(Gated(), provider: TwoIggys(), place: true);
+
+        _asked.Should().ContainSingle();
+        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
+        plan.Decision.Diagnostics.Should().Contain("gated_place_none");
+    }
+
+    [Fact]
+    public void A_rejected_namesake_is_not_listed_for_placement()
+    {
+        var held = Stored(minutes: 1);
+        IdentityIngestion.SharedNameCandidates("Iggy", held, [held, Namesake()], ["person-b"])
+            .Select(candidate => candidate.Entity.EntityId).Should().Equal([StoredId]);
+    }
 }
