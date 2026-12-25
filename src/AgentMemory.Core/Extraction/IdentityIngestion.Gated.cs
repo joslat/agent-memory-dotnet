@@ -44,8 +44,7 @@ internal sealed partial class IdentityIngestion
         + "Answer with JSON only: {\"verdict\": \"same\" | \"different\" | \"unsure\", \"why\": \"one short sentence\"}";
 
     private async Task<IdentityResolutionPlan> ReadGatedAsync(ExtractedEntity mention, IdentityResolutionPlan plan, ExtractionWindow window,
-        string? owner, IdentityAdjudicationBudget budget, CancellationToken cancellationToken, bool readerOnly = false,
-        IReadOnlyList<string>? recordCandidates = null)
+        string? owner, IdentityAdjudicationBudget budget, CancellationToken cancellationToken, bool readerOnly = false)
     {
         var reference = mention.Reference!;
         var result = plan.Result;
@@ -94,16 +93,6 @@ internal sealed partial class IdentityIngestion
                 fragment.Text.Contains(reference.Quote, StringComparison.Ordinal));
         if (source is null) return Note("gated_unsupported_quote");
         if (_reader is null) return Note("gated_no_reader");
-        var shared = _configuration.PlaceSharedNames
-            ? SharedNameCandidates(reference.Quote, target, plan.Candidates, result.RejectedEntityIds) : null;
-        // PLACE-3: an opened record is placed even with one comparable candidate left, but only when the list holds every
-        // candidate the record itself names: a reader never chooses from a list that leaves out somebody the record found.
-        if (opened && shared is not null && recordCandidates is { Count: > 0 } &&
-            recordCandidates.Any(id => !result.RejectedEntityIds.Contains(id, StringComparer.Ordinal) &&
-                !shared.Any(candidate => candidate.Entity.EntityId == id) &&
-                (plan.Candidates.FirstOrDefault(candidate => candidate.Entity.EntityId == id) is not { } listed ||
-                 KindGroup(listed.Entity.Type) == KindGroup(target.Entity.Type) && !Possessive.IsMatch(listed.Entity.Name))))
-            return Note("gated_place_incomplete");
         if (!budget.TryConsumeGatedRead(GatedReadsPerIngestion)) return Note("gated_read_budget");
 
         // SHARED-NAME-PLACE (IdentityResolutionOptions.PlaceSharedNames, opt-in): where the store holds other things of a
@@ -111,7 +100,8 @@ internal sealed partial class IdentityIngestion
         // alone; only a sure pick confirms, and a pick of another candidate moves the link to it under the same checks.
         var placed = false;
         var fellBack = false;
-        if (shared is { Count: > 1 } || opened && shared is { Count: 1 })
+        if (_configuration.PlaceSharedNames &&
+            SharedNameCandidates(reference.Quote, target, plan.Candidates, result.RejectedEntityIds) is { Count: > 1 } shared)
         {
             var (pick, outcome) = await AskPlacementAsync(PlaceReadData(reference.Quote, shared, window), shared, cancellationToken).ConfigureAwait(false);
             if (pick is null)
@@ -134,6 +124,7 @@ internal sealed partial class IdentityIngestion
         }
         else
         {
+            if (opened) return Note("gated_place_single");
             var verdict = await AskReaderAsync(GatedReadData(reference.Quote, target, plan.Candidates, window), cancellationToken).ConfigureAwait(false);
             if (verdict != "same") return Note("gated_" + verdict);
         }

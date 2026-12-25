@@ -67,7 +67,7 @@ public sealed class IdentityGatedReferenceTests
 
     private Task<IdentityDecisionWrite> Plan(ExtractedEntityReference? reference, bool reader = true, bool allowContextualConfirmation = true,
         IIdentityCandidateProvider? provider = null, string type = "PERSON", bool place = false, bool readerOnly = false,
-        string name = "Iggy", string text = CurrentText, IReadOnlyList<string>? record = null)
+        string name = "Iggy", string text = CurrentText)
     {
         var store = Substitute.For<IIdentityDecisionRepository>();
         store.IsEnabled.Returns(true); store.SupportsAtomicIngestion.Returns(true);
@@ -81,7 +81,7 @@ public sealed class IdentityGatedReferenceTests
         return ingestion.PlanAsync(new() { Name = name, Type = type, Confidence = 1, Reference = reference },
             new() { Targets = [new() { MessageId = "current", Content = text, Role = "user", SessionId = "s",
                 ConversationId = "c", TimestampUtc = DateTimeOffset.UnixEpoch }] },
-            MemoryScope.For("bruna", false), default, readerOnly: readerOnly, recordCandidates: record);
+            MemoryScope.For("bruna", false), default, readerOnly: readerOnly);
     }
 
     [Fact]
@@ -326,12 +326,8 @@ public sealed class IdentityGatedReferenceTests
         Stored(name: "Ana Silva", id: "person-s", minutes: 2) with { SourceTexts = ["Ana Silva runs the bakery on our street."] });
     private static ExtractedEntityReference ScannedAna() => new() { EntityId = "person-l", Quote = "Ana", Implied = true, Gated = true };
 
-    private Task<IdentityDecisionWrite> PlanAna(bool place = true, bool readerOnly = true, IIdentityCandidateProvider? provider = null,
-        IReadOnlyList<string>? record = null) =>
-        Plan(ScannedAna(), provider: provider ?? TwoAnas(), place: place, readerOnly: readerOnly, name: "Ana", text: AnaText, record: record);
-
-    private static IIdentityCandidateProvider OneAna() =>
-        Provider(Stored(name: "Ana Lopez", id: "person-l") with { SourceTexts = ["My cousin Ana Lopez moved to Porto."] });
+    private Task<IdentityDecisionWrite> PlanAna(bool place = true, bool readerOnly = true, IIdentityCandidateProvider? provider = null) =>
+        Plan(ScannedAna(), provider: provider ?? TwoAnas(), place: place, readerOnly: readerOnly, name: "Ana", text: AnaText);
 
     [Fact]
     public async Task Off_a_scanned_name_the_planner_leaves_new_is_never_read()
@@ -387,62 +383,13 @@ public sealed class IdentityGatedReferenceTests
         plan.Decision.Diagnostics.Should().Contain(code => code.StartsWith("gated_not_candidate", StringComparison.Ordinal));
     }
 
-    // PLACE-3: an opened record with one comparable candidate left is placed too, by the same reader and instructions.
     [Fact]
-    public async Task On_an_opened_name_with_one_candidate_is_placed_and_a_sure_pick_links_it()
+    public async Task On_an_opened_name_with_no_namesake_left_is_never_read()
     {
-        _reply = "{\"pick\":\"1\",\"confidence\":\"sure\"}";
-        var plan = await PlanAna(provider: OneAna(), record: ["person-l"]);
-
-        var asked = _asked.Should().ContainSingle().Which;
-        asked.SystemInstructions.Should().Be(IdentityIngestion.PlaceReadInstructions);
-        asked.DataJson.Should().Contain("Ana Lopez").And.NotContain("Ana Silva");
-        plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
-        plan.Decision.ConfirmedEntityId.Should().Be("person-l");
-        plan.Decision.Diagnostics.Should().Contain(["gated_same", "gated_place_opened"]);
-    }
-
-    [Theory]
-    [InlineData("{\"pick\":\"none\",\"confidence\":\"sure\"}", "gated_place_none")]
-    [InlineData("{\"pick\":\"1\",\"confidence\":\"unsure\"}", "gated_place_unsure")]
-    [InlineData("{\"pick\":\"cannot tell\",\"confidence\":\"unsure\"}", "gated_place_cannot_tell")]
-    public async Task On_an_opened_name_with_one_candidate_and_no_sure_pick_stays_unlinked(string reply, string diagnostic)
-    {
-        _reply = reply;
-        var plan = await PlanAna(provider: OneAna(), record: ["person-l"]);
-
-        _asked.Should().ContainSingle();
-        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
-        plan.Decision.Diagnostics.Should().Contain(diagnostic);
-    }
-
-    [Fact]
-    public async Task On_an_opened_name_whose_record_names_a_candidate_the_list_lacks_is_never_read()
-    {
-        var plan = await PlanAna(provider: OneAna(), record: ["person-l", "person-s"]);
+        var plan = await PlanAna(provider: Provider(Stored(name: "Ana Lopez", id: "person-l") with { SourceTexts = ["My cousin Ana Lopez moved to Porto."] }));
 
         _asked.Should().BeEmpty();
-        plan.Decision.Status.Should().NotBe(IdentityDecisionKind.Confirmed);
-        plan.Decision.Diagnostics.Should().Contain("gated_place_incomplete");
-    }
-
-    [Fact]
-    public async Task On_an_opened_name_whose_record_candidates_are_all_listed_is_placed()
-    {
-        _reply = "{\"pick\":\"2\",\"confidence\":\"sure\"}";
-        var plan = await PlanAna(record: ["person-l", "person-s"]);
-
-        _asked.Should().ContainSingle();
-        plan.Decision.ConfirmedEntityId.Should().Be("person-s");
-    }
-
-    [Fact]
-    public async Task On_a_held_candidate_with_no_namesake_is_still_read_by_the_held_reader()
-    {
-        var plan = await Plan(Gated(), place: true);
-
-        _asked.Should().ContainSingle().Which.SystemInstructions.Should().Be(IdentityIngestion.GatedReadInstructions);
-        plan.Decision.Status.Should().Be(IdentityDecisionKind.Confirmed);
+        plan.Decision.Diagnostics.Should().Contain("gated_place_single");
     }
 
     [Fact]

@@ -508,7 +508,7 @@ internal sealed class ExtractionStage : IExtractionStage
                             remaining.Add(record); continue;
                         }
                         var plan = await _identity.PlanAsync(reference, window, scope, cancellationToken, identityBudget,
-                            readerOnly: true, recordCandidates: record.CandidateIds).ConfigureAwait(false);
+                            readerOnly: true).ConfigureAwait(false);
                         // Only the reader's own "same" confirms a scanned name; a rule's confirmation alone keeps the record.
                         if (plan.Decision.Status != IdentityDecisionKind.Confirmed ||
                             !plan.Decision.Diagnostics.Contains("gated_same", StringComparer.Ordinal))
