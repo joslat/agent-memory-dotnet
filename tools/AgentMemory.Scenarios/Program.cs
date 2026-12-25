@@ -400,7 +400,8 @@ if (args.Contains("--preset-evidence-selection"))
     {
         Memory = AgentMemory.Abstractions.Options.MemoryOptions.CreateEvidenceSelection,
         Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
-        Identity = o => o.ApplyEvidenceSelection(),
+        // SHARED-NAME-PLACE: the opt-in placement reader can be added to the preset (--identity-place-names); off, the preset as it ships.
+        Identity = o => { o.ApplyEvidenceSelection(); o.PlaceSharedNames = Arms.PlaceSharedNames; },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
 }
