@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A warning that names the missing identity adjudicator when the fact selection
+  reader is on.** With `RecallOptions.FactSelectionReader` on and no
+  `IIdentityAdjudicator` registered, recall said nothing about the reader being skipped,
+  and the only warning asked for a passage scorer, which the reader never consults. It
+  now logs once that the adjudicator is missing and what recall keeps instead (the
+  search's top, or the registered scorer's ranking). What recall returns is unchanged.
 - **The evidence-selection preset no longer files facts by name word, and needs no
   reranker (opt-in preset change).** `IdentityResolutionOptions.ApplyEvidenceSelection()`
   no longer turns on `FileFactsByNameWord`: no read uses a filing, and with it off a dry

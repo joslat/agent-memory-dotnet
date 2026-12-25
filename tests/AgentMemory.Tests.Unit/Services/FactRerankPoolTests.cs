@@ -146,6 +146,47 @@ public sealed class FactRerankPoolTests
     }
 
     [Fact]
+    public async Task The_selection_reader_with_no_adjudicator_names_it_and_keeps_the_search_top()
+    {
+        // Review 10 step 3: the evidence-selection preset without an identity adjudicator skipped the reader in silence, and the
+        // only warning asked for a passage scorer, which the reader never consults.
+        MemoryContextAssembler.ResetNoScorerWarning();
+
+        var context = await AskAsync(Pooled with { FactSelectionReader = true }, withScorer: false);
+
+        _asked.Should().Equal(3);
+        Ids(context).Should().Equal("f1", "f2", "f3");
+        _log.Warnings.Should().ContainSingle(w => w.Contains("FactSelectionReader", StringComparison.Ordinal)
+            && w.Contains("IIdentityAdjudicator", StringComparison.Ordinal));
+        _log.Warnings.Should().NotContain(w => w.Contains("IPassageRelevanceScorer", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_selection_reader_with_no_adjudicator_but_a_scorer_still_reranks_and_names_the_adjudicator()
+    {
+        ScorerSays(0.1f, 0.9f, 0.2f, 0.8f, 0.3f, 0.7f);
+
+        var context = await AskAsync(Pooled with { FactSelectionReader = true });
+
+        _asked.Should().Equal(6);
+        Ids(context).Should().Equal("f2", "f4", "f6");
+        _log.Warnings.Should().ContainSingle(w => w.Contains("FactSelectionReader", StringComparison.Ordinal)
+            && w.Contains("IIdentityAdjudicator", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_evidence_selection_preset_with_no_adjudicator_names_it_and_asks_for_no_scorer()
+    {
+        MemoryContextAssembler.ResetNoScorerWarning();
+
+        await AskAsync(MemoryOptions.CreateEvidenceSelection().Recall with { MaxFacts = 3 }, withScorer: false);
+
+        _log.Warnings.Should().Contain(w => w.Contains("FactSelectionReader", StringComparison.Ordinal)
+            && w.Contains("IIdentityAdjudicator", StringComparison.Ordinal));
+        _log.Warnings.Should().NotContain(w => w.Contains("IPassageRelevanceScorer", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_pool_set_with_no_scorer_registered_logs_one_warning_a_process()
     {
         MemoryContextAssembler.ResetNoScorerWarning();

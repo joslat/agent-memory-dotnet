@@ -48,6 +48,8 @@ internal sealed partial class MemoryContextAssembler
         public Task<RelationLines>? RelationLines { get; set; }
     }
 
+    private int _selectionReaderMissingWarned;
+
     /// <summary>Tests: the no-scorer warning may be logged again.</summary>
     internal static void ResetNoScorerWarning() => Interlocked.Exchange(ref s_warnedNoScorer, 0);
 
@@ -63,9 +65,17 @@ internal sealed partial class MemoryContextAssembler
         // FACT-SELECT: the selection reader chooses from the pool in place of the scorer, so it needs no scorer.
         if (select && _lineJudge is not null)
             return maxFacts > 0 && (pool ?? 0) > maxFacts && !expandByPredicate ? pool!.Value : maxFacts;
+        // Review 10 step 3: switched on with no adjudicator registered, the reader used to be skipped in silence, and the only
+        // warning asked for a passage scorer. Said once per assembler; what recall returns is unchanged.
+        if (select && Interlocked.Exchange(ref _selectionReaderMissingWarned, 1) == 0)
+            _logger.LogWarning(
+                "RecallOptions.FactSelectionReader is on but no IIdentityAdjudicator is registered, so recall's facts are not "
+                + "chosen by the reader; {Fallback}. Register an identity adjudicator (evidence-based identity with a chat "
+                + "client) or turn the option off.",
+                _passageScorer is null ? "the fact search's own top MaxFacts are kept" : "the registered passage scorer ranks the pool");
         if (_passageScorer is null)
         {
-            if (pool > maxFacts && maxFacts > 0 && Interlocked.Exchange(ref s_warnedNoScorer, 1) == 0)
+            if (!select && pool > maxFacts && maxFacts > 0 && Interlocked.Exchange(ref s_warnedNoScorer, 1) == 0)
                 _logger.LogWarning(
                     "RecallOptions.FactRerankPool is {Pool}, but no IPassageRelevanceScorer is registered; recall asks for MaxFacts ({MaxFacts}). Register one (for example AddOnnxPassageRelevanceScorer) or leave the option unset.",
                     pool, maxFacts);
