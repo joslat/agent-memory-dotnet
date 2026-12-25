@@ -68,7 +68,8 @@ internal sealed partial class IdentityIngestion
         else
         {
             var allowed = result.PendingEntityIds.Except(result.RejectedEntityIds, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-            if (result.Decision != IdentityDecisionKind.Pending || !allowed.Contains(reference.EntityId)) return Note("gated_not_candidate");
+            if (result.Decision != IdentityDecisionKind.Pending || !allowed.Contains(reference.EntityId))
+                return Note(_configuration.PlaceSharedNames ? NotCandidateCode(result, plan, reference.EntityId) : "gated_not_candidate");
             if (!result.CanAdjudicate) return Note("gated_not_eligible");
         }
         var target = plan.Candidates.FirstOrDefault(candidate => candidate.Entity.EntityId == reference.EntityId);
@@ -124,6 +125,20 @@ internal sealed partial class IdentityIngestion
             Diagnostics = placed ? [.. plan.Diagnostics, "gated_same", "gated_place_other"] : [.. plan.Diagnostics, "gated_same"],
             ContextualEvidence = evidence
         };
+    }
+
+    /// <summary>
+    /// SHARED-NAME-PLACE (trace, with the placement reader on): "gated_not_candidate" with what the planner decided, where
+    /// the reference stood (rejected, pending, a candidate only, absent) and the planner's reason code for it.
+    /// </summary>
+    private static string NotCandidateCode(IdentityPolicyResult result, IdentityResolutionPlan plan, string entityId)
+    {
+        var where = result.RejectedEntityIds.Contains(entityId, StringComparer.Ordinal) ? "rejected"
+            : result.PendingEntityIds.Contains(entityId, StringComparer.Ordinal) ? "pending"
+            : plan.Candidates.Any(candidate => candidate.Entity.EntityId == entityId) ? "candidate" : "absent";
+        var reason = result.Reasons.TryGetValue(entityId, out var code) && !string.IsNullOrWhiteSpace(code)
+            ? "_" + new string(code.Where(ch => char.IsAsciiLetterOrDigit(ch) || ch == '_').Take(40).ToArray()).ToLowerInvariant() : "";
+        return $"gated_not_candidate_{result.Decision.ToString().ToLowerInvariant()}_{where}{reason}";
     }
 
     internal const string PlaceReadInstructions =
