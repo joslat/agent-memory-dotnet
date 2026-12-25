@@ -66,7 +66,10 @@ internal sealed class LongMemEvalMemoryProfile : IAsyncDisposable
         // 40.65/40.66. The bitemporal option under test, and a replayed clock: with one, every time the store
         // stamps (when a fact was learned, closed, recorded) is the replayed session's date, not the run's.
         bool bitemporalChanges = false,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        // EvidenceSelection only: a dedicated client for the identity adjudicator the selection reader asks, so reader
+        // calls are metered apart from extraction (which prepared evaluation requires to stay at zero). Null = no change.
+        IChatClient? identityReaderClient = null)
     {
         ArgumentNullException.ThrowIfNull(embeddingGenerator);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(embeddingDimensions);
@@ -112,6 +115,7 @@ internal sealed class LongMemEvalMemoryProfile : IAsyncDisposable
                     preset,
                     bitemporalChanges,
                     clock,
+                    identityReaderClient,
                     cancellationToken)
                 .ConfigureAwait(false);
             return profile;
@@ -153,6 +157,7 @@ internal sealed class LongMemEvalMemoryProfile : IAsyncDisposable
         LongMemEvalPreset preset,
         bool bitemporalChanges,
         TimeProvider? clock,
+        IChatClient? identityReaderClient,
         CancellationToken cancellationToken)
     {
         log.WriteLine($"longmemeval: starting {Image}...");
@@ -192,7 +197,8 @@ internal sealed class LongMemEvalMemoryProfile : IAsyncDisposable
             annotateMatchQuality,
             preset,
             bitemporalChanges,
-            clock);
+            clock,
+            identityReaderClient);
 
         _provider = services.BuildServiceProvider();
         _scope = _provider.CreateAsyncScope();
@@ -242,7 +248,8 @@ internal sealed class LongMemEvalMemoryProfile : IAsyncDisposable
         bool annotateMatchQuality = false,
         LongMemEvalPreset preset = LongMemEvalPreset.Sealed,
         bool bitemporalChanges = false,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        IChatClient? identityReaderClient = null)
     {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
@@ -304,7 +311,9 @@ internal sealed class LongMemEvalMemoryProfile : IAsyncDisposable
                 options.CaptureIdentityAliases = false;
                 if (preset == LongMemEvalPreset.Conversational)
                     options.ApplyConversational();
-                if (preset == LongMemEvalPreset.Recommended)
+                // EvidenceSelection reads Recommended's store, so it extracts as Recommended does; the writer-side
+                // ApplyEvidenceSelection settings and ExtractionContextTurns=4 would not match that graph.
+                if (preset is LongMemEvalPreset.Recommended or LongMemEvalPreset.EvidenceSelection)
                     options.ApplyRecommended();
                 options.UseUnifiedExtraction = enableBatchedPreparation;
                 options.UseMultiSessionBatchExtraction = enableBatchedPreparation && multiSessionBatch;
@@ -449,7 +458,19 @@ internal sealed class LongMemEvalMemoryProfile : IAsyncDisposable
         if (extractionChatClient is not null)
             services.AddSingleton(extractionChatClient);
 
+        ConfigureIdentityReader(services, preset, identityReaderClient);
         return services;
+    }
+
+    /// <summary>
+    /// The selection reader asks the identity adjudicator, which by default runs on the extraction client. Prepared
+    /// evaluation forbids extraction calls, so the EvidenceSelection arm gives it its own (metered) client. Every other
+    /// preset, and a missing client, leave the registrations untouched.
+    /// </summary>
+    internal static void ConfigureIdentityReader(IServiceCollection services, LongMemEvalPreset preset, IChatClient? readerClient)
+    {
+        if (preset == LongMemEvalPreset.EvidenceSelection && readerClient is not null)
+            services.AddIdentityAdjudication(_ => readerClient);
     }
 
     /// <summary>
@@ -463,6 +484,9 @@ internal sealed class LongMemEvalMemoryProfile : IAsyncDisposable
         {
             LongMemEvalPreset.Conversational => MemoryOptions.CreateConversational(),
             LongMemEvalPreset.Recommended => MemoryOptions.CreateRecommended(),
+            // Recall only: Recommended's options plus the measured selection stack. CreateEvidenceSelection() is not
+            // used because it also sets ExtractionContextTurns=4, which would not match the store Recommended wrote.
+            LongMemEvalPreset.EvidenceSelection => WithMeasuredSelection(MemoryOptions.CreateRecommended()),
             _ => new MemoryOptions(),
         };
         options.EnableGraphRag = graphRag;
@@ -474,6 +498,9 @@ internal sealed class LongMemEvalMemoryProfile : IAsyncDisposable
             ? options with { Projection = MemoryProjectionOptions.Default with { AnnotateMatchQuality = true } }
             : options;
     }
+
+    private static MemoryOptions WithMeasuredSelection(MemoryOptions options) =>
+        options with { Recall = options.Recall.WithMeasuredSelection() };
 
     public async ValueTask DisposeAsync()
     {

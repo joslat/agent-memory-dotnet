@@ -90,7 +90,8 @@ public sealed class ExtractionReasoningTests
 
         Regex.Matches(source, @"new ProviderCompatibleExtractionChatClient\(\s*model\.CreateExtractionClient\(\)")
             .Should().BeEmpty("a bare extraction client would ignore the requested effort");
-        Regex.Matches(source, @"LongMemEvalExtractionReasoning\.Apply\(").Count.Should().Be(2);
+        // Preparation, evaluation extraction, and the EvidenceSelection identity reader (same model, same effort).
+        Regex.Matches(source, @"LongMemEvalExtractionReasoning\.Apply\(").Count.Should().Be(3);
         Regex.Matches(source, @"model\.ExtractionIdentity\b(?!, options\.ExtractionReasoning)")
             .Should().BeEmpty("the identity is read once, with the effort folded in");
     }

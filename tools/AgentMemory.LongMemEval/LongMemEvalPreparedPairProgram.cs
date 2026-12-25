@@ -1140,6 +1140,14 @@ internal static class LongMemEvalPreparedPairProgram
             new ProviderCompatibleExtractionChatClient(
                 LongMemEvalExtractionReasoning.Apply(
                     model.CreateExtractionClient(), options.ExtractionReasoning)));
+        // EvidenceSelection only: the selection reader's identity adjudicator runs on its own metered client (same
+        // model as extraction), so its calls are visible and never counted as extraction calls.
+        using var identityReaderCalls = options.Preset == LongMemEvalPreset.EvidenceSelection
+            ? new LongMemEvalChatCallMeter(
+                new ProviderCompatibleExtractionChatClient(
+                    LongMemEvalExtractionReasoning.Apply(
+                        model.CreateExtractionClient(), options.ExtractionReasoning)))
+            : null;
         var total = Stopwatch.StartNew();
         var profileStartup = Stopwatch.StartNew();
         await using var profile = await LongMemEvalMemoryProfile.StartAsync(
@@ -1159,7 +1167,8 @@ internal static class LongMemEvalPreparedPairProgram
                 // Recall-side only, so it belongs to the evaluation profiles and never to the
                 // preparation base: the same sealed store is read with and without it.
                 annotateMatchQuality: options.AnnotateMatchQuality,
-                preset: options.Preset)
+                preset: options.Preset,
+                identityReaderClient: identityReaderCalls)
             .ConfigureAwait(false);
         profileStartup.Stop();
 
@@ -1279,7 +1288,8 @@ internal static class LongMemEvalPreparedPairProgram
                     item.StageTimings?.AnswerMs ?? 0),
                 total.Elapsed.TotalMilliseconds),
             LongMemEvalVectorYieldSummary.From(vectorYield.Samples),
-            formulator);
+            formulator,
+            identityReaderCalls?.Snapshot());
     }
 
     /// <summary>
@@ -1444,19 +1454,35 @@ internal static class LongMemEvalPreparedPairProgram
                 judgeProviderMs = arm.JudgeCalls.Duration.TotalMilliseconds,
                 arm.Timings.TotalEvaluationMs
             },
-            callAccounting = new
-            {
-                benchmarkLlmCalls = arm.Result.TotalLlmCalls,
-                judgeRetryLlmCalls = arm.Result.TotalJudgeRetryLlmCalls,
-                diagnosticLlmCalls = arm.Diagnostics.DiagnosticLlmCalls,
-                observed = new
+            // EvidenceSelection only adds identityReaderCalls; every other preset's report keeps today's shape exactly.
+            callAccounting = arm.IdentityReaderCalls is { } reader
+                ? (object)new
                 {
-                    answer = Project(arm.AnswerCalls),
-                    judge = Project(arm.JudgeCalls),
-                    extraction = Project(arm.ExtractionCalls),
-                    diagnostics = Project(arm.DiagnosticCalls)
+                    benchmarkLlmCalls = arm.Result.TotalLlmCalls,
+                    judgeRetryLlmCalls = arm.Result.TotalJudgeRetryLlmCalls,
+                    diagnosticLlmCalls = arm.Diagnostics.DiagnosticLlmCalls,
+                    observed = new
+                    {
+                        answer = Project(arm.AnswerCalls),
+                        judge = Project(arm.JudgeCalls),
+                        extraction = Project(arm.ExtractionCalls),
+                        diagnostics = Project(arm.DiagnosticCalls)
+                    },
+                    identityReaderCalls = reader.Calls
                 }
-            },
+                : new
+                {
+                    benchmarkLlmCalls = arm.Result.TotalLlmCalls,
+                    judgeRetryLlmCalls = arm.Result.TotalJudgeRetryLlmCalls,
+                    diagnosticLlmCalls = arm.Diagnostics.DiagnosticLlmCalls,
+                    observed = new
+                    {
+                        answer = Project(arm.AnswerCalls),
+                        judge = Project(arm.JudgeCalls),
+                        extraction = Project(arm.ExtractionCalls),
+                        diagnostics = Project(arm.DiagnosticCalls)
+                    }
+                },
             postRunDiagnostics = arm.Diagnostics,
             result = arm.Validation.Accepted
                 ? LongMemEvalReportProjection.CreateAcceptedResult(
@@ -2071,5 +2097,7 @@ internal static class LongMemEvalPreparedPairProgram
         LongMemEvalVectorYieldSummary VectorYield,
         // 27.4. Null on the control arm. Carries the void witness: an arm whose rewriter changed too
         // few queries measured its own control and must say so.
-        LongMemEvalQueryFormulator? QueryFormulator = null);
+        LongMemEvalQueryFormulator? QueryFormulator = null,
+        // EvidenceSelection only: calls the selection reader's identity adjudicator made. Null for every other preset.
+        LongMemEvalChatCallSnapshot? IdentityReaderCalls = null);
 }

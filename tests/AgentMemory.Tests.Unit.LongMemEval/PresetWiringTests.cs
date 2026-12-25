@@ -1,4 +1,5 @@
 ﻿using AgentMemory.Abstractions.Options;
+using AgentMemory.Abstractions.Services;
 using AgentMemory.Extraction.Llm;
 using AgentMemory.LongMemEval;
 using FluentAssertions;
@@ -22,6 +23,7 @@ public sealed class PresetWiringTests
     [InlineData("defaults", "defaults")]
     [InlineData("Conversational", "conversational")]
     [InlineData("recommended", "recommended")]
+    [InlineData("evidence-selection", "evidence-selection")]
     public void The_preset_option_parses(string? value, string expected)
     {
         LongMemEvalPresets.Token(LongMemEvalPresets.Parse(value)).Should().Be(expected);
@@ -32,7 +34,74 @@ public sealed class PresetWiringTests
     {
         var act = () => LongMemEvalPresets.Parse("everything");
 
-        act.Should().Throw<ArgumentException>();
+        act.Should().Throw<ArgumentException>().WithMessage("*evidence-selection*");
+    }
+
+    /// <summary>The recall-only arm reads the store Recommended prepared, so both seal to one identity.</summary>
+    [Fact]
+    public void Evidence_selection_seals_exactly_as_recommended_and_recommended_is_unchanged()
+    {
+        LongMemEvalPresets.Seal("x", LongMemEvalPreset.EvidenceSelection).Should().Be(LongMemEvalPresets.Seal("x", LongMemEvalPreset.Recommended));
+        LongMemEvalPresets.Seal("x", LongMemEvalPreset.Recommended).Should().Be("x+preset:recommended");
+    }
+
+    [Fact]
+    public void Evidence_selection_changes_recall_only_and_leaves_extraction_as_recommended()
+    {
+        var arm = LongMemEvalMemoryProfile.ProductOptions(LongMemEvalPreset.EvidenceSelection, false, false);
+        var recommended = LongMemEvalMemoryProfile.ProductOptions(LongMemEvalPreset.Recommended, false, false);
+
+        arm.Recall.Should().BeEquivalentTo(MemoryOptions.CreateRecommended().Recall.WithMeasuredSelection());
+        arm.Recall.FactSelectionReader.Should().BeTrue();
+        recommended.Recall.FactSelectionReader.Should().BeFalse();
+        arm.Extraction.Should().BeEquivalentTo(recommended.Extraction);
+        arm.Extraction.ExtractionContextTurns.Should().NotBe(4);
+    }
+
+    [Fact]
+    public void Evidence_selection_configures_extraction_as_recommended_does()
+    {
+        using var arm = Resolve(LongMemEvalPreset.EvidenceSelection, enableBatchedPreparation: true);
+        using var recommended = Resolve(LongMemEvalPreset.Recommended, enableBatchedPreparation: true);
+
+        arm.GetRequiredService<IOptions<LlmExtractionOptions>>().Value
+            .Should().BeEquivalentTo(recommended.GetRequiredService<IOptions<LlmExtractionOptions>>().Value);
+    }
+
+    [Fact]
+    public void Evidence_selection_coverage_is_honest_about_the_recall_stack_and_the_writer()
+    {
+        var coverage = LongMemEvalPresets.Coverage(LongMemEvalPreset.EvidenceSelection);
+        var exercised = (string[])coverage.GetType().GetProperty("exercised")!.GetValue(coverage)!;
+        var notExercised = (string[])coverage.GetType().GetProperty("notExercised")!.GetValue(coverage)!;
+
+        exercised.Should().Contain(["FanOut.Enabled=false", "Extraction.BitemporalChanges", "FactSelectionReader", "NamesakeLineJudge",
+            "FactSelectionReferentLane", "FactSelectionRelationAnchor", "FactSelectionRelationEdges", "PastConversationMessages"]);
+        notExercised.Should().Contain(item => item.StartsWith("UseMemoryWriter", StringComparison.Ordinal));
+        notExercised.Should().Contain(item => item.StartsWith("ExtractionContextTurns", StringComparison.Ordinal));
+        notExercised.Should().Contain(item => item.StartsWith("LlmExtractionOptions.ApplyEvidenceSelection", StringComparison.Ordinal));
+        notExercised.Should().Contain(item => item.StartsWith("IdentityResolutionOptions.ApplyEvidenceSelection", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The selection reader asks the identity adjudicator, and the extraction client must stay at zero calls in prepared
+    /// evaluation, so only this arm, and only when given a reader client, registers a dedicated adjudication client.
+    /// </summary>
+    [Fact]
+    public void A_dedicated_identity_reader_is_registered_only_for_evidence_selection_with_a_client()
+    {
+        var reader = Substitute.For<IChatClient>();
+        static object? Factory(ServiceCollection services) =>
+            services.Single(d => d.ServiceType == typeof(IIdentityAdjudicator)).ImplementationFactory;
+
+        var withReader = Configure(LongMemEvalPreset.EvidenceSelection, reader);
+        var noReader = Configure(LongMemEvalPreset.EvidenceSelection, null);
+        var recommendedWithReader = Configure(LongMemEvalPreset.Recommended, reader);
+        var recommended = Configure(LongMemEvalPreset.Recommended, null);
+
+        Factory(noReader).Should().BeSameAs(Factory(recommended));
+        Factory(recommendedWithReader).Should().BeSameAs(Factory(recommended), "other presets never take the reader");
+        Factory(withReader).Should().NotBeSameAs(Factory(recommended));
     }
 
     /// <summary>A store built under one configuration is never reused under another.</summary>
@@ -120,6 +189,33 @@ public sealed class PresetWiringTests
         notExercised.Should().Contain(item => item.StartsWith("SkipPlainQuestions", StringComparison.Ordinal));
         notExercised.Should().Contain(item => item.StartsWith("DeferQuestionTurns", StringComparison.Ordinal));
     }
+
+    private static ServiceCollection Configure(LongMemEvalPreset preset, IChatClient? identityReader) =>
+        LongMemEvalMemoryProfile.ConfigureServices(
+            "bolt://localhost:7687",
+            Substitute.For<IEmbeddingGenerator<string, Embedding<float>>>(),
+            Substitute.For<IChatClient>(),
+            LongMemEvalMemoryMode.Structured,
+            "test-model",
+            embeddingDimensions: 1024,
+            enableBatchedPreparation: true,
+            maxConcurrentBatchesPerExtraction: 1,
+            maxConcurrentExtractionBatches: 0,
+            usePredicateVocabulary: false,
+            assistantContent: AssistantContentMode.Ignore,
+            resolveTemporalQueries: false,
+            rescueShortOwnerResults: false,
+            supersedeReplacedFacts: false,
+            linkFactsToEntities: false,
+            nodeDistanceReranking: false,
+            temporalValidity: false,
+            captureIdentityAliases: false,
+            resolveSupersessions: false,
+            recallFanOut: false,
+            phase30: PhaseThirtyFeatures.AllOff,
+            graphRagIndexName: null,
+            preset: preset,
+            identityReaderClient: identityReader);
 
     private static ServiceProvider Resolve(LongMemEvalPreset preset, bool enableBatchedPreparation) =>
         LongMemEvalMemoryProfile.ConfigureServices(
