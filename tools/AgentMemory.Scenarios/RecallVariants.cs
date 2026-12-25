@@ -104,7 +104,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false, bool profileGate = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -237,6 +237,15 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKLAEG", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false }),
+            }
+            : [],
+        // PROFILE-GATE (--ask-profile-gate with the shipped stack, strategy review 10 step 2c): S60PEWKLAEG with
+        // RecallOptions.FactSelectionProfileMinPicks = 3, so the profile block yields once the reader kept three of its picks;
+        // pairs with S60PEWKLAEG on one store.
+        .. select && picks && past && partly && kept && lane && relation && edges && oneGate && profileGate
+            ? new Variant[]
+            {
+                new("S60PEWKLAEGF", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "profile-gate"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionProfileMinPicks = 3 }),
             }
             : [],
         // EVIDENCE-EDITOR (--ask-evidence-editor with the shipped stack, strategy REGISTER EDITOR-BUILD): S60PEWKLAEG with

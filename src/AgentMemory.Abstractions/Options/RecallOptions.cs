@@ -110,6 +110,18 @@ public sealed record RecallOptions
     public bool FactSelectionPicksOnly { get; init; }
 
     /// <summary>
+    /// PROFILE-GATE (strategy review 10, step 2c): with <see cref="FactSelectionReader"/> on, once a readable reply has put at
+    /// least this many of the reader's own picks in the context, recall leaves the profile block (the owner's compiled working
+    /// memory, <c>MemoryContext.WorkingMemoryBlock</c>) out: the reader has chosen this question's evidence, and the
+    /// question-agnostic profile is the largest block of the context. Fill from the search's order does not count. Fewer picks,
+    /// a reply it cannot read, a failed call or a spent budget keep the profile, as before; preferences are another block and
+    /// stay. <b>Opt-in; 0 (default) is off.</b> Free count on recorded prompts with 3 (development 576 and fresh sealed 337,
+    /// series 1 matching): passed +4 and +1 with none lost, prompts with a forbidden item 119 to 115 and 35 to 33, prompt
+    /// characters down 28% and 30%; not yet checked by a replay. Off, or with the reader off: exactly as before.
+    /// </summary>
+    public int FactSelectionProfileMinPicks { get; init; }
+
+    /// <summary>
     /// REFERENT-LANE (strategy iteration 415): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall, a
     /// question about someone it does not name ("where does my sister work now?") brings that one's facts to the reader. Recall
     /// reads the owner's live facts about the owner (whose subject or object is "user", "user's ...", or the name the owner gave

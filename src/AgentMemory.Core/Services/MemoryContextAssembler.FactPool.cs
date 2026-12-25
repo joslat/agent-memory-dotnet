@@ -32,6 +32,12 @@ internal sealed partial class MemoryContextAssembler
         /// </summary>
         public IReadOnlyList<Fact> Lane { get; set; } = [];
 
+        /// <summary>
+        /// PROFILE-GATE (<see cref="RecallOptions.FactSelectionProfileMinPicks"/>): how many of the reader's own picks a readable
+        /// reply put in the context; null until a reply is read, so a failed or unreadable read keeps the profile.
+        /// </summary>
+        public int? PicksKept { get; set; }
+
         /// <summary>RELATION-ANCHOR: whether <see cref="RecallOptions.FactSelectionRelationAnchor"/> is on for this recall.</summary>
         public bool RelationAnchor { get; init; }
 
@@ -180,6 +186,12 @@ internal sealed partial class MemoryContextAssembler
             return searchTop;
         }
         var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep, pad: !picksOnly, padCount: pooled).Select(i => facts[i]).ToArray();
+        // PROFILE-GATE: the reader's own picks among the kept facts (its numbers are the shown lines, from 1; fill does not count).
+        if (outcome is not null)
+        {
+            var own = read.Use.Where(n => n >= 1 && n <= facts.Count).Select(n => facts[n - 1]).ToHashSet();
+            outcome.PicksKept = chosen.Count(own.Contains);
+        }
         if (lane is not null) Activity.Current?.SetTag("memory.recall.referent_lane.picked", chosen.Count(f => lane.Facts.Contains(f)));
         if (anchored is not null) Activity.Current?.SetTag("memory.recall.relation_anchor.picked", chosen.Count(f => anchored.Facts.Contains(f)));
         if (picksOnly) Activity.Current?.SetTag("memory.recall.fact_select.picks_only", true);

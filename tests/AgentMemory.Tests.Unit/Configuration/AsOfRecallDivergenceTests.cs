@@ -154,6 +154,9 @@ public sealed class AsOfRecallDivergenceTests
         "EvidenceEditorEveryQuestion",
         "EvidenceEditorNameHop",
         "EvidenceEditorHopByQuestion",
+        // PROFILE-GATE (strategy review 10, 25 December 2026): the as-of path shows no profile block (the compiled working
+        // memory is today's), so there is nothing for the gate to leave out.
+        "FactSelectionProfileMinPicks",
     ];
 
     [Fact]

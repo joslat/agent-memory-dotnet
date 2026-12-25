@@ -601,7 +601,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // once the query embedding is known (below), for a second anchor call in the fact reader's first read.
         var relationAnchor = recallOpts.FactSelectionRelationAnchor && recallOpts.FactSelectionReader && _lineJudge is not null
             && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
-        var factSelection = (referentLane || relationAnchor) && recallOpts.FactSelectionReader && _lineJudge is not null
+        // PROFILE-GATE (RecallOptions.FactSelectionProfileMinPicks): the outcome also carries how many picks the reader kept.
+        var factSelection = (recallOpts.FactSelectionProfileMinPicks > 0 || referentLane || relationAnchor) && recallOpts.FactSelectionReader && _lineJudge is not null
             ? new FactSelectionOutcome
             {
                 OwnerLines = referentLane ? Observed(ReadOwnerLinesAsync(scope!, _clock.GetUtcNow(), cancellationToken)) : null,
@@ -1408,7 +1409,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             Projection = projection,
             SeparatesSharedKnowledge = SharedBudgetFor(scope, _options.SharedRecallBudget) is not null,
             RelevantRelationships = new MemoryContextSection<RecalledRelationship> { Items = relationships },
-            WorkingMemoryBlock = workingMemory?.Text,
+            // PROFILE-GATE (RecallOptions.FactSelectionProfileMinPicks): the profile yields once the reader kept enough picks.
+            WorkingMemoryBlock = recallOpts.FactSelectionProfileMinPicks > 0 && factSelection?.PicksKept >= recallOpts.FactSelectionProfileMinPicks
+                ? null : workingMemory?.Text,
             WorkingMemoryBuiltAtUtc = workingMemory?.BuiltAtUtc,
             // 30.10. Null unless the planner ran at all -- see RecallFanOutReport's remarks: null,
             // declined, and fired-but-useless are three states that must stay distinguishable.
