@@ -584,8 +584,9 @@ public sealed record MemoryOptions
     /// Opt-in: <see cref="CreateRecommended"/> and the defaults do not change. Pair it with
     /// <c>LlmExtractionOptions.ApplyEvidenceSelection()</c> (the writer half) and
     /// <c>IdentityResolutionOptions.ApplyEvidenceSelection()</c> (the identity half); the measured reads used all three,
-    /// with identity adjudication registered and a cross-encoder reranker ranking the selection pool (without one the pool
-    /// is ranked by similarity, which was not measured).
+    /// with identity adjudication registered. It needs no passage reranker: with the selection reader on, the reader
+    /// chooses from the search's own pool in place of a scorer, and a registered reranker is not consulted (dry replays of
+    /// three sealed stores with none registered gave the same prompts, 576 of 576).
     /// </para>
     /// <para>
     /// Cost: recall makes model calls (the selection reader, the past-message reader, the relation anchor and the line

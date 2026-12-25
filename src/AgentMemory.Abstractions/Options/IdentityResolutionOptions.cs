@@ -221,15 +221,14 @@ public sealed class IdentityResolutionOptions
 
     /// <summary>
     /// The identity half of the evidence-selection preset (<c>MemoryOptions.CreateEvidenceSelection()</c>; the sealed
-    /// who's-who reads measured it): <see cref="ApplyCoverageProfile"/>, then facts filed by a whole name word
-    /// (<see cref="FileFactsByNameWord"/>) and the gated reader reading unresolved-mention records
-    /// (<see cref="ReadUnresolvedMentions"/>). Opt-in; register identity adjudication with it. Idempotent. Returns this
-    /// instance.
+    /// who's-who reads measured it): <see cref="ApplyCoverageProfile"/>, then the gated reader reading unresolved-mention
+    /// records (<see cref="ReadUnresolvedMentions"/>). Opt-in; register identity adjudication with it. Idempotent. Returns
+    /// this instance. Name-word filing (<see cref="FileFactsByNameWord"/>) is not part of it and is left as set: no read
+    /// uses a filing, and with it off dry replays of three sealed stores gave the same prompts (576 of 576).
     /// </summary>
     public IdentityResolutionOptions ApplyEvidenceSelection()
     {
         ApplyCoverageProfile();
-        FileFactsByNameWord = true;
         ReadUnresolvedMentions = true;
         return this;
     }

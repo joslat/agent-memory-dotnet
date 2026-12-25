@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The evidence-selection preset no longer files facts by name word, and needs no
+  reranker (opt-in preset change).** `IdentityResolutionOptions.ApplyEvidenceSelection()`
+  no longer turns on `FileFactsByNameWord`: no read uses a filing, and with it off a dry
+  replay of a sealed who's-who store sent every recorded request again, unchanged. The
+  preset's documentation no longer asks for a cross-encoder reranker: with the selection
+  reader on, the reader chooses from the search's own pool and a registered reranker is
+  not consulted. Dry replays of three sealed stores with filing off and no reranker gave
+  the same prompts (576 of 576). A host that wants filings sets the option after the
+  call. Defaults and `CreateRecommended()` are unchanged.
+- **The profile block can be left out once the fact reader has chosen (opt-in:
+  `RecallOptions.FactSelectionProfileMinPicks`, default 0, off).** With the fact
+  selection reader on, once a readable reply has put at least that many of the reader's
+  own picks in the context, the owner's compiled profile block is not shown (the
+  recalled preferences still are). Fill from the search's order does not count, and
+  fewer picks, an unreadable reply, a failed call or a spent budget keep the profile. At
+  3 on three sealed who's-who stores (576 prompts, exact replays): 425 to 427 prompts
+  passed with none lost, two fewer prompts carrying a wrong person's or a stale fact, and
+  the median prompt a third shorter. Not yet in any preset: a fresh sealed set decides.
+
 - **The evidence editor (opt-in: `RecallOptions.ContestedEvidenceEditor`).** On a
   question that names a contested person (a name two or more stored people hold, or one
   whose same-name mention identity refused to join), the identity adjudicator is shown

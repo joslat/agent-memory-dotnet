@@ -43,16 +43,27 @@ public sealed class EvidenceSelectionPresetTests
     }
 
     [Fact]
-    public void Identity_ApplyEvidenceSelection_IsTheCoverageProfile_WithNameWordFilingAndRecordReading()
+    public void Identity_ApplyEvidenceSelection_IsTheCoverageProfile_WithRecordReading()
     {
+        // PRESET-LEAN (strategy review 10, step 2d, 25 Dec 2026): name-word filing left the preset. With it off, dry replays
+        // of three sealed bank stores sent every recorded request again (one store) and gave 576 of 576 identical prompts
+        // (three): no read uses a filing, so it was write-time work with no effect on recall.
         var expected = new IdentityResolutionOptions().ApplyCoverageProfile();
-        expected.FileFactsByNameWord = true;
         expected.ReadUnresolvedMentions = true;
 
         var preset = new IdentityResolutionOptions().ApplyEvidenceSelection();
 
         preset.Should().BeEquivalentTo(expected);
+        preset.FileFactsByNameWord.Should().BeFalse("name-word filing is not part of the preset");
         new IdentityResolutionOptions().ApplyEvidenceSelection().ApplyEvidenceSelection().Should().BeEquivalentTo(preset, "it is idempotent");
+    }
+
+    [Fact]
+    public void Identity_ApplyEvidenceSelection_KeepsNameWordFilingWhenTheHostSetsIt()
+    {
+        var options = new IdentityResolutionOptions { FileFactsByNameWord = true };
+
+        options.ApplyEvidenceSelection().FileFactsByNameWord.Should().BeTrue("the preset leaves a host's own filing switch as set");
     }
 
     [Fact]
