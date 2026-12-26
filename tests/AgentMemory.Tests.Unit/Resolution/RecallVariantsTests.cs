@@ -429,4 +429,25 @@ public sealed class RecallVariantsTests
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("down");
     }
+
+    [Fact]
+    public async Task With_readers_together_set_every_asked_variant_reads_together_and_unset_it_is_as_the_variant_says()
+    {
+        var inner = Substitute.For<IMemoryService>();
+        var seen = new List<RecallOptions?>();
+        inner.RecallAsync(Arg.Do<RecallRequest>(r => seen.Add(r.Options)), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new RecallResult { Context = new MemoryContext { SessionId = "s", AssembledAtUtc = DateTimeOffset.UnixEpoch } }));
+        var wrapped = RecallOverride.Wrap(inner, new RecallOptions { MaxRelationships = 5 });
+
+        RecallOverride.Current.Value = o => o with { MaxFacts = 7 };
+        try
+        {
+            await wrapped.RecallAsync(new RecallRequest { SessionId = "s", Query = "q" });
+            RecallOverride.ReadersTogether = true;
+            await wrapped.RecallAsync(new RecallRequest { SessionId = "s", Query = "q" });
+        }
+        finally { RecallOverride.Current.Value = null; RecallOverride.ReadersTogether = false; }
+
+        seen.Select(o => (o!.MaxFacts, o.MaxRelationships, o.ReadersTogether)).Should().Equal((7, 5, false), (7, 5, true));
+    }
 }

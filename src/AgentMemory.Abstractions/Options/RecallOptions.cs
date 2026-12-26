@@ -220,6 +220,22 @@ public sealed record RecallOptions
     public int PastMessagesKept { get; init; } = 3;
 
     /// <summary>
+    /// READERS-TOGETHER (strategy architecture review 11, section 2.5 row 1): recall's reader calls that do not need each
+    /// other's replies start together instead of one after another. The referent lane's call
+    /// (<see cref="FactSelectionReferentLane"/>) and the relation anchor's (<see cref="FactSelectionRelationAnchor"/>) start
+    /// at once, and the past-message reader's (<see cref="PastConversationMessages"/>) starts as the fact pool is read, beside
+    /// them and the fact selection reader. Every request is the one it is without this option, and every reply is used where
+    /// it was: the anchor still leaves out the facts the lane brought, the fact selection reader still reads both. On the
+    /// recorded v20s and v21s reads the three calls one after another took 1.7 s of a 2.7 s median recall; together they take
+    /// the longest of the three, about 0.6 s (counted from recorded spans, <c>calls_together.py</c>).
+    /// <b>Opt-in; false (default) asks one at a time</b>, as before. It needs an adjudicator that takes three calls at once:
+    /// <c>ChatIdentityAdjudicator</c> takes eight by default; one bounded lower refuses a call, and the refused reader's part is
+    /// left out as when its call fails. Under a <see cref="LatencyBudget"/> a call that would have started after the budget
+    /// ended may now finish within it, so which reader expires can differ. The as-of recall reads one at a time.
+    /// </summary>
+    public bool ReadersTogether { get; init; }
+
+    /// <summary>
     /// The measured pool for <see cref="FactSelectionReader"/>: 60. Set <see cref="FactRerankPool"/> to it with the reader on.
     /// On the recorded v10 and v6 stores (strategy iteration 353) 60 passed 2 more prompts than 40 on each set, none lost,
     /// with no more namesake facts shown.

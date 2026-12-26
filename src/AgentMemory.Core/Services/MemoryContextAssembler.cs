@@ -610,6 +610,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 Scope = referentLane || relationAnchor ? scope : null,
                 RelationAnchor = relationAnchor,
                 RelationEdges = relationAnchor && recallOpts.FactSelectionRelationEdges,
+                Together = recallOpts.ReadersTogether,
             }
             : null;
 
@@ -663,6 +664,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             Array.Empty<(Message, double)>();
         // EPISODES-STATUS: started beside the session search, read once the message section is final.
         var pastTask = NoPastMessages;
+        Task<IReadOnlyList<(Message Message, double Score)>>? pastRead = null;
         IReadOnlyList<Entity> entities = Array.Empty<Entity>();
         IReadOnlyList<Preference> preferences = Array.Empty<Preference>();
         IReadOnlyList<Fact> facts = Array.Empty<Fact>();
@@ -1051,6 +1053,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             if (currentAt is { } poolTime)
                 (facts, factScores) = KeepCurrent(facts, factScores, poolTime);
 
+            // READERS-TOGETHER (RecallOptions.ReadersTogether): the past-message reader is asked now, beside the fact reader's
+            // calls; its picks join the messages where they do one at a time (below).
+            if (recallOpts.ReadersTogether)
+                pastRead = ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, Remaining(recallOpts.LatencyBudget, budgetClock),
+                    cancellationToken, recallOpts.PastMessagesKept);
+
             // AREAS-P3-RERANK: the passage scorer reads the pool with the question; recall keeps MaxFacts, best first.
             var splitOwner = LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null;
             if (factLimit != recallOpts.MaxFacts)
@@ -1232,8 +1240,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // session's relevant messages (fan-out included), before the namesake filter, the budget and the line judge, which
         // see them as any recalled turn.
         (relevantMessages, relevantMessageScores) = WithPastMessages(relevantMessages, relevantMessageScores,
-            await ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, Remaining(recallOpts.LatencyBudget, budgetClock),
-                cancellationToken, recallOpts.PastMessagesKept).ConfigureAwait(false));
+            await (pastRead ?? ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, Remaining(recallOpts.LatencyBudget, budgetClock),
+                cancellationToken, recallOpts.PastMessagesKept)).ConfigureAwait(false));
 
         // RECALL-NAMESAKE-LEAK: once the fact and message sections are final (fan-out included) and before the budget, the
         // items about a namesake of the one the question means leave. Off by default, and then nothing is read.

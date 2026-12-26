@@ -210,12 +210,13 @@ public sealed class FactSelectionRelationAnchorTests
 
     private static RecallOptions Edges => On with { FactSelectionRelationEdges = true };
 
-    private Task<MemoryContext> AskAsync(RecallOptions options, string question = Question, string? owner = Owner) =>
+    private Task<MemoryContext> AskAsync(RecallOptions options, string question = Question, string? owner = Owner,
+        IIdentityAdjudicator? judge = null) =>
         new MemoryContextAssembler(_chat, _longTerm, _reasoning, null, _embeddings, _clock,
                 Options.Create(new MemoryOptions()), NullLogger<MemoryContextAssembler>.Instance,
                 new DefaultMemoryIsolationPolicy(Options.Create(new MemoryOptions().Isolation), NullLogger<DefaultMemoryIsolationPolicy>.Instance),
                 rankingContext: null, truncationStrategies: null, rerankers: null, projectionFeatures: null, workingMemory: null,
-                lineJudge: _judge)
+                lineJudge: judge ?? _judge)
             .AssembleContextAsync(new RecallRequest
             {
                 SessionId = "ask", UserId = owner, Query = question, Question = question, QueryEmbedding = _queryEmbedding, Options = options,
@@ -747,5 +748,68 @@ public sealed class FactSelectionRelationAnchorTests
         Text(line).Should().Be("Ana Ruiz works at Atlas Labs");
         line.FactId.Should().Be("e9");
         line.OwnerId.Should().Be(Owner);
+    }
+
+    /// <summary>
+    /// READERS-TOGETHER (<see cref="RecallOptions.ReadersTogether"/>): a judge that answers as the fixture's, records when each
+    /// call starts and ends, and (when <paramref name="laneWaits"/>) holds the lane's reply until the anchor's request has come,
+    /// at most five seconds.
+    /// </summary>
+    private sealed class Timeline(Func<IdentityAdjudicationRequest, string?> answer, bool laneWaits) : IIdentityAdjudicator
+    {
+        private readonly TaskCompletionSource _anchorAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly List<string> Events = [];
+        public readonly List<IdentityAdjudicationRequest> Requests = [];
+
+        private static string Name(IdentityAdjudicationRequest r) => r.SystemInstructions == ReferentLane.RelationAnchorInstructions ? "anchor"
+            : r.SystemInstructions == ReferentLane.AnchorInstructions ? "lane" : "reader";
+
+        public async Task<string?> GetDecisionAsync(IdentityAdjudicationRequest request, CancellationToken cancellationToken = default)
+        {
+            var name = Name(request);
+            lock (Events) { Events.Add(name + ">"); Requests.Add(request); }
+            if (name == "anchor") _anchorAsked.TrySetResult();
+            if (name == "lane" && laneWaits)
+                await Task.WhenAny(_anchorAsked.Task, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken)).ConfigureAwait(false);
+            else await Task.Yield();
+            lock (Events) Events.Add(name + "<");
+            return answer(request);
+        }
+    }
+
+    [Fact]
+    public async Task Off_the_anchor_is_asked_only_once_the_lane_has_its_reply_and_the_reader_after_both()
+    {
+        var judge = new Timeline(_answer, laneWaits: false);
+
+        await AskAsync(On with { FactSelectionReferentLane = 10 }, judge: judge);
+
+        judge.Events.Should().Equal("lane>", "lane<", "anchor>", "anchor<", "reader>", "reader<");
+    }
+
+    [Fact]
+    public async Task Together_the_lane_and_the_anchor_are_asked_at_once_and_the_reader_is_asked_and_reads_as_one_at_a_time()
+    {
+        var alone = new Timeline(_answer, laneWaits: false);
+        var before = await AskAsync(On with { FactSelectionReferentLane = 10 }, judge: alone);
+        var together = new Timeline(_answer, laneWaits: true);
+
+        var after = await AskAsync(On with { FactSelectionReferentLane = 10, ReadersTogether = true }, judge: together);
+
+        together.Events.IndexOf("anchor>").Should().BeLessThan(together.Events.IndexOf("lane<"), "the anchor is asked while the lane's call runs");
+        together.Events.TakeLast(2).Should().Equal("reader>", "reader<");
+        together.Requests.Select(r => (r.SystemInstructions, r.DataJson, r.MaxOutputTokens)).OrderBy(r => r.SystemInstructions, StringComparer.Ordinal)
+            .Should().Equal(alone.Requests.Select(r => (r.SystemInstructions, r.DataJson, r.MaxOutputTokens)).OrderBy(r => r.SystemInstructions, StringComparer.Ordinal));
+        after.RelevantFacts.Items.Select(Text).Should().Equal(before.RelevantFacts.Items.Select(Text));
+        // The anchor still leaves out what the lane brought: its evidence read is told the lane's facts are held.
+        await _longTerm.Received(2).FindOwnerFactsMentioningAsync(Arg.Is<IReadOnlyCollection<string>>(n => !n.Contains("user")),
+            Arg.Is(_queryEmbedding), Arg.Is<IReadOnlyCollection<string>>(x => x.SequenceEqual(new[] { "f1", "f2", "f3", "f4", "f5", "f6", "l1", "l7" })),
+            Arg.Is(RelationAnchor.ReadLimit), Arg.Any<DateTimeOffset>(), Arg.Any<MemoryScope>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Readers_together_is_off_by_default()
+    {
+        RecallOptions.Default.ReadersTogether.Should().BeFalse();
     }
 }

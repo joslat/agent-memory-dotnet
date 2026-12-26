@@ -100,6 +100,8 @@ if (identityValidation && Arms.FullNameMentions)
 if (args.Contains("--identity-gated-candidates")) Arms.GatedCandidates = true;
 // RECALL-GATE (review 11 step 1): arms without a gate of their own get the retrieval gate on recall only (RecallGate).
 if (args.Contains("--recall-gate")) RecallGate.On = true;
+// READERS-TOGETHER (review 11 section 2.5 row 1): every asked variant starts its independent reader calls together.
+if (args.Contains("--ask-readers-together")) RecallOverride.ReadersTogether = true;
 if (identityValidation && Arms.GatedCandidates)
     Console.WriteLine("LINK-SLICE: refused links and stored names the reply is silent about are gated candidates a reader decides (--identity-gated-candidates).");
 // R9-RECORD option 1: the writer lists the turn's names and identity keeps records of the mentions no kept path confirms.

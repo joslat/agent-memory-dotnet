@@ -20,6 +20,9 @@ internal sealed partial class MemoryContextAssembler
         /// <summary>REFERENT-LANE: how many of the referent's facts may follow the pool (the option's value); 0 when off.</summary>
         public int LaneSize { get; init; }
 
+        /// <summary>READERS-TOGETHER (<see cref="RecallOptions.ReadersTogether"/>): the lane's and the anchor's calls start at once.</summary>
+        public bool Together { get; init; }
+
         /// <summary>REFERENT-LANE, RELATION-ANCHOR: the recall's scope, for the referent's names and facts.</summary>
         public MemoryScope? Scope { get; init; }
 
@@ -149,6 +152,10 @@ internal sealed partial class MemoryContextAssembler
         }
     }
 
+    /// <summary>READERS-TOGETHER: the facts the relation anchor must not add again, the pool and the lane's, once the lane is read.</summary>
+    private static async Task<IReadOnlyList<Fact>> HeldAfterLaneAsync(IReadOnlyList<Fact> pool, Task<LaneLines?> laneRead) =>
+        await laneRead.ConfigureAwait(false) is { } lane ? [.. pool, .. lane.Facts] : pool;
+
     /// <summary>
     /// FACT-SELECT (<see cref="RecallOptions.FactSelectionReader"/>): one reader call chooses from the pool; its picks come
     /// first, then the search's order, without the lines it names as about another one (<see cref="FactSelectionReader"/>).
@@ -166,8 +173,25 @@ internal sealed partial class MemoryContextAssembler
         IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false,
         FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default)
     {
-        var lane = await ReadReferentLaneAsync(question, facts, outcome, token, cancellationToken).ConfigureAwait(false);
         var pooled = facts.Count;
+        LaneLines? lane;
+        AnchoredLines? anchored;
+        if (outcome is { Together: true })
+        {
+            // READERS-TOGETHER: the anchor's request does not need the lane's reply; only its evidence read, after its call,
+            // needs the facts the lane brought.
+            var pool = facts;
+            var laneRead = ReadReferentLaneAsync(question, pool, outcome, token, cancellationToken);
+            var anchorRead = ReadRelationAnchorAsync(question, HeldAfterLaneAsync(pool, laneRead), outcome, token, cancellationToken);
+            await Task.WhenAll(laneRead, anchorRead).ConfigureAwait(false);
+            lane = await laneRead.ConfigureAwait(false);
+            anchored = await anchorRead.ConfigureAwait(false);
+        }
+        else
+        {
+            lane = await ReadReferentLaneAsync(question, facts, outcome, token, cancellationToken).ConfigureAwait(false);
+            anchored = null;
+        }
         if (lane is not null)
         {
             facts = [.. facts, .. lane.Facts];
@@ -175,7 +199,8 @@ internal sealed partial class MemoryContextAssembler
             outcome!.Lane = lane.Facts;
         }
         var told = lane?.About;
-        var anchored = await ReadRelationAnchorAsync(question, facts, outcome, token, cancellationToken).ConfigureAwait(false);
+        if (outcome is not { Together: true })
+            anchored = await ReadRelationAnchorAsync(question, Task.FromResult(facts), outcome, token, cancellationToken).ConfigureAwait(false);
         if (anchored is not null)
         {
             facts = [.. facts, .. anchored.Facts];

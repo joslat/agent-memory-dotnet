@@ -17,6 +17,12 @@ public class RecallOverride : DispatchProxy
     /// <summary>Whether graph arms are wrapped at all (set before they are built).</summary>
     internal static bool Enabled { get; set; }
 
+    /// <summary>
+    /// READERS-TOGETHER (<c>--ask-readers-together</c>, strategy review 11 section 2.5 row 1): every asked variant also sets
+    /// <see cref="RecallOptions.ReadersTogether"/>, so its reader calls that do not need each other start together.
+    /// </summary>
+    internal static bool ReadersTogether { get; set; }
+
     /// <summary>The change the recalls of this asking run under; null: the arm's own options.</summary>
     internal static readonly AsyncLocal<Func<RecallOptions, RecallOptions>?> Current = new();
 
@@ -49,7 +55,11 @@ public class RecallOverride : DispatchProxy
         {
             // A request left at RecallOptions.Default runs with the host's configured options (EffectiveRecall); so does this.
             HostProjection.Value = _projection;
-            try { args[0] = request with { Options = change(request.Options is null || ReferenceEquals(request.Options, RecallOptions.Default) ? _defaults : request.Options) }; }
+            try
+            {
+                var changed = change(request.Options is null || ReferenceEquals(request.Options, RecallOptions.Default) ? _defaults : request.Options);
+                args[0] = request with { Options = ReadersTogether ? changed with { ReadersTogether = true } : changed };
+            }
             finally { HostProjection.Value = null; }
         }
         try

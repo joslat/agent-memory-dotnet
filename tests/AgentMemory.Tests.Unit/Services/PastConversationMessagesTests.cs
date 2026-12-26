@@ -387,4 +387,58 @@ public sealed class PastConversationMessagesTests
     {
         PastMessageReader.Line(M(7)).Should().Be("[2026-03-07] [user]: Message 7 about Sandro.");
     }
+
+    /// <summary>
+    /// READERS-TOGETHER: answers as <see cref="OneAtATime"/> does, without its limit, and holds the fact selection reader's reply
+    /// until the past reader's request has come (at most five seconds).
+    /// </summary>
+    private sealed class PastWhileReading : IIdentityAdjudicator
+    {
+        private readonly TaskCompletionSource _pastAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly List<string> Events = [];
+
+        public async Task<string?> GetDecisionAsync(IdentityAdjudicationRequest request, CancellationToken cancellationToken = default)
+        {
+            var past = request.SystemInstructions == PastMessageReader.Instructions;
+            lock (Events) Events.Add(past ? "past>" : "reader>");
+            if (past) _pastAsked.TrySetResult();
+            else await Task.WhenAny(_pastAsked.Task, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken)).ConfigureAwait(false);
+            lock (Events) Events.Add(past ? "past<" : "reader<");
+            return past ? """{"use":[1],"other":[]}""" : """{"use":[2],"other":[]}""";
+        }
+    }
+
+    [Fact]
+    public async Task Together_the_past_reader_is_asked_while_the_fact_selection_reader_runs_and_keeps_what_it_kept_one_at_a_time()
+    {
+        Fact[] pool = [F(1), F(2), F(3), F(4), F(5), F(6)];
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(pool.Take(call.ArgAt<int>(1)).ToArray()));
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<ValidTimeMode>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(pool.Take(call.ArgAt<int>(2)).ToArray()));
+        PastHolds((M(1), false), (M(2), false));
+        var before = await AskAsync(On, judge: new OneAtATime());
+        var judge = new PastWhileReading();
+
+        var after = await AskAsync(On with { ReadersTogether = true }, judge: judge);
+
+        judge.Events.IndexOf("past>").Should().BeLessThan(judge.Events.IndexOf("reader<"), "the past reader is asked while the fact reader's call runs");
+        after.RelevantFacts.Items.Select(f => f.FactId).Should().Equal(before.RelevantFacts.Items.Select(f => f.FactId));
+        Ids(after).Should().Equal(Ids(before)).And.Equal("m1");
+    }
+
+    [Fact]
+    public async Task Together_with_nothing_found_in_past_conversations_no_past_reader_is_asked()
+    {
+        Fact[] pool = [F(1), F(2), F(3), F(4), F(5), F(6)];
+        _longTerm.SearchFactsAsync(Arg.Any<float[]>(), Arg.Any<int>(), Arg.Any<double>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<Fact>>(pool.Take(call.ArgAt<int>(1)).ToArray()));
+        PastHolds();
+        var judge = new OneAtATime();
+
+        var context = await AskAsync(On with { ReadersTogether = true }, judge: judge);
+
+        judge.Asked.Should().Equal(FactSelectionReader.Instructions);
+        Ids(context).Should().BeEmpty();
+    }
 }

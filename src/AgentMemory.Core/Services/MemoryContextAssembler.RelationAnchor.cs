@@ -132,11 +132,12 @@ internal sealed partial class MemoryContextAssembler
     /// RELATION-ANCHOR, second half, in the fact selection reader's first read: one pick-only call through the reader's judge
     /// chooses the relation lines that say whom the question refers to, told to give the lines of every step; with no gate,
     /// each reference with picked lines is told to the reader as the referent lane tells it, and the picked lines' strict facts
-    /// (<see cref="ReadStrictEvidenceAsync"/>) that <paramref name="held"/> lacks follow it. Null, and the reader reads its pool
+    /// (<see cref="ReadStrictEvidenceAsync"/>) that <paramref name="held"/> lacks follow it; <paramref name="held"/> is awaited
+    /// only after the call (READERS-TOGETHER: the lane may still be running when the anchor is asked). Null, and the reader reads its pool
     /// as without the option, when nothing was read, the reply names nobody, a read or the call fails, a store cannot read
     /// facts by name, or <paramref name="token"/> ends with the latency budget.
     /// </summary>
-    private async Task<AnchoredLines?> ReadRelationAnchorAsync(string question, IReadOnlyList<Fact> held, FactSelectionOutcome? outcome,
+    private async Task<AnchoredLines?> ReadRelationAnchorAsync(string question, Task<IReadOnlyList<Fact>> held, FactSelectionOutcome? outcome,
         CancellationToken token, CancellationToken cancellationToken)
     {
         if (outcome is not { RelationLines: { } relationRead, Scope: { } scope } || _lineJudge is null) return null;
@@ -169,7 +170,8 @@ internal sealed partial class MemoryContextAssembler
             }
             Activity.Current?.SetTag("memory.recall.relation_anchor.refs", about.Count);
 
-            var evidence = await ReadStrictEvidenceAsync(refs, lines, owner, held, outcome.QueryEmbedding, scope, relation, token).ConfigureAwait(false);
+            var evidence = await ReadStrictEvidenceAsync(refs, lines, owner, await held.ConfigureAwait(false), outcome.QueryEmbedding, scope,
+                relation, token).ConfigureAwait(false);
             Activity.Current?.SetTag("memory.recall.relation_anchor.evidence", evidence.Count);
             return about.Count == 0 && evidence.Count == 0 ? null : new AnchoredLines(evidence, about);
         }

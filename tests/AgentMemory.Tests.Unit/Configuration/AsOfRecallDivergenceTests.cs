@@ -157,6 +157,9 @@ public sealed class AsOfRecallDivergenceTests
         // PROFILE-GATE (strategy review 10, 25 December 2026): the as-of path shows no profile block (the compiled working
         // memory is today's), so there is nothing for the gate to leave out.
         "FactSelectionProfileMinPicks",
+        // READERS-TOGETHER (strategy review 11, 26 December 2026): only when the readers start, never what they read; the as-of
+        // path asks its past-message reader once the rest is done, as without the option, and has no lane or anchor.
+        "ReadersTogether",
     ];
 
     [Fact]
