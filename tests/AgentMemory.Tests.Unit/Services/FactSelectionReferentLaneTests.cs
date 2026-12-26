@@ -414,4 +414,20 @@ public sealed class FactSelectionReferentLaneTests
         new ReferentLane.Owner().Is("User’s sister").Should().BeTrue();
         new ReferentLane.Owner().Is("users").Should().BeFalse();
     }
+
+    [Fact]
+    public async Task Limit_with_more_owner_lines_than_the_cap_the_lane_is_shown_the_oldest_and_never_the_newest()
+    {
+        // LANE-CAP (review 11 section 2.4 row 3): 500 owner lines in the store's order, oldest first. On the recorded v21s D and
+        // v20s D stores the main owner had about 320 to 350 such lines, and 600 of 750 and 950 of 950 lane calls were at the cap.
+        _ownerRows = [.. Enumerable.Range(1, 500).Select(i => T($"o{i}", "user", "knows", $"Person{i:000} Example", i % 39 + 1))];
+
+        await AskAsync(On);
+
+        var shown = Lines(Anchors.Should().ContainSingle().Which);
+        shown.Should().HaveCount(RecallOptions.MaxReferentLaneOwnerLines);
+        shown.First().Should().Be("user knows Person001 Example");
+        shown.Last().Should().Be($"user knows Person{RecallOptions.MaxReferentLaneOwnerLines:000} Example");
+        shown.Should().NotContain("user knows Person500 Example", "the newest lines are past the cap");
+    }
 }

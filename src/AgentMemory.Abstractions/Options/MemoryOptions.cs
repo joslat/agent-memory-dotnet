@@ -592,6 +592,16 @@ public sealed record MemoryOptions
     /// Cost: recall makes model calls (the selection reader, the past-message reader, the relation anchor and the line
     /// judge), and the median prompt measured about 750 tokens. Every option stays individually settable afterwards.
     /// </para>
+    /// <para>
+    /// Limits, measured in English conversations only (strategy review 11, section 2.4). The relation anchor, the referent
+    /// lane and the namesake line judge find a name by its capital letter. In a script without letter case (Chinese,
+    /// Japanese, Korean, Thai, Arabic, Hebrew, Devanagari) they find none: the anchor and the line judge ask nothing, and
+    /// the lane is asked but adds nothing. In German every noun is capitalised, so common nouns are taken for names and
+    /// a German question word that opens a question counts as a name word. Cyrillic and Greek names are found. The
+    /// referent lane is shown at most <see cref="RecallOptions.MaxReferentLaneOwnerLines"/> of the owner's lines, the
+    /// oldest first: an owner with more never shows the lane their newest lines (on the measured stores of the newer
+    /// sets the main owner had 320 to 350 such lines). <c>NameHelperLanguageLimitsTests</c> states each limit.
+    /// </para>
     /// </remarks>
     public static MemoryOptions CreateEvidenceSelection()
     {
