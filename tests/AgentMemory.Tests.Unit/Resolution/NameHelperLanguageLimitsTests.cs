@@ -37,6 +37,8 @@ public sealed class NameHelperLanguageLimitsTests
     [InlineData("user", "의 언니는", "김민지")]
     [InlineData("user", "has sister", "สมศรี")]
     [InlineData("user", "has sister", "فاطمة")]
+    [InlineData("user", "has sister", "שרה כהן")]
+    [InlineData("user", "has sister", "प्रिया शर्मा")]
     public void Limit_a_caseless_script_has_no_name_so_no_relation_line_and_no_referent_form(string subject, string predicate, string @object)
     {
         var line = T(subject, predicate, @object);
