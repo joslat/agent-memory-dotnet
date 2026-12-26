@@ -122,8 +122,9 @@ internal static class Arms
     public static bool ExactVectorScores { get; set; } = new AgentMemory.Neo4j.Infrastructure.Neo4jOptions().ExactVectorScores;
 
     /// <summary>
-    /// DETERMINISTIC-IDS: each store's ids sort in the order they were made (<see cref="AgentMemory.Core.Stubs.OrderedIdGenerator"/>),
-    /// so the store's ties end the same on every rebuild and a recorded run replays exactly (<c>--ordered-ids</c>; off: random ids).
+    /// DETERMINISTIC-IDS: each store's ids sort in the order they were made and are the same on every rebuild
+    /// (<see cref="ScenarioIds.CreateOrdered"/>), so the store's ties end the same way each time and a recorded run replays exactly
+    /// (<c>--ordered-ids</c>; off: random ids).
     /// </summary>
     public static bool OrderedIds { get; set; }
 

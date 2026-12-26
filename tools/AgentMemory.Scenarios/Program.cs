@@ -178,7 +178,7 @@ if (Arms.ExactVectorScores)
     Console.WriteLine("R9-EXACT-VECTOR-SCORES: vector searches score the index's candidates with the exact cosine (--exact-vector-scores).");
 if (args.Contains("--ordered-ids")) Arms.OrderedIds = true;
 if (Arms.OrderedIds)
-    Console.WriteLine("DETERMINISTIC-IDS: each store's ids sort in the order they were made, so a rebuilt store keeps the same ties (--ordered-ids).");
+    Console.WriteLine("DETERMINISTIC-IDS: each store's ids sort in the order they were made and are the same on every rebuild, so a rebuilt store keeps the same ties (--ordered-ids, held clock).");
 if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;
 if (Arms.ResolveContested)
     Console.WriteLine("R9-QUESTION-RESOLVE: recall resolves contested names by the question's own words (--recall-resolve-contested).");
