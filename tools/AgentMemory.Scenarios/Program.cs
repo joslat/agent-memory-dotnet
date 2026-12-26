@@ -98,6 +98,8 @@ if (identityValidation && Arms.FullNameMentions)
     Console.WriteLine("ER-FULL-NAME: a shown person's full name said in the turn is an implied reference (--writer-full-name-mentions).");
 // LINK-SLICE: the writer proposes gated candidates that identity's reader decides on what the store bound to the entity.
 if (args.Contains("--identity-gated-candidates")) Arms.GatedCandidates = true;
+// RECALL-GATE (review 11 step 1): arms without a gate of their own get the retrieval gate on recall only (RecallGate).
+if (args.Contains("--recall-gate")) RecallGate.On = true;
 if (identityValidation && Arms.GatedCandidates)
     Console.WriteLine("LINK-SLICE: refused links and stored names the reply is silent about are gated candidates a reader decides (--identity-gated-candidates).");
 // R9-RECORD option 1: the writer lists the turn's names and identity keeps records of the mentions no kept path confirms.

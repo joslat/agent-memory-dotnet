@@ -29,8 +29,11 @@ internal sealed record GraphArm(
     Action<MemoryGateOptions>? Gate,
     Action<IdentityResolutionOptions>? Identity = null)
 {
+    /// <summary>The gate the arm runs: its own, or the recall-only gate under <c>--recall-gate</c> (<see cref="RecallGate"/>).</summary>
+    public Action<MemoryGateOptions>? EffectiveGate => RecallGate.For(Gate);
+
     /// <summary>Whether the arm runs the retrieval judge (JEV).</summary>
-    public bool Judge => Gate is not null;
+    public bool Judge => EffectiveGate is not null;
 }
 
 /// <summary>Where the run's Neo4j is, and the embedding width its vector indexes were built for.</summary>
@@ -131,7 +134,7 @@ internal sealed class GraphMemory : IMemory
             // Inline, so each statement is learned at the moment the script says it was said.
             o.ExtractInBackground = false;
         });
-        if (arm.Gate is { } gate)
+        if (arm.EffectiveGate is { } gate)
         {
             // The judge's transport, recorded: the gate registers its client only if none is (TryAdd).
             if (ledger is not null)

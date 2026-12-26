@@ -69,6 +69,7 @@
     <Compile Include="../../tools/AgentMemory.Scenarios/ProviderPace.cs" Link="Scenarios/ProviderPace.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/RecordedReplies.cs" Link="Scenarios/RecordedReplies.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/RecallVariants.cs" Link="Scenarios/RecallVariants.cs" />
+    <Compile Include="../../tools/AgentMemory.Scenarios/RecallGate.cs" Link="Scenarios/RecallGate.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/JudgeRoute.cs" Link="Scenarios/JudgeRoute.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/IdentityProfiles.cs" Link="Scenarios/IdentityProfiles.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/Checks.cs" Link="Scenarios/Checks.cs" />
