@@ -247,6 +247,24 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_lane_off_the_preset_is_asked_again_with_the_referent_lane_off_and_the_anchor_kept()
+    {
+        // LANE-OFF (strategy review 11 step 3): lane_unique on v21s fold 1 is 1 prompt of 100 on each read, so the lane leaves
+        // the preset's default; this arm is the confirming replay. Only the lane changes; the relation anchor reads its own lines.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, laneOff: true);
+
+        plan.Select(v => v.Name).Should().Contain(["S60PEWKLAEG", "S60PEWKAEG"]);
+        var off = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEG"))(arm);
+        off.Should().Be(arm.WithMeasuredSelection() with { FactSelectionReferentLane = 0 });
+        off.FactSelectionRelationAnchor.Should().BeTrue();
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).FactSelectionReferentLane.Should().BeGreaterThan(0);
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+            oneGate: true).Should().NotContain(v => v.Name == "S60PEWKAEG");
+    }
+
+    [Fact]
     public void Asked_for_recommended_one_variant_is_todays_recommended_recall_with_the_requests_scope()
     {
         // DEFAULT-EVIDENCE (strategy review 10, step 3): the lean preset against today's Recommended, recall only, on one
