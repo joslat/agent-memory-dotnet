@@ -106,7 +106,7 @@ internal sealed class GraphMemory : IMemory
             services.Configure(identity);
             if (identityChat is not null)
             {
-                services.AddIdentityAdjudication(_ => identityChat, maxInFlight: 1);
+                services.AddIdentityAdjudication(_ => identityChat, maxInFlight: RecallOverride.AdjudicatorInFlight);
                 // AREAS-K-COUNTS K1: the judge's requests traced (JudgeTrace), the adjudicator itself unchanged.
                 if (JudgeTrace.Path is not null)
                 {

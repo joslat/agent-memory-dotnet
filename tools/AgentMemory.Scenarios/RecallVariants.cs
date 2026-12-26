@@ -23,6 +23,13 @@ public class RecallOverride : DispatchProxy
     /// </summary>
     internal static bool ReadersTogether { get; set; }
 
+    /// <summary>
+    /// The identity adjudicator's in-flight bound for the graph arms: one call at a time, as every recorded run had (none
+    /// recorded a refused call), and three with <see cref="ReadersTogether"/>, so the lane, the anchor and the past-message
+    /// reader are not refused when they start together.
+    /// </summary>
+    internal static int AdjudicatorInFlight => ReadersTogether ? 3 : 1;
+
     /// <summary>The change the recalls of this asking run under; null: the arm's own options.</summary>
     internal static readonly AsyncLocal<Func<RecallOptions, RecallOptions>?> Current = new();
 

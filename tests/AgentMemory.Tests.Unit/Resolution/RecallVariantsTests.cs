@@ -450,4 +450,13 @@ public sealed class RecallVariantsTests
 
         seen.Select(o => (o!.MaxFacts, o.MaxRelationships, o.ReadersTogether)).Should().Equal((7, 5, false), (7, 5, true));
     }
+
+    [Fact]
+    public void The_graph_arms_adjudicator_takes_one_call_at_a_time_and_three_with_readers_together()
+    {
+        RecallOverride.AdjudicatorInFlight.Should().Be(1);
+        RecallOverride.ReadersTogether = true;
+        try { RecallOverride.AdjudicatorInFlight.Should().Be(3); }
+        finally { RecallOverride.ReadersTogether = false; }
+    }
 }
