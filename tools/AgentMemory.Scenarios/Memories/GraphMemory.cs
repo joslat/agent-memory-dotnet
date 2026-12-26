@@ -87,7 +87,7 @@ internal sealed class GraphMemory : IMemory
         services.AddSingleton(chat);
         services.AddSingleton(embeddings);
         // DETERMINISTIC-IDS (--ordered-ids): registered first, so the library's own random generator is not added.
-        if (Arms.OrderedIds) services.AddSingleton(ScenarioIds.CreateOrdered());
+        if (Arms.OrderedIds) services.AddSingleton(ScenarioIds.Run.CreateOrdered());
         services.AddNeo4jAgentMemory(
             options,
             o =>

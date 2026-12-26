@@ -178,7 +178,7 @@ if (Arms.ExactVectorScores)
     Console.WriteLine("R9-EXACT-VECTOR-SCORES: vector searches score the index's candidates with the exact cosine (--exact-vector-scores).");
 if (args.Contains("--ordered-ids")) Arms.OrderedIds = true;
 if (Arms.OrderedIds)
-    Console.WriteLine("DETERMINISTIC-IDS: each store's ids sort in the order they were made and are the same on every rebuild, so a rebuilt store keeps the same ties (--ordered-ids, held clock).");
+    Console.WriteLine("DETERMINISTIC-IDS: each store's ids sort in the order they were made; on the run's own database they and the owner suffixes are the same on every rebuild, so a rebuilt store keeps the same ties (--ordered-ids).");
 if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;
 if (Arms.ResolveContested)
     Console.WriteLine("R9-QUESTION-RESOLVE: recall resolves contested names by the question's own words (--recall-resolve-contested).");
@@ -557,7 +557,9 @@ try
 {
     // ── The memories ───────────────────────────────────────────────────────
     var clock = new ScenarioClock { UtcNow = turns[0].At };
-    var run = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
+    // DETERMINISTIC-IDS: on the run's own disposable database, ordered ids and owner suffixes are the same on every rebuild.
+    ScenarioIds.Run.Reproducible = Arms.OrderedIds && container is not null;
+    var run = ScenarioIds.Run.RunSuffix();
     if (armNames.Contains("file")) memories.Add(new FileMemory());
     if (armNames.Contains("vector")) memories.Add(new VectorMemory(embeddings));
     foreach (var arm in graphArms)
