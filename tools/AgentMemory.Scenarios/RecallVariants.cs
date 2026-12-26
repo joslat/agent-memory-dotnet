@@ -18,8 +18,9 @@ public class RecallOverride : DispatchProxy
     internal static bool Enabled { get; set; }
 
     /// <summary>
-    /// READERS-TOGETHER (<c>--ask-readers-together</c>, strategy review 11 section 2.5 row 1): every asked variant also sets
-    /// <see cref="RecallOptions.ReadersTogether"/>, so its reader calls that do not need each other start together.
+    /// READERS-TOGETHER (<c>--ask-readers-together</c>, strategy review 11 section 2.5 row 1): every asked variant sets
+    /// <see cref="RecallOptions.ReadersTogether"/> to this switch, so its reader calls that do not need each other start
+    /// together with it and one after another without it, whatever the arm's preset says.
     /// </summary>
     internal static bool ReadersTogether { get; set; }
 
@@ -65,7 +66,9 @@ public class RecallOverride : DispatchProxy
             try
             {
                 var changed = change(request.Options is null || ReferenceEquals(request.Options, RecallOptions.Default) ? _defaults : request.Options);
-                args[0] = request with { Options = ReadersTogether ? changed with { ReadersTogether = true } : changed };
+                // The run's switch decides for every asked variant, whatever the arm's preset says (the evidence-selection preset
+                // starts its readers together since 26 Dec): every recorded read asked one at a time.
+                args[0] = request with { Options = changed with { ReadersTogether = ReadersTogether } };
             }
             finally { HostProjection.Value = null; }
         }
@@ -109,9 +112,14 @@ internal static class RecallVariants
     };
 
     /// <summary>The options of one variant on an arm.</summary>
+    /// <remarks>
+    /// A variant leaves <see cref="RecallOptions.ReadersTogether"/> as the arm has it, even one built from the host preset
+    /// (which starts its readers together since 26 Dec); the run's <c>--ask-readers-together</c> switch decides it for every
+    /// asked recall (<see cref="RecallOverride.ReadersTogether"/>).
+    /// </remarks>
     internal static Func<RecallOptions, RecallOptions> Options(Variant variant) => variant.Apply is { } apply
-        ? arm => apply(AllOff(arm))
-        : arm => Switches.Where(s => variant.On.Contains(s.Name)).Aggregate(AllOff(arm), (o, s) => s.On(o));
+        ? arm => apply(AllOff(arm)) with { ReadersTogether = arm.ReadersTogether }
+        : arm => Switches.Where(s => variant.On.Contains(s.Name)).Aggregate(AllOff(arm), (o, s) => s.On(o)) with { ReadersTogether = arm.ReadersTogether };
 
     /// <summary>
     /// AREAS-SEALED-RUN (18-areas/08-sealed-run-register.md section 3), <c>--ask-variants areas</c>: A, the judge on with

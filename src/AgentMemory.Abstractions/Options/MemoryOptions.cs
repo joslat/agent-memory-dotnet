@@ -602,6 +602,11 @@ public sealed record MemoryOptions
     /// oldest first: an owner with more never shows the lane their newest lines (on the measured stores of the newer
     /// sets the main owner had 320 to 350 such lines). <c>NameHelperLanguageLimitsTests</c> states each limit.
     /// </para>
+    /// <para>
+    /// Its readers start together (<see cref="RecallOptions.ReadersTogether"/>), so the identity adjudicator must take three
+    /// calls at once: <c>AddIdentityAdjudication</c> allows eight by default; registered with fewer, a refused reader's part
+    /// is left out of the context, as when its call fails.
+    /// </para>
     /// </remarks>
     public static MemoryOptions CreateEvidenceSelection()
     {

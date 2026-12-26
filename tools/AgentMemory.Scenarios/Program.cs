@@ -416,7 +416,13 @@ if (args.Contains("--preset-evidence-selection"))
 {
     graphArms = [.. graphArms.Select(arm => arm.Writes != "identity-writer" ? arm : arm with
     {
-        Memory = AgentMemory.Abstractions.Options.MemoryOptions.CreateEvidenceSelection,
+        // The preset starts its readers together (26 Dec); here the run's --ask-readers-together switch decides, so a store's
+        // own recalls and every recorded read replay as they ran (the adjudicator takes one call at a time without it).
+        Memory = () =>
+        {
+            var memory = AgentMemory.Abstractions.Options.MemoryOptions.CreateEvidenceSelection();
+            return memory with { Recall = memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether } };
+        },
         Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
         // SHARED-NAME-PLACE: the opt-in placement reader can be added to the preset (--identity-place-names); off, the preset as it ships.
         Identity = o => { o.ApplyEvidenceSelection(); o.PlaceSharedNames = Arms.PlaceSharedNames; },

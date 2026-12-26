@@ -207,7 +207,13 @@ public sealed class RecallVariantsTests
     /// which the preset turns off since ONE-GATE (24 Dec). Variants named before then keep that meaning.
     /// </summary>
     private static RecallOptions Measured(RecallOptions arm) =>
-        arm.WithMeasuredSelection() with { PersonDetails = arm.PersonDetails, EventDetails = arm.EventDetails };
+        Preset(arm) with { PersonDetails = arm.PersonDetails, EventDetails = arm.EventDetails };
+
+    /// <summary>
+    /// The host preset as a variant asks it: the variants leave whether readers start together as the arm has it, and the
+    /// run's --ask-readers-together switch decides it for every asked recall (the preset turns it on since 26 Dec).
+    /// </summary>
+    private static RecallOptions Preset(RecallOptions arm) => arm.WithMeasuredSelection() with { ReadersTogether = arm.ReadersTogether };
 
     [Fact]
     public void The_shipped_stack_variant_keeps_the_arms_detail_steps_after_the_preset_turned_them_off()
@@ -238,10 +244,11 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAEG"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).Should().Be(
-            arm.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false },
+            Preset(arm) with { PersonDetails = false, EventDetails = false },
             "only the two post-selection steps change; the reader's pool and every other option stay as S60PEWKLAE");
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).Should().Be(arm.WithMeasuredSelection(),
-            "ONE-GATE was kept (24 Dec): the host preset is S60PEWKLAEG from then on");
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).Should().Be(Preset(arm),
+            "ONE-GATE was kept (24 Dec): the host preset is S60PEWKLAEG from then on; whether its readers start together is the "
+            + "run's --ask-readers-together switch, so every recorded read replays as it ran");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAEG");
     }
@@ -257,7 +264,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().Contain(["S60PEWKLAEG", "S60PEWKAEG"]);
         var off = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEG"))(arm);
-        off.Should().Be(arm.WithMeasuredSelection() with { FactSelectionReferentLane = 0 });
+        off.Should().Be(Preset(arm) with { FactSelectionReferentLane = 0 });
         off.FactSelectionRelationAnchor.Should().BeTrue();
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).FactSelectionReferentLane.Should().BeGreaterThan(0);
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
@@ -290,7 +297,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAEG", "S60PEWKLAEGX"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEGX"))(arm).Should().Be(
-            arm.WithMeasuredSelection() with { ContestedEvidenceEditor = true },
+            Preset(arm) with { ContestedEvidenceEditor = true },
             "only the editor changes against S60PEWKLAEG, the host preset");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true, oneGate: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAEGX");
@@ -336,7 +343,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAEG", "S60PEWKLAEP"]);
         var on = plan.Single(v => v.Name == "S60PEWKLAEP");
-        RecallVariants.Options(on)(presetArm).Should().Be(presetArm.WithMeasuredSelection() with { PersonDetails = true, EventDetails = true });
+        RecallVariants.Options(on)(presetArm).Should().Be(Preset(presetArm) with { PersonDetails = true, EventDetails = true });
         RecallVariants.Options(on)(detailsArm).Should().Be(RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE"))(detailsArm),
             "on an arm with both steps on, it asks exactly what S60PEWKLAE asks");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true, oneGate: true)
@@ -467,6 +474,29 @@ public sealed class RecallVariantsTests
         finally { RecallOverride.Current.Value = null; RecallOverride.ReadersTogether = false; }
 
         seen.Select(o => (o!.MaxFacts, o.MaxRelationships, o.ReadersTogether)).Should().Equal((7, 5, false), (7, 5, true));
+    }
+
+    [Fact]
+    public async Task The_run_switch_decides_whether_an_asked_variants_readers_start_together_whatever_the_arm_preset_says()
+    {
+        // The evidence-selection preset starts its readers together (26 Dec); the graph arms' adjudicator takes one call at a
+        // time unless the run says --ask-readers-together, and every recorded read asked one at a time.
+        var seen = new List<RecallOptions?>();
+        var inner = Substitute.For<IMemoryService>();
+        inner.RecallAsync(Arg.Do<RecallRequest>(r => seen.Add(r.Options)), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new RecallResult { Context = new MemoryContext { SessionId = "s", AssembledAtUtc = DateTimeOffset.UnixEpoch } }));
+        var wrapped = RecallOverride.Wrap(inner, new RecallOptions().WithMeasuredSelection());
+
+        RecallOverride.Current.Value = o => o;
+        try
+        {
+            await wrapped.RecallAsync(new RecallRequest { SessionId = "s", Query = "q" });
+            RecallOverride.ReadersTogether = true;
+            await wrapped.RecallAsync(new RecallRequest { SessionId = "s", Query = "q" });
+        }
+        finally { RecallOverride.Current.Value = null; RecallOverride.ReadersTogether = false; }
+
+        seen.Select(o => o!.ReadersTogether).Should().Equal(false, true);
     }
 
     [Fact]

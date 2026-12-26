@@ -699,6 +699,10 @@ public sealed record RecallOptions
     /// Until v18s it held neither of the last two (the v14s to v17s reads, <c>S60PEWKL</c>). Opt-in: every other value
     /// stays as set, and the defaults do not change. It makes model calls at recall time (the readers, the anchor and the
     /// judge).
+    /// Its reader calls that do not need each other start together (<see cref="ReadersTogether"/>): on a live sample of
+    /// 50 recalls (v20s, 26 Dec 2026) the median recall took 1.8 s instead of 2.6 s, 47 of 50 faster, no call refused, and
+    /// on three recorded reads every prompt was byte-identical. It needs an identity adjudicator that takes three calls at
+    /// once (<c>ChatIdentityAdjudicator</c> takes eight by default).
     /// It turns <see cref="PersonDetails"/> and <see cref="EventDetails"/> off, so the facts block holds only what the reader
     /// picked: on three sealed stores (24 Dec 2026, ONE-GATE) that removed a quarter of the fact lines and seven prompts
     /// carrying a wrong person's or a stale fact, for no needed fact lost. The identity arms that measured the stack before
@@ -721,6 +725,7 @@ public sealed record RecallOptions
         FactSelectionReferentLane = 10,
         FactSelectionRelationAnchor = true,
         FactSelectionRelationEdges = true,
+        ReadersTogether = true,
     };
 
     /// <summary>
