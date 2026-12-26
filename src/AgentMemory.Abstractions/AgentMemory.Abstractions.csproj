@@ -29,4 +29,8 @@
     <InternalsVisibleTo Include="AgentMemory.Tests.Integration" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- Opt-in switches that failed their bars (strategy review 11, housekeeping before 2.0). -->
+    <NoWarn>$(NoWarn);AMIDEXP001</NoWarn>
+  </PropertyGroup>
 </Project>

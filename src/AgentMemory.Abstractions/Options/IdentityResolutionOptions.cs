@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace AgentMemory.Abstractions.Options;
 
 /// <summary>
@@ -59,6 +61,7 @@ public sealed class IdentityResolutionOptions
     /// turned off again after two wrong merges began on places and things the adjudicator confirmed (who's-who v5, 28 Nov
     /// 2026); places and things need a namesake guard first.
     /// </summary>
+    [Experimental("AMIDEXP001")]
     public bool ConfirmPlacesAndThings { get; set; }
 
     /// <summary>
@@ -93,6 +96,7 @@ public sealed class IdentityResolutionOptions
     /// had the same name. Review only: the contextual adjudicator decides, vetoes and cannot-link rules still apply, and
     /// more review can mean more adjudication calls (bounded by <see cref="MaxAdjudicationsPerIngestion"/>). Off by default.
     /// </summary>
+    [Experimental("AMIDEXP001")]
     public bool ReviewNameWordContainment { get; set; }
 
     /// <summary>
@@ -104,6 +108,7 @@ public sealed class IdentityResolutionOptions
     /// which the gated reader decides (only its "same" confirms; anything else drops the mention, never a new identity).
     /// At most four a turn, one owner-scoped name read each. Needs the identity adjudicator (the reader). Off by default.
     /// </summary>
+    [Experimental("AMIDEXP001")]
     public bool DecideStoredFactEnds { get; set; }
 
     /// <summary>
@@ -307,5 +312,6 @@ public sealed record EntityIdentityPolicy
     /// never confirmation. Default false. <see cref="IdentityResolutionOptions.ReviewNameWordContainment"/> sets it for
     /// people and organisations.
     /// </summary>
+    [Experimental("AMIDEXP001")]
     public bool ReviewNameWordContainment { get; init; }
 }

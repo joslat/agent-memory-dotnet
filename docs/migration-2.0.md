@@ -18,6 +18,7 @@ online judge from an environment key, or rewrite an existing graph.
 | Ordinary gate, System One endpoints, update judge, diagnostics and registration | Stable API; ordinary usage no longer requires `AMGATE001` suppression. |
 | Compound planner, its request/trace, compound options and planner-taking assembler constructor | Still experimental (`AMGATE001`), off by default and not enabled by Recommended. |
 | Optional dreaming cleanup | Separate experimental capability; not enabled by Recommended. No Dreaming for Meaning default. |
+| Identity and recall switches that failed their measured bars: `RecallOptions.ContestedEvidenceEditor`, `EvidenceEditorEveryQuestion`, `EvidenceEditorNameHop`, `EvidenceEditorHopByQuestion`, `NamesakeLineJudgeTurns`; `IdentityResolutionOptions.ConfirmPlacesAndThings`, `ReviewNameWordContainment`, `DecideStoredFactEnds` | Experimental (`AMIDEXP001`), off by default, not enabled by any preset; candidates for removal. Turning one on needs the suppression. Behaviour with them off is unchanged. |
 
 API stability concerns the contract, not a guarantee that a model will remember every fact or
 judge every candidate correctly. Gate scores describe relevance under that judge's setup; they

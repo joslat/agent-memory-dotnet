@@ -51,4 +51,8 @@
     <Compile Include="../../shared/InstructionLikeContentDetector.cs" Link="Shared/InstructionLikeContentDetector.cs" />
     <Compile Include="../../shared/RecalledMemoryAdmission.cs" Link="Shared/RecalledMemoryAdmission.cs" />
   </ItemGroup>
+  <PropertyGroup>
+    <!-- Opt-in switches that failed their bars (strategy review 11, housekeeping before 2.0). -->
+    <NoWarn>$(NoWarn);AMIDEXP001</NoWarn>
+  </PropertyGroup>
 </Project>

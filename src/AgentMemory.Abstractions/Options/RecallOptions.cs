@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace AgentMemory.Abstractions.Options;
 
 /// <summary>
@@ -563,6 +565,7 @@ public sealed record RecallOptions
     /// when the store cannot list its people, or when the latency budget is spent; any failure, or a reply it cannot
     /// read, leaves the context as it was. Runs after the namesake line judge. Off (default): nothing is read or asked.
     /// </summary>
+    [Experimental("AMIDEXP001")]
     public bool ContestedEvidenceEditor { get; init; }
 
     /// <summary>
@@ -572,6 +575,7 @@ public sealed record RecallOptions
     /// questions alone, prompts with a wrong person's or replaced value 49 to 41. Off (default): only a question naming a
     /// contested person is edited. Nothing with the editor off.
     /// </summary>
+    [Experimental("AMIDEXP001")]
     public bool EvidenceEditorEveryQuestion { get; init; }
 
     /// <summary>
@@ -582,6 +586,7 @@ public sealed record RecallOptions
     /// questions: passed 457 to 480, multi-hop questions 58 to 73 of 96; requests 28% larger. Off (default): the editor sees
     /// the lines' sessions and those saying a name the question says. Nothing with the editor off.
     /// </summary>
+    [Experimental("AMIDEXP001")]
     public bool EvidenceEditorNameHop { get; init; }
 
     /// <summary>
@@ -591,6 +596,7 @@ public sealed record RecallOptions
     /// shows only its newest few, and the one that answers the question is cut by date. Without a backend that can rank
     /// message text, the most recent. Off by default.
     /// </summary>
+    [Experimental("AMIDEXP001")]
     public bool EvidenceEditorHopByQuestion { get; init; }
 
     /// <summary>
@@ -600,6 +606,7 @@ public sealed record RecallOptions
     /// v9 exam, 28% of the namesake facts the judge left in reached the answer on recalled turns and other lines it was not
     /// shown. Off (default): turns are not shown and the judge asks exactly what it asked before. Nothing with the judge off.
     /// </summary>
+    [Experimental("AMIDEXP001")]
     public bool NamesakeLineJudgeTurns { get; init; }
 
     /// <summary>

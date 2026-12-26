@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Eight opt-in identity and recall switches that failed their measured bars are now marked experimental (`AMIDEXP001`): the evidence editor's four (`ContestedEvidenceEditor`, `EvidenceEditorEveryQuestion`, `EvidenceEditorNameHop`, `EvidenceEditorHopByQuestion`), `NamesakeLineJudgeTurns`, `ConfirmPlacesAndThings`, `ReviewNameWordContainment` and `DecideStoredFactEnds`. Off by default as before; code that sets one needs the suppression. See docs/migration-2.0.md.
+
 - **A warning that names the missing identity adjudicator when the fact selection
   reader is on.** With `RecallOptions.FactSelectionReader` on and no
   `IIdentityAdjudicator` registered, recall said nothing about the reader being skipped,
