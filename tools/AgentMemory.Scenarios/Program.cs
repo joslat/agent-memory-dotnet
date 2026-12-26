@@ -198,6 +198,11 @@ var measureRun = args.Contains("--measure");
 // STORE-ONLY (25 Dec 2026): write the stores and the report, but ask no question (neither owner's, no variant): a linking
 // change is scored from the stores alone, at the write phase's cost. Off, nothing changes.
 var skipAsking = args.Contains("--skip-asking");
+// READERS-TOGETHER live sample (26 Dec 2026): --variants-only asks the variants but not the arms' own questions, and
+// --ask-first <n> asks the variants the first n questions of each owner only. Off, every question is asked as before.
+var variantsOnly = args.Contains("--variants-only");
+var askFirstAt = Array.IndexOf(args, "--ask-first");
+var askFirst = askFirstAt >= 0 && askFirstAt + 1 < args.Length && int.TryParse(args[askFirstAt + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var firstN) && firstN > 0 ? firstN : int.MaxValue;
 // AREAS-SEALED-RUN: "--ask-variants areas" asks the six arms of the sealed run's register instead of the wave-59 subsets.
 var askVariantsAt = Array.IndexOf(args, "--ask-variants");
 var areasVariants = askVariantsAt >= 0 && askVariantsAt + 1 < args.Length && args[askVariantsAt + 1] == "areas";
@@ -738,7 +743,7 @@ try
     Console.WriteLine();
     Console.WriteLine($"ASKING  on {scenario.AskedOn:dddd, MMMM d, yyyy}");
 
-    foreach (var question in scenario.Questions.Take(skipAsking ? 0 : scenario.Questions.Count))
+    foreach (var question in scenario.Questions.Take(skipAsking || variantsOnly ? 0 : scenario.Questions.Count))
     {
         if (ledger.Exhausted || bounded?.Exhausted == true)
         {
@@ -878,7 +883,7 @@ try
         clock.UtcNow = otherScenario.AskedAt;
         Console.WriteLine();
         Console.WriteLine($"ASKING  the other owner: {otherScenario.Questions.Count} questions");
-        foreach (var question in otherScenario.Questions.Take(skipAsking ? 0 : otherScenario.Questions.Count))
+        foreach (var question in otherScenario.Questions.Take(skipAsking || variantsOnly ? 0 : otherScenario.Questions.Count))
         {
             if (ledger.Exhausted || bounded?.Exhausted == true)
             {
@@ -957,10 +962,10 @@ try
         Console.WriteLine($"VARIANTS  {plan.Count} askings of every question: {string.Join(", ", plan.Select(v => v.Asking == 1 ? v.Name : v.Name + " again"))}");
         var sets = new List<(string Owner, IReadOnlyList<Question> Questions, IReadOnlyList<GraphMemory> Arms)>
         {
-            ("main", scenario.Questions, memories.OfType<GraphMemory>().Where(g => g.Arm.Identity is not null).ToList()),
+            ("main", [.. scenario.Questions.Take(askFirst)], memories.OfType<GraphMemory>().Where(g => g.Arm.Identity is not null).ToList()),
         };
         if (askOther && otherScenario is not null)
-            sets.Add(("other", otherScenario.Questions, otherMemories.Where(g => g.Arm.Identity is not null).ToList()));
+            sets.Add(("other", [.. otherScenario.Questions.Take(askFirst)], otherMemories.Where(g => g.Arm.Identity is not null).ToList()));
         var totals = new Dictionary<string, (int Passed, int Needed, int Namesake, int Changed, int Asked)>(StringComparer.Ordinal);
         foreach (var (owner, questions, arms) in sets)
         {
