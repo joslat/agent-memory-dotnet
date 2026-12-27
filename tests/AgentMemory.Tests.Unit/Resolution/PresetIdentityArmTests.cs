@@ -1,0 +1,54 @@
+using AgentMemory.Abstractions.Options;
+using AgentMemory.Scenarios;
+using FluentAssertions;
+
+namespace AgentMemory.Tests.Unit.Resolution;
+
+/// <summary>
+/// FEB-PRESET wiring (27 Dec 2026): under <c>--preset-evidence-selection</c> the scenario tool's identity writer arm is the
+/// library's evidence-selection identity half. An opt-in switch the run passes that the preset leaves off is added on top;
+/// a switch the preset decides itself is reported, not applied. Before this, <c>--identity-bind-fact-ends</c> was dropped
+/// without a word, and a replay "with" it was the preset unchanged.
+/// </summary>
+public sealed class PresetIdentityArmTests
+{
+    [Fact]
+    public void With_no_switch_the_arm_is_the_preset_unchanged()
+    {
+        var arm = new IdentityResolutionOptions();
+        PresetArm.Identity(arm, placeSharedNames: false, bindFactEnds: false);
+
+        arm.Should().BeEquivalentTo(new IdentityResolutionOptions().ApplyEvidenceSelection());
+    }
+
+    [Fact]
+    public void Fact_end_binding_passed_to_the_run_is_added_to_the_preset()
+    {
+        var arm = new IdentityResolutionOptions();
+        PresetArm.Identity(arm, placeSharedNames: false, bindFactEnds: true);
+
+        arm.BindStoredFactEnds.Should().BeTrue();
+        arm.Should().BeEquivalentTo(new IdentityResolutionOptions().ApplyEvidenceSelection(),
+            o => o.Excluding(x => x.BindStoredFactEnds), "nothing else of the preset moves");
+    }
+
+    [Fact]
+    public void Shared_name_placement_is_still_added_as_before()
+    {
+        var arm = new IdentityResolutionOptions();
+        PresetArm.Identity(arm, placeSharedNames: true, bindFactEnds: false);
+
+        arm.PlaceSharedNames.Should().BeTrue();
+        arm.BindStoredFactEnds.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Switches_the_preset_decides_are_named_when_passed()
+    {
+        PresetArm.IgnoredUnderPreset(confirmPlacesAndThings: true, decideStoredFactEnds: true, fileFactsByNameWord: true,
+                nameWordReview: true)
+            .Should().Equal("--identity-confirm-places-things", "--identity-fact-ends", "--identity-file-by-name",
+                "--identity-name-word-review");
+        PresetArm.IgnoredUnderPreset(false, false, false, false).Should().BeEmpty();
+    }
+}

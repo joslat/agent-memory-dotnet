@@ -424,10 +424,14 @@ if (args.Contains("--preset-evidence-selection"))
             return memory with { Recall = memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether } };
         },
         Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
-        // SHARED-NAME-PLACE: the opt-in placement reader can be added to the preset (--identity-place-names); off, the preset as it ships.
-        Identity = o => { o.ApplyEvidenceSelection(); o.PlaceSharedNames = Arms.PlaceSharedNames; },
+        // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends); without them, the preset
+        // as it ships (PresetArm).
+        Identity = o => PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds),
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
+    var ignored = PresetArm.IgnoredUnderPreset(Arms.ConfirmPlacesAndThings, Arms.DecideStoredFactEnds, Arms.FileFactsByNameWord, Arms.NameWordReview);
+    if (ignored.Count > 0)
+        Console.WriteLine($"PRESET-EQUALITY: the preset decides these itself, so the run does not apply them: {string.Join(", ", ignored)}.");
 }
 var budgetFrom = Argument("--budget-from") ?? graphArms.FirstOrDefault()?.Name;
 var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
