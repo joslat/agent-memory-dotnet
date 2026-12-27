@@ -576,8 +576,8 @@ public sealed record MemoryOptions
     /// <see cref="CreateRecommended"/> with four read-only context turns for the extractors
     /// (<see cref="ExtractionOptions.ExtractionContextTurns"/>) and the measured selection
     /// (<see cref="RecallOptions.WithMeasuredSelection"/>: the fact-selection reader, the namesake line judge, past
-    /// messages, the referent lane and the relation anchor, with no person or event details added after the reader has
-    /// chosen; the reads before 24 Dec 2026 had both on).
+    /// messages and the relation anchor, with no person or event details added after the reader has chosen; the reads
+    /// before 24 Dec 2026 had both on, and those before 27 Dec 2026 the referent lane).
     /// </summary>
     /// <remarks>
     /// <para>

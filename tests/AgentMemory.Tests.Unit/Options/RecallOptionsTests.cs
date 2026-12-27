@@ -105,7 +105,7 @@ public class RecallOptionsTests
     [Fact]
     public void WithMeasuredSelection_sets_the_kept_stack_the_sealed_reads_measured_and_nothing_else()
     {
-        var host = new RecallOptions { MaxFacts = 12, EventDetails = true, PersonDetails = true, FactRerankPool = 50, NamesakeLineJudgePreferences = true };
+        var host = new RecallOptions { MaxFacts = 12, EventDetails = true, PersonDetails = true, FactRerankPool = 50, NamesakeLineJudgePreferences = true, FactSelectionReferentLane = 40 };
 
         host.WithMeasuredSelection().Should().Be(host with
         {
@@ -121,7 +121,10 @@ public class RecallOptionsTests
             PastConversationMessages = 10,
             PastMessagesWithheldWhenPartlyCorrected = true,
             PastMessagesKept = 6,
-            FactSelectionReferentLane = 10,
+            // LANE-OFF (27 Dec): asked without the referent lane on two sealed stores, the preset kept every prompt it passed
+            // (149 of 200 both ways, forbidden prompts 42 both ways) for about a third less recall input; the lane stays an
+            // option, off in the preset whatever the host set.
+            FactSelectionReferentLane = 0,
             FactSelectionRelationAnchor = true,
             FactSelectionRelationEdges = true,
             // READERS-TOGETHER (26 Dec): the live sample's bar passed (median recall 32.8% less, 47 of 50 questions faster, no

@@ -207,7 +207,14 @@ public sealed class RecallVariantsTests
     /// which the preset turns off since ONE-GATE (24 Dec). Variants named before then keep that meaning.
     /// </summary>
     private static RecallOptions Measured(RecallOptions arm) =>
-        Preset(arm) with { PersonDetails = arm.PersonDetails, EventDetails = arm.EventDetails };
+        Shipped(arm) with { PersonDetails = arm.PersonDetails, EventDetails = arm.EventDetails };
+
+    /// <summary>
+    /// The host preset as the sealed reads measured it until LANE-OFF (27 Dec): with the referent lane's ten facts. The
+    /// preset dropped the lane then; the variants named with it (the L) keep it, so a replay of an earlier store asks what
+    /// was measured.
+    /// </summary>
+    private static RecallOptions Shipped(RecallOptions arm) => Preset(arm) with { FactSelectionReferentLane = 10 };
 
     /// <summary>
     /// The host preset as a variant asks it: the variants leave whether readers start together as the arm has it, and the
@@ -244,11 +251,11 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAEG"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).Should().Be(
-            Preset(arm) with { PersonDetails = false, EventDetails = false },
+            Shipped(arm) with { PersonDetails = false, EventDetails = false },
             "only the two post-selection steps change; the reader's pool and every other option stay as S60PEWKLAE");
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).Should().Be(Preset(arm),
-            "ONE-GATE was kept (24 Dec): the host preset is S60PEWKLAEG from then on; whether its readers start together is the "
-            + "run's --ask-readers-together switch, so every recorded read replays as it ran");
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).Should().Be(Shipped(arm),
+            "ONE-GATE was kept (24 Dec): the host preset was S60PEWKLAEG from then until LANE-OFF (27 Dec); whether its readers "
+            + "start together is the run's --ask-readers-together switch, so every recorded read replays as it ran");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAEG");
     }
@@ -264,11 +271,31 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().Contain(["S60PEWKLAEG", "S60PEWKAEG"]);
         var off = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEG"))(arm);
-        off.Should().Be(Preset(arm) with { FactSelectionReferentLane = 0 });
+        off.Should().Be(Shipped(arm) with { FactSelectionReferentLane = 0 });
+        off.Should().Be(Preset(arm), "LANE-OFF passed its bars (27 Dec): the host preset is S60PEWKAEG from then on");
         off.FactSelectionRelationAnchor.Should().BeTrue();
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).FactSelectionReferentLane.Should().BeGreaterThan(0);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).FactSelectionReferentLane.Should().Be(10);
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
             oneGate: true).Should().NotContain(v => v.Name == "S60PEWKAEG");
+    }
+
+    [Fact]
+    public void Every_variant_named_with_the_referent_lane_keeps_it_after_the_preset_dropped_it()
+    {
+        // LANE-OFF (27 Dec): the preset dropped the lane. Every variant whose name holds the lane (the L after S60PEWK) was
+        // measured with it, so it keeps the lane's ten facts (the deeper lane, forty) and a replay of an earlier store asks
+        // what was measured; the one variant named without it asks the preset itself.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, pastJudged: true, quotes: true, keptThree: true, depth: true, oneGate: true, profileGate: true, laneOff: true,
+            editor: true, editorEvery: true, editorHop: true, editorHopRank: true, detailsOn: true);
+        var laned = plan.Where(v => v.Name.StartsWith("S60PEWKL", StringComparison.Ordinal)).ToList();
+
+        laned.Select(v => v.Name).Should().Contain(["S60PEWKLAE", "S60PEWKLAEG", "S60PEWKLAEGF", "S60PEWKLAEGX", "S60PEWKLAEGXAHR", "S60PEWKLAEP"]);
+        foreach (var variant in laned)
+            RecallVariants.Options(variant)(arm).FactSelectionReferentLane.Should().Be(variant.Name is "S60PEWKLAD" or "S60PEWKLAED" ? 40 : 10, variant.Name);
+        arm.WithMeasuredSelection().FactSelectionReferentLane.Should().Be(0);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEG"))(arm).FactSelectionReferentLane.Should().Be(0);
     }
 
     [Fact]
@@ -297,7 +324,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAEG", "S60PEWKLAEGX"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEGX"))(arm).Should().Be(
-            Preset(arm) with { ContestedEvidenceEditor = true },
+            Shipped(arm) with { ContestedEvidenceEditor = true },
             "only the editor changes against S60PEWKLAEG, the host preset");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true, oneGate: true)
             .Should().NotContain(v => v.Name == "S60PEWKLAEGX");
@@ -343,7 +370,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().EndWith(["S60PEWKLAE", "S60PEWKLAEG", "S60PEWKLAEP"]);
         var on = plan.Single(v => v.Name == "S60PEWKLAEP");
-        RecallVariants.Options(on)(presetArm).Should().Be(Preset(presetArm) with { PersonDetails = true, EventDetails = true });
+        RecallVariants.Options(on)(presetArm).Should().Be(Shipped(presetArm) with { PersonDetails = true, EventDetails = true });
         RecallVariants.Options(on)(detailsArm).Should().Be(RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAE"))(detailsArm),
             "on an arm with both steps on, it asks exactly what S60PEWKLAE asks");
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true, oneGate: true)

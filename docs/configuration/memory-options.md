@@ -136,12 +136,20 @@ the recall options (the fact-reader stack is still being validated) and `Namesak
 the recall options with `NamesakeLineJudge` on and `NamesakeLineJudgePreferences` off, `FactRerankPool` 60
 (`RecallOptions.DefaultFactSelectionPool`), `FactSelectionReader` and `FactSelectionPicksOnly` on,
 `PastConversationMessages` 10 with `PastMessagesWithheldWhenPartlyCorrected` on and `PastMessagesKept` 6,
-`FactSelectionReferentLane` 10, `FactSelectionRelationAnchor` and `FactSelectionRelationEdges` on, and `PersonDetails`
+`FactSelectionReferentLane` 0 (off), `FactSelectionRelationAnchor` and `FactSelectionRelationEdges` on, and `PersonDetails`
 and `EventDetails` off, so the facts block holds only what the reader picked; every other value stays as set. Turning the
 two detail steps off (24 Dec 2026, ONE-GATE) measured, on three sealed stores, +8 / -1 prompts and seven fewer prompts
 carrying a wrong person's or a stale fact, with no needed fact lost and a quarter fewer fact lines. The scenario tool's
 `S60PEWKLAEG` variant is the preset since then; `S60PEWKLAE` keeps the identity arm's detail steps, as the reads before
 measured it, and `S60PEWKL` keeps the stack without the anchor and its connections.
+**The referent lane left the preset (27 Dec 2026, LANE-OFF).** Until then the preset set `FactSelectionReferentLane` 10.
+Asked again without the lane on two sealed stores (v21s, one written with each model, 200 prompts), the preset passed
+the same 149 prompts, 2 gained and 2 lost, with the same 42 prompts carrying a wrong person's or a stale fact, no
+namesake question lost and one multi-hop question lost. It makes one model call fewer per recall (about four instead of
+five) and at least 31% less recall input. On v22n, the sealed set built around people who share a name (242 prompts),
+it passed 200 against 201 with 21 such prompts against 20, the size of the difference two identical runs show there.
+The lane stays an option; the scenario tool's `S60PEWKAEG` variant is the
+preset since then, and the variants named with the lane (the `L`) keep it.
 On fresh sealed sets it measured, against the stack without the referent lane, +12 net prompts on v15s (DeepSeek,
 registered bar passed) and +6 (GLM, p 0.073, missed), +18 (GLM) and +17 (DeepSeek) on v16s (reported), and +2 on both
 models on v17s (registered, missed). It makes model calls at recall time (the readers and the judge). The identity arms

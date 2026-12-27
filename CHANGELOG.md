@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The evidence-selection preset no longer turns on the referent lane (opt-in preset
+  change).** `RecallOptions.WithMeasuredSelection()` now sets `FactSelectionReferentLane`
+  to 0 instead of 10, so each recall makes one model call fewer. Asked again without the
+  lane on two sealed who's-who stores (200 prompts), the preset passed the same 149
+  prompts (2 gained, 2 lost) with the same 42 prompts carrying a wrong person's or a
+  stale fact, for at least 31% less recall input. On a third sealed set built around
+  people who share a name (242 prompts) it passed one prompt fewer and left one more
+  such prompt, the size of the difference between two identical runs there. The lane
+  stays an option: a host that
+  wants it sets `FactSelectionReferentLane` after the call. Defaults and
+  `CreateRecommended()` are unchanged.
 - Eight opt-in identity and recall switches that failed their measured bars are now marked experimental (`AMIDEXP001`): the evidence editor's four (`ContestedEvidenceEditor`, `EvidenceEditorEveryQuestion`, `EvidenceEditorNameHop`, `EvidenceEditorHopByQuestion`), `NamesakeLineJudgeTurns`, `ConfirmPlacesAndThings`, `ReviewNameWordContainment` and `DecideStoredFactEnds`. Off by default as before; code that sets one needs the suppression. See docs/migration-2.0.md.
 
 - **A warning that names the missing identity adjudicator when the fact selection

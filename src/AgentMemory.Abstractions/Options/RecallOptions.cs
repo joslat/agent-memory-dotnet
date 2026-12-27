@@ -694,9 +694,12 @@ public sealed record RecallOptions
     /// variant is built from this method; v18s measured it): the fact-selection reader over a pool of
     /// <see cref="DefaultFactSelectionPool"/> facts showing only its picks, the namesake line judge (preferences left to the
     /// reader), ten past conversation messages with those a later correction partly closed withheld and six of the past
-    /// reader's picks kept, ten facts of whom the question refers to offered after the pool, and the relation anchor
-    /// (<see cref="FactSelectionRelationAnchor"/>) shown the owner's connections (<see cref="FactSelectionRelationEdges"/>).
-    /// Until v18s it held neither of the last two (the v14s to v17s reads, <c>S60PEWKL</c>). Opt-in: every other value
+    /// reader's picks kept, and the relation anchor (<see cref="FactSelectionRelationAnchor"/>) shown the owner's connections
+    /// (<see cref="FactSelectionRelationEdges"/>). Until v18s it held neither of the last two (the v14s to v17s reads,
+    /// <c>S60PEWKL</c>). Until 27 Dec 2026 it also offered ten facts of whom the question refers to after the pool
+    /// (<see cref="FactSelectionReferentLane"/>); asked without that lane on two sealed stores (v21s, LANE-OFF) it passed
+    /// the same 149 of 200 prompts, with the same 42 carrying a wrong person's or a stale fact, for one model call fewer per
+    /// recall and about a third less recall input, so it turns the lane off and the lane stays an option. Opt-in: every other value
     /// stays as set, and the defaults do not change. It makes model calls at recall time (the readers, the anchor and the
     /// judge).
     /// Its reader calls that do not need each other start together (<see cref="ReadersTogether"/>): on a live sample of
@@ -722,7 +725,7 @@ public sealed record RecallOptions
         PastConversationMessages = 10,
         PastMessagesWithheldWhenPartlyCorrected = true,
         PastMessagesKept = 6,
-        FactSelectionReferentLane = 10,
+        FactSelectionReferentLane = 0,
         FactSelectionRelationAnchor = true,
         FactSelectionRelationEdges = true,
         ReadersTogether = true,
