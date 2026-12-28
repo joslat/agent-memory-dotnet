@@ -231,6 +231,9 @@ var askEditorHopRank = args.Contains("--ask-editor-hop-rank");
 var askProfileGate = args.Contains("--ask-profile-gate");
 // LANE-OFF (review 11 step 3): with the shipped stack, also ask S60PEWKLAEG with the referent lane off (S60PEWKAEG).
 var askLaneOff = args.Contains("--ask-lane-off");
+// ENTITIES-AFTER-PICKS (strategy BLOCK-CEILING, 28 Dec): with --ask-lane-off, also ask S60PEWKAEG with the entities block left
+// out once the reader's reply was read (S60PEWKAEGN).
+var askEntitiesAfterPicks = args.Contains("--ask-entities-after-picks");
 // DEFAULT-EVIDENCE (strategy review 10 step 3): --ask-recommended adds REC, today's Recommended recall, to the areas variants.
 var askRecommended = args.Contains("--ask-recommended");
 if (askPastMessages) Arms.StampOwner = true;
@@ -963,7 +966,7 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants && !skipAsking)
     {
-        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes, askPastKeptThree, askOneGate, askDetailsOn, askEvidenceEditor, askEditorEvery, askEditorHop, askEditorHopRank, askProfileGate, askRecommended, askLaneOff) : RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes, askPastKeptThree, askOneGate, askDetailsOn, askEvidenceEditor, askEditorEvery, askEditorHop, askEditorHopRank, askProfileGate, askRecommended, askLaneOff, askEntitiesAfterPicks) : RecallVariants.All();
         // R9-SAME-REPEATS: from here on a repeated request gets the reply its first asking got (see RecordedReplies).
         if (replay is not null && args.Contains("--replay-same-repeats")) replay.SameRepeats = true;
         // --ask-only S60,S60P: just those variants (measurement runs that re-ask a stored run under a few switches).

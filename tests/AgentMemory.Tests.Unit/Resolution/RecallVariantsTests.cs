@@ -280,6 +280,23 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_entities_after_picks_the_preset_is_asked_again_with_only_that_switch_on()
+    {
+        // ENTITIES-AFTER-PICKS (strategy BLOCK-CEILING, 28 Dec): the lane-off preset with RecallOptions.FactSelectionDropsEntities
+        // on, so it pairs with S60PEWKAEG on one store; nothing else changes.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, laneOff: true, entitiesAfterPicks: true);
+
+        plan.Select(v => v.Name).Should().Contain(["S60PEWKAEG", "S60PEWKAEGN"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm)
+            .Should().Be(Preset(arm) with { FactSelectionDropsEntities = true });
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEG"))(arm).FactSelectionDropsEntities.Should().BeFalse();
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+            oneGate: true, laneOff: true).Should().NotContain(v => v.Name == "S60PEWKAEGN");
+    }
+
+    [Fact]
     public void Every_variant_named_with_the_referent_lane_keeps_it_after_the_preset_dropped_it()
     {
         // LANE-OFF (27 Dec): the preset dropped the lane. Every variant whose name holds the lane (the L after S60PEWK) was

@@ -124,6 +124,20 @@ public sealed record RecallOptions
     public int FactSelectionProfileMinPicks { get; init; }
 
     /// <summary>
+    /// ENTITIES-AFTER-PICKS (strategy BLOCK-CEILING, 28 December 2026): with <see cref="FactSelectionReader"/> on, once a
+    /// readable reply has placed the reader's picks, recall leaves the entities block (<c>MemoryContext.RelevantEntities</c>,
+    /// own and shared) out of the context: the reader has chosen this question's evidence, and the entity search's list is not
+    /// filtered by it. It is the last step, after the namesake line judge and the evidence editor, which still read the
+    /// entities, so every model request is the one asked without the option; the relationship search still starts from the
+    /// recalled entities. A reply it cannot read, a failed call or a spent budget keep the entities, as before. Both recall
+    /// paths, current and as of an instant. <b>Opt-in; false (default) is off.</b> Free count on recorded prompts (series N):
+    /// development 1,113 prompts passed +9 / -1 and prompts with a wrong person's or a stale item 127 to 118; the sealed
+    /// namesake set's judging half 242 prompts +8 / -1 and 21 to 12; prompt characters down 11-12%. Off, or with the reader
+    /// off: exactly as before.
+    /// </summary>
+    public bool FactSelectionDropsEntities { get; init; }
+
+    /// <summary>
     /// REFERENT-LANE (strategy iteration 415): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall, a
     /// question about someone it does not name ("where does my sister work now?") brings that one's facts to the reader. Recall
     /// reads the owner's live facts about the owner (whose subject or object is "user", "user's ...", or the name the owner gave

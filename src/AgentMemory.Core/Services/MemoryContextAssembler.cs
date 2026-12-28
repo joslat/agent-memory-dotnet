@@ -602,7 +602,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         var relationAnchor = recallOpts.FactSelectionRelationAnchor && recallOpts.FactSelectionReader && _lineJudge is not null
             && scope is { HasOwnerFilter: true } && !string.IsNullOrWhiteSpace(scope.OwnerId);
         // PROFILE-GATE (RecallOptions.FactSelectionProfileMinPicks): the outcome also carries how many picks the reader kept.
-        var factSelection = (recallOpts.FactSelectionProfileMinPicks > 0 || referentLane || relationAnchor) && recallOpts.FactSelectionReader && _lineJudge is not null
+        // ENTITIES-AFTER-PICKS (RecallOptions.FactSelectionDropsEntities): so does leaving the entities out once a reply was read.
+        var factSelection = (recallOpts.FactSelectionProfileMinPicks > 0 || recallOpts.FactSelectionDropsEntities || referentLane || relationAnchor)
+            && recallOpts.FactSelectionReader && _lineJudge is not null
             ? new FactSelectionOutcome
             {
                 OwnerLines = referentLane ? Observed(ReadOwnerLinesAsync(scope!, _clock.GetUtcNow(), cancellationToken)) : null,
@@ -1545,6 +1547,11 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 Remaining(recallOpts.LatencyBudget, budgetClock), recallOpts.EvidenceEditorEveryQuestion,
                 recallOpts.EvidenceEditorNameHop, recallOpts.EvidenceEditorHopByQuestion).ConfigureAwait(false);
 
+        // ENTITIES-AFTER-PICKS (RecallOptions.FactSelectionDropsEntities): last, once a readable reply placed the reader's picks,
+        // the entities block leaves. The judge and the editor above read it as before, so no model request changes.
+        if (recallOpts.FactSelectionDropsEntities && factSelection?.PicksKept is not null)
+            context = WithoutEntities(context);
+
         return context;
     }
 
@@ -1792,11 +1799,15 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         // AREAS-P3-WHY: the passage scorer reads the as-of pool with the question; recall keeps MaxFacts, best first. It only
         // orders facts already read as of the instant, so nothing of the present enters the reconstruction.
+        // ENTITIES-AFTER-PICKS (RecallOptions.FactSelectionDropsEntities): the outcome only records whether a reply was read; the
+        // as-of path has no lane or anchor, so nothing else of it is used.
+        var asOfSelection = recallOpts.FactSelectionDropsEntities && recallOpts.FactSelectionReader && _lineJudge is not null
+            ? new FactSelectionOutcome() : null;
         if (factLimit != recallOpts.MaxFacts)
             (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                 recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
                 remaining: null, cancellationToken, recallOpts.FactSelectionReader,
-                    recallOpts.FactSelectionPicksOnly).ConfigureAwait(false);
+                    recallOpts.FactSelectionPicksOnly, asOfSelection).ConfigureAwait(false);
 
         facts = await ExpandByIdentityAsync(
             facts, recallOpts, scope, cancellationToken, (validAsOf, systemAsOf))
@@ -2016,8 +2027,21 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 recallOpts.NamesakeLineJudgePreferences, resolved: null, scope, cancellationToken,
                 remaining: null).ConfigureAwait(false);
 
+        // ENTITIES-AFTER-PICKS: last, as on the current path.
+        if (asOfSelection?.PicksKept is not null)
+            context = WithoutEntities(context);
+
         return context;
     }
+
+    /// <summary>
+    /// ENTITIES-AFTER-PICKS (<see cref="RecallOptions.FactSelectionDropsEntities"/>): the context without its entities block (own
+    /// and shared entities share the section); its diagnostics stay, so a host still sees what the entity search found.
+    /// </summary>
+    private static MemoryContext WithoutEntities(MemoryContext context) =>
+        context.RelevantEntities.Items.Count == 0 && context.RelevantEntities.RankedItems.Count == 0
+            ? context
+            : context with { RelevantEntities = context.RelevantEntities with { Items = [], RankedItems = [] } };
 
     /// <summary>
     /// Runs <paramref name="factory"/> inside a named span so per-category recall cost is attributable.
