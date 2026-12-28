@@ -1,4 +1,5 @@
 ﻿using AgentMemory.Inference;
+using AgentMemory.Scenarios;
 using Microsoft.Extensions.AI;
 
 namespace AgentMemory.LongMemEval;
@@ -24,7 +25,13 @@ namespace AgentMemory.LongMemEval;
 /// </remarks>
 internal sealed class HarnessClients
 {
-    private HarnessClients(InferenceProviderSettings settings) => Settings = settings;
+    private readonly ProviderPace? _pace;
+
+    private HarnessClients(InferenceProviderSettings settings, ProviderPace? pace = null)
+    {
+        Settings = settings;
+        _pace = pace;
+    }
 
     /// <summary>The resolved settings. The run identity comes from here.</summary>
     internal InferenceProviderSettings Settings { get; }
@@ -52,7 +59,11 @@ internal sealed class HarnessClients
                 ?? "An embedding model is required and none is configured.");
         }
 
-        return new HarnessClients(settings);
+        // LME-PACE (28 Dec 2026): opt-in; unset, the clients are exactly the factory's.
+        var pace = Environment.GetEnvironmentVariable("AGENTMEMORY_LME_PROVIDER_PACE") == "1"
+            ? new ProviderPace("longmemeval", ProviderPace.Limits.FromEnvironment())
+            : null;
+        return new HarnessClients(settings, pace);
     }
 
     /// <summary>
@@ -65,10 +76,10 @@ internal sealed class HarnessClients
     /// seam the identities could only be exercised by a live run, which is how the judge identity
     /// came to be wrong in the manifest without anything noticing.
     /// </remarks>
-    internal static HarnessClients ForSettings(InferenceProviderSettings settings)
+    internal static HarnessClients ForSettings(InferenceProviderSettings settings, ProviderPace? pace = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new HarnessClients(settings);
+        return new HarnessClients(settings, pace);
     }
 
     /// <summary>The subject under test.</summary>
@@ -81,13 +92,13 @@ internal sealed class HarnessClients
     /// <summary>The judge, which honours its own override block when one is set.</summary>
     internal IChatClient CreateJudgeClient() =>
         InferenceClientFactory.TryCreateJudgeChatClient(Settings, out var client, out var diagnostic)
-            ? client
+            ? Paced(client)
             : throw new InvalidOperationException(diagnostic);
 
     /// <summary>The embedding generator.</summary>
     internal IEmbeddingGenerator<string, Embedding<float>> CreateEmbeddings() =>
         InferenceClientFactory.TryCreateEmbeddingGenerator(Settings, out var generator, out var diagnostic)
-            ? generator
+            ? _pace is null ? generator : new PacedEmbeddingGenerator(generator, _pace)
             : throw new InvalidOperationException(diagnostic);
 
     /// <summary>
@@ -117,6 +128,8 @@ internal sealed class HarnessClients
     private IChatClient Chat(string purpose, string model) =>
         InferenceClientFactory.TryCreateChatClient(
             Settings, purpose, out var client, out var diagnostic, model)
-            ? client
+            ? Paced(client)
             : throw new InvalidOperationException(diagnostic);
+
+    private IChatClient Paced(IChatClient client) => _pace is null ? client : new PacedChatClient(client, _pace);
 }

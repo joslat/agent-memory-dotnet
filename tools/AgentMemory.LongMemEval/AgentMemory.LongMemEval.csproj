@@ -70,6 +70,11 @@
     <InternalsVisibleTo Include="AgentMemory.Tests.Unit.LongMemEval" />
   </ItemGroup>
 
+  <!-- LME-PACE (28 Dec 2026): the scenario tool's machine-wide provider pace, used when AGENTMEMORY_LME_PROVIDER_PACE=1. -->
+  <ItemGroup>
+    <Compile Include="..\AgentMemory.Scenarios\ProviderPace.cs" Link="Shared\ProviderPace.cs" />
+  </ItemGroup>
+
 
   <!-- The memory-type mapping is embedded so it versions with the code that scores against it. -->
   <ItemGroup>
