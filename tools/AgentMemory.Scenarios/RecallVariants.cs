@@ -261,7 +261,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate
             ? new Variant[]
             {
-                new("S60PEWKLAEG", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate"], o => o.WithMeasuredSelection() with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false }),
+                new("S60PEWKLAEG", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate"], o => Preset(o) with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false }),
             }
             : [],
         // LANE-OFF (--ask-lane-off with the shipped stack, strategy review 11 step 3): S60PEWKLAEG with the referent lane off
@@ -269,7 +269,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff
             ? new Variant[]
             {
-                new("S60PEWKAEG", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0 }),
+                new("S60PEWKAEG", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off"], o => Preset(o) with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0 }),
             }
             : [],
         // ENTITIES-AFTER-PICKS (--ask-entities-after-picks with --ask-lane-off, strategy BLOCK-CEILING, 28 Dec): S60PEWKAEG with
@@ -278,7 +278,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff && entitiesAfterPicks
             ? new Variant[]
             {
-                new("S60PEWKAEGN", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionDropsEntities = true }),
+                new("S60PEWKAEGN", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0 }),
             }
             : [],
         // PROFILE-GATE (--ask-profile-gate with the shipped stack, strategy review 10 step 2c): S60PEWKLAEG with
@@ -287,7 +287,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate && profileGate
             ? new Variant[]
             {
-                new("S60PEWKLAEGF", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "profile-gate"], o => o.WithMeasuredSelection() with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, FactSelectionProfileMinPicks = 3 }),
+                new("S60PEWKLAEGF", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "profile-gate"], o => Preset(o) with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, FactSelectionProfileMinPicks = 3 }),
             }
             : [],
         // EVIDENCE-EDITOR (--ask-evidence-editor with the shipped stack, strategy REGISTER EDITOR-BUILD): S60PEWKLAEG with
@@ -296,7 +296,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && editor
             ? new Variant[]
             {
-                new("S60PEWKLAEGX", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor"], o => o.WithMeasuredSelection() with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true }),
+                new("S60PEWKLAEGX", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor"], o => Preset(o) with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true }),
             }
             : [],
         // EDITOR-LIB4 (--ask-editor-every, and --ask-editor-hop with it; strategy REGISTER EDITOR-ALLQ and EDITOR-HOP): the
@@ -305,19 +305,19 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && editor && editorEvery
             ? new Variant[]
             {
-                new("S60PEWKLAEGXA", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor", "editor-every"], o => o.WithMeasuredSelection() with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true, EvidenceEditorEveryQuestion = true }),
+                new("S60PEWKLAEGXA", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor", "editor-every"], o => Preset(o) with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true, EvidenceEditorEveryQuestion = true }),
             }
             : [],
         .. select && picks && past && partly && kept && lane && relation && edges && editor && editorEvery && editorHop
             ? new Variant[]
             {
-                new("S60PEWKLAEGXAH", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor", "editor-every", "editor-hop"], o => o.WithMeasuredSelection() with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true, EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true }),
+                new("S60PEWKLAEGXAH", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor", "editor-every", "editor-hop"], o => Preset(o) with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true, EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true }),
             }
             : [],
         .. select && picks && past && partly && kept && lane && relation && edges && editor && editorEvery && editorHop && editorHopRank
             ? new Variant[]
             {
-                new("S60PEWKLAEGXAHR", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor", "editor-every", "editor-hop", "editor-hop-rank"], o => o.WithMeasuredSelection() with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true, EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true, EvidenceEditorHopByQuestion = true }),
+                new("S60PEWKLAEGXAHR", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "one-gate", "evidence-editor", "editor-every", "editor-hop", "editor-hop-rank"], o => Preset(o) with { FactSelectionReferentLane = MeasuredLane, PersonDetails = false, EventDetails = false, ContestedEvidenceEditor = true, EvidenceEditorEveryQuestion = true, EvidenceEditorNameHop = true, EvidenceEditorHopByQuestion = true }),
             }
             : [],
         // V20-VALIDATE (--ask-details-on with the shipped stack, strategy review 9): the stack with both post-selection detail
@@ -326,7 +326,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && detailsOn
             ? new Variant[]
             {
-                new("S60PEWKLAEP", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "details-on"], o => o.WithMeasuredSelection() with { FactSelectionReferentLane = MeasuredLane, PersonDetails = true, EventDetails = true }),
+                new("S60PEWKLAEP", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "referent-lane", "relation-anchor", "relation-edges", "details-on"], o => Preset(o) with { FactSelectionReferentLane = MeasuredLane, PersonDetails = true, EventDetails = true }),
             }
             : [],
         // DEFAULT-EVIDENCE (--ask-recommended, strategy review 10 step 3): today's MemoryOptions.CreateRecommended() recall as it
@@ -343,7 +343,14 @@ internal static class RecallVariants
     /// variants named before then keep their meaning, so a replay of an earlier store asks what was measured.
     /// </summary>
     internal static RecallOptions Measured(RecallOptions o) =>
-        o.WithMeasuredSelection() with { PersonDetails = o.PersonDetails, EventDetails = o.EventDetails, FactSelectionReferentLane = MeasuredLane };
+        Preset(o) with { PersonDetails = o.PersonDetails, EventDetails = o.EventDetails, FactSelectionReferentLane = MeasuredLane };
+
+    /// <summary>
+    /// The host preset as every variant before ENTITIES-AFTER-PICKS (28 Dec 2026) measured it: <c>RecallOptions.WithMeasuredSelection()</c>
+    /// with <c>FactSelectionDropsEntities</c> off, which the preset turns on since then. Only S60PEWKAEGN asks the preset itself, so a
+    /// replay of an earlier store asks what was measured.
+    /// </summary>
+    internal static RecallOptions Preset(RecallOptions o) => o.WithMeasuredSelection() with { FactSelectionDropsEntities = false };
 
     /// <summary>
     /// The referent lane's size in the host preset until LANE-OFF (27 Dec 2026), when the preset dropped the lane. The

@@ -86,10 +86,12 @@ public sealed class FactSelectionDropsEntitiesTests
     };
 
     [Fact]
-    public void Off_by_default()
+    public void Off_by_default_and_on_in_the_evidence_selection_preset()
     {
+        // ENTITIES-AFTER-PICKS joined the preset (28 Dec 2026): the library replay reproduced the free count on four stores.
         RecallOptions.Default.FactSelectionDropsEntities.Should().BeFalse();
-        RecallOptions.Default.WithMeasuredSelection().FactSelectionDropsEntities.Should().BeFalse();
+        RecallOptions.Default.WithMeasuredSelection().FactSelectionDropsEntities.Should().BeTrue();
+        MemoryOptions.CreateRecommended().Recall.FactSelectionDropsEntities.Should().BeFalse("Recommended does not take the preset");
     }
 
     [Fact]

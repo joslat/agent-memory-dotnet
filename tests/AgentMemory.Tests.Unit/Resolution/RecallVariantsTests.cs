@@ -217,10 +217,14 @@ public sealed class RecallVariantsTests
     private static RecallOptions Shipped(RecallOptions arm) => Preset(arm) with { FactSelectionReferentLane = 10 };
 
     /// <summary>
-    /// The host preset as a variant asks it: the variants leave whether readers start together as the arm has it, and the
-    /// run's --ask-readers-together switch decides it for every asked recall (the preset turns it on since 26 Dec).
+    /// The host preset as the variants measured before 28 Dec ask it: they leave whether readers start together as the arm has
+    /// it, and the run's --ask-readers-together switch decides it for every asked recall (the preset turns it on since 26 Dec);
+    /// and they keep the entities block, which the preset leaves out since ENTITIES-AFTER-PICKS (28 Dec).
     /// </summary>
-    private static RecallOptions Preset(RecallOptions arm) => arm.WithMeasuredSelection() with { ReadersTogether = arm.ReadersTogether };
+    private static RecallOptions Preset(RecallOptions arm) => PresetNow(arm) with { FactSelectionDropsEntities = false };
+
+    /// <summary>The host preset as S60PEWKAEGN asks it (28 Dec on): readers together as the arm has it.</summary>
+    private static RecallOptions PresetNow(RecallOptions arm) => arm.WithMeasuredSelection() with { ReadersTogether = arm.ReadersTogether };
 
     [Fact]
     public void The_shipped_stack_variant_keeps_the_arms_detail_steps_after_the_preset_turned_them_off()
@@ -272,7 +276,8 @@ public sealed class RecallVariantsTests
         plan.Select(v => v.Name).Should().Contain(["S60PEWKLAEG", "S60PEWKAEG"]);
         var off = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEG"))(arm);
         off.Should().Be(Shipped(arm) with { FactSelectionReferentLane = 0 });
-        off.Should().Be(Preset(arm), "LANE-OFF passed its bars (27 Dec): the host preset is S60PEWKAEG from then on");
+        off.Should().Be(Preset(arm),
+            "LANE-OFF passed its bars (27 Dec): the host preset was S60PEWKAEG from then until ENTITIES-AFTER-PICKS (28 Dec)");
         off.FactSelectionRelationAnchor.Should().BeTrue();
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKLAEG"))(arm).FactSelectionReferentLane.Should().Be(10);
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
@@ -290,10 +295,26 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().Contain(["S60PEWKAEG", "S60PEWKAEGN"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm)
-            .Should().Be(Preset(arm) with { FactSelectionDropsEntities = true });
+            .Should().Be(PresetNow(arm), "ENTITIES-AFTER-PICKS joined the preset (28 Dec): the host preset is S60PEWKAEGN from then on");
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEG"))(arm).FactSelectionDropsEntities.Should().BeFalse();
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
             oneGate: true, laneOff: true).Should().NotContain(v => v.Name == "S60PEWKAEGN");
+    }
+
+    [Fact]
+    public void Every_variant_measured_before_the_entities_switch_keeps_it_off()
+    {
+        // ENTITIES-AFTER-PICKS (28 Dec): the preset turned FactSelectionDropsEntities on. Every variant measured before then
+        // keeps it off, so a replay of an earlier store asks what was measured; only S60PEWKAEGN asks it on.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, pastJudged: true, quotes: true, keptThree: true, depth: true, oneGate: true, profileGate: true, laneOff: true,
+            editor: true, editorEvery: true, editorHop: true, editorHopRank: true, detailsOn: true, harvest: true, recommended: true,
+            entitiesAfterPicks: true);
+
+        plan.Should().Contain(v => v.Name == "S60PEWKAEGN");
+        foreach (var variant in plan)
+            RecallVariants.Options(variant)(arm).FactSelectionDropsEntities.Should().Be(variant.Name == "S60PEWKAEGN", variant.Name);
     }
 
     [Fact]

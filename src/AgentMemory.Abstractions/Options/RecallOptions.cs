@@ -132,8 +132,9 @@ public sealed record RecallOptions
     /// recalled entities. A reply it cannot read, a failed call or a spent budget keep the entities, as before. Both recall
     /// paths, current and as of an instant. <b>Opt-in; false (default) is off.</b> Free count on recorded prompts (series N):
     /// development 1,113 prompts passed +9 / -1 and prompts with a wrong person's or a stale item 127 to 118; the sealed
-    /// namesake set's judging half 242 prompts +8 / -1 and 21 to 12; prompt characters down 11-12%. Off, or with the reader
-    /// off: exactly as before.
+    /// namesake set's judging half 242 prompts +8 / -1 and 21 to 12; prompt characters down 11-12%; a library replay of four of
+    /// those stores reproduced the count exactly. <see cref="WithMeasuredSelection"/> turns it on (28 Dec 2026). Off, or with
+    /// the reader off: exactly as before.
     /// </summary>
     public bool FactSelectionDropsEntities { get; init; }
 
@@ -725,6 +726,10 @@ public sealed record RecallOptions
     /// carrying a wrong person's or a stale fact, for no needed fact lost. The identity arms that measured the stack before
     /// then had both on; they wrote with <c>LlmExtractionOptions.ApplyIdentityCoverage()</c> and resolved with
     /// <c>IdentityResolutionOptions.ApplyCoverageProfile()</c>.
+    /// Since 28 Dec 2026 (ENTITIES-AFTER-PICKS) it leaves the entities block out once the reader's reply was read
+    /// (<see cref="FactSelectionDropsEntities"/>): replayed on four recorded sealed stores (both writer models), 9 more
+    /// prompts passed and 1 fewer of 442, and prompts carrying a wrong person's or a stale item fell from 63 to 52, with no
+    /// model request changed.
     /// Idempotent. Returns a new instance.
     /// </summary>
     public RecallOptions WithMeasuredSelection() => this with
@@ -743,6 +748,7 @@ public sealed record RecallOptions
         FactSelectionRelationAnchor = true,
         FactSelectionRelationEdges = true,
         ReadersTogether = true,
+        FactSelectionDropsEntities = true,
     };
 
     /// <summary>

@@ -6,8 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **Opt-in: the entities block leaves once the fact selection reader has chosen
-  (`RecallOptions.FactSelectionDropsEntities`, default false, off).** With
+- **The entities block leaves once the fact selection reader has chosen
+  (`RecallOptions.FactSelectionDropsEntities`, default false; on in the evidence-selection
+  preset, an opt-in preset change).** With
   `FactSelectionReader` on, once a readable reply has placed the reader's picks, recall
   leaves the recalled entities (own and shared) out of the context. It is the last step,
   after the namesake line judge and the evidence editor, which still read them, so every
@@ -17,8 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   who's-who prompts: development 1,113 prompts passed 9 more and lost 1, with prompts
   carrying a wrong person's or a stale item down from 127 to 118; on a set built around
   people who share a name (242 prompts) 8 more and 1 lost, 21 such prompts down to 12;
-  prompts 11-12% shorter. Not part of any preset yet. Off, or with the reader off,
-  recall is exactly as before.
+  prompts 11-12% shorter. A replay of four of those stores through the library
+  reproduced every number, so `RecallOptions.WithMeasuredSelection()` (and
+  `MemoryOptions.CreateEvidenceSelection()`) now turn it on. Defaults and
+  `CreateRecommended()` are unchanged. Off, or with the reader off, recall is exactly as
+  before.
 - **The evidence-selection preset no longer turns on the referent lane (opt-in preset
   change).** `RecallOptions.WithMeasuredSelection()` now sets `FactSelectionReferentLane`
   to 0 instead of 10, so each recall makes one model call fewer. Asked again without the

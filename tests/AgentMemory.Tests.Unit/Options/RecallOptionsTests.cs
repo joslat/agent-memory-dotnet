@@ -130,6 +130,9 @@ public class RecallOptionsTests
             // READERS-TOGETHER (26 Dec): the live sample's bar passed (median recall 32.8% less, 47 of 50 questions faster, no
             // refused call), and every request is the one it is with the readers one after another.
             ReadersTogether = true,
+            // ENTITIES-AFTER-PICKS (28 Dec): once the reader's reply was read the entities block leaves; a library replay of four
+            // sealed stores reproduced the free count (+9 / -1 of 442 prompts, forbidden 63 to 52), no model request changed.
+            FactSelectionDropsEntities = true,
         });
     }
 
