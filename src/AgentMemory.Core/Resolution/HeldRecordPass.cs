@@ -10,8 +10,8 @@ namespace AgentMemory.Core.Resolution;
 
 /// <summary>
 /// The held-record pass (design 41, <c>IdentityResolutionOptions.HeldRecordPass</c>): at a session's end, each
-/// unresolved-mention record the session left held is put to a decider (a reader of the whole session, or the most probable
-/// candidate), and a pick is linked through the HELD-FOLLOW path: an identity decision proposing the pick, with the record's
+/// unresolved-mention record the session left held is put to a decider (a reader of the whole session and the candidates'
+/// first mentions), and a pick is linked through the HELD-FOLLOW path: an identity decision proposing the pick, with the record's
 /// facts bound, confirmed by the review every later link takes. The record stays as its proof. Records are decided one at a
 /// time in message order; a run that was already made for a record is never repeated.
 /// </summary>
