@@ -302,6 +302,23 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_the_complete_reader_the_preset_is_asked_again_with_only_that_switch_on()
+    {
+        // READER-COMPLETE (strategy REGISTER, 29 Dec): the host preset (S60PEWKAEGN) with RecallOptions.FactSelectionComplete on,
+        // so it pairs with S60PEWKAEGN on one store; nothing else changes.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, laneOff: true, entitiesAfterPicks: true, readerComplete: true);
+
+        plan.Select(v => v.Name).Should().Contain(["S60PEWKAEGN", "S60PEWKAEGNC"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNC"))(arm)
+            .Should().Be(PresetNow(arm) with { FactSelectionComplete = true });
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm).FactSelectionComplete.Should().BeFalse();
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+            oneGate: true, laneOff: true, entitiesAfterPicks: true).Should().NotContain(v => v.Name == "S60PEWKAEGNC");
+    }
+
+    [Fact]
     public void Every_variant_measured_before_the_entities_switch_keeps_it_off()
     {
         // ENTITIES-AFTER-PICKS (28 Dec): the preset turned FactSelectionDropsEntities on. Every variant measured before then

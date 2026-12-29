@@ -762,7 +762,12 @@ public sealed partial class AgentMemoryLongMemEvalAdapter :
         // LME-READ attempt 5: the request's options replace the configured ones, so the evidence-selection preset's recall
         // never ran. Its arm carries the measured selection stack here; every other arm's request is unchanged.
         if (_options.MeasuredSelection)
-            recallRequest = recallRequest with { Options = recallRequest.Options.WithMeasuredSelection() };
+            recallRequest = recallRequest with
+            {
+                Options = _options.FactSelectionComplete
+                    ? recallRequest.Options.WithMeasuredSelection() with { FactSelectionComplete = true }
+                    : recallRequest.Options.WithMeasuredSelection()
+            };
 
         RecallResult recall;
         try
@@ -1916,6 +1921,12 @@ public sealed record LongMemEvalAdapterOptions
     /// the request is exactly as before.
     /// </summary>
     internal bool MeasuredSelection { get; init; }
+
+    /// <summary>
+    /// READER-COMPLETE: with <see cref="MeasuredSelection"/>, the request also sets <see cref="RecallOptions.FactSelectionComplete"/>.
+    /// Default off: the request is exactly as before.
+    /// </summary>
+    internal bool FactSelectionComplete { get; init; }
 
     internal bool PreparationOnly { get; init; }
 

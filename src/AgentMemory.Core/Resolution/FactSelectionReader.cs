@@ -37,6 +37,27 @@ internal static class FactSelectionReader
         Answer with JSON only: {"use": [numbers], "other": [numbers]}
         """;
 
+    /// <summary>READER-COMPLETE: the sentence of <see cref="Instructions"/> that asks for few lines, as it stands there.</summary>
+    internal static readonly string BrevitySentence = Between(Instructions, "Only a few lines fit", "written from. ");
+
+    /// <summary>READER-COMPLETE: the rule <see cref="CompleteInstructions"/> adds after the "use" bullet's last sentence.</summary>
+    internal const string GatheringRule = " When the question asks for more than one thing, a count, a list, a history or what changed "
+        + "over time, use every line that gives any part of it, also when that is many lines.";
+
+    /// <summary>
+    /// READER-COMPLETE (<see cref="AgentMemory.Abstractions.Options.RecallOptions.FactSelectionComplete"/>): <see cref="Instructions"/> without
+    /// <see cref="BrevitySentence"/> and with <see cref="GatheringRule"/>; every other word is the same.
+    /// </summary>
+    internal static readonly string CompleteInstructions = Instructions.Replace(BrevitySentence, "", StringComparison.Ordinal)
+        .Replace("Leave out lines that do not help.", "Leave out lines that do not help." + GatheringRule, StringComparison.Ordinal);
+
+    private static string Between(string text, string start, string end)
+    {
+        var from = text.IndexOf(start, StringComparison.Ordinal);
+        var to = text.IndexOf(end, from, StringComparison.Ordinal) + end.Length;
+        return text[from..to];
+    }
+
     /// <summary>
     /// The reader's data: the question and the numbered lines. REFERENT-LANE: with <paramref name="about"/>, also whom the
     /// question's words refer to (<see cref="ReferentLane.About"/>); without, the data is exactly as before.

@@ -100,7 +100,7 @@ internal sealed partial class MemoryContextAssembler
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores)> RerankFactPoolAsync(
         string? question, IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, int keep,
         string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken, bool select = false, bool picksOnly = false,
-        FactSelectionOutcome? outcome = null)
+        FactSelectionOutcome? outcome = null, bool complete = false)
     {
         var shared = splitOwner is null ? [] : facts.Where(f => !string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
         if (shared.Length > 0) facts = facts.Where(f => string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
@@ -124,7 +124,7 @@ internal sealed partial class MemoryContextAssembler
         {
             var passages = facts.Select(NamesakeLineJudge.FactText).ToArray();
             if (select && _lineJudge is not null)
-                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome, cancellationToken).ConfigureAwait(false));
+                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome, cancellationToken, complete).ConfigureAwait(false));
             var scored = await TimedAsync("memory.recall.fact_rerank",
                 () => _passageScorer!.ScoreAsync(question!, passages, token)).ConfigureAwait(false);
             if (scored.Count != facts.Count)
@@ -171,7 +171,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<IReadOnlyList<Fact>> SelectFactsAsync(string question, IReadOnlyList<Fact> facts,
         IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false,
-        FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default)
+        FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default, bool complete = false)
     {
         var pooled = facts.Count;
         LaneLines? lane;
@@ -208,9 +208,11 @@ internal sealed partial class MemoryContextAssembler
             outcome!.Lane = [.. outcome.Lane, .. anchored.Facts];
             if (anchored.About.Count > 0) told = RelationAnchor.Merge(anchored.About, lane?.About);
         }
+        // READER-COMPLETE (RecallOptions.FactSelectionComplete): the same request with the complete text; off, as before.
+        var instructions = complete ? FactSelectionReader.CompleteInstructions : FactSelectionReader.Instructions;
         var reply = await TimedAsync("memory.recall.fact_select", () => _lineJudge!.GetDecisionAsync(new IdentityAdjudicationRequest
         {
-            SystemInstructions = told is null ? FactSelectionReader.Instructions : ReferentLane.WithAbout(FactSelectionReader.Instructions),
+            SystemInstructions = told is null ? instructions : ReferentLane.WithAbout(instructions),
             DataJson = FactSelectionReader.Data(question, passages, told),
             MaxOutputTokens = FactSelectionReader.OutputTokens,
             VerdictReply = true,

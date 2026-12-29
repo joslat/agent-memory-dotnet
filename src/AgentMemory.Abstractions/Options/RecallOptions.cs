@@ -112,6 +112,17 @@ public sealed record RecallOptions
     public bool FactSelectionPicksOnly { get; init; }
 
     /// <summary>
+    /// READER-COMPLETE (strategy REGISTER, 29 Dec 2026): with <see cref="FactSelectionReader"/> on, the reader is asked for
+    /// every line that gives any part of a question that gathers several facts (more than one thing, a count, a list, a
+    /// history, what changed over time), and is no longer told that only a few lines fit. Everything else in its request is
+    /// the same, and so is what recall does with its reply. It is meant for <see cref="FactSelectionPicksOnly"/>, under which the
+    /// reader's picks are all the facts recall keeps: on LongMemEval's multi-session questions the preset kept 2 to 5 facts
+    /// where the search's top 10 held the supporting sessions. <b>Opt-in</b>, not yet measured. Off (default): exactly as
+    /// before.
+    /// </summary>
+    public bool FactSelectionComplete { get; init; }
+
+    /// <summary>
     /// PROFILE-GATE (strategy review 10, step 2c): with <see cref="FactSelectionReader"/> on, once a readable reply has put at
     /// least this many of the reader's own picks in the context, recall leaves the profile block (the owner's compiled working
     /// memory, <c>MemoryContext.WorkingMemoryBlock</c>) out: the reader has chosen this question's evidence, and the

@@ -114,6 +114,35 @@ public sealed class FactSelectionReaderTests
     }
 
     [Fact]
+    public void Complete_is_off_by_default() =>
+        RecallOptions.Default.FactSelectionComplete.Should().BeFalse("READER-COMPLETE is opt-in until measured");
+
+    [Fact]
+    public async Task Complete_on_the_reader_gets_the_complete_text_and_off_the_text_is_unchanged()
+    {
+        ReaderSays("""{"use":[5,2],"other":[1]}""");
+
+        await AskAsync(Selecting);
+        await AskAsync(Selecting with { FactSelectionComplete = true });
+
+        _requests.Should().HaveCount(2);
+        _requests[0].SystemInstructions.Should().Be(FactSelectionReader.Instructions);
+        _requests[1].SystemInstructions.Should().Be(FactSelectionReader.CompleteInstructions);
+        _requests[1].DataJson.Should().Be(_requests[0].DataJson);
+    }
+
+    [Fact]
+    public void The_complete_text_drops_only_the_brevity_sentence_and_adds_the_gathering_rule()
+    {
+        var complete = FactSelectionReader.CompleteInstructions;
+
+        complete.Should().NotContain("Only a few lines fit");
+        complete.Should().Contain("a count, a list, a history or what changed over time");
+        complete.Replace(FactSelectionReader.GatheringRule, "", StringComparison.Ordinal)
+            .Should().Be(FactSelectionReader.Instructions.Replace(FactSelectionReader.BrevitySentence, "", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task With_no_adjudicator_registered_recall_is_as_before()
     {
         var context = await AskAsync(Selecting, withReader: false);

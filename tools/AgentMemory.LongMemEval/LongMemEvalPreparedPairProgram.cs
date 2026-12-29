@@ -902,6 +902,8 @@ internal static class LongMemEvalPreparedPairProgram
                     preset = LongMemEvalPresets.Token(options.Preset),
                     // K-28: answered by a model other than the one the store was sealed with (answerModel above).
                     reanswer = options.Reanswer,
+                    // READER-COMPLETE (--fact-selection-complete): the evidence-selection reader's complete text; false otherwise.
+                    factSelectionComplete = options.FactSelectionComplete,
                     presetCoverage = LongMemEvalPresets.Coverage(options.Preset),
                     embeddingModel = embeddingDeployment,
                     embeddingDimensions,
@@ -1211,6 +1213,7 @@ internal static class LongMemEvalPreparedPairProgram
                 // historical retrieval path: the question text, verbatim.
                 QueryFormulator = formulator,
                 MeasuredSelection = options.Preset == LongMemEvalPreset.EvidenceSelection,
+                FactSelectionComplete = options.FactSelectionComplete,
                 MaxRelevantMessages = options.MaxRelevantMessages,
                 MinSimilarityScore = 0,
                 ModelId = deployment,
@@ -1676,7 +1679,7 @@ internal static class LongMemEvalPreparedPairProgram
         "--abstention", "--abstention-proportion", "--query-formulation",
         "--use-predicate-vocabulary", "--judge-protocol", "--rescue-short-owner-results",
         "--extraction-seed", "--question-ids", "--annotate-match-quality", "--extraction-reasoning",
-        "--judge-max-output-tokens", LongMemEvalPresets.Option, "--reanswer",
+        "--judge-max-output-tokens", LongMemEvalPresets.Option, "--reanswer", "--fact-selection-complete",
     ];
 
     internal static PreparedPairOptions Parse(string[] args)
@@ -1770,6 +1773,11 @@ internal static class LongMemEvalPreparedPairProgram
             Reanswer: Has("--reanswer") ? Value("--reuse-prepared-volumes") is not null
                 ? true
                 : throw new ArgumentException("--reanswer re-answers a sealed store: it needs --reuse-prepared-volumes.")
+                : false,
+            FactSelectionComplete: Has("--fact-selection-complete")
+                ? LongMemEvalPresets.Parse(Value(LongMemEvalPresets.Option)) == LongMemEvalPreset.EvidenceSelection
+                    ? true
+                    : throw new ArgumentException("--fact-selection-complete changes the evidence-selection reader: it needs the evidence-selection preset.")
                 : false);
     }
 
@@ -2081,7 +2089,9 @@ internal static class LongMemEvalPreparedPairProgram
         // 40.10. Sealed (the default) is every run before this existed; defaults/conversational measure what a user gets.
         LongMemEvalPreset Preset = LongMemEvalPreset.Sealed,
         // K-28. A reused store answered by another model (--reanswer); only with --reuse-prepared-volumes.
-        bool Reanswer = false)
+        bool Reanswer = false,
+        // READER-COMPLETE (strategy REGISTER, 29 Dec 2026): the evidence-selection arm's reader gets the complete text.
+        bool FactSelectionComplete = false)
     {
         /// <summary>The memory types this corpus was sampled for; empty means every type.</summary>
         internal IReadOnlyList<string> MemoryTypes => MemoryTypesRequested ?? [];
