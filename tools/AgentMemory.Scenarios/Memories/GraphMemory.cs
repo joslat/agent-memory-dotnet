@@ -427,9 +427,25 @@ internal sealed class GraphMemory : IMemory
             """,row=>new { factId=row["factId"].As<string>(),decisionId=row["decisionId"].As<string>() });
         var snapshot = new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096,unresolved,
             filings=filings.Take(8192).ToArray(),filingsTruncated=filings.Count>8192 };
+        // WIRING-AUDIT W4: what corrected-name renames did (RenameOnCorrectedName, on in the preset). Facts restated under the new
+        // name (the successor carries renamed_from) and the identity bindings their closed originals keep, which the restated
+        // facts do not get. Counts only; present when any rename happened, so other reports are as they were.
+        var renames = (await RowsAsync(driver, """
+            MATCH (old:Fact {owner_id:$owner})-[:SUPERSEDED_BY]->(new:Fact {owner_id:$owner})
+            WHERE new.metadata CONTAINS 'renamed_from'
+            OPTIONAL MATCH (old)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)
+            OPTIONAL MATCH (new)-[:HAS_IDENTITY_BINDING]->(nb:IdentityFactBinding)
+            RETURN count(DISTINCT old) AS restated, count(DISTINCT b) AS originalBindings, count(DISTINCT nb) AS restatedBindings,
+                   count(DISTINCT CASE WHEN b IS NOT NULL THEN old END) AS restatedWithBinding
+            """, row => new
+            {
+                restated = row["restated"].As<long>(), restatedWithBinding = row["restatedWithBinding"].As<long>(),
+                originalBindings = row["originalBindings"].As<long>(), restatedBindings = row["restatedBindings"].As<long>(),
+            })).FirstOrDefault();
         // HELD-RECORD-PASS: the pass's counts, only when it ran (--identity-held-pass); without it the snapshot is exactly as it was.
-        if (_heldPass is null && _copyJoin is null) return snapshot;
+        if (_heldPass is null && _copyJoin is null && (renames is null || renames.restated == 0)) return snapshot;
         var node = System.Text.Json.JsonSerializer.SerializeToNode(snapshot)!.AsObject();
+        if (renames is { restated: > 0 }) node["renames"] = System.Text.Json.JsonSerializer.SerializeToNode(renames);
         if (_heldPass is { } held)
             node["heldPass"] = System.Text.Json.JsonSerializer.SerializeToNode(new
             {
