@@ -223,7 +223,7 @@ internal sealed class GraphMemory : IMemory
             {
                 Considered = sum.Considered + joined.Considered, Joined = sum.Joined + joined.Joined, NoHolder = sum.NoHolder + joined.NoHolder,
                 SeveralHolders = sum.SeveralHolders + joined.SeveralHolders, SaidTogether = sum.SaidTogether + joined.SaidTogether,
-                Refused = sum.Refused + joined.Refused, Joins = [.. sum.Joins, .. joined.Joins],
+                Vetoed = sum.Vetoed + joined.Vetoed, Refused = sum.Refused + joined.Refused, Joins = [.. sum.Joins, .. joined.Joins],
             };
         }
         if (report is null) return null;
