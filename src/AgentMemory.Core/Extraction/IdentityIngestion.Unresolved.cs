@@ -201,7 +201,7 @@ internal sealed partial class IdentityIngestion
                     .Select(fact => fact.FactId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
             }).ToList();
         if (linked.Count > 0)
-            await _repository!.SaveUnresolvedMentionsAsync(linked, ownerId, cancellationToken).ConfigureAwait(false);
+            await _repository!.SaveUnresolvedMentionsAsync(linked, ownerId, cancellationToken, keepWholeRecord: _configuration.WholeRecord.Enabled).ConfigureAwait(false);
     }
 
     /// <summary>"unresolved-mention-" and the SHA-256 of the owner, the message and the canonical words.</summary>

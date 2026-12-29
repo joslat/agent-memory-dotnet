@@ -57,9 +57,14 @@ public interface IIdentityDecisionRepository
     /// from each of its <see cref="UnresolvedMention.FactIds"/> of the owner. Inside the turn's scoped ingestion. Every
     /// record must be <paramref name="ownerId"/>'s; a record of the same id that belongs to another owner is left as it is.
     /// Returns how many were written. Records never change an entity, a decision or a binding.
+    /// With <paramref name="keepWholeRecord"/> (<c>IdentityResolutionOptions.WholeRecord</c>, design 44), in the same transaction and
+    /// after that write, each record also gets <c>(record)-[:CONSIDERED {rank, by: 'writer'}]-&gt;(entity)</c> to each candidate
+    /// it keeps that is the owner's (rank is the 1-based position in <see cref="UnresolvedMention.CandidateIds"/>) and
+    /// <c>(record)-[:SAID_IN]-&gt;(message)</c> to each source message of one of the owner's conversations. Each edge is a bare
+    /// MERGE: a repeat writes no second edge. Off, nothing more is written.
     /// </summary>
     Task<int> SaveUnresolvedMentionsAsync(IReadOnlyList<UnresolvedMention> mentions, string ownerId,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, bool keepWholeRecord = false) =>
         throw new NotSupportedException("This identity backend does not keep unresolved-mention records.");
 
     /// <summary>
@@ -147,6 +152,29 @@ public interface IIdentityDecisionRepository
     Task MoveCopyEvidenceAsync(string ownerId, string copyEntityId, string survivorEntityId,
         IReadOnlyCollection<string> evidenceMessageIds, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This identity backend cannot move a copy's evidence to its survivor.");
+
+    /// <summary>
+    /// The held-record pass with the whole decision record on (design 44): writes the answer the pass gave the owner's record,
+    /// linked or not: <c>identity_answer</c> (<paramref name="answer"/>), <c>identity_answer_by = 'held-pass'</c>,
+    /// <c>identity_answer_reason</c>, <c>identity_answer_pick</c> and <c>identity_answer_count</c> (one more than before) on the
+    /// record; on each <c>CONSIDERED</c> edge from the record to a candidate in <paramref name="shownLabels"/> (entity id to
+    /// label) <c>label</c> and <c>shown = true</c>; on every other <c>CONSIDERED</c> edge of the record <c>shown = false</c>.
+    /// The record must be the owner's. Nothing else changes.
+    /// </summary>
+    Task RecordHeldRecordAnswerAsync(string ownerId, string recordId, string answer, string? reason, string? pickEntityId,
+        IReadOnlyDictionary<string, string> shownLabels, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot record a held-record answer.");
+
+    /// <summary>
+    /// The held-record pass, when the review that confirms its link is refused: withdraws what the save before it wrote, in one
+    /// transaction: the owner's decision <paramref name="decisionId"/> if it is still Pending (its revisions, fact bindings and
+    /// <c>POSSIBLE_SAME_AS</c> edges), and retires its observation entity <paramref name="observationEntityId"/> (sets
+    /// <c>invalidated_at</c>). Returns false, and changes nothing, when the decision is not the owner's, is not Pending, or
+    /// is not there. A decision that was confirmed is never withdrawn.
+    /// </summary>
+    Task<bool> WithdrawPendingDecisionAsync(string decisionId, string observationEntityId, string ownerId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot withdraw a pending decision.");
 
     /// <summary>Inspect an original relationship claim in its exact owner scope; null means shared-only.</summary>
     Task<IdentityRelationshipObservation?> GetRelationshipObservationAsync(string observationId,

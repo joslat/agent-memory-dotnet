@@ -187,6 +187,13 @@ public sealed class IdentityResolutionOptions
     public CopyJoinPassOptions CopyJoinPass { get; set; } = new();
 
     /// <summary>
+    /// The whole decision record (design 44, phase 1): a held identity record keeps the candidates weighed for it and its source
+    /// messages on the graph, and the held-record pass writes every answer it gives it. Off by default
+    /// (<see cref="WholeRecordOptions.Enabled"/>): nothing new is written.
+    /// </summary>
+    public WholeRecordOptions WholeRecord { get; set; } = new();
+
+    /// <summary>
     /// The measured conversational policy set (Identity Lifecycle Benchmark, 2026-11): EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other

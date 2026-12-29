@@ -40,8 +40,29 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task RecordHeldRecordAnswerAsync(string ownerId, string recordId, string answer, string? reason, string? pickEntityId,
+        IReadOnlyDictionary<string, string> shownLabels, CancellationToken cancellationToken = default)
+    {
+        Check(cancellationToken); Text(ownerId); Text(recordId); Text(answer);
+        ArgumentNullException.ThrowIfNull(shownLabels);
+        if (!IsEnabled) return;
+        var shown = shownLabels.Select(pair => (object)new Dictionary<string, object?> { ["id"] = pair.Key, ["label"] = pair.Value }).ToArray();
+        await tx.WriteAsync(async runner =>
+        {
+            var written = await runner.RunAsync(UnresolvedMentionQueries.RecordHeldAnswer, new Dictionary<string, object?>
+            { ["ownerId"] = ownerId, ["recordId"] = recordId, ["answer"] = answer, ["reason"] = reason, ["pick"] = pickEntityId }).ConfigureAwait(false);
+            // Only a record that is the owner's is labelled: the answer write found it, or it is not there for this owner.
+            if ((await written.SingleAsync().ConfigureAwait(false))["written"].As<long>() == 0) return 0;
+            var labelled = await runner.RunAsync(UnresolvedMentionQueries.LabelConsidered, new Dictionary<string, object?>
+            { ["ownerId"] = ownerId, ["recordId"] = recordId, ["shown"] = shown }).ConfigureAwait(false);
+            await labelled.ConsumeAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return 0;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<int> SaveUnresolvedMentionsAsync(IReadOnlyList<UnresolvedMention> mentions, string ownerId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool keepWholeRecord = false)
     {
         Check(cancellationToken); Text(ownerId);
         ArgumentNullException.ThrowIfNull(mentions);
@@ -79,6 +100,20 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                 new Dictionary<string, object?> { ["rows"] = rows, ["ownerId"] = ownerId }).ConfigureAwait(false);
             var written = (await cursor.SingleAsync().ConfigureAwait(false))["written"].As<long>();
             cancellationToken.ThrowIfCancellationRequested();
+            if (keepWholeRecord)
+            {
+                // Design 44, phase 1: in this same transaction, after the write above; a separate query, so off leaves the one above as it was.
+                var whole = await runner.RunAsync(UnresolvedMentionQueries.SaveWholeRecord, new Dictionary<string, object?>
+                {
+                    ["ownerId"] = ownerId,
+                    ["rows"] = mentions.Select(mention => (object)new Dictionary<string, object?>
+                    {
+                        ["id"] = mention.Id, ["candidateIds"] = mention.CandidateIds.ToArray(), ["sourceIds"] = mention.SourceMessageIds.ToArray(),
+                    }).ToArray(),
+                }).ConfigureAwait(false);
+                await whole.ConsumeAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             return (int)written;
         }, cancellationToken).ConfigureAwait(false);
     }

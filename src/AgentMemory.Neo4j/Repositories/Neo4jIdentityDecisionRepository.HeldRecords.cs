@@ -13,6 +13,36 @@ internal sealed partial class Neo4jIdentityDecisionRepository
 
     public bool SupportsHeldRecordPass => IsEnabled;
 
+    public async Task<bool> WithdrawPendingDecisionAsync(string decisionId, string observationEntityId, string ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        Check(cancellationToken); Text(decisionId); Text(observationEntityId); Text(ownerId);
+        var reuseScopes = IdentityWriteScope.Reuse(tx, Scopes(ownerId, false));
+        return await tx.WriteAsync(async runner =>
+        {
+            if (!reuseScopes)
+                foreach (var scope in Scopes(ownerId, false).Order(StringComparer.Ordinal))
+                    await (await runner.RunAsync(IdentityDecisionQueries.LockScope, new { ownerScope = scope }).ConfigureAwait(false)).ConsumeAsync().ConfigureAwait(false);
+            var read = await runner.RunAsync(IdentityDecisionQueries.Get, new { decisionId, ownerScope = Scope(ownerId) }).ConfigureAwait(false);
+            var rows = await read.ToListAsync().ConfigureAwait(false);
+            if (rows.Count != 1) return false;
+            var decision = IdentityDecisionPayload.Decode(rows[0]["identity_record_json"].As<string>());
+            // Only the first, never-reviewed, still-pending save of this owner's: a confirmed or reviewed decision is not ours to take back.
+            if (decision.Status != IdentityDecisionKind.Pending || decision.Version > 1 ||
+                !string.Equals(decision.Observation.OwnerId, ownerId, StringComparison.Ordinal) ||
+                !string.Equals(decision.Observation.EntityId, observationEntityId, StringComparison.Ordinal)) return false;
+            await (await runner.RunAsync(IdentityDecisionQueries.WithdrawPending,
+                new { decisionId, ownerScope = Scope(ownerId), ownerId }).ConfigureAwait(false)).ConsumeAsync().ConfigureAwait(false);
+            await (await runner.RunAsync(IdentityDecisionQueries.RetireObservation, new
+            {
+                entityId = observationEntityId, ownerId, observationKey = decision.ObservationKey,
+                now = (clock ?? TimeProvider.System).GetUtcNow().ToString("O"),
+            }).ConfigureAwait(false)).ConsumeAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<UnresolvedMention>> ListSessionUnresolvedMentionsAsync(string ownerId, string sessionId,
         CancellationToken cancellationToken = default)
     {

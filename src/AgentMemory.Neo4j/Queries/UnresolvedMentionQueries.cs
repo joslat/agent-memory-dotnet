@@ -41,6 +41,56 @@ internal static class UnresolvedMentionQueries
         """;
 
     /// <summary>
+    /// The whole decision record (design 44, phase 1; <c>IdentityResolutionOptions.WholeRecord</c>, opt-in), run after <see cref="Save"/>
+    /// in the same transaction: from each of the owner's records, a CONSIDERED edge to each candidate it keeps that is the owner's
+    /// entity (rank: its 1-based place in the record's own order), and a SAID_IN edge to each source message of one of the owner's
+    /// conversations. A bare MERGE then SET, no time in any id: a repeat writes no second edge. Nothing reads these edges.
+    /// </summary>
+    internal const string SaveWholeRecord = """
+        UNWIND $rows AS r
+        MATCH (u:UnresolvedMention {id: r.id}) WHERE u.owner_id = $ownerId
+        CALL (u, r) {
+          UNWIND range(0, size(r.candidateIds) - 1) AS i
+          MATCH (e:Entity {id: r.candidateIds[i]}) WHERE e.owner_id = $ownerId
+          MERGE (u)-[c:CONSIDERED]->(e)
+          SET c.rank = i + 1, c.by = 'writer'
+          RETURN count(c) AS considered
+        }
+        CALL (u, r) {
+          UNWIND r.sourceIds AS sid
+          MATCH (m:Message {id: sid})
+          MATCH (cv:Conversation {id: m.conversation_id}) WHERE cv.user_id = $ownerId
+          MERGE (u)-[:SAID_IN]->(m)
+          RETURN count(m) AS said
+        }
+        RETURN count(u) AS written
+        """;
+
+    /// <summary>
+    /// The whole decision record, held-record pass: the answer on the owner's record (and one more in its count).
+    /// </summary>
+    internal const string RecordHeldAnswer = """
+        MATCH (u:UnresolvedMention {id: $recordId})
+        WHERE u.owner_scope = 'owned:' + $ownerId AND u.owner_id = $ownerId
+        SET u.identity_answer = $answer, u.identity_answer_by = 'held-pass', u.identity_answer_reason = $reason,
+            u.identity_answer_pick = $pick, u.identity_answer_count = coalesce(u.identity_answer_count, 0) + 1
+        RETURN count(u) AS written
+        """;
+
+    /// <summary>
+    /// The whole decision record, held-record pass: each CONSIDERED edge of the owner's record to a candidate the pass showed its
+    /// decider takes its label and shown = true; every other CONSIDERED edge of the record gets shown = false.
+    /// </summary>
+    internal const string LabelConsidered = """
+        MATCH (u:UnresolvedMention {id: $recordId})-[c:CONSIDERED]->(e:Entity)
+        WHERE u.owner_scope = 'owned:' + $ownerId AND u.owner_id = $ownerId AND e.owner_id = $ownerId
+        WITH c, e, [s IN $shown WHERE s.id = e.id] AS shownRows
+        SET c.shown = size(shownRows) > 0
+        FOREACH (s IN shownRows | SET c.label = s.label)
+        RETURN count(c) AS edges
+        """;
+
+    /// <summary>
     /// Held-record pass: the owner's records whose first source message is in the session (a live message of one of the owner's
     /// own conversations), with every field and the owner's facts that name the record, ordered by that message's time then the
     /// record id. Read through the owner-scope index.

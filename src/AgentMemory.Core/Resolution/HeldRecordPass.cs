@@ -91,27 +91,72 @@ internal sealed class HeldRecordPass : IHeldRecordPass
                     before.Any(number => messages[number - 1].SessionNumber == home.SessionNumber)));
             }
             if (candidates.Count == 0) { report.NoCandidate++; continue; }
-            if (candidates.Count < options.MinCandidates) { report.BelowMinCandidates++; continue; }
+            if (candidates.Count < options.MinCandidates)
+            {
+                report.BelowMinCandidates++;
+                await RecordAnswerAsync(ownerId, record, WholeRecordAnswers.None, $"below min candidates: {candidates.Count} of {options.MinCandidates}", null,
+                    [], decision: null, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
 
             asked++;
             report.Asked++;
             var decision = await _decider.DecideAsync(new HeldRecordCase(record, at, home.SessionNumber, home.SessionDate, candidates, messages, asked),
                 cancellationToken).ConfigureAwait(false);
+            string answer;
             switch (decision.Outcome)
             {
                 case HeldRecordOutcomes.Pick when decision.PickEntityId is { } pick && candidates.Any(c => c.EntityId == pick):
-                    if (await LinkAsync(record, pick, home, decision, ownerId, cancellationToken).ConfigureAwait(false)) report.Linked++;
+                    // W3: nothing the link does may stop the session's pass. A refusal, or any failure, is a refusal; only the caller's
+                    // own cancellation propagates.
+                    bool linked;
+                    try { linked = await LinkAsync(record, pick, home, decision, ownerId, cancellationToken).ConfigureAwait(false); }
+                    catch (Exception) when (!cancellationToken.IsCancellationRequested) { linked = false; }
+                    if (linked) report.Linked++;
                     else report.Refused++;
+                    answer = linked ? WholeRecordAnswers.Linked : WholeRecordAnswers.Refused;
                     break;
-                case HeldRecordOutcomes.Pick: report.OffList++; break;
-                case HeldRecordOutcomes.CannotTell: report.CannotTell++; break;
-                case HeldRecordOutcomes.Unsure: report.Unsure++; break;
-                case HeldRecordOutcomes.OffList: report.OffList++; break;
-                case HeldRecordOutcomes.ReaderFailed: report.ReaderFailed++; break;
-                default: report.None++; break;
+                case HeldRecordOutcomes.Pick: report.OffList++; answer = WholeRecordAnswers.OffList; break;
+                case HeldRecordOutcomes.CannotTell: report.CannotTell++; answer = WholeRecordAnswers.CannotTell; break;
+                case HeldRecordOutcomes.Unsure: report.Unsure++; answer = WholeRecordAnswers.Unsure; break;
+                case HeldRecordOutcomes.OffList: report.OffList++; answer = WholeRecordAnswers.OffList; break;
+                case HeldRecordOutcomes.ReaderFailed: report.ReaderFailed++; answer = WholeRecordAnswers.ReaderFailed; break;
+                default: report.None++; answer = WholeRecordAnswers.None; break;
             }
+            await RecordAnswerAsync(ownerId, record, answer, decision.Reason, decision.PickEntityId, candidates.Select(c => c.EntityId).ToArray(), decision,
+                cancellationToken).ConfigureAwait(false);
         }
         return report.ToReport();
+    }
+
+    /// <summary>The answers the whole decision record keeps (<c>identity_answer</c>).</summary>
+    internal static class WholeRecordAnswers
+    {
+        public const string Linked = "linked", None = "none", CannotTell = "cannot tell", Unsure = "unsure", OffList = "off list",
+            Refused = "refused", ReaderFailed = "reader failed";
+    }
+
+    /// <summary>A decider's confidence from this up is "sure" (the reader says 1.0 for sure and 0.5 for unsure); one that says nothing is taken as sure.</summary>
+    internal const double SureConfidence = 0.75;
+
+    /// <summary>
+    /// Design 44, phase 1 (<c>WholeRecord.Enabled</c> only): writes the answer on the record and the label on each candidate the
+    /// decider was shown. A pick the decider made and the pass could link is labelled by its certainty; every other shown candidate is "not picked".
+    /// A failure to write is diagnostic only: it never stops the pass.
+    /// </summary>
+    private async Task RecordAnswerAsync(string ownerId, UnresolvedMention record, string answer, string? reason, string? pick,
+        IReadOnlyList<string> shown, HeldRecordDecision? decision, CancellationToken cancellationToken)
+    {
+        if (!_configuration.WholeRecord.Enabled) return;
+        var picked = answer is WholeRecordAnswers.Linked or WholeRecordAnswers.Refused ? pick : null;
+        var sure = decision?.Confidence is not { } confidence || confidence >= SureConfidence;
+        var labels = shown.Distinct(StringComparer.Ordinal).ToDictionary(id => id,
+            id => string.Equals(id, picked, StringComparison.Ordinal) ? (sure ? "picked: sure" : "picked: unsure") : "not picked", StringComparer.Ordinal);
+        try
+        {
+            await _decisions.RecordHeldRecordAnswerAsync(ownerId, record.Id, answer, reason, picked, labels, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* The answer is a note on the record: failing to write it must not stop the pass. */ }
     }
 
     /// <summary>Numbers the owner's messages by time then id, from 1; sessions by their first message, with its UTC date.</summary>
@@ -156,13 +201,14 @@ internal sealed class HeldRecordPass : IHeldRecordPass
             EntityId = "held-record-pass-observation-" + Hash(record.Id)[..32], OwnerId = ownerId, Name = record.Said, Type = type,
             Confidence = 1, SourceMessageIds = record.SourceMessageIds, CreatedAtUtc = record.SaidAtUtc ?? now,
         };
+        var decisionId = DecisionId(record.Id);
         try
         {
             var saved = await _decisions.SaveAsync(new IdentityDecisionWrite
             {
                 Decision = new IdentityDecision
                 {
-                    DecisionId = DecisionId(record.Id), ObservationKey = observationKey, Status = IdentityDecisionKind.Pending,
+                    DecisionId = decisionId, ObservationKey = observationKey, Status = IdentityDecisionKind.Pending,
                     PendingEntityIds = [pick], Policy = _configuration.PolicyFor(type), Observation = observation,
                     Context = new()
                     {
@@ -182,8 +228,13 @@ internal sealed class HeldRecordPass : IHeldRecordPass
             }, ownerId, includeShared: false, cancellationToken).ConfigureAwait(false);
             return true;
         }
-        catch (Exception error) when (error is InvalidOperationException or ArgumentException && !cancellationToken.IsCancellationRequested)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
+            // W3: the save and the review are separate commits. When the review is refused (or anything else fails after the save), the
+            // pending decision and its observation entity would stay, and the next run would skip the record for good (the decision
+            // exists). Withdraw what the save wrote, so the record stays held and is asked again.
+            try { await _decisions.WithdrawPendingDecisionAsync(decisionId, observation.EntityId, ownerId, cancellationToken).ConfigureAwait(false); }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* Nothing more can be done; the record is refused. */ }
             return false;
         }
     }

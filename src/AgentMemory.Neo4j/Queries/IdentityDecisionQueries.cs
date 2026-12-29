@@ -113,6 +113,28 @@ internal static class IdentityDecisionQueries
         RETURN d.identity_record_json AS identity_record_json ORDER BY d.created_at, d.id LIMIT $limit
         """;
 
+    // W3 (held-record pass): withdraws a decision that is still the pending save of a refused review: its revisions, its fact
+    // bindings (with their RESOLVES_TO and DECIDED_BY edges) and the decision with its POSSIBLE_SAME_AS edges. Facts and entities stay.
+    internal const string WithdrawPending = """
+        MATCH (d:IdentityDecision {id: $decisionId, owner_scope: $ownerScope})
+        WHERE d.owner_id = $ownerId
+        OPTIONAL MATCH (d)-[:HAS_IDENTITY_REVISION]->(r:IdentityDecisionRevision)
+        OPTIONAL MATCH (b:IdentityFactBinding {identity_decision_id: $decisionId, owner_scope: $ownerScope})
+        WITH d, collect(DISTINCT r) AS revisions, collect(DISTINCT b) AS bindings
+        FOREACH (x IN revisions | DETACH DELETE x)
+        FOREACH (x IN bindings | DETACH DELETE x)
+        DETACH DELETE d
+        RETURN 1 AS withdrawn
+        """;
+
+    // W3: the observation entity of a withdrawn decision is retired, as every other retire path does (invalidated_at).
+    internal const string RetireObservation = """
+        MATCH (o:Entity {id: $entityId})
+        WHERE o.owner_id = $ownerId AND o.identity_observation_key = $observationKey
+        SET o.invalidated_at = coalesce(o.invalidated_at, datetime($now))
+        RETURN count(o) AS retired
+        """;
+
     internal const string Get = """
         MATCH (d:IdentityDecision {id: $decisionId, owner_scope: $ownerScope}) RETURN d.identity_record_json AS identity_record_json
         """;

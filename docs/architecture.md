@@ -2696,6 +2696,20 @@ not registered and nothing is read, asked or written. Options:
 `SurePicksOnly`, `MinCandidates`, `MaxRecordsPerSession`, `ReasoningEffort`,
 `AdjudicationTimeout`.
 
+`IdentityResolutionOptions.WholeRecord` (design 44 phase 1, default off) keeps
+the whole of a held identity record on the graph. With it on, the writer's
+record (`UnresolvedMention`) gets a `CONSIDERED {rank, by: 'writer'}` edge to
+each of the owner's candidates it keeps and a `SAID_IN` edge to each source
+message of the owner's conversations, written in the transaction that saves the
+record; and the held-record pass writes every answer it gives (linked, none,
+cannot tell, unsure, off list, refused, reader failed) as `identity_answer`,
+`identity_answer_by`, `identity_answer_reason`, `identity_answer_pick` and
+`identity_answer_count` on the record, with a `label` and `shown` on each
+`CONSIDERED` edge. Nothing reads them. Off, nothing is written. Independently
+of it, a held-pass link whose review is refused withdraws its pending decision
+and retires its observation entity, so the record stays held and is asked
+again on a later run.
+
 **Remembering a distinction across turns.** A fact can name someone the writer
 omitted from its entity list. Ordinarily a refused implied reference leaves no
 identity decision. When `IdentityResolutionOptions.RetainDistinctPersonMentions`

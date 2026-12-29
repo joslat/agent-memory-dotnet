@@ -202,14 +202,14 @@ public sealed class UnresolvedMentionTests
         });
     }
 
-    private IdentityIngestion Identity()
+    private IdentityIngestion Identity(bool wholeRecord = false)
     {
         var embeddings = Substitute.For<IEmbeddingOrchestrator>();
         embeddings.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<float>());
         embeddings.EmbedEntityAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<float>());
         var ids = Substitute.For<IIdGenerator>();
         ids.GenerateId().Returns(_ => Guid.NewGuid().ToString("N"));
-        return new IdentityIngestion(IdentityConfiguration.Capture(new() { Enabled = true, MaxAdjudicationsPerIngestion = 0 }), new FixedClock(),
+        return new IdentityIngestion(IdentityConfiguration.Capture(new() { Enabled = true, MaxAdjudicationsPerIngestion = 0, WholeRecord = new() { Enabled = wholeRecord } }), new FixedClock(),
             _candidates, _store, embeddings, ids, entities: _entities);
     }
 
@@ -432,6 +432,27 @@ public sealed class UnresolvedMentionTests
         await Identity().SaveUnresolvedAsync(records, persisted, Owner, default);
 
         saved.Should().ContainSingle().Which.FactIds.Should().Equal("f1");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_records_are_saved_with_the_whole_record_flag_only_when_the_option_is_on(bool wholeRecord)
+    {
+        const string text = "Lunch with Ana today.";
+        _fits["Ana"] = [AnaRuiz];
+        var records = await Records(text, listed: [Listed(text, "Ana")]);
+        var persisted = new FactPersistenceResult
+        {
+            BySourceKey = new Dictionary<string, Fact>(), CreatedIds = new HashSet<string>(), Count = 0, Replacements = FactReplacementResult.Empty,
+            WrittenFacts = [],
+        };
+        bool? asked = null;
+        _store.SaveUnresolvedMentionsAsync(Arg.Any<IReadOnlyList<UnresolvedMention>>(), Owner, Arg.Any<CancellationToken>(), Arg.Do<bool>(flag => asked = flag)).Returns(1);
+
+        await Identity(wholeRecord).SaveUnresolvedAsync(records, persisted, Owner, default);
+
+        asked.Should().Be(wholeRecord);
     }
 
     // ---- On against off (section 8.7): identical decisions; the records are all that is added ----

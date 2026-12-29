@@ -424,6 +424,302 @@ public sealed class HeldRecordPassTests
         _reviews.Single().Reason.Should().Contain("most probable: the latest Ana");
     }
 
+    // ── The whole decision record (design 44, phase 1) ────────────────────────
+
+    private HeldRecordPass WholePass(bool whole = true, Action<HeldRecordPassOptions>? options = null)
+    {
+        var held = new HeldRecordPassOptions { Enabled = true };
+        options?.Invoke(held);
+        return new HeldRecordPass(IdentityConfiguration.Capture(new IdentityResolutionOptions
+        { Enabled = true, HeldRecordPass = held, WholeRecord = new() { Enabled = whole } }), _decisions, _entities, _facts, _decider, TimeProvider.System);
+    }
+
+    private sealed record Answer(string RecordId, string Answer_, string? Reason, string? Pick, IReadOnlyDictionary<string, string> Labels);
+
+    private List<Answer> Answers()
+    {
+        var answers = new List<Answer>();
+        _decisions.RecordHeldRecordAnswerAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            call.ArgAt<string>(0).Should().Be(Owner);
+            answers.Add(new(call.ArgAt<string>(1), call.ArgAt<string>(2), call.ArgAt<string?>(3), call.ArgAt<string?>(4),
+                call.ArgAt<IReadOnlyDictionary<string, string>>(5)));
+            return Task.CompletedTask;
+        });
+        return answers;
+    }
+
+    [Theory]
+    [InlineData(HeldRecordOutcomes.None, "none")]
+    [InlineData(HeldRecordOutcomes.CannotTell, "cannot tell")]
+    [InlineData(HeldRecordOutcomes.Unsure, "unsure")]
+    [InlineData(HeldRecordOutcomes.OffList, "off list")]
+    [InlineData(HeldRecordOutcomes.ReaderFailed, "reader failed")]
+    public async Task With_the_whole_record_on_each_unlinked_outcome_writes_its_answer_and_labels_every_shown_candidate_not_picked(string outcome, string answer)
+    {
+        var answers = Answers();
+        Records(Record());
+        Decide(new HeldRecordDecision(null, outcome, null, "why"));
+
+        await WholePass().RunAsync(Owner, Session);
+
+        var written = answers.Should().ContainSingle().Subject;
+        written.RecordId.Should().Be("rec-1");
+        written.Answer_.Should().Be(answer);
+        written.Reason.Should().Be("why");
+        written.Pick.Should().BeNull();
+        written.Labels.Should().BeEquivalentTo(new Dictionary<string, string> { ["ana-a"] = "not picked", ["ana-b"] = "not picked" });
+    }
+
+    [Fact]
+    public async Task With_the_whole_record_on_a_pick_that_is_not_listed_is_an_off_list_answer_without_a_pick()
+    {
+        var answers = Answers();
+        Records(Record());
+        Decide(Pick("some-other-entity"));
+
+        await WholePass().RunAsync(Owner, Session);
+
+        var written = answers.Should().ContainSingle().Subject;
+        written.Answer_.Should().Be("off list");
+        written.Pick.Should().BeNull();
+        written.Labels.Values.Should().OnlyContain(label => label == "not picked");
+    }
+
+    [Theory]
+    [InlineData(1.0, "picked: sure")]
+    [InlineData(0.5, "picked: unsure")]
+    [InlineData(null, "picked: sure")]
+    public async Task With_the_whole_record_on_a_link_writes_linked_the_pick_and_its_certainty_from_the_deciders_confidence(double? confidence, string label)
+    {
+        var answers = Answers();
+        Records(Record());
+        Decide(new HeldRecordDecision("ana-b", HeldRecordOutcomes.Pick, confidence, "the neighbour"));
+
+        await WholePass(options: o => o.SurePicksOnly = false).RunAsync(Owner, Session);
+
+        var written = answers.Should().ContainSingle().Subject;
+        written.Answer_.Should().Be("linked");
+        written.Pick.Should().Be("ana-b");
+        written.Reason.Should().Be("the neighbour");
+        written.Labels.Should().BeEquivalentTo(new Dictionary<string, string> { ["ana-a"] = "not picked", ["ana-b"] = label });
+    }
+
+    [Fact]
+    public async Task With_the_whole_record_on_a_refused_review_writes_refused_and_keeps_the_pick_label()
+    {
+        var answers = Answers();
+        Records(Record());
+        Decide(Pick("ana-a"));
+        _decisions.ReviewAsync(Arg.Any<IdentityReviewRequest>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IdentityReviewResult>>(_ => throw new InvalidOperationException("vetoed"));
+
+        await WholePass().RunAsync(Owner, Session);
+
+        var written = answers.Should().ContainSingle().Subject;
+        written.Answer_.Should().Be("refused");
+        written.Pick.Should().Be("ana-a");
+        written.Labels["ana-a"].Should().Be("picked: sure");
+    }
+
+    [Fact]
+    public async Task With_the_whole_record_on_only_the_candidates_the_filter_kept_are_shown()
+    {
+        // ana-late is first mentioned at the record's own message: filtered out, so it is not shown (its edge keeps shown = false).
+        Entity("ana-late", "Ana");
+        Evidence(("ana-a", ["m2"]), ("ana-late", ["m8"]), ("ana-b", ["m5"]));
+        var answers = Answers();
+        Records(Record(candidates: ["ana-late", "ana-a", "ana-b"]));
+
+        await WholePass().RunAsync(Owner, Session);
+
+        answers.Single().Labels.Keys.Should().BeEquivalentTo("ana-a", "ana-b");
+    }
+
+    [Fact]
+    public async Task With_the_whole_record_on_a_record_below_the_minimum_is_answered_none_with_nothing_shown()
+    {
+        var answers = Answers();
+        Records(Record(candidates: ["ana-a"]));
+
+        await WholePass(options: o => o.MinCandidates = 2).RunAsync(Owner, Session);
+
+        var written = answers.Should().ContainSingle().Subject;
+        written.Answer_.Should().Be("none");
+        written.Reason.Should().Contain("below min candidates");
+        written.Labels.Should().BeEmpty();
+        await _decider.DidNotReceiveWithAnyArgs().DecideAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task With_the_whole_record_on_a_record_with_no_candidate_or_already_decided_is_not_answered()
+    {
+        var answers = Answers();
+        Evidence(("ana-a", ["m8"]), ("ana-b", ["m9"]));
+        Records(Record());
+
+        await WholePass().RunAsync(Owner, Session);
+
+        answers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task With_the_whole_record_off_nothing_is_written_for_any_outcome()
+    {
+        Records(Record("r1"), Record("r2", "m9"), Record("r3", candidates: ["ana-a"]));
+        Decide(Pick("ana-a"), new(null, HeldRecordOutcomes.None, null, ""));
+
+        await WholePass(whole: false, options: o => o.MinCandidates = 2).RunAsync(Owner, Session);
+        await Pass().RunAsync(Owner, Session);
+
+        await _decisions.DidNotReceiveWithAnyArgs().RecordHeldRecordAnswerAsync(default!, default!, default!, default, default, default!, default);
+    }
+
+    [Fact]
+    public async Task A_failure_to_write_the_answer_does_not_stop_the_pass()
+    {
+        Records(Record("r1"), Record("r2", "m9"));
+        _decisions.RecordHeldRecordAnswerAsync(default!, default!, default!, default, default, default!, default).ReturnsForAnyArgs<Task>(_ => throw new InvalidOperationException("db"));
+
+        var report = await WholePass().RunAsync(Owner, Session);
+
+        report.Asked.Should().Be(2);
+        report.None.Should().Be(2);
+    }
+
+    // ── W3: a refused review leaves nothing behind ────────────────────────────
+
+    private static string HeldDecisionId(string recordId) => "held-record-pass-decision-" +
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(recordId))).ToLowerInvariant()[..32];
+
+    /// <summary>A store that remembers the saved decision until it is withdrawn, as the graph does.</summary>
+    private void StoreKeepsSavedUnlessWithdrawn(Func<int, Exception?> refuseReview, List<string> withdrawn)
+    {
+        var present = new HashSet<string>();
+        var reviews = 0;
+        _decisions.SaveAsync(Arg.Any<IdentityDecisionWrite>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var write = call.ArgAt<IdentityDecisionWrite>(0);
+            _saved.Add(write); present.Add(write.Decision.DecisionId);
+            return write.Decision with { Version = 1 };
+        });
+        _decisions.GetAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call =>
+            present.Contains(call.ArgAt<string>(0)) ? _saved.Last().Decision : null);
+        _decisions.ReviewAsync(Arg.Any<IdentityReviewRequest>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            if (refuseReview(++reviews) is { } refusal) throw refusal;
+            var decision = _saved.Last().Decision with { Status = IdentityDecisionKind.Confirmed, ConfirmedEntityId = "ana-a", Version = 2 };
+            return new IdentityReviewResult { CurrentDecision = decision, AppliedRevision = decision, AlreadyApplied = false };
+        });
+        _decisions.WithdrawPendingDecisionAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            withdrawn.Add(call.ArgAt<string>(0) + "|" + call.ArgAt<string>(1) + "|" + call.ArgAt<string>(2));
+            return Task.FromResult(present.Remove(call.ArgAt<string>(0)));
+        });
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(ArgumentException))]
+    public async Task A_refused_review_withdraws_the_pending_decision_and_its_observation_and_the_record_is_asked_again_next_run(Type refusal)
+    {
+        var withdrawn = new List<string>();
+        StoreKeepsSavedUnlessWithdrawn(count => count == 1 ? (Exception)Activator.CreateInstance(refusal, "vetoed")! : null, withdrawn);
+        Records(Record());
+        Decide(Pick("ana-a"));
+
+        var first = await Pass().RunAsync(Owner, Session);
+        first.Should().Be(new HeldRecordPassReport { Asked = 1, Refused = 1 });
+        var observation = _saved.Single().Decision.Observation.EntityId;
+        withdrawn.Should().Equal(HeldDecisionId("rec-1") + "|" + observation + "|" + Owner);
+
+        var second = await Pass().RunAsync(Owner, Session);
+
+        second.Should().Be(new HeldRecordPassReport { Asked = 1, Linked = 1 }, "the record was held and asked again");
+        _saved.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Without_the_refusal_nothing_is_withdrawn()
+    {
+        var withdrawn = new List<string>();
+        StoreKeepsSavedUnlessWithdrawn(_ => null, withdrawn);
+        Records(Record());
+        Decide(Pick("ana-a"));
+
+        var report = await Pass().RunAsync(Owner, Session);
+
+        report.Linked.Should().Be(1);
+        withdrawn.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_unexpected_exception_from_the_link_is_counted_as_refused_and_the_pass_goes_on_with_the_next_record()
+    {
+        var withdrawn = new List<string>();
+        StoreKeepsSavedUnlessWithdrawn(_ => null, withdrawn);
+        var saves = 0;
+        _decisions.SaveAsync(Arg.Any<IdentityDecisionWrite>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            if (++saves == 1) throw new TimeoutException("the store timed out");
+            var write = call.ArgAt<IdentityDecisionWrite>(0);
+            _saved.Add(write);
+            return write.Decision with { Version = 1 };
+        });
+        Records(Record("r1"), Record("r2", "m9"));
+        Decide(Pick("ana-a"));
+
+        var report = await Pass().RunAsync(Owner, Session);
+
+        report.Should().Be(new HeldRecordPassReport { Asked = 2, Refused = 1, Linked = 1 });
+    }
+
+    [Fact]
+    public async Task An_unexpected_exception_from_reading_the_pick_is_counted_as_refused()
+    {
+        Records(Record("r1"));
+        Decide(Pick("ana-a"));
+        // The candidate read comes first (it must succeed); the second read of the same entity, in the link, throws.
+        var reads = 0;
+        _entities.GetByIdAsync("ana-a", Arg.Any<CancellationToken>()).Returns(call =>
+            ++reads == 1 ? Task.FromResult<Entity?>(new Entity { EntityId = "ana-a", Name = "Ana", Type = "PERSON", OwnerId = Owner, Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch })
+                         : throw new TimeoutException());
+
+        var report = await Pass().RunAsync(Owner, Session);
+
+        report.Refused.Should().Be(1);
+        report.Linked.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_failed_withdraw_is_still_a_refusal_and_does_not_stop_the_pass()
+    {
+        Records(Record("r1"));
+        Decide(Pick("ana-a"));
+        _decisions.ReviewAsync(Arg.Any<IdentityReviewRequest>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IdentityReviewResult>>(_ => throw new InvalidOperationException("vetoed"));
+        _decisions.WithdrawPendingDecisionAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<Task<bool>>(_ => throw new NotSupportedException());
+
+        var report = await Pass().RunAsync(Owner, Session);
+
+        report.Refused.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Cancellation_during_the_link_still_propagates_and_withdraws_nothing()
+    {
+        Records(Record("r1"));
+        Decide(Pick("ana-a"));
+        using var cancelled = new CancellationTokenSource();
+        _decisions.ReviewAsync(Arg.Any<IdentityReviewRequest>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IdentityReviewResult>>(_ => { cancelled.Cancel(); throw new OperationCanceledException(cancelled.Token); });
+
+        await FluentActions.Awaiting(() => Pass().RunAsync(Owner, Session, cancelled.Token)).Should().ThrowAsync<OperationCanceledException>();
+        await _decisions.DidNotReceiveWithAnyArgs().WithdrawPendingDecisionAsync(default!, default!, default!, default);
+    }
+
     // ── The reader decider ────────────────────────────────────────────────────
 
     private static readonly string Golden = """

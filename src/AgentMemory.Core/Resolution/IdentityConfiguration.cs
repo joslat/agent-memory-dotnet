@@ -34,6 +34,8 @@ internal sealed record IdentityConfiguration
     public TimeSpan HeldRecordPassTimeout { get; private init; }
     /// <summary>The copy-join pass: a snapshot of <see cref="IdentityResolutionOptions.CopyJoinPass"/>; off unless switched on.</summary>
     public CopyJoinPassOptions CopyJoinPass { get; private init; } = new();
+    /// <summary>The whole decision record (design 44, phase 1): a snapshot of <see cref="IdentityResolutionOptions.WholeRecord"/>; off unless switched on.</summary>
+    public WholeRecordOptions WholeRecord { get; private init; } = new();
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
         new ReadOnlyDictionary<string, EntityIdentityPolicy>(new Dictionary<string, EntityIdentityPolicy>());
     private static readonly EntityIdentityPolicy DefaultPolicy = new();
@@ -81,6 +83,7 @@ internal sealed record IdentityConfiguration
         var join = options.CopyJoinPass ?? new CopyJoinPassOptions();
         if (join.Types is null || join.Types.Count == 0 || join.Types.Any(string.IsNullOrWhiteSpace))
             errors.Add("CopyJoinPass.Types must name at least one entity type, and no blank one.");
+        var whole = options.WholeRecord ?? new WholeRecordOptions();
         var policies = new Dictionary<string, EntityIdentityPolicy>(StringComparer.OrdinalIgnoreCase);
         if (options.Policies is null) errors.Add("Policies cannot be null.");
         else foreach (var (type, policy) in options.Policies)
@@ -139,6 +142,7 @@ internal sealed record IdentityConfiguration
             HeldRecordPass = held with { },
             HeldRecordPassTimeout = held.AdjudicationTimeout ?? options.AdjudicationTimeout,
             CopyJoinPass = join with { Types = [.. join.Types ?? []] },
+            WholeRecord = whole with { },
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };
     }

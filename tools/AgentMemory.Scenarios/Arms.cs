@@ -146,6 +146,13 @@ internal static class Arms
     /// </summary>
     public static bool CopyJoin { get; set; }
 
+    /// <summary>
+    /// WHOLE-RECORD (<c>--identity-whole-record</c>; IdentityResolutionOptions.WholeRecord, design 44 phase 1, the library's default, off):
+    /// a held identity record keeps its candidates (CONSIDERED) and source messages (SAID_IN) on the graph, and the held-record pass
+    /// writes each answer it gives. Applied to every identity writer arm; off, the options are untouched.
+    /// </summary>
+    public static bool WholeRecord { get; set; }
+
     /// <summary>R9-REL-BY-ID: connections of placed facts found by identity (<c>--recall-relationships-by-id</c>; the library's default, off).</summary>
     public static bool RelationshipsById { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().RelationshipsByBoundIdentity;
 
@@ -258,6 +265,7 @@ internal static class Arms
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
                 if (CopyJoin) o.CopyJoinPass.Enabled = true;
+                if (WholeRecord) o.WholeRecord.Enabled = true;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -292,6 +300,7 @@ internal static class Arms
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
                 if (CopyJoin) o.CopyJoinPass.Enabled = true;
+                if (WholeRecord) o.WholeRecord.Enabled = true;
                 o.ApplyConversationalPolicies();
             }),
     ];
