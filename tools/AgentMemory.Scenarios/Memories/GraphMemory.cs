@@ -449,6 +449,38 @@ internal sealed class GraphMemory : IMemory
             node["merges"] = System.Text.Json.JsonSerializer.SerializeToNode(join.Joins.Select(j => new { source = j.SourceEntityId,
                 target = j.TargetEntityId, word = j.Word }).ToArray());
         }
+        // WHOLE-RECORD (--identity-whole-record): what the record left on the graph, counts and fixed codes only, so a run shows
+        // the wiring took (design 44). Absent without the switch, so the report is as before.
+        if (Arms.WholeRecord)
+        {
+            var counts = await RowsAsync(driver, """
+                MATCH (u:UnresolvedMention {owner_id:$owner})
+                OPTIONAL MATCH (u)-[c:CONSIDERED]->(:Entity)
+                WITH u, count(c) AS considered, sum(CASE WHEN c.shown = true THEN 1 ELSE 0 END) AS shown
+                OPTIONAL MATCH (u)-[s:SAID_IN]->(:Message)
+                WITH u, considered, shown, count(s) AS saidIn
+                RETURN count(u) AS records,
+                       sum(CASE WHEN size(coalesce(u.identity_candidate_ids, [])) > 0 THEN 1 ELSE 0 END) AS withCandidates,
+                       sum(CASE WHEN considered > 0 THEN 1 ELSE 0 END) AS withConsidered, sum(considered) AS consideredEdges,
+                       sum(shown) AS shownEdges,
+                       sum(CASE WHEN size(coalesce(u.identity_source_ids, [])) > 0 THEN 1 ELSE 0 END) AS withSources,
+                       sum(CASE WHEN saidIn > 0 THEN 1 ELSE 0 END) AS withSaidIn,
+                       sum(CASE WHEN u.identity_answer IS NULL THEN 0 ELSE 1 END) AS answered
+                """, row => new
+                {
+                    records = row["records"].As<long>(), withCandidates = row["withCandidates"].As<long>(),
+                    withConsidered = row["withConsidered"].As<long>(), consideredEdges = row["consideredEdges"].As<long>(),
+                    shownEdges = row["shownEdges"].As<long>(), withSources = row["withSources"].As<long>(),
+                    withSaidIn = row["withSaidIn"].As<long>(), answered = row["answered"].As<long>(),
+                });
+            var answers = await RowsAsync(driver,
+                "MATCH (u:UnresolvedMention {owner_id:$owner}) WHERE u.identity_answer IS NOT NULL RETURN u.identity_answer AS a, count(*) AS n ORDER BY a",
+                row => new { answer = row["a"].As<string>(), count = row["n"].As<long>() });
+            var labels = await RowsAsync(driver,
+                "MATCH (u:UnresolvedMention {owner_id:$owner})-[c:CONSIDERED]->(:Entity) RETURN coalesce(c.label, '(none)') AS l, count(*) AS n ORDER BY l",
+                row => new { label = row["l"].As<string>(), count = row["n"].As<long>() });
+            node["wholeRecord"] = System.Text.Json.JsonSerializer.SerializeToNode(new { counts = counts.FirstOrDefault(), answers, labels });
+        }
         return node;
     }
 
