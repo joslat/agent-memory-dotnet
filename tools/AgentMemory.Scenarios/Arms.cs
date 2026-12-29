@@ -153,6 +153,12 @@ internal static class Arms
     /// </summary>
     public static bool WholeRecord { get; set; }
 
+    /// <summary>
+    /// REPORT-ABOUT (<c>--report-about</c>, a report switch only): the identity snapshot also lists each live fact's ABOUT edges
+    /// (fact id, entity id), the links recall's line identity reads beside the bindings. Off, the report is exactly as it was.
+    /// </summary>
+    public static bool ReportAbout { get; set; }
+
     /// <summary>R9-REL-BY-ID: connections of placed facts found by identity (<c>--recall-relationships-by-id</c>; the library's default, off).</summary>
     public static bool RelationshipsById { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().RelationshipsByBoundIdentity;
 

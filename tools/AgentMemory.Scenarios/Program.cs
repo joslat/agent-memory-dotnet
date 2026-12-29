@@ -134,6 +134,11 @@ if (args.Contains("--identity-copy-join"))
     Arms.CopyJoin = true;
     Console.WriteLine("COPY-JOIN: at each session's end a one-word person joins the single stored full name starting with its word, never two said in one message, no model call (--identity-copy-join).");
 }
+if (args.Contains("--report-about"))
+{
+    Arms.ReportAbout = true;
+    Console.WriteLine("REPORT-ABOUT: the identity snapshot lists each live fact's ABOUT edges beside its bindings (--report-about, a report switch only)");
+}
 if (args.Contains("--identity-whole-record"))
 {
     Arms.WholeRecord = true;

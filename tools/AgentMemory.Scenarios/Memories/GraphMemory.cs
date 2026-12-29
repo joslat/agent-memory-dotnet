@@ -253,6 +253,16 @@ internal sealed class GraphMemory : IMemory
     /// The same recall with ranking diagnostics on: which facts were candidates, their scores and ranks, and what each
     /// section searched. It explains a fact that never reached the prompt: never a candidate, or a candidate that lost.
     /// </summary>
+    /// <summary>REPORT-ABOUT: each live fact's ABOUT edges for this owner, as (factId, entityId) pairs, at most 8192.</summary>
+    private async Task<object> AboutAsync(IDriver driver)
+    {
+        var rows = await RowsAsync(driver, """
+            MATCH (f:Fact {owner_id:$owner})-[:ABOUT]->(e:Entity) WHERE f.invalidated_at IS NULL
+            RETURN f.id AS factId, e.id AS entityId ORDER BY factId, entityId LIMIT 8193
+            """, row => new { factId = row["factId"].As<string>(), entityId = row["entityId"].As<string>() });
+        return new { edges = rows.Take(8192).ToArray(), truncated = rows.Count > 8192 };
+    }
+
     public async Task<object> ExplainAsync(string question, CancellationToken cancellationToken = default)
     {
         await using var scope = _services.CreateAsyncScope();
@@ -443,9 +453,10 @@ internal sealed class GraphMemory : IMemory
                 originalBindings = row["originalBindings"].As<long>(), restatedBindings = row["restatedBindings"].As<long>(),
             })).FirstOrDefault();
         // HELD-RECORD-PASS: the pass's counts, only when it ran (--identity-held-pass); without it the snapshot is exactly as it was.
-        if (_heldPass is null && _copyJoin is null && (renames is null || renames.restated == 0)) return snapshot;
+        if (_heldPass is null && _copyJoin is null && (renames is null || renames.restated == 0) && !Arms.ReportAbout) return snapshot;
         var node = System.Text.Json.JsonSerializer.SerializeToNode(snapshot)!.AsObject();
         if (renames is { restated: > 0 }) node["renames"] = System.Text.Json.JsonSerializer.SerializeToNode(renames);
+        if (Arms.ReportAbout) node["about"] = System.Text.Json.JsonSerializer.SerializeToNode(await AboutAsync(driver));
         if (_heldPass is { } held)
             node["heldPass"] = System.Text.Json.JsonSerializer.SerializeToNode(new
             {
