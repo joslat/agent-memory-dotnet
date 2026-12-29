@@ -47,6 +47,23 @@ public sealed class MeasuredSelectionRecallTests
     }
 
     [Fact]
+    public async Task FactSelectionFill_TurnsOnlyPicksOnlyOffInTheSelectionStack()
+    {
+        var plain = await CaptureAsync(new LongMemEvalAdapterOptions());
+        var fill = await CaptureAsync(new LongMemEvalAdapterOptions { MeasuredSelection = true, FactSelectionFill = true });
+
+        fill.Should().Be(plain.WithMeasuredSelection() with { FactSelectionPicksOnly = false });
+    }
+
+    [Fact]
+    public void FactSelectionFill_NeedsTheEvidenceSelectionPreset()
+    {
+        var parse = () => LongMemEvalPreparedPairProgram.Parse(["--prepared-pair", "--fact-selection-fill"]);
+
+        parse.Should().Throw<ArgumentException>().WithMessage("*evidence-selection preset*");
+    }
+
+    [Fact]
     public async Task WithoutMeasuredSelection_RequestIsTheHarnessOwn()
     {
         var plain = await CaptureAsync(new LongMemEvalAdapterOptions());

@@ -762,12 +762,15 @@ public sealed partial class AgentMemoryLongMemEvalAdapter :
         // LME-READ attempt 5: the request's options replace the configured ones, so the evidence-selection preset's recall
         // never ran. Its arm carries the measured selection stack here; every other arm's request is unchanged.
         if (_options.MeasuredSelection)
-            recallRequest = recallRequest with
-            {
-                Options = _options.FactSelectionComplete
-                    ? recallRequest.Options.WithMeasuredSelection() with { FactSelectionComplete = true }
-                    : recallRequest.Options.WithMeasuredSelection()
-            };
+        {
+            var selected = recallRequest.Options.WithMeasuredSelection();
+            if (_options.FactSelectionComplete)
+                selected = selected with { FactSelectionComplete = true };
+            // SELECT-FILL: the reader's picks first, then the search's order fills the rest (picks-only off).
+            if (_options.FactSelectionFill)
+                selected = selected with { FactSelectionPicksOnly = false };
+            recallRequest = recallRequest with { Options = selected };
+        }
 
         RecallResult recall;
         try
@@ -1927,6 +1930,12 @@ public sealed record LongMemEvalAdapterOptions
     /// Default off: the request is exactly as before.
     /// </summary>
     internal bool FactSelectionComplete { get; init; }
+
+    /// <summary>
+    /// SELECT-FILL: with <see cref="MeasuredSelection"/>, the request also turns <see cref="RecallOptions.FactSelectionPicksOnly"/>
+    /// off, so the search's order fills what the reader did not pick. Default off: the request is exactly as before.
+    /// </summary>
+    internal bool FactSelectionFill { get; init; }
 
     internal bool PreparationOnly { get; init; }
 

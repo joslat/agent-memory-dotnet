@@ -904,6 +904,8 @@ internal static class LongMemEvalPreparedPairProgram
                     reanswer = options.Reanswer,
                     // READER-COMPLETE (--fact-selection-complete): the evidence-selection reader's complete text; false otherwise.
                     factSelectionComplete = options.FactSelectionComplete,
+                    // SELECT-FILL (--fact-selection-fill): the evidence-selection arm without picks-only; false otherwise.
+                    factSelectionFill = options.FactSelectionFill,
                     presetCoverage = LongMemEvalPresets.Coverage(options.Preset),
                     embeddingModel = embeddingDeployment,
                     embeddingDimensions,
@@ -1214,6 +1216,7 @@ internal static class LongMemEvalPreparedPairProgram
                 QueryFormulator = formulator,
                 MeasuredSelection = options.Preset == LongMemEvalPreset.EvidenceSelection,
                 FactSelectionComplete = options.FactSelectionComplete,
+                FactSelectionFill = options.FactSelectionFill,
                 MaxRelevantMessages = options.MaxRelevantMessages,
                 MinSimilarityScore = 0,
                 ModelId = deployment,
@@ -1680,6 +1683,7 @@ internal static class LongMemEvalPreparedPairProgram
         "--use-predicate-vocabulary", "--judge-protocol", "--rescue-short-owner-results",
         "--extraction-seed", "--question-ids", "--annotate-match-quality", "--extraction-reasoning",
         "--judge-max-output-tokens", LongMemEvalPresets.Option, "--reanswer", "--fact-selection-complete",
+        "--fact-selection-fill",
     ];
 
     internal static PreparedPairOptions Parse(string[] args)
@@ -1778,6 +1782,11 @@ internal static class LongMemEvalPreparedPairProgram
                 ? LongMemEvalPresets.Parse(Value(LongMemEvalPresets.Option)) == LongMemEvalPreset.EvidenceSelection
                     ? true
                     : throw new ArgumentException("--fact-selection-complete changes the evidence-selection reader: it needs the evidence-selection preset.")
+                : false,
+            FactSelectionFill: Has("--fact-selection-fill")
+                ? LongMemEvalPresets.Parse(Value(LongMemEvalPresets.Option)) == LongMemEvalPreset.EvidenceSelection
+                    ? true
+                    : throw new ArgumentException("--fact-selection-fill changes the evidence-selection recall: it needs the evidence-selection preset.")
                 : false);
     }
 
@@ -2091,7 +2100,9 @@ internal static class LongMemEvalPreparedPairProgram
         // K-28. A reused store answered by another model (--reanswer); only with --reuse-prepared-volumes.
         bool Reanswer = false,
         // READER-COMPLETE (strategy REGISTER, 29 Dec 2026): the evidence-selection arm's reader gets the complete text.
-        bool FactSelectionComplete = false)
+        bool FactSelectionComplete = false,
+        // SELECT-FILL (strategy REGISTER, 29 Dec 2026): the evidence-selection arm fills from the search's order after the picks.
+        bool FactSelectionFill = false)
     {
         /// <summary>The memory types this corpus was sampled for; empty means every type.</summary>
         internal IReadOnlyList<string> MemoryTypes => MemoryTypesRequested ?? [];
