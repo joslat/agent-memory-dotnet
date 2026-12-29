@@ -43,12 +43,31 @@ public sealed class PresetIdentityArmTests
     }
 
     [Fact]
+    public void Name_word_review_passed_to_the_run_is_added_to_the_preset()
+    {
+        // NWR-HELD (29 Dec 2026): short and full forms of a name are kept as candidates for the held-record pass.
+        var arm = new IdentityResolutionOptions();
+        PresetArm.Identity(arm, placeSharedNames: false, bindFactEnds: false, nameWordReview: true);
+        var preset = new IdentityResolutionOptions().ApplyEvidenceSelection();
+
+        arm.ReviewNameWordContainment.Should().BeTrue();
+        foreach (var type in new[] { "PERSON", "ORGANIZATION" })
+        {
+            arm.Policies[type].ReviewNameWordContainment.Should().BeTrue();
+            arm.Policies[type].Should().BeEquivalentTo(preset.Policies[type], o => o.Excluding(x => x.ReviewNameWordContainment));
+        }
+        arm.Policies.Keys.Should().BeEquivalentTo(preset.Policies.Keys);
+        foreach (var type in preset.Policies.Keys.Except(["PERSON", "ORGANIZATION"]))
+            arm.Policies[type].Should().BeEquivalentTo(preset.Policies[type]);
+        arm.Should().BeEquivalentTo(preset, o => o.Excluding(x => x.ReviewNameWordContainment).Excluding(x => x.Policies),
+            "nothing else of the preset moves");
+    }
+
+    [Fact]
     public void Switches_the_preset_decides_are_named_when_passed()
     {
-        PresetArm.IgnoredUnderPreset(confirmPlacesAndThings: true, decideStoredFactEnds: true, fileFactsByNameWord: true,
-                nameWordReview: true)
-            .Should().Equal("--identity-confirm-places-things", "--identity-fact-ends", "--identity-file-by-name",
-                "--identity-name-word-review");
-        PresetArm.IgnoredUnderPreset(false, false, false, false).Should().BeEmpty();
+        PresetArm.IgnoredUnderPreset(confirmPlacesAndThings: true, decideStoredFactEnds: true, fileFactsByNameWord: true)
+            .Should().Equal("--identity-confirm-places-things", "--identity-fact-ends", "--identity-file-by-name");
+        PresetArm.IgnoredUnderPreset(false, false, false).Should().BeEmpty();
     }
 }

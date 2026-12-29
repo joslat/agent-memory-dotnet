@@ -442,13 +442,14 @@ if (args.Contains("--preset-evidence-selection"))
             return memory with { Recall = memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether } };
         },
         Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
-        // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends); without them, the preset
-        // as it ships (PresetArm).
-        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds); Arms.HeldPass.Apply(o); },
+        // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends,
+        // --identity-name-word-review); without them, the preset as it ships (PresetArm).
+        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
     if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");
-    var ignored = PresetArm.IgnoredUnderPreset(Arms.ConfirmPlacesAndThings, Arms.DecideStoredFactEnds, Arms.FileFactsByNameWord, Arms.NameWordReview);
+    var ignored = PresetArm.IgnoredUnderPreset(Arms.ConfirmPlacesAndThings, Arms.DecideStoredFactEnds, Arms.FileFactsByNameWord);
+    if (Arms.NameWordReview) Console.WriteLine("PRESET-EQUALITY: --identity-name-word-review is added on top of the preset, which leaves it off.");
     if (ignored.Count > 0)
         Console.WriteLine($"PRESET-EQUALITY: the preset decides these itself, so the run does not apply them: {string.Join(", ", ignored)}.");
 }
