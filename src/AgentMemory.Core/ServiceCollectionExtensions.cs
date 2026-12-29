@@ -521,6 +521,18 @@ public static class ServiceCollectionExtensions
                 : new HeldRecordPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, facts, decider,
                     sp.GetRequiredService<TimeProvider>());
         });
+        // The copy-join pass (MERGE-CEILING): opt-in, so off, nothing resolves it and nothing is read or written.
+        services.TryAddScoped<ICopyJoinPass>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<IdentityResolutionOptions>>().Value;
+            var active = sp.GetRequiredService<IdentityActivation>().Active;
+            if (!options.CopyJoinPass.Enabled || !active) return null!;
+            var decisions = sp.GetService<Abstractions.Repositories.IIdentityDecisionRepository>();
+            var entities = sp.GetService<Abstractions.Repositories.IEntityRepository>();
+            var embeddings = sp.GetService<IEmbeddingOrchestrator>();
+            return decisions is null || entities is null || embeddings is null ? null!
+                : new CopyJoinPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, embeddings);
+        });
 
         // each leg's tier, said once on the first write (and to a host that asks, IMemoryTiers). The gate adds
         // retrieval's; dreaming is off until the library has it.

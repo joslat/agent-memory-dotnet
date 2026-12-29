@@ -129,6 +129,11 @@ if (args.Contains("--identity-bind-fact-ends"))
     Arms.BindFactEnds = true;
     Console.WriteLine("FACT-END-BIND: a fact end holding the whole name of one undisputed stored person, organisation or place is bound to it, no model call (--identity-bind-fact-ends).");
 }
+if (args.Contains("--identity-copy-join"))
+{
+    Arms.CopyJoin = true;
+    Console.WriteLine("COPY-JOIN: at each session's end a one-word person joins the single stored full name starting with its word, never two said in one message, no model call (--identity-copy-join).");
+}
 // HELD-RECORD-PASS (design 41): at the end of each session the held records are decided; off unless --identity-held-pass.
 HeldPassSettings heldPass;
 try { heldPass = HeldPassFlags.Parse(args); }
@@ -444,10 +449,11 @@ if (args.Contains("--preset-evidence-selection"))
         Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
         // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends,
         // --identity-name-word-review); without them, the preset as it ships (PresetArm).
-        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); },
+        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) o.CopyJoinPass.Enabled = true; },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
     if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");
+    if (Arms.CopyJoin) Console.WriteLine("PRESET-EQUALITY: --identity-copy-join is added on top of the preset, which leaves the pass off.");
     var ignored = PresetArm.IgnoredUnderPreset(Arms.ConfirmPlacesAndThings, Arms.DecideStoredFactEnds, Arms.FileFactsByNameWord);
     if (Arms.NameWordReview) Console.WriteLine("PRESET-EQUALITY: --identity-name-word-review is added on top of the preset, which leaves it off.");
     if (ignored.Count > 0)

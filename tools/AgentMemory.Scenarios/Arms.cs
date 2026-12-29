@@ -140,6 +140,12 @@ internal static class Arms
     /// </summary>
     public static HeldPassSettings HeldPass { get; set; } = HeldPassSettings.Off;
 
+    /// <summary>
+    /// MERGE-CEILING (<c>--identity-copy-join</c>; IdentityResolutionOptions.CopyJoinPass, the library's default, off): at each
+    /// session's end a one-word copy joins its single full name. Applied to every identity writer arm; off, the options are untouched.
+    /// </summary>
+    public static bool CopyJoin { get; set; }
+
     /// <summary>R9-REL-BY-ID: connections of placed facts found by identity (<c>--recall-relationships-by-id</c>; the library's default, off).</summary>
     public static bool RelationshipsById { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().RelationshipsByBoundIdentity;
 
@@ -251,6 +257,7 @@ internal static class Arms
                 o.ReviewNameWordContainment = NameWordReview;
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
+                if (CopyJoin) o.CopyJoinPass.Enabled = true;
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -284,6 +291,7 @@ internal static class Arms
                 o.ReviewNameWordContainment = NameWordReview;
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
+                if (CopyJoin) o.CopyJoinPass.Enabled = true;
                 o.ApplyConversationalPolicies();
             }),
     ];

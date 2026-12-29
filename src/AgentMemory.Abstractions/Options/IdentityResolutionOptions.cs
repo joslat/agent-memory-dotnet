@@ -180,6 +180,13 @@ public sealed class IdentityResolutionOptions
     public HeldRecordPassOptions HeldRecordPass { get; set; } = new();
 
     /// <summary>
+    /// The copy-join pass (MERGE-CEILING): at a session's end, joins each stored one-word copy ("Ana") to the single stored full
+    /// name of its type that starts with the word ("Ana Lopez"), when the two were never said in one message. Off by default
+    /// (<see cref="CopyJoinPassOptions.Enabled"/>): the service is not registered and nothing is read or written.
+    /// </summary>
+    public CopyJoinPassOptions CopyJoinPass { get; set; } = new();
+
+    /// <summary>
     /// The measured conversational policy set (Identity Lifecycle Benchmark, 2026-11): EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other

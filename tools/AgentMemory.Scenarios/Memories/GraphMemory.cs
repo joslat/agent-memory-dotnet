@@ -200,6 +200,8 @@ internal sealed class GraphMemory : IMemory
 
     private HeldRecordPassReport? _heldPass;
     private int _heldPassSessions;
+    private CopyJoinPassReport? _copyJoin;
+    private int _copyJoinSessions;
 
     /// <summary>
     /// HELD-RECORD-PASS: a session of the writing loop has ended. Runs the pass for this owner and the session id
@@ -208,8 +210,23 @@ internal sealed class GraphMemory : IMemory
     /// </summary>
     public async Task<HeldRecordPassReport?> EndSessionAsync(string session, CancellationToken cancellationToken = default)
     {
-        if (!_writes || _scope.ServiceProvider.GetService<IHeldRecordPass>() is not { } pass) return null;
-        var report = await pass.RunAsync(Owner, $"{Owner}-{session}", cancellationToken).ConfigureAwait(false);
+        if (!_writes) return null;
+        var report = _scope.ServiceProvider.GetService<IHeldRecordPass>() is { } pass
+            ? await pass.RunAsync(Owner, $"{Owner}-{session}", cancellationToken).ConfigureAwait(false) : null;
+        // COPY-JOIN (--identity-copy-join): after the held pass, so a record it links is already filed when copies are joined.
+        if (_scope.ServiceProvider.GetService<ICopyJoinPass>() is { } joiner)
+        {
+            var joined = await joiner.RunAsync(Owner, cancellationToken).ConfigureAwait(false);
+            var sum = _copyJoin ?? new CopyJoinPassReport();
+            _copyJoinSessions++;
+            _copyJoin = sum with
+            {
+                Considered = sum.Considered + joined.Considered, Joined = sum.Joined + joined.Joined, NoHolder = sum.NoHolder + joined.NoHolder,
+                SeveralHolders = sum.SeveralHolders + joined.SeveralHolders, SaidTogether = sum.SaidTogether + joined.SaidTogether,
+                Refused = sum.Refused + joined.Refused, Joins = [.. sum.Joins, .. joined.Joins],
+            };
+        }
+        if (report is null) return null;
         var total = _heldPass ?? new HeldRecordPassReport();
         _heldPassSessions++;
         _heldPass = total with
@@ -411,15 +428,27 @@ internal sealed class GraphMemory : IMemory
         var snapshot = new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096,unresolved,
             filings=filings.Take(8192).ToArray(),filingsTruncated=filings.Count>8192 };
         // HELD-RECORD-PASS: the pass's counts, only when it ran (--identity-held-pass); without it the snapshot is exactly as it was.
-        if (_heldPass is null) return snapshot;
+        if (_heldPass is null && _copyJoin is null) return snapshot;
         var node = System.Text.Json.JsonSerializer.SerializeToNode(snapshot)!.AsObject();
-        var held = _heldPass;
-        node["heldPass"] = System.Text.Json.JsonSerializer.SerializeToNode(new
+        if (_heldPass is { } held)
+            node["heldPass"] = System.Text.Json.JsonSerializer.SerializeToNode(new
+            {
+                sessions = _heldPassSessions, asked = held.Asked, linked = held.Linked, none = held.None, cannotTell = held.CannotTell,
+                unsure = held.Unsure, offList = held.OffList, refused = held.Refused, readerFailed = held.ReaderFailed,
+                noCandidate = held.NoCandidate, skippedExisting = held.SkippedExisting, belowMinCandidates = held.BelowMinCandidates,
+            });
+        // COPY-JOIN: the pass's counts and each join (copy, survivor, shared word), only when it ran (--identity-copy-join). The
+        // scorer reads the joins as merges: a decision that named the copy names the survivor, as the store now does.
+        if (_copyJoin is { } join)
         {
-            sessions = _heldPassSessions, asked = held.Asked, linked = held.Linked, none = held.None, cannotTell = held.CannotTell,
-            unsure = held.Unsure, offList = held.OffList, refused = held.Refused, readerFailed = held.ReaderFailed,
-            noCandidate = held.NoCandidate, skippedExisting = held.SkippedExisting, belowMinCandidates = held.BelowMinCandidates,
-        });
+            node["copyJoin"] = System.Text.Json.JsonSerializer.SerializeToNode(new
+            {
+                sessions = _copyJoinSessions, considered = join.Considered, joined = join.Joined, noHolder = join.NoHolder,
+                severalHolders = join.SeveralHolders, saidTogether = join.SaidTogether, refused = join.Refused,
+            });
+            node["merges"] = System.Text.Json.JsonSerializer.SerializeToNode(join.Joins.Select(j => new { source = j.SourceEntityId,
+                target = j.TargetEntityId, word = j.Word }).ToArray());
+        }
         return node;
     }
 
