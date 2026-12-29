@@ -64,10 +64,23 @@ public sealed partial class AgentMemoryLongMemEvalAdapter
         var retryDelta = callsAfter.RetryCalls - callsBefore.RetryCalls;
         var unifiedBatchCalls = purposeDelta.GetValueOrDefault("unified_batch");
         var updateJudgeCalls = purposeDelta.GetValueOrDefault(LongMemEvalChatCallMeter.UpdateJudgePurpose);
+        // Named write work: the update judge and any call made inside a write span. Bounded by the batches it follows.
+        var namedWriteCalls = purposeDelta
+            .Where(pair => LongMemEvalChatCallMeter.IsNamedWrite(pair.Key))
+            .Sum(pair => pair.Value);
         var otherCalls = purposeDelta
             .Where(pair => !string.Equals(pair.Key, "unified_batch", StringComparison.Ordinal)
-                && !string.Equals(pair.Key, LongMemEvalChatCallMeter.UpdateJudgePurpose, StringComparison.Ordinal))
+                && !LongMemEvalChatCallMeter.IsNamedWrite(pair.Key))
             .Sum(pair => pair.Value);
+        // Content-free: labels and counts only, so a call beyond extraction can be found without reading what it carried.
+        var beyondExtraction = string.Join(
+            ',',
+            purposeDelta
+                .Where(pair => pair.Value > 0 && !string.Equals(pair.Key, "unified_batch", StringComparison.Ordinal))
+                .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => $"{pair.Key}={pair.Value}"));
+        if (beyondExtraction.Length > 0)
+            Console.WriteLine($"longmemeval: question {questionNumber} calls beyond extraction: {beyondExtraction}.");
         // The invariant is "every batch produced exactly one SUCCESSFUL unified-batch call", not "no
         // provider error ever occurred". The latter is not something a 614-call run over a network
         // can promise, and requiring it made two n=50 preparations abort mid-run on one transient.
@@ -92,7 +105,7 @@ public sealed partial class AgentMemoryLongMemEvalAdapter
         var excessCalls = successfulUnifiedBatchCalls - plan.BatchCount;
         if (!IsBatchAccountingAcceptable(
                 successfulCalls, successfulUnifiedBatchCalls, otherCalls,
-                recordedSplits, retryDelta, plan.BatchCount, updateJudgeCalls))
+                recordedSplits, retryDelta, plan.BatchCount, namedWriteCalls))
         {
             // The provider status is what separates "we are being rate limited" from "the request
             // was malformed" or "the service failed", and they need opposite responses: lower
@@ -111,8 +124,9 @@ public sealed partial class AgentMemoryLongMemEvalAdapter
                 $"LongMemEval batched extraction accounting mismatch at question {questionNumber}: " +
                 $"observed {callDelta} calls ({successfulCalls} successful), {failureDelta} " +
                 $"recovered failures, {unifiedBatchCalls} unified-batch calls, {updateJudgeCalls} update-judge " +
-                $"calls, and {otherCalls} other calls; expected at least {plan.BatchCount} SUCCESSFUL unified-batch " +
-                $"calls, at most one update-judge call per batch, no other calls, and any excess explained by a recorded split or retry " +
+                $"calls, {namedWriteCalls} named write calls, and {otherCalls} other calls; expected at least {plan.BatchCount} SUCCESSFUL unified-batch " +
+                $"calls, at most one named write call per batch, no other calls, and any excess explained by a recorded split or retry " +
+                $"(beyond extraction: {(beyondExtraction.Length == 0 ? "none" : beyondExtraction)}) " +
                 $"(splits={recordedSplits}, retries={retryDelta}, excess={excessCalls})." +
                 (failureSummary.Length == 0 ? "" : $" Provider failures: {failureSummary}."));
         }
@@ -212,8 +226,8 @@ public sealed partial class AgentMemoryLongMemEvalAdapter
     {
         if (otherCalls != 0)
             return false;
-        // The update judge is named write work (LongMemEvalChatCallMeter.UpdateJudgePurpose): bounded by the batches it
-        // follows, and never counted as one of them.
+        // Named write work (the update judge, and calls inside a write span; LongMemEvalChatCallMeter.IsNamedWrite): bounded
+        // by the batches it follows, and never counted as one of them.
         if (updateJudgeCalls < 0 || updateJudgeCalls > plannedBatchCount)
             return false;
         if (successfulCalls - updateJudgeCalls < plannedBatchCount || successfulUnifiedBatchCalls < plannedBatchCount)

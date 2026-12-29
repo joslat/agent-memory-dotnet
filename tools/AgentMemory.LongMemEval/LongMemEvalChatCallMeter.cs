@@ -1,7 +1,9 @@
 ﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
+using AgentMemory.Abstractions.Diagnostics;
 using Microsoft.Extensions.AI;
 
 namespace AgentMemory.LongMemEval;
@@ -30,13 +32,47 @@ internal sealed class LongMemEvalChatCallMeter(IChatClient inner) : IChatClient
     private long _droppedFailureDetails;
     private long _droppedCallDetails;
     private long _updateJudgeCalls;
+    private long _writeSpanCalls;
+    private readonly ConcurrentDictionary<string, long> _purposes = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The Recommended preset's update judge (<c>ChatModelUpdateJudge</c>): persistence asks it to confirm the closings it
     /// proposes. Designed write work with a name of its own, so the cost guards can bound it instead of reading it as
-    /// unexplained (LME-READ attempt 3 died on one such call, 29 Dec 2026).
+    /// unexplained.
     /// </summary>
     internal const string UpdateJudgePurpose = "update_judge";
+
+    /// <summary>
+    /// A call no prompt names, made inside one of the library's write spans (extraction, persistence, the store-aware
+    /// writer, storing messages) and no recall span: write work, labelled by the innermost library span, and bounded by
+    /// the batches like the update judge. LME-READ attempts 3 and 4 (29 Dec 2026) each died at question 8 on one call
+    /// the meter could not name; attempt 3's was taken for the update judge without checking, and attempt 4 counted no
+    /// update-judge call.
+    /// </summary>
+    internal const string WritePurposePrefix = "write:";
+
+    /// <summary>
+    /// A call neither a prompt nor a write span names: still unexplained work for the cost guards. Its label is
+    /// content-free: the innermost library span (or <c>no-span</c>) and the system prompt's length with a short hash of its
+    /// opening (or <c>no-system</c>), so the call can be found without the text it carried.
+    /// </summary>
+    internal const string OtherPurposePrefix = "other:";
+
+    /// <summary>
+    /// Makes the library's spans exist while a preparation runs, so a call can be placed inside write work. Spans carry
+    /// names and counts only; nothing in the library branches on them.
+    /// </summary>
+    internal static IDisposable ListenToLibrarySpans()
+    {
+        var listener = new ActivityListener
+        {
+            ShouldListenTo = static source => source.Name == AgentMemoryDiagnostics.SourceName,
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            SampleUsingParentId = static (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllData
+        };
+        ActivitySource.AddActivityListener(listener);
+        return listener;
+    }
 
     /// <summary>
     /// Backend build ids observed on responses, and how many calls each one served.
@@ -97,7 +133,11 @@ internal sealed class LongMemEvalChatCallMeter(IChatClient inner) : IChatClient
                 .ThenBy(pair => pair.Key, StringComparer.Ordinal)
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
             CallsWithoutProviderBuild = Interlocked.Read(ref _callsWithoutProviderBuild),
-            UpdateJudgeCalls = Interlocked.Read(ref _updateJudgeCalls)
+            UpdateJudgeCalls = Interlocked.Read(ref _updateJudgeCalls),
+            WriteSpanCalls = Interlocked.Read(ref _writeSpanCalls),
+            Purposes = _purposes
+                .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
         };
     }
 
@@ -127,9 +167,12 @@ internal sealed class LongMemEvalChatCallMeter(IChatClient inner) : IChatClient
     {
         var materializedMessages =
             messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
-        var purpose = ClassifyPurpose(materializedMessages);
+        var purpose = ClassifyPurpose(materializedMessages, Activity.Current);
+        _purposes.AddOrUpdate(purpose, 1, static (_, count) => count + 1);
         if (string.Equals(purpose, UpdateJudgePurpose, StringComparison.Ordinal))
             Interlocked.Increment(ref _updateJudgeCalls);
+        if (purpose.StartsWith(WritePurposePrefix, StringComparison.Ordinal))
+            Interlocked.Increment(ref _writeSpanCalls);
         // The batch extractor's own span, not the per-attempt span the call runs inside.
         var activity = AgentMemory.Extraction.Llm.Internal.LlmExtractionRunner.CallerActivity(Activity.Current);
         var estimatedInputTokens = EstimatedInputTokens(activity) ??
@@ -315,14 +358,20 @@ internal sealed class LongMemEvalChatCallMeter(IChatClient inner) : IChatClient
         }
     }
 
-    private static string ClassifyPurpose(
-        IReadOnlyList<ChatMessage> messages)
+    /// <summary>Named write work the cost guards bound by the batches: the update judge, and calls inside a write span.</summary>
+    internal static bool IsNamedWrite(string purpose) =>
+        string.Equals(purpose, UpdateJudgePurpose, StringComparison.Ordinal) ||
+        purpose.StartsWith(WritePurposePrefix, StringComparison.Ordinal);
+
+    internal static string ClassifyPurpose(
+        IReadOnlyList<ChatMessage> messages,
+        Activity? current = null)
     {
         var systemPrompt = messages
             .FirstOrDefault(message => message.Role == ChatRole.System)
             ?.Text;
         if (systemPrompt is null)
-            return "other";
+            return Unnamed(null, current);
         if (systemPrompt.StartsWith(
                 "You are an entity extraction assistant.",
                 StringComparison.Ordinal))
@@ -351,7 +400,44 @@ internal sealed class LongMemEvalChatCallMeter(IChatClient inner) : IChatClient
                 AgentMemory.Extraction.Llm.ChatModelUpdateJudge.SystemOpening,
                 StringComparison.Ordinal))
             return UpdateJudgePurpose;
-        return "other";
+        return Unnamed(systemPrompt, current);
+    }
+
+    internal static string Unnamed(string? systemPrompt, Activity? current)
+    {
+        string? innermost = null;
+        var write = false;
+        var recall = false;
+        for (var span = current; span is not null; span = span.Parent)
+        {
+            if (!string.Equals(span.Source.Name, AgentMemoryDiagnostics.SourceName, StringComparison.Ordinal))
+                continue;
+            innermost ??= span.OperationName;
+            if (span.OperationName.StartsWith("memory.recall", StringComparison.Ordinal))
+                recall = true;
+            else if (IsWriteSpan(span.OperationName))
+                write = true;
+        }
+
+        return write && !recall
+            ? WritePurposePrefix + innermost
+            : $"{OtherPurposePrefix}{innermost ?? "no-span"}:{Fingerprint(systemPrompt)}";
+    }
+
+    private static bool IsWriteSpan(string name) =>
+        name.StartsWith("memory.extract", StringComparison.Ordinal) ||
+        name.StartsWith("memory.persist", StringComparison.Ordinal) ||
+        name.StartsWith("memory.write", StringComparison.Ordinal) ||
+        name.StartsWith("memory.store", StringComparison.Ordinal) ||
+        name.StartsWith("memory.add_message", StringComparison.Ordinal);
+
+    private static string Fingerprint(string? systemPrompt)
+    {
+        if (systemPrompt is null)
+            return "no-system";
+        var opening = systemPrompt[..Math.Min(64, systemPrompt.Length)];
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(opening)))[..8].ToLowerInvariant();
+        return $"sys{systemPrompt.Length}-{hash}";
     }
 
     public object? GetService(Type serviceType, object? serviceKey = null) =>
@@ -457,6 +543,21 @@ public sealed record LongMemEvalChatCallSnapshot(
 
     /// <summary>Update-judge calls (<see cref="LongMemEvalChatCallMeter.UpdateJudgePurpose"/>), counted apart from extraction.</summary>
     public long UpdateJudgeCalls { get; init; }
+
+    /// <summary>Calls no prompt names, made inside a write span (<see cref="LongMemEvalChatCallMeter.WritePurposePrefix"/>).</summary>
+    public long WriteSpanCalls { get; init; }
+
+    /// <summary>Named write work the cost guards bound by the batches: the update judge plus calls inside a write span.</summary>
+    public long NamedWriteCalls => UpdateJudgeCalls + WriteSpanCalls;
+
+    /// <summary>Calls neither a prompt nor a write span names (<see cref="LongMemEvalChatCallMeter.OtherPurposePrefix"/>).</summary>
+    public long OtherCalls => Purposes
+        .Where(pair => pair.Key.StartsWith(LongMemEvalChatCallMeter.OtherPurposePrefix, StringComparison.Ordinal))
+        .Sum(pair => pair.Value);
+
+    /// <summary>Every call by its content-free purpose label.</summary>
+    public IReadOnlyDictionary<string, long> Purposes { get; init; } =
+        new Dictionary<string, long>(StringComparer.Ordinal);
 
     /// <summary>
     /// Whether this run straddled a backend build change, which makes even its own internal

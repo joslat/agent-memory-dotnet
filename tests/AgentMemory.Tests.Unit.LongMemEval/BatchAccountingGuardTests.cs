@@ -78,9 +78,10 @@ public sealed class BatchAccountingGuardTests
     [Fact]
     public void UpdateJudgeCallsUpToOnePerBatchAreAccepted()
     {
-        // LME-READ attempt 3 (29 Dec) died at question 8 on one such call: the Recommended preset's update judge
-        // (ChatModelUpdateJudge) confirms the closings persistence proposes. That is designed, named write work, not
-        // unexplained provider work, so it is counted apart from the batches and bounded by them.
+        // The Recommended preset's update judge (ChatModelUpdateJudge) confirms the closings persistence proposes. That is
+        // designed, named write work, not unexplained provider work, so it is counted apart from the batches and bounded by
+        // them. (LME-READ attempt 3, 29 Dec, stopped at question 8 on one unnamed call, taken for the judge without checking;
+        // attempt 4 stopped there again with no judge call counted. LongMemEvalUnnamedCallLabelTests pins the labels since.)
         Accept(successful: 13, unified: 12, judge: 1).Should().BeTrue();
         Accept(successful: 24, unified: 12, judge: 12).Should().BeTrue();
     }

@@ -74,7 +74,7 @@ public sealed class LongMemEvalRuntimeTests
         snapshot.FailureDetails.Should().ContainSingle().Which.Should().BeEquivalentTo(new
         {
             CallOrdinal = 2,
-            Purpose = "other",
+            Purpose = "other:no-span:no-system",
             ExceptionType = typeof(InvalidOperationException).FullName,
             ProviderStatus = (int?)null
         });

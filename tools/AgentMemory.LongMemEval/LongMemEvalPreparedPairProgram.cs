@@ -197,6 +197,8 @@ internal static class LongMemEvalPreparedPairProgram
                     "longmemeval: retaining prepared volumes (cleanup is now manual): " +
                     $"{volumes.BaseVolumeName}, {volumes.StructuredVolumeName}, {volumes.HybridVolumeName}");
             }
+            // The library's spans exist while preparing, so a call beyond extraction can be placed inside write work.
+            using var librarySpans = LongMemEvalChatCallMeter.ListenToLibrarySpans();
             using var extractionCalls = new LongMemEvalChatCallMeter(
                 new ProviderCompatibleExtractionChatClient(
                     LongMemEvalExtractionReasoning.Apply(
@@ -1093,12 +1095,12 @@ internal static class LongMemEvalPreparedPairProgram
         var successfulCalls = snapshot.Calls - snapshot.Failures;
         return AgentMemoryLongMemEvalAdapter.IsBatchAccountingAcceptable(
                    successfulCalls,
-                   successfulCalls - snapshot.UpdateJudgeCalls,
+                   successfulCalls - snapshot.NamedWriteCalls,
                    otherCalls: 0,
                    recordedSplits,
                    snapshot.RetryCalls,
                    checked((int)plannedCalls),
-                   snapshot.UpdateJudgeCalls)
+                   snapshot.NamedWriteCalls)
                && snapshot.CompletedCalls == snapshot.Calls
                && snapshot.MaximumConcurrency > 1
                && snapshot.MaximumConcurrency <= maxConcurrency;
