@@ -29,6 +29,14 @@ internal sealed class LongMemEvalChatCallMeter(IChatClient inner) : IChatClient
     private long _failureDetailSlots;
     private long _droppedFailureDetails;
     private long _droppedCallDetails;
+    private long _updateJudgeCalls;
+
+    /// <summary>
+    /// The Recommended preset's update judge (<c>ChatModelUpdateJudge</c>): persistence asks it to confirm the closings it
+    /// proposes. Designed write work with a name of its own, so the cost guards can bound it instead of reading it as
+    /// unexplained (LME-READ attempt 3 died on one such call, 29 Dec 2026).
+    /// </summary>
+    internal const string UpdateJudgePurpose = "update_judge";
 
     /// <summary>
     /// Backend build ids observed on responses, and how many calls each one served.
@@ -88,7 +96,8 @@ internal sealed class LongMemEvalChatCallMeter(IChatClient inner) : IChatClient
                 .OrderByDescending(pair => pair.Value)
                 .ThenBy(pair => pair.Key, StringComparer.Ordinal)
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-            CallsWithoutProviderBuild = Interlocked.Read(ref _callsWithoutProviderBuild)
+            CallsWithoutProviderBuild = Interlocked.Read(ref _callsWithoutProviderBuild),
+            UpdateJudgeCalls = Interlocked.Read(ref _updateJudgeCalls)
         };
     }
 
@@ -119,6 +128,8 @@ internal sealed class LongMemEvalChatCallMeter(IChatClient inner) : IChatClient
         var materializedMessages =
             messages as IReadOnlyList<ChatMessage> ?? messages.ToArray();
         var purpose = ClassifyPurpose(materializedMessages);
+        if (string.Equals(purpose, UpdateJudgePurpose, StringComparison.Ordinal))
+            Interlocked.Increment(ref _updateJudgeCalls);
         // The batch extractor's own span, not the per-attempt span the call runs inside.
         var activity = AgentMemory.Extraction.Llm.Internal.LlmExtractionRunner.CallerActivity(Activity.Current);
         var estimatedInputTokens = EstimatedInputTokens(activity) ??
@@ -336,6 +347,10 @@ internal sealed class LongMemEvalChatCallMeter(IChatClient inner) : IChatClient
                 "You extract structured long-term memory from a conversation.",
                 StringComparison.Ordinal))
             return "unified";
+        if (systemPrompt.StartsWith(
+                AgentMemory.Extraction.Llm.ChatModelUpdateJudge.SystemOpening,
+                StringComparison.Ordinal))
+            return UpdateJudgePurpose;
         return "other";
     }
 
@@ -439,6 +454,9 @@ public sealed record LongMemEvalChatCallSnapshot(
 
     /// <summary>Calls whose response carried no build id. Counted, never substituted.</summary>
     public long CallsWithoutProviderBuild { get; init; }
+
+    /// <summary>Update-judge calls (<see cref="LongMemEvalChatCallMeter.UpdateJudgePurpose"/>), counted apart from extraction.</summary>
+    public long UpdateJudgeCalls { get; init; }
 
     /// <summary>
     /// Whether this run straddled a backend build change, which makes even its own internal

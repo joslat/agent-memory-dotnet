@@ -75,8 +75,37 @@ public sealed class BatchAccountingGuardTests
         Accept(successful: 16, unified: 16, splits: 0, retries: 0).Should().BeFalse();
     }
 
+    [Fact]
+    public void UpdateJudgeCallsUpToOnePerBatchAreAccepted()
+    {
+        // LME-READ attempt 3 (29 Dec) died at question 8 on one such call: the Recommended preset's update judge
+        // (ChatModelUpdateJudge) confirms the closings persistence proposes. That is designed, named write work, not
+        // unexplained provider work, so it is counted apart from the batches and bounded by them.
+        Accept(successful: 13, unified: 12, judge: 1).Should().BeTrue();
+        Accept(successful: 24, unified: 12, judge: 12).Should().BeTrue();
+    }
+
+    [Fact]
+    public void UpdateJudgeCallsBeyondOnePerBatchAreRejected()
+    {
+        Accept(successful: 25, unified: 12, judge: 13).Should().BeFalse();
+    }
+
+    [Fact]
+    public void JudgeCallsDoNotExplainAnUnknownPurpose()
+    {
+        Accept(successful: 14, unified: 12, other: 1, judge: 1, splits: 1).Should().BeFalse();
+    }
+
+    [Fact]
+    public void JudgeCallsDoNotStandInForMissingBatches()
+    {
+        // Twelve calls happened, but one was the judge: only eleven batches ran.
+        Accept(successful: 12, unified: 11, judge: 1).Should().BeFalse();
+    }
+
     private static bool Accept(
-        long successful, long unified, long other = 0, long splits = 0, long retries = 0) =>
+        long successful, long unified, long other = 0, long splits = 0, long retries = 0, long judge = 0) =>
         AgentMemoryLongMemEvalAdapter.IsBatchAccountingAcceptable(
-            successful, unified, other, splits, retries, Planned);
+            successful, unified, other, splits, retries, Planned, judge);
 }

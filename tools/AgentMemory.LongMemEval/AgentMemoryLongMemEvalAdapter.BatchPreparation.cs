@@ -63,8 +63,10 @@ public sealed partial class AgentMemoryLongMemEvalAdapter
             StringComparer.Ordinal);
         var retryDelta = callsAfter.RetryCalls - callsBefore.RetryCalls;
         var unifiedBatchCalls = purposeDelta.GetValueOrDefault("unified_batch");
+        var updateJudgeCalls = purposeDelta.GetValueOrDefault(LongMemEvalChatCallMeter.UpdateJudgePurpose);
         var otherCalls = purposeDelta
-            .Where(pair => !string.Equals(pair.Key, "unified_batch", StringComparison.Ordinal))
+            .Where(pair => !string.Equals(pair.Key, "unified_batch", StringComparison.Ordinal)
+                && !string.Equals(pair.Key, LongMemEvalChatCallMeter.UpdateJudgePurpose, StringComparison.Ordinal))
             .Sum(pair => pair.Value);
         // The invariant is "every batch produced exactly one SUCCESSFUL unified-batch call", not "no
         // provider error ever occurred". The latter is not something a 614-call run over a network
@@ -90,7 +92,7 @@ public sealed partial class AgentMemoryLongMemEvalAdapter
         var excessCalls = successfulUnifiedBatchCalls - plan.BatchCount;
         if (!IsBatchAccountingAcceptable(
                 successfulCalls, successfulUnifiedBatchCalls, otherCalls,
-                recordedSplits, retryDelta, plan.BatchCount))
+                recordedSplits, retryDelta, plan.BatchCount, updateJudgeCalls))
         {
             // The provider status is what separates "we are being rate limited" from "the request
             // was malformed" or "the service failed", and they need opposite responses: lower
@@ -108,9 +110,9 @@ public sealed partial class AgentMemoryLongMemEvalAdapter
             throw new LongMemEvalExtractionAccountingException(
                 $"LongMemEval batched extraction accounting mismatch at question {questionNumber}: " +
                 $"observed {callDelta} calls ({successfulCalls} successful), {failureDelta} " +
-                $"recovered failures, {unifiedBatchCalls} unified-batch calls, and {otherCalls} " +
-                $"other calls; expected at least {plan.BatchCount} SUCCESSFUL unified-batch calls, " +
-                $"no other calls, and any excess explained by a recorded split or retry " +
+                $"recovered failures, {unifiedBatchCalls} unified-batch calls, {updateJudgeCalls} update-judge " +
+                $"calls, and {otherCalls} other calls; expected at least {plan.BatchCount} SUCCESSFUL unified-batch " +
+                $"calls, at most one update-judge call per batch, no other calls, and any excess explained by a recorded split or retry " +
                 $"(splits={recordedSplits}, retries={retryDelta}, excess={excessCalls})." +
                 (failureSummary.Length == 0 ? "" : $" Provider failures: {failureSummary}."));
         }
@@ -205,11 +207,16 @@ public sealed partial class AgentMemoryLongMemEvalAdapter
         long otherCalls,
         long recordedSplits,
         long recordedRetries,
-        int plannedBatchCount)
+        int plannedBatchCount,
+        long updateJudgeCalls = 0)
     {
         if (otherCalls != 0)
             return false;
-        if (successfulCalls < plannedBatchCount || successfulUnifiedBatchCalls < plannedBatchCount)
+        // The update judge is named write work (LongMemEvalChatCallMeter.UpdateJudgePurpose): bounded by the batches it
+        // follows, and never counted as one of them.
+        if (updateJudgeCalls < 0 || updateJudgeCalls > plannedBatchCount)
+            return false;
+        if (successfulCalls - updateJudgeCalls < plannedBatchCount || successfulUnifiedBatchCalls < plannedBatchCount)
             return false;
 
         var excess = successfulUnifiedBatchCalls - plannedBatchCount;

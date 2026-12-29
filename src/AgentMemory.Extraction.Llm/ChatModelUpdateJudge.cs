@@ -45,11 +45,14 @@ internal sealed class ChatModelUpdateJudge : IMemoryUpdateJudgeFallback
         return Parse(response.Text, request.Pairs.Select(p => p.Key));
     }
 
+    /// <summary>The judge's opening sentence. Call meters recognise the judge by it (LongMemEval), so it is defined once.</summary>
+    internal const string SystemOpening = "You keep a person's long-term memory for their personal assistant.";
+
     internal static IReadOnlyList<ChatMessage> Messages(MemoryUpdateRequest request)
     {
         var (yes, no) = request.Named ? NamedCriteria : Criteria;
         var system =
-            "You keep a person's long-term memory for their personal assistant. For each numbered pair, decide whether the new memory "
+            SystemOpening + " For each numbered pair, decide whether the new memory "
             + "replaces the stored one.\n"
             + $"Answer yes when {yes}.\nAnswer no when {no}.\n"
             + "Answer with JSON only: {\"p1\": \"yes\", \"p2\": \"no\", ...} with one entry for every pair, keyed as given.";

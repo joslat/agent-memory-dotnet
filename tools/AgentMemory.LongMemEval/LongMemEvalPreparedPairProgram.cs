@@ -678,7 +678,8 @@ internal static class LongMemEvalPreparedPairProgram
                     throw new InvalidOperationException(
                         $"Prepared LongMemEval extraction accounting mismatch: started/completed " +
                         $"{extractionSnapshot.Calls}/{extractionSnapshot.CompletedCalls}, failures " +
-                        $"{extractionSnapshot.Failures}, retries {extractionSnapshot.RetryCalls}, maximum " +
+                        $"{extractionSnapshot.Failures}, retries {extractionSnapshot.RetryCalls}, update-judge calls " +
+                        $"{extractionSnapshot.UpdateJudgeCalls}, maximum " +
                         $"provider concurrency {extractionSnapshot.MaximumConcurrency}; expected exactly " +
                         $"at least {initialExtractionCalls} successful calls with any excess " +
                         $"explained by a recorded split or retry (splits={recordedSplits}), every " +
@@ -1092,11 +1093,12 @@ internal static class LongMemEvalPreparedPairProgram
         var successfulCalls = snapshot.Calls - snapshot.Failures;
         return AgentMemoryLongMemEvalAdapter.IsBatchAccountingAcceptable(
                    successfulCalls,
-                   successfulCalls,
+                   successfulCalls - snapshot.UpdateJudgeCalls,
                    otherCalls: 0,
                    recordedSplits,
                    snapshot.RetryCalls,
-                   checked((int)plannedCalls))
+                   checked((int)plannedCalls),
+                   snapshot.UpdateJudgeCalls)
                && snapshot.CompletedCalls == snapshot.Calls
                && snapshot.MaximumConcurrency > 1
                && snapshot.MaximumConcurrency <= maxConcurrency;
