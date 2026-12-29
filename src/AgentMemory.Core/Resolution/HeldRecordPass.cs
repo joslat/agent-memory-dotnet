@@ -148,7 +148,9 @@ internal sealed class HeldRecordPass : IHeldRecordPass
         IReadOnlyList<string> shown, HeldRecordDecision? decision, CancellationToken cancellationToken)
     {
         if (!_configuration.WholeRecord.Enabled) return;
-        var picked = answer is WholeRecordAnswers.Linked or WholeRecordAnswers.Refused ? pick : null;
+        // A link (or a refused one) names its pick; an unsure answer keeps the reader's leaning pick when it is a candidate shown.
+        var picked = answer is WholeRecordAnswers.Linked or WholeRecordAnswers.Refused
+            || (answer is WholeRecordAnswers.Unsure && pick is not null && shown.Contains(pick, StringComparer.Ordinal)) ? pick : null;
         var sure = decision?.Confidence is not { } confidence || confidence >= SureConfidence;
         var labels = shown.Distinct(StringComparer.Ordinal).ToDictionary(id => id,
             id => string.Equals(id, picked, StringComparison.Ordinal) ? (sure ? "picked: sure" : "picked: unsure") : "not picked", StringComparer.Ordinal);

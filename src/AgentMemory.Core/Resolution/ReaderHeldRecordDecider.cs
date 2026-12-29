@@ -85,7 +85,8 @@ internal sealed class ReaderHeldRecordDecider : IHeldRecordDecider
         var listed = heldCase.Candidates.FirstOrDefault(c => c.FirstMention.ToString(System.Globalization.CultureInfo.InvariantCulture) == pick);
         if (listed is null) return new(null, HeldRecordOutcomes.OffList, null, $"{label}; off the list; request {hash}");
         var said = sure ? "sure" : "unsure";
-        if (_options.SurePicksOnly && !sure) return new(null, HeldRecordOutcomes.Unsure, 0.5, $"{label}; unsure; request {hash}");
+        // Unsure keeps the reader's leaning pick: the pass never links on it, and the whole record (design 44) keeps it on the record.
+        if (_options.SurePicksOnly && !sure) return new(listed.EntityId, HeldRecordOutcomes.Unsure, 0.5, $"{label}; unsure; request {hash}");
         return new(listed.EntityId, HeldRecordOutcomes.Pick, sure ? 1.0 : 0.5, $"{label}; {said}; request {hash}");
     }
 

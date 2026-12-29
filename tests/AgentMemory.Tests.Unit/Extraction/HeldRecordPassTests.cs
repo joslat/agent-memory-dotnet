@@ -309,6 +309,20 @@ public sealed class HeldRecordPassTests
     }
 
     [Fact]
+    public async Task An_unsure_answer_that_names_a_listed_candidate_still_leaves_the_record_held_and_writes_nothing()
+    {
+        Records(Record());
+        Decide(new HeldRecordDecision("ana-a", HeldRecordOutcomes.Unsure, 0.5, "leaning"));
+
+        var report = await Pass().RunAsync(Owner, Session);
+
+        report.Linked.Should().Be(0);
+        report.Unsure.Should().Be(1);
+        await _decisions.DidNotReceiveWithAnyArgs().SaveAsync(default!, default, default);
+        await _decisions.DidNotReceiveWithAnyArgs().ReviewAsync(default!, default, default, default);
+    }
+
+    [Fact]
     public async Task Each_outcome_has_its_own_count()
     {
         Records(Record("r1"), Record("r2"), Record("r3"), Record("r4"), Record("r5"));
@@ -468,6 +482,37 @@ public sealed class HeldRecordPassTests
         written.RecordId.Should().Be("rec-1");
         written.Answer_.Should().Be(answer);
         written.Reason.Should().Be("why");
+        written.Pick.Should().BeNull();
+        written.Labels.Should().BeEquivalentTo(new Dictionary<string, string> { ["ana-a"] = "not picked", ["ana-b"] = "not picked" });
+    }
+
+    [Fact]
+    public async Task With_the_whole_record_on_an_unsure_answer_keeps_the_readers_leaning_pick_labelled_unsure_and_links_nothing()
+    {
+        var answers = Answers();
+        Records(Record());
+        Decide(new HeldRecordDecision("ana-a", HeldRecordOutcomes.Unsure, 0.5, "leaning"));
+
+        var report = await WholePass().RunAsync(Owner, Session);
+
+        report.Linked.Should().Be(0);
+        await _decisions.DidNotReceiveWithAnyArgs().SaveAsync(default!, default, default);
+        var written = answers.Should().ContainSingle().Subject;
+        written.Answer_.Should().Be("unsure");
+        written.Pick.Should().Be("ana-a");
+        written.Labels.Should().BeEquivalentTo(new Dictionary<string, string> { ["ana-a"] = "picked: unsure", ["ana-b"] = "not picked" });
+    }
+
+    [Fact]
+    public async Task With_the_whole_record_on_an_unsure_answer_naming_no_listed_candidate_keeps_no_pick()
+    {
+        var answers = Answers();
+        Records(Record());
+        Decide(new HeldRecordDecision("some-other-entity", HeldRecordOutcomes.Unsure, 0.5, "leaning"));
+
+        await WholePass().RunAsync(Owner, Session);
+
+        var written = answers.Should().ContainSingle().Subject;
         written.Pick.Should().BeNull();
         written.Labels.Should().BeEquivalentTo(new Dictionary<string, string> { ["ana-a"] = "not picked", ["ana-b"] = "not picked" });
     }
@@ -865,8 +910,8 @@ public sealed class HeldRecordPassTests
     [InlineData("""{"answers":[{"id":"R1","pick":"Cannot Tell","confidence":"sure"}]}""", null, HeldRecordOutcomes.CannotTell)]
     [InlineData("""{"answers":[{"id":"R1","pick":"9","confidence":"sure"}]}""", null, HeldRecordOutcomes.OffList)]
     [InlineData("""{"answers":[{"id":"R1","pick":"3","confidence":"sure"}]}""", null, HeldRecordOutcomes.OffList)]
-    [InlineData("""{"answers":[{"id":"R1","pick":"2","confidence":"unsure"}]}""", null, HeldRecordOutcomes.Unsure)]
-    [InlineData("""{"answers":[{"id":"R1","pick":"2"}]}""", null, HeldRecordOutcomes.Unsure)]
+    [InlineData("""{"answers":[{"id":"R1","pick":"2","confidence":"unsure"}]}""", "ana-a", HeldRecordOutcomes.Unsure)]
+    [InlineData("""{"answers":[{"id":"R1","pick":"2"}]}""", "ana-a", HeldRecordOutcomes.Unsure)]
     [InlineData("not json at all", null, HeldRecordOutcomes.ReaderFailed)]
     [InlineData("{ truncated", null, HeldRecordOutcomes.ReaderFailed)]
     [InlineData("""{"answers":[]}""", null, HeldRecordOutcomes.ReaderFailed)]
