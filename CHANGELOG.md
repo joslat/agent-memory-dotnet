@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Held-record pass at session end (`IdentityResolutionOptions.HeldRecordPass`, default off).**
+  `IHeldRecordPass.RunAsync(ownerId, sessionId)` asks a reader which stored candidate each name
+  the session left held refers to (whole session plus an excerpt around each candidate's first
+  mention) and links a sure pick through the held-follow path (pending decision, facts bound,
+  review confirm by `system:held-record-pass`); the record stays. The reader may be another model
+  (keyed `IIdentityAdjudicator` `"held-record-pass"`, `AddKeyedIdentityAdjudication`). New
+  repository members (default: unsupported) and internal Cypher; no schema change. Off, not
+  registered, nothing read, asked or written. Scenario tool: `--identity-held-pass`,
+  `--held-pass-model`, `--held-pass-effort`, `--held-pass-min-candidates`.
 - **The entities block leaves once the fact selection reader has chosen
   (`RecallOptions.FactSelectionDropsEntities`, default false; on in the evidence-selection
   preset, an opt-in preset change).** With

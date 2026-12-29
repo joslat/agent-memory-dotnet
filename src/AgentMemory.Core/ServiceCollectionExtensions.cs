@@ -496,6 +496,31 @@ public static class ServiceCollectionExtensions
                 sp.GetService<Abstractions.Repositories.IEntityRepository>());
         });
         services.TryAddScoped<IExtractionStage, ExtractionStage>();
+        // The held-record pass (design 41): registered by a factory that yields nothing unless it is switched on and identity runs,
+        // so off, nothing resolves it and nothing is read, asked or written. Its decider is the reader (a host may register
+        // its own, last), which asks the keyed "held-record-pass" adjudicator when there is one, else the default.
+        services.TryAddScoped<IHeldRecordDecider>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<IdentityResolutionOptions>>().Value;
+            var active = sp.GetRequiredService<IdentityActivation>().Active;
+            if (!options.HeldRecordPass.Enabled || !active) return null!;
+            var reader = sp.GetKeyedService<IIdentityAdjudicator>(HeldRecordPassOptions.AdjudicatorKey) ?? sp.GetService<IIdentityAdjudicator>();
+            return reader is null ? null! : new ReaderHeldRecordDecider(reader,
+                IdentityConfiguration.Capture(options, active, contextRootedLookup: false), sp.GetRequiredService<TimeProvider>());
+        });
+        services.TryAddScoped<IHeldRecordPass>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<IdentityResolutionOptions>>().Value;
+            var active = sp.GetRequiredService<IdentityActivation>().Active;
+            if (!options.HeldRecordPass.Enabled || !active) return null!;
+            var decider = sp.GetService<IHeldRecordDecider>();
+            var decisions = sp.GetService<Abstractions.Repositories.IIdentityDecisionRepository>();
+            var entities = sp.GetService<Abstractions.Repositories.IEntityRepository>();
+            var facts = sp.GetService<Abstractions.Repositories.IFactRepository>();
+            return decider is null || decisions is null || entities is null || facts is null ? null!
+                : new HeldRecordPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, facts, decider,
+                    sp.GetRequiredService<TimeProvider>());
+        });
 
         // each leg's tier, said once on the first write (and to a host that asks, IMemoryTiers). The gate adds
         // retrieval's; dreaming is off until the library has it.

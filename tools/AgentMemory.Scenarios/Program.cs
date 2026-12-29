@@ -129,6 +129,17 @@ if (args.Contains("--identity-bind-fact-ends"))
     Arms.BindFactEnds = true;
     Console.WriteLine("FACT-END-BIND: a fact end holding the whole name of one undisputed stored person, organisation or place is bound to it, no model call (--identity-bind-fact-ends).");
 }
+// HELD-RECORD-PASS (design 41): at the end of each session the held records are decided; off unless --identity-held-pass.
+HeldPassSettings heldPass;
+try { heldPass = HeldPassFlags.Parse(args); }
+catch (ArgumentException error) { Console.Error.WriteLine(error.Message); return 2; }
+Arms.HeldPass = heldPass;
+if (heldPass.Enabled) Console.WriteLine(heldPass.Describe());
+if (heldPass.Model is not null && !identityValidation)
+{
+    Console.Error.WriteLine("--held-pass-model needs --identity-validation (the metered clients).");
+    return 2;
+}
 if (Arms.ReadUnresolvedMentions)
     Console.WriteLine("READ-RECORDS: scanned unresolved-mention records are read by the gated reader (--identity-read-records).");
 if (Arms.PlaceSharedNames)
@@ -429,9 +440,10 @@ if (args.Contains("--preset-evidence-selection"))
         Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
         // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends); without them, the preset
         // as it ships (PresetArm).
-        Identity = o => PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds),
+        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds); Arms.HeldPass.Apply(o); },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
+    if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");
     var ignored = PresetArm.IgnoredUnderPreset(Arms.ConfirmPlacesAndThings, Arms.DecideStoredFactEnds, Arms.FileFactsByNameWord, Arms.NameWordReview);
     if (ignored.Count > 0)
         Console.WriteLine($"PRESET-EQUALITY: the preset decides these itself, so the run does not apply them: {string.Join(", ", ignored)}.");
@@ -513,6 +525,8 @@ if (bounded is not null)
     Console.WriteLine($"  pace      at most {pace.PerMinute} calls a minute, {pace.InFlight} in flight, {pace.PerHour} an hour, {pace.PerDay} a UTC day, machine-wide ({ProviderPace.DefaultFolder()})");
 }
 Console.WriteLine($"  models    {settings.Summary}");
+// HELD-RECORD-PASS (--held-pass-model): the pass's reader on its own planned model, metered, paced and recorded as the others are.
+var heldPassChat = heldPass.Enabled && heldPass.Model is { } heldPassModel && bounded is not null ? bounded.HeldPass(heldPassModel) : null;
 using var ledger = new CallLedger(Path.Combine(output, "calls.jsonl"), maxCalls);
 using var spans = new SpanRecorder(Path.Combine(output, "spans.jsonl"));
 using var log = new FileLog(Path.Combine(output, "agentmemory.log"));
@@ -578,9 +592,9 @@ try
     foreach (var arm in graphArms)
     {
         var owner = $"{scenario.Owner}-{arm.Writes}-{run}";
-        memories.Add(await GraphMemory.CreateAsync(arm, memoryChat, embeddings, clock, neo4j, owner, writers.Contains(arm.Name), log, ledger, identityChat: bounded?.Adjudicator));
+        memories.Add(await GraphMemory.CreateAsync(arm, memoryChat, embeddings, clock, neo4j, owner, writers.Contains(arm.Name), log, ledger, identityChat: bounded?.Adjudicator, heldPassChat: heldPassChat));
         if (otherScenario is not null && writers.Contains(arm.Name))
-            otherMemories.Add(await GraphMemory.CreateAsync(arm, memoryChat, embeddings, clock, neo4j, $"{otherScenario.Owner}-{arm.Writes}-{run}", true, log, ledger, identityChat: bounded?.Adjudicator));
+            otherMemories.Add(await GraphMemory.CreateAsync(arm, memoryChat, embeddings, clock, neo4j, $"{otherScenario.Owner}-{arm.Writes}-{run}", true, log, ledger, identityChat: bounded?.Adjudicator, heldPassChat: heldPassChat));
     }
 
     // ── Writing: every memory hears the same statements, each at its moment ─
@@ -604,6 +618,22 @@ try
             }
 
             took[memory.Name] += watch.Elapsed;
+
+            // HELD-RECORD-PASS: a session of the script has ended after this turn (the last turn, or the next one is another
+            // session): the pass decides what the session left held. Only with --identity-held-pass; failures go to the same list.
+            if (memory is GraphMemory ending && (i == turns.Count - 1 || turns[i + 1].Session != turns[i].Session))
+            {
+                spans.Scope = log.Scope = $"held pass {memory.Name} {turns[i].Session}";
+                try
+                {
+                    if (await ending.EndSessionAsync(turns[i].Session) is { } held)
+                        Console.WriteLine($"\n  held pass {memory.Name} {turns[i].Session}: {HeldPassLine(held)}");
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failures.Add($"held pass {memory.Name} session {turns[i].Session}: {exception.Message}");
+                }
+            }
         }
 
         Console.Write($"\r  {i + 1}/{turns.Count}  {turns[i].At:yyyy-MM-dd}  model calls so far: {ledger.Calls}   ");
@@ -632,6 +662,21 @@ try
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     failures.Add($"write {memory.Name} (other owner) turn {i + 1}: {exception.Message}");
+                }
+
+                // HELD-RECORD-PASS: the other owner's session has ended as well.
+                if (i == otherTurns.Count - 1 || otherTurns[i + 1].Session != otherTurns[i].Session)
+                {
+                    spans.Scope = log.Scope = $"held pass {memory.Name} other owner {otherTurns[i].Session}";
+                    try
+                    {
+                        if (await memory.EndSessionAsync(otherTurns[i].Session) is { } held)
+                            Console.WriteLine($"\n  held pass {memory.Name} (other owner) {otherTurns[i].Session}: {HeldPassLine(held)}");
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        failures.Add($"held pass {memory.Name} (other owner) session {otherTurns[i].Session}: {exception.Message}");
+                    }
                 }
             }
             Console.Write($"\r  other owner {i + 1}/{otherTurns.Count}  {otherTurns[i].At:yyyy-MM-dd}  model calls so far: {ledger.Calls}   ");
@@ -1201,6 +1246,10 @@ static string? GitCommit(string root)
 /// ER-YARD-TRACE: the identity win analysis's yardstick as one line: right mentions by the scorer's rule (every label, then
 /// the labels that rest on a name), linked, mentions in a wrong merge, stray turns and whole-key B-cubed.
 /// </summary>
+static string HeldPassLine(AgentMemory.Abstractions.Services.HeldRecordPassReport r) =>
+    $"asked {r.Asked}, linked {r.Linked}, none {r.None}, cannot tell {r.CannotTell}, unsure {r.Unsure}, off list {r.OffList}, refused {r.Refused}, " +
+    $"reader failed {r.ReaderFailed}, no candidate {r.NoCandidate}, already decided {r.SkippedExisting}, below min candidates {r.BelowMinCandidates}";
+
 static string YardLine(IdentityKindsYardstick all, IdentityKindsYardstick named)
 {
     static string Share(int part, int whole) => whole == 0 ? "0.0%" : (100.0 * part / whole).ToString("0.0", CultureInfo.InvariantCulture) + "%";

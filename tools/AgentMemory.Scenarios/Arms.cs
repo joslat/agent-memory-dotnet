@@ -134,6 +134,12 @@ internal static class Arms
     /// <summary>FACT-END-BIND (<c>--identity-bind-fact-ends</c>; IdentityResolutionOptions.BindStoredFactEnds, the library's default, off).</summary>
     public static bool BindFactEnds { get; set; } = new AgentMemory.Abstractions.Options.IdentityResolutionOptions().BindStoredFactEnds;
 
+    /// <summary>
+    /// HELD-RECORD-PASS (<c>--identity-held-pass</c> and its <c>--held-pass-*</c> options; IdentityResolutionOptions.HeldRecordPass,
+    /// the library's default, off): applied to every identity writer arm, so with no switch the options are untouched.
+    /// </summary>
+    public static HeldPassSettings HeldPass { get; set; } = HeldPassSettings.Off;
+
     /// <summary>R9-REL-BY-ID: connections of placed facts found by identity (<c>--recall-relationships-by-id</c>; the library's default, off).</summary>
     public static bool RelationshipsById { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().RelationshipsByBoundIdentity;
 
@@ -244,6 +250,7 @@ internal static class Arms
                 o.PlaceSharedNames = PlaceSharedNames;
                 o.ReviewNameWordContainment = NameWordReview;
                 o.BindStoredFactEnds = BindFactEnds;
+                HeldPass.Apply(o);
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -276,6 +283,7 @@ internal static class Arms
                 o.PlaceSharedNames = PlaceSharedNames;
                 o.ReviewNameWordContainment = NameWordReview;
                 o.BindStoredFactEnds = BindFactEnds;
+                HeldPass.Apply(o);
                 o.ApplyConversationalPolicies();
             }),
     ];

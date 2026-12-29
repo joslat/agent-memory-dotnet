@@ -1147,6 +1147,15 @@ lunch with Ana today" with one stored Ana, and no writer reference, is
 read against that Ana: the reader's "same" links it, and anything else
 leaves the record as it was. A name rule alone never links such a name.
 
+### Held records at the end of a session (opt-in)
+
+`IdentityResolutionOptions.HeldRecordPass.Enabled` resolves `IHeldRecordPass`. Call
+`RunAsync(ownerId, sessionId)` when a session ends: each name the session left held is put to the
+reader with the whole session and the candidates' first mentions, and a pick the reader is sure of is
+linked (its facts resolve to it). Anything else stays held. Register
+`AddKeyedIdentityAdjudication("held-record-pass", ...)` to use another model than the writer's.
+Off, nothing is registered and nothing changes.
+
 ### Dedicated identity model registration under qualification
 
 The LLM package provides `AddIdentityAdjudication(clientFactory, maxInFlight: 8)` for an explicitly

@@ -39,4 +39,61 @@ internal static class UnresolvedMentionQueries
         }
         RETURN count(u) AS written
         """;
+
+    /// <summary>
+    /// Held-record pass: the owner's records whose first source message is in the session (a live message of one of the owner's
+    /// own conversations), with every field and the owner's facts that name the record, ordered by that message's time then the
+    /// record id. Read through the owner-scope index.
+    /// </summary>
+    internal const string ListForSession = """
+        MATCH (u:UnresolvedMention)
+        WHERE u.owner_scope = 'owned:' + $ownerId AND u.owner_id = $ownerId AND size(coalesce(u.identity_source_ids, [])) > 0
+        MATCH (m:Message {id: head(u.identity_source_ids)})<-[:HAS_MESSAGE]-(c:Conversation {user_id: $ownerId})
+        WHERE m.session_id = $sessionId AND m.conversation_id = c.id AND m.invalidated_at IS NULL
+        RETURN u.id AS id, u.said AS said, u.said_canonical AS saidCanonical, u.said_type AS saidType,
+               coalesce(u.quote_start, 0) AS quoteStart, coalesce(u.quote_end, 0) AS quoteEnd,
+               u.said_at AS saidAt, u.created_at AS createdAt, u.identity_source_ids AS sourceIds,
+               coalesce(u.identity_candidate_ids, []) AS candidateIds, u.identity_pointer_id AS pointerId,
+               u.origin AS origin, u.refusal_code AS refusal,
+               [(f:Fact)-[:HAS_UNRESOLVED_MENTION]->(u) WHERE f.owner_id = $ownerId | f.id] AS factIds
+        ORDER BY m.timestamp, u.id
+        """;
+
+    /// <summary>
+    /// Held-record pass: every live message of the owner's own conversations, across all sessions, by time then id: the
+    /// order the pass numbers them in.
+    /// </summary>
+    internal const string OwnerMessages = """
+        MATCH (c:Conversation {user_id: $ownerId})-[:HAS_MESSAGE]->(m:Message)
+        WHERE m.conversation_id = c.id AND m.session_id IS NOT NULL AND m.timestamp IS NOT NULL AND m.invalidated_at IS NULL
+          AND NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(m) WHERE other <> c }
+        RETURN m.id AS id, m.session_id AS sessionId, coalesce(m.content, '') AS text, m.timestamp AS at
+        ORDER BY m.timestamp, m.id
+        """;
+
+    /// <summary>
+    /// Held-record pass: for each given entity that is a live entity of the owner, its own source messages and the sources of
+    /// the facts and bindings that resolve to it.
+    /// </summary>
+    internal const string EntityEvidence = """
+        UNWIND $ids AS id
+        MATCH (e:Entity {id: id})
+        WHERE e.owner_id = $ownerId AND e.invalidated_at IS NULL AND e.merged_into IS NULL
+        OPTIONAL MATCH (e)-[:EXTRACTED_FROM]->(own:Message)
+        WITH e, collect(DISTINCT own.id) AS linked
+        OPTIONAL MATCH (b:IdentityFactBinding {owner_id: $ownerId})-[:RESOLVES_TO]->(e)
+        OPTIONAL MATCH (f:Fact {owner_id: $ownerId})-[:HAS_IDENTITY_BINDING]->(b) WHERE f.invalidated_at IS NULL
+        WITH e, linked, collect(DISTINCT b.identity_source_ids) AS bindingSources, collect(DISTINCT f.source_message_ids) AS factSources
+        RETURN e.id AS id, linked AS linked, coalesce(e.source_message_ids, []) AS own, bindingSources, factSources
+        """;
+
+    /// <summary>
+    /// Held-record pass: the owner's decisions whose stored record names one of the given entities (the repository keeps the
+    /// ones confirmed to it), for the messages a decision placed it in.
+    /// </summary>
+    internal const string DecisionsNaming = """
+        MATCH (d:IdentityDecision {owner_scope: $ownerScope})
+        WHERE any(id IN $ids WHERE d.identity_record_json CONTAINS '"' + id + '"')
+        RETURN d.identity_record_json AS recordJson
+        """;
 }

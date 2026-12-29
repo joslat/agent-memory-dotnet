@@ -23,9 +23,27 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(clientFactory);
         if (maxInFlight is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(maxInFlight));
         // A dedicated client replaces the extraction model's default (AddLlmExtraction), whichever was registered first.
-        var defaults = services.Where(d => d.ServiceType == typeof(IIdentityAdjudicator) && d.ImplementationFactory == ExtractionModelAdjudicator).ToList();
+        var defaults = services.Where(d => d.ServiceType == typeof(IIdentityAdjudicator) && !d.IsKeyedService && d.ImplementationFactory == ExtractionModelAdjudicator).ToList();
         foreach (var descriptor in defaults) services.Remove(descriptor);
         services.TryAddSingleton<IIdentityAdjudicator>(provider => new ChatIdentityAdjudicator(
+            clientFactory(provider) ?? throw new InvalidOperationException("The identity client factory returned null."), maxInFlight));
+        return services;
+    }
+
+    /// <summary>
+    /// Registers an identity adapter under a service key (a keyed <see cref="IIdentityAdjudicator"/>), so one part of identity can
+    /// use another model than the default adjudicator: the held-record pass asks the one keyed
+    /// <c>HeldRecordPassOptions.AdjudicatorKey</c> when it exists. The factory stays lazy, the client is the host's, and the
+    /// default (unkeyed) adjudicator is neither added nor replaced.
+    /// </summary>
+    public static IServiceCollection AddKeyedIdentityAdjudication(this IServiceCollection services, object serviceKey,
+        Func<IServiceProvider, IChatClient> clientFactory, int maxInFlight = 8)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(serviceKey);
+        ArgumentNullException.ThrowIfNull(clientFactory);
+        if (maxInFlight is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(maxInFlight));
+        services.AddKeyedSingleton<IIdentityAdjudicator>(serviceKey, (provider, _) => new ChatIdentityAdjudicator(
             clientFactory(provider) ?? throw new InvalidOperationException("The identity client factory returned null."), maxInFlight));
         return services;
     }
@@ -104,7 +122,7 @@ public static class ServiceCollectionExtensions
         });
         // The second opinion on an uncertain identity asks the extraction model unless the host gives it its own client
         // (AddIdentityAdjudication). Asked only where identity runs and only for a mention it cannot settle.
-        if (!services.Any(d => d.ServiceType == typeof(IIdentityAdjudicator)))
+        if (!services.Any(d => d.ServiceType == typeof(IIdentityAdjudicator) && !d.IsKeyedService))
             services.Add(ServiceDescriptor.Singleton(typeof(IIdentityAdjudicator), ExtractionModelAdjudicator));
         // The update judge's second tier, asked only when ChatModelUpdateJudge is on and no outside judge answers.
         services.TryAddScoped<IMemoryUpdateJudgeFallback, ChatModelUpdateJudge>();

@@ -28,6 +28,10 @@ internal sealed record IdentityConfiguration
     public bool RetainDistinctPersonMentions { get; private init; }
     /// <summary>AREAS-P1-FILE: <see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
     public bool FileFactsByNameWord { get; private init; }
+    /// <summary>The held-record pass (design 41): a snapshot of <see cref="IdentityResolutionOptions.HeldRecordPass"/>; off unless switched on.</summary>
+    public HeldRecordPassOptions HeldRecordPass { get; private init; } = new();
+    /// <summary>The longest wait for one held-record reader call: the pass's own, or the identity default.</summary>
+    public TimeSpan HeldRecordPassTimeout { get; private init; }
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
         new ReadOnlyDictionary<string, EntityIdentityPolicy>(new Dictionary<string, EntityIdentityPolicy>());
     private static readonly EntityIdentityPolicy DefaultPolicy = new();
@@ -65,6 +69,13 @@ internal sealed record IdentityConfiguration
         if (options.AdjudicationTimeout <= TimeSpan.Zero || options.AdjudicationTimeout > TimeSpan.FromMinutes(5))
             errors.Add("AdjudicationTimeout must be positive and at most five minutes.");
         if (options.ContextTurns is < 0 or > 32) errors.Add("ContextTurns must be between 0 and 32.");
+        var held = options.HeldRecordPass ?? new HeldRecordPassOptions();
+        if (held.MinCandidates is < 1 or > 5) errors.Add("HeldRecordPass.MinCandidates must be between 1 and 5.");
+        if (held.MaxRecordsPerSession is < 1 or > 256) errors.Add("HeldRecordPass.MaxRecordsPerSession must be between 1 and 256.");
+        if (held.AdjudicationTimeout is { } heldTimeout && (heldTimeout <= TimeSpan.Zero || heldTimeout > TimeSpan.FromMinutes(5)))
+            errors.Add("HeldRecordPass.AdjudicationTimeout must be positive and at most five minutes.");
+        if (held.ReasoningEffort is not null && !TryEffort(held.ReasoningEffort, out _))
+            errors.Add("HeldRecordPass.ReasoningEffort must be omit, none, low, medium, high or extra-high.");
         var policies = new Dictionary<string, EntityIdentityPolicy>(StringComparer.OrdinalIgnoreCase);
         if (options.Policies is null) errors.Add("Policies cannot be null.");
         else foreach (var (type, policy) in options.Policies)
@@ -120,8 +131,26 @@ internal sealed record IdentityConfiguration
             PlaceSharedNames = options.PlaceSharedNames,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
             FileFactsByNameWord = options.FileFactsByNameWord,
+            HeldRecordPass = held with { },
+            HeldRecordPassTimeout = held.AdjudicationTimeout ?? options.AdjudicationTimeout,
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };
+    }
+
+    /// <summary>The reasoning effort a name stands for; null for "omit" or "default" (send none).</summary>
+    internal static bool TryEffort(string? name, out Microsoft.Extensions.AI.ReasoningEffort? effort)
+    {
+        effort = null;
+        switch ((name ?? "").Trim().ToLowerInvariant())
+        {
+            case "" or "omit" or "default": return true;
+            case "none": effort = Microsoft.Extensions.AI.ReasoningEffort.None; return true;
+            case "low": effort = Microsoft.Extensions.AI.ReasoningEffort.Low; return true;
+            case "medium": effort = Microsoft.Extensions.AI.ReasoningEffort.Medium; return true;
+            case "high": effort = Microsoft.Extensions.AI.ReasoningEffort.High; return true;
+            case "extra-high" or "extrahigh": effort = Microsoft.Extensions.AI.ReasoningEffort.ExtraHigh; return true;
+            default: return false;
+        }
     }
 
     private static bool Threshold(double value) => double.IsFinite(value) && value is >= 0 and <= 1;

@@ -78,7 +78,7 @@ internal sealed class GraphMemory : IMemory
 
     public static async Task<GraphMemory> CreateAsync(
         GraphArm arm, IChatClient chat, IEmbeddingGenerator<string, Embedding<float>> embeddings, TimeProvider clock,
-        Neo4jTarget neo4j, string owner, bool writes, ILoggerProvider log, CallLedger? ledger = null, CancellationToken cancellationToken = default, IChatClient? identityChat = null)
+        Neo4jTarget neo4j, string owner, bool writes, ILoggerProvider log, CallLedger? ledger = null, CancellationToken cancellationToken = default, IChatClient? identityChat = null, IChatClient? heldPassChat = null)
     {
         var options = arm.Memory();
         var services = new ServiceCollection();
@@ -115,6 +115,10 @@ internal sealed class GraphMemory : IMemory
                     services.AddSingleton<IIdentityAdjudicator>(sp => new JudgeTrace((IIdentityAdjudicator)adjudicator.ImplementationFactory!(sp)));
                 }
             }
+            // HELD-RECORD-PASS (--held-pass-model): the pass's reader on its own model, registered under its key, after the default
+            // adjudicator and its trace above so neither sees it; the pass asks it when it is there, else the default.
+            if (heldPassChat is not null)
+                services.AddKeyedIdentityAdjudication(HeldRecordPassOptions.AdjudicatorKey, _ => heldPassChat, maxInFlight: RecallOverride.AdjudicatorInFlight);
             // AREAS-P3-RERANK: the local cross-encoder, only when a model directory was given (--rerank-model).
             if (Arms.RerankModel is { } model)
             {
@@ -192,6 +196,31 @@ internal sealed class GraphMemory : IMemory
         {
             if (owner is not null) owner.UserId = before;
         }
+    }
+
+    private HeldRecordPassReport? _heldPass;
+    private int _heldPassSessions;
+
+    /// <summary>
+    /// HELD-RECORD-PASS: a session of the writing loop has ended. Runs the pass for this owner and the session id
+    /// <see cref="RememberAsync"/> wrote it under, when the pass is registered (it is only with
+    /// <c>--identity-held-pass</c>); null, and nothing asked or read, otherwise. The counts add up for the report.
+    /// </summary>
+    public async Task<HeldRecordPassReport?> EndSessionAsync(string session, CancellationToken cancellationToken = default)
+    {
+        if (!_writes || _scope.ServiceProvider.GetService<IHeldRecordPass>() is not { } pass) return null;
+        var report = await pass.RunAsync(Owner, $"{Owner}-{session}", cancellationToken).ConfigureAwait(false);
+        var total = _heldPass ?? new HeldRecordPassReport();
+        _heldPassSessions++;
+        _heldPass = total with
+        {
+            Asked = total.Asked + report.Asked, Linked = total.Linked + report.Linked, None = total.None + report.None,
+            CannotTell = total.CannotTell + report.CannotTell, Unsure = total.Unsure + report.Unsure, OffList = total.OffList + report.OffList,
+            Refused = total.Refused + report.Refused, ReaderFailed = total.ReaderFailed + report.ReaderFailed,
+            NoCandidate = total.NoCandidate + report.NoCandidate, SkippedExisting = total.SkippedExisting + report.SkippedExisting,
+            BelowMinCandidates = total.BelowMinCandidates + report.BelowMinCandidates,
+        };
+        return report;
     }
 
     public async Task<string> RecallAsync(string question, int? budgetTokens, CancellationToken cancellationToken = default)
@@ -379,8 +408,19 @@ internal sealed class GraphMemory : IMemory
             UNWIND f.identity_name_filings AS decisionId
             RETURN f.id AS factId,decisionId ORDER BY factId,decisionId LIMIT 8193
             """,row=>new { factId=row["factId"].As<string>(),decisionId=row["decisionId"].As<string>() });
-        return new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096,unresolved,
+        var snapshot = new { decisions,relationships,bindings=bindings.Take(4096).ToArray(),bindingsTruncated=bindings.Count>4096,unresolved,
             filings=filings.Take(8192).ToArray(),filingsTruncated=filings.Count>8192 };
+        // HELD-RECORD-PASS: the pass's counts, only when it ran (--identity-held-pass); without it the snapshot is exactly as it was.
+        if (_heldPass is null) return snapshot;
+        var node = System.Text.Json.JsonSerializer.SerializeToNode(snapshot)!.AsObject();
+        var held = _heldPass;
+        node["heldPass"] = System.Text.Json.JsonSerializer.SerializeToNode(new
+        {
+            sessions = _heldPassSessions, asked = held.Asked, linked = held.Linked, none = held.None, cannotTell = held.CannotTell,
+            unsure = held.Unsure, offList = held.OffList, refused = held.Refused, readerFailed = held.ReaderFailed,
+            noCandidate = held.NoCandidate, skippedExisting = held.SkippedExisting, belowMinCandidates = held.BelowMinCandidates,
+        });
+        return node;
     }
 
     /// <summary>

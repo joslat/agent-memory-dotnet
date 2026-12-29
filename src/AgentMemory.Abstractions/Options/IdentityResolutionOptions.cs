@@ -173,6 +173,13 @@ public sealed class IdentityResolutionOptions
     public bool FileFactsByNameWord { get; set; }
 
     /// <summary>
+    /// The held-record pass (design 41): at a session's end, decides the unresolved-mention records the session left held and
+    /// links a pick. Off by default (<see cref="HeldRecordPassOptions.Enabled"/>): the service is not registered and nothing
+    /// is read, asked or written. Needs <c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c> for records to exist.
+    /// </summary>
+    public HeldRecordPassOptions HeldRecordPass { get; set; } = new();
+
+    /// <summary>
     /// The measured conversational policy set (Identity Lifecycle Benchmark, 2026-11): EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other

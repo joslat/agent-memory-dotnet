@@ -81,6 +81,38 @@ public interface IIdentityDecisionRepository
     Task<int> SaveNameFilingsAsync(IReadOnlyList<IdentityNameFiling> filings, string? ownerId,
         CancellationToken cancellationToken = default) => Task.FromResult(0);
 
+    /// <summary>
+    /// The held-record pass (<c>IdentityResolutionOptions.HeldRecordPass</c>): whether this backend can list a session's
+    /// unresolved-mention records, an owner's messages and the messages an entity was mentioned in. A backend that cannot
+    /// leaves the pass with nothing to do.
+    /// </summary>
+    bool SupportsHeldRecordPass => false;
+
+    /// <summary>
+    /// The held-record pass: the owner's unresolved-mention records whose first source message belongs to
+    /// <paramref name="sessionId"/>, with every field (facts, candidates, sources, said type), ordered by that message's time
+    /// then the record id. Owner-checked: another owner's records and messages are never read.
+    /// </summary>
+    Task<IReadOnlyList<UnresolvedMention>> ListSessionUnresolvedMentionsAsync(string ownerId, string sessionId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot list a session's unresolved-mention records.");
+
+    /// <summary>
+    /// The held-record pass: every live message of the owner, across all sessions, ordered by time then id (the order the
+    /// pass numbers them in).
+    /// </summary>
+    Task<IReadOnlyList<OwnerMessageText>> ListOwnerMessagesAsync(string ownerId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot list an owner's messages.");
+
+    /// <summary>
+    /// The held-record pass: for each of <paramref name="entityIds"/> that is a live entity of the owner (not merged away, not
+    /// invalidated), the ids of the messages it is evidenced in: its own source messages, the messages of the decisions
+    /// confirmed to it, and the sources of the facts bound to it. An id that is gone, retired or another owner's is absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> GetEntityEvidenceMessageIdsAsync(IReadOnlyCollection<string> entityIds,
+        string ownerId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot read an entity's evidence messages.");
+
     /// <summary>Inspect an original relationship claim in its exact owner scope; null means shared-only.</summary>
     Task<IdentityRelationshipObservation?> GetRelationshipObservationAsync(string observationId,
         string? ownerId = null, CancellationToken cancellationToken = default) =>

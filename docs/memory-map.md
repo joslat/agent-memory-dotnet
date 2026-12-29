@@ -87,6 +87,10 @@ for review. A fact can still appear independently through text or semantic searc
 can combine when the source explicitly assigns a nickname to one holder. A shared
 nickname stays separate. This does not resolve an unsupported short name in a later turn.
 
+**Held-record pass — BUILT, opt-in (`IdentityResolutionOptions.HeldRecordPass`); quality unmeasured in the library.** At a
+session's end a reader decides which stored candidate each held unresolved-mention record refers to; a sure pick is linked
+through the held-follow path. Off, nothing is registered. See [architecture](architecture.md).
+
 **Calendar identity integrity — BUILT; focused verification passed.** Recognised calendar literals
 are kept out of approximate name matching. Complete supported dates compare by calendar components;
 incomplete or invalid values remain separate, and canonical entity names cannot replace their fact

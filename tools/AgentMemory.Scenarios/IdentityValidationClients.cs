@@ -63,6 +63,7 @@ internal sealed class IdentityValidationClients : IDisposable
     public IChatClient Writer { get; }
     public IChatClient Answer { get; }
     public IChatClient Adjudicator { get; }
+    private readonly Func<string,string,OpenAIClient> _clientFor;
     public IEmbeddingGenerator<string,Embedding<float>> Embeddings { get; }
 
     public bool Exhausted => _budget.Exhausted;
@@ -96,7 +97,7 @@ internal sealed class IdentityValidationClients : IDisposable
             throw new InvalidOperationException("Bounded identity validation requires the explicitly planned Bitdeer models and endpoint.");
         if(fullScenario && !writerMode) throw new ArgumentException("The full Bariloche profile requires the store-aware writer.");
         _budget=new CampaignBudget(campaignPath,callsPath,fullScenario);
-        OpenAIClient Client(string role)
+        OpenAIClient Client(string role,string? model=null)
         {
             var credential=role=="embedding"?settings.EmbeddingApiKey??settings.ApiKey:settings.ApiKey;
             // R9-REPLAY: a dry replay has no route to the provider at all, so even a defect cannot send a request.
@@ -104,21 +105,38 @@ internal sealed class IdentityValidationClients : IDisposable
                 : transportFactory?.Invoke(role) ?? new SocketsHttpHandler { AllowAutoRedirect=false };
             // The request is timed inside the budget handler, after the pace admitted it: a wait for the pace (an hour cap, a
             // refusal's pause) must not count against the request's own timeout (v17s read G, 22 Dec 2026).
-            var http=new HttpClient(new BudgetHandler(_budget,role,credential,pace,replay,requestTimeout??TimeSpan.FromSeconds(45))
+            var http=new HttpClient(new BudgetHandler(_budget,role,credential,pace,replay,requestTimeout??TimeSpan.FromSeconds(45),model??ChatModel,model is null)
             { InnerHandler=transport }) { Timeout=Timeout.InfiniteTimeSpan };
             _http.Add(http);
             return new(new ApiKeyCredential(credential),new OpenAIClientOptions
             { Endpoint=new Uri(Endpoint),NetworkTimeout=Timeout.InfiniteTimeSpan,RetryPolicy=new ClientRetryPolicy(0),
                 Transport=new HttpClientPipelineTransport(http) });
         }
+        _clientFor=(role,model)=>Client(role,model);
         Writer=Client(writerMode?"store-aware-writer-and-update-fallback":"unified-extraction").GetChatClient(ChatModel).AsIChatClient();
         Answer=Client("answer").GetChatClient(ChatModel).AsIChatClient();
         Adjudicator=Client("identity-adjudication").GetChatClient(ChatModel).AsIChatClient();
         Embeddings=Client("embedding").GetEmbeddingClient(EmbeddingModel).AsIEmbeddingGenerator();
     }
 
+    /// <summary>
+    /// HELD-RECORD-PASS (<c>--held-pass-model</c>): a chat client for the pass's reader on another planned model, built as the others
+    /// are (the same provider, pace, budget and recording and replay) under its own role "held-record-pass", so its calls are
+    /// recorded in inference-http.jsonl and replayable. It sends the reasoning effort the request names and none otherwise (the
+    /// other roles default to <see cref="DefaultReasoning"/>). The caller disposes it with these clients' own (it is tracked here).
+    /// </summary>
+    public IChatClient HeldPass(string model)
+    {
+        if(string.IsNullOrWhiteSpace(model)) throw new ArgumentException("The held-record pass model needs a name.",nameof(model));
+        var client=_clientFor("held-record-pass",model).GetChatClient(model).AsIChatClient();
+        _extra.Add(client);
+        return client;
+    }
+    private readonly List<IChatClient> _extra=[];
+
     public void Dispose()
     {
+        foreach(var extra in _extra) extra.Dispose();
         Writer.Dispose(); Answer.Dispose(); Adjudicator.Dispose(); Embeddings.Dispose();
         foreach(var http in _http) http.Dispose();
         _budget.Dispose();
@@ -131,7 +149,7 @@ internal sealed class IdentityValidationClients : IDisposable
             throw new InvalidOperationException("A dry replay sends nothing to the provider.");
     }
 
-    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey,ProviderPace? pace,RecordedReplies? replay,TimeSpan requestTimeout) : DelegatingHandler
+    private sealed class BudgetHandler(CampaignBudget budget,string role,string apiKey,ProviderPace? pace,RecordedReplies? replay,TimeSpan requestTimeout,string plannedModel,bool defaultReasoning) : DelegatingHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
         {
@@ -157,7 +175,7 @@ internal sealed class IdentityValidationClients : IDisposable
                 // This fixed reasoning model otherwise defaults to maximum thinking, which can
                 // consume the whole cap without producing JSON. Keep the cap, limit the effort.
                 // PAST-REASON (iteration 388): a request that names its own effort keeps it; every other request is as before.
-                if(!planned.ContainsKey("reasoning_effort")) planned["reasoning_effort"]=DefaultReasoning;
+                if(defaultReasoning && !planned.ContainsKey("reasoning_effort")) planned["reasoning_effort"]=DefaultReasoning;
                 // MODEL-BENCH end-to-end step: the line judge's requests alone may go to another model (JudgeRoute); and
                 // EDITOR-FRESH-LIB: the evidence editor's alone, to its own.
                 routedModel=JudgeRoute.Route(planned,JudgeRoute.Model,JudgeRoute.Reasoning,JudgeRoute.EditorModel,JudgeRoute.EditorReasoning);
@@ -170,7 +188,7 @@ internal sealed class IdentityValidationClients : IDisposable
             }
             using var document=JsonDocument.Parse(bytes);
             var root=document.RootElement;
-            if(root.GetProperty("model").GetString()!=(embedding?EmbeddingModel:routedModel??ChatModel))
+            if(root.GetProperty("model").GetString()!=(embedding?EmbeddingModel:routedModel??plannedModel))
                 throw new InvalidOperationException("An unplanned model was refused before dispatch.");
             var output=0;
             if(!embedding)
