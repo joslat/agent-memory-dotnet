@@ -247,6 +247,8 @@ var askLaneOff = args.Contains("--ask-lane-off");
 var askEntitiesAfterPicks = args.Contains("--ask-entities-after-picks");
 // READER-COMPLETE (strategy REGISTER 29 Dec): adds S60PEWKAEGNC beside S60PEWKAEGN.
 var askReaderComplete = args.Contains("--ask-reader-complete");
+// SELECT-FILL (strategy REGISTER 29 Dec): adds S60PEWKAEGNF (picks-only off) beside S60PEWKAEGN.
+var askSelectFill = args.Contains("--ask-select-fill");
 // DEFAULT-EVIDENCE (strategy review 10 step 3): --ask-recommended adds REC, today's Recommended recall, to the areas variants.
 var askRecommended = args.Contains("--ask-recommended");
 if (askPastMessages) Arms.StampOwner = true;
@@ -1013,7 +1015,7 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants && !skipAsking)
     {
-        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes, askPastKeptThree, askOneGate, askDetailsOn, askEvidenceEditor, askEditorEvery, askEditorHop, askEditorHopRank, askProfileGate, askRecommended, askLaneOff, askEntitiesAfterPicks, askReaderComplete) : RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes, askPastKeptThree, askOneGate, askDetailsOn, askEvidenceEditor, askEditorEvery, askEditorHop, askEditorHopRank, askProfileGate, askRecommended, askLaneOff, askEntitiesAfterPicks, askReaderComplete, askSelectFill) : RecallVariants.All();
         // R9-SAME-REPEATS: from here on a repeated request gets the reply its first asking got (see RecordedReplies).
         if (replay is not null && args.Contains("--replay-same-repeats")) replay.SameRepeats = true;
         // --ask-only S60,S60P: just those variants (measurement runs that re-ask a stored run under a few switches).

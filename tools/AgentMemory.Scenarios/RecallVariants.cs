@@ -129,7 +129,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false, bool profileGate = false, bool recommended = false, bool laneOff = false, bool entitiesAfterPicks = false, bool readerComplete = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false, bool profileGate = false, bool recommended = false, bool laneOff = false, bool entitiesAfterPicks = false, bool readerComplete = false, bool fill = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -288,6 +288,15 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKAEGNC", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "reader-complete"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionComplete = true }),
+            }
+            : [],
+        // SELECT-FILL (--ask-select-fill with the ENTITIES-AFTER-PICKS stack, strategy REGISTER 29 Dec): S60PEWKAEGN with
+        // RecallOptions.FactSelectionPicksOnly off, so the search's order fills what the reader did not pick; pairs with
+        // S60PEWKAEGN on one store (the reader's request is the same, so its recorded replies replay).
+        .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff && entitiesAfterPicks && fill
+            ? new Variant[]
+            {
+                new("S60PEWKAEGNF", 1, ["selection", "pool-60", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "select-fill"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionPicksOnly = false }),
             }
             : [],
         // PROFILE-GATE (--ask-profile-gate with the shipped stack, strategy review 10 step 2c): S60PEWKLAEG with

@@ -302,6 +302,23 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_the_fill_the_preset_is_asked_again_with_only_picks_only_off()
+    {
+        // SELECT-FILL (strategy REGISTER, 29 Dec): the host preset (S60PEWKAEGN) with RecallOptions.FactSelectionPicksOnly off,
+        // so the search's order fills what the reader did not pick; it pairs with S60PEWKAEGN on one store.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, laneOff: true, entitiesAfterPicks: true, fill: true);
+
+        plan.Select(v => v.Name).Should().Contain(["S60PEWKAEGN", "S60PEWKAEGNF"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNF"))(arm)
+            .Should().Be(PresetNow(arm) with { FactSelectionPicksOnly = false });
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm).FactSelectionPicksOnly.Should().BeTrue();
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+            oneGate: true, laneOff: true, entitiesAfterPicks: true).Should().NotContain(v => v.Name == "S60PEWKAEGNF");
+    }
+
+    [Fact]
     public void Asked_for_the_complete_reader_the_preset_is_asked_again_with_only_that_switch_on()
     {
         // READER-COMPLETE (strategy REGISTER, 29 Dec): the host preset (S60PEWKAEGN) with RecallOptions.FactSelectionComplete on,
