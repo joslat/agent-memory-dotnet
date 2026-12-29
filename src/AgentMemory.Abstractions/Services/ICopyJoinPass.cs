@@ -29,6 +29,9 @@ public sealed record CopyJoinPassReport
     /// <summary>Copies said in one message with their full name: two different ones, left alone.</summary>
     public int SaidTogether { get; init; }
 
+    /// <summary>Pairs left alone because a recorded veto (a rejected candidate, a refused record) says the two are not one.</summary>
+    public int Vetoed { get; init; }
+
     /// <summary>Joins the store declined (an entity gone or out of scope): nothing moved.</summary>
     public int Refused { get; init; }
 

@@ -96,4 +96,17 @@ internal static class UnresolvedMentionQueries
         WHERE any(id IN $ids WHERE d.identity_record_json CONTAINS '"' + id + '"')
         RETURN d.identity_record_json AS recordJson
         """;
+
+    /// <summary>
+    /// Copy-join pass: the owner's records that carry a refusal code (any code) and were said in one of the given messages, with
+    /// the words said and the candidates the record keeps: what the store was told is not the entity a word named. Read through
+    /// the owner-scope index.
+    /// </summary>
+    internal const string RefusalsInMessages = """
+        MATCH (u:UnresolvedMention)
+        WHERE u.owner_scope = 'owned:' + $ownerId AND u.owner_id = $ownerId AND u.refusal_code IS NOT NULL
+          AND any(s IN coalesce(u.identity_source_ids, []) WHERE s IN $messageIds)
+        RETURN u.said_canonical AS saidCanonical, coalesce(u.identity_source_ids, []) AS sourceIds,
+               coalesce(u.identity_candidate_ids, []) AS candidateIds
+        """;
 }

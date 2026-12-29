@@ -15,7 +15,10 @@ namespace AgentMemory.Core.Resolution;
 /// again from its name, as a corrected name's merge does.
 /// </summary>
 /// <remarks>
-/// Copies are taken by creation time, then id. A copy joined in this run lends its evidence messages to its survivor, so a second
+/// Candidates are the owner's live identities (<see cref="IIdentityDecisionRepository.ListLiveIdentitiesAsync"/>): nothing merged
+/// away and no observation shadow of a Confirmed or Pending decision are copies or holders, and a pair either side records as not
+/// one (a rejected candidate, a refused record) is not joined (<c>Vetoed</c>). A join is recorded before its merge (a
+/// <c>CONSIDERED</c> edge, design 44) and its evidence moves to the survivor after it. Copies are taken by creation time, then id. A copy joined in this run lends its evidence messages to its survivor, so a second
 /// copy said with the first is kept apart. Names compare after Unicode normalization, the typographic apostrophe as the plain one,
 /// lower case and single spaces, as the offline count that measured the rule (<c>merge_ceiling.py</c>) compared them.
 /// </remarks>
@@ -41,14 +44,16 @@ internal sealed class CopyJoinPass : ICopyJoinPass
         cancellationToken.ThrowIfCancellationRequested();
         if (!_decisions.SupportsHeldRecordPass) return new CopyJoinPassReport();
         var scope = MemoryScope.For(ownerId, includeShared: false);
-        int considered = 0, noHolder = 0, several = 0, together = 0, refused = 0;
+        int considered = 0, noHolder = 0, several = 0, together = 0, refused = 0, vetoed = 0;
         var joins = new List<CopyJoin>();
         var survivors = new List<string>();
-        foreach (var type in _configuration.CopyJoinPass.Types.Distinct(StringComparer.OrdinalIgnoreCase))
+        var types = _configuration.CopyJoinPass.Types.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        // The owner's LIVE IDENTITIES only: nothing merged away, no observation shadow of a Confirmed or Pending decision, and
+        // each with the entities recorded as not being it. The plain type read (GetByTypeWithoutEmbedding) sees none of that.
+        var identities = await _decisions.ListLiveIdentitiesAsync(ownerId, types, cancellationToken).ConfigureAwait(false);
+        foreach (var type in types)
         {
-            var live = (await _entities.GetByTypeWithoutEmbeddingAsync(type, scope, cancellationToken).ConfigureAwait(false))
-                .Where(entity => string.Equals(entity.OwnerId, ownerId, StringComparison.Ordinal)
-                    && string.Equals(entity.Type, type, StringComparison.OrdinalIgnoreCase))
+            var live = identities.Where(entity => string.Equals(entity.Type, type, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(entity => entity.CreatedAtUtc).ThenBy(entity => entity.EntityId, StringComparer.Ordinal).ToArray();
             if (live.Length == 0) continue;
             var names = live.ToDictionary(entity => entity.EntityId, Names, StringComparer.Ordinal);
@@ -63,11 +68,10 @@ internal sealed class CopyJoinPass : ICopyJoinPass
             var copies = live.Where(entity => names[entity.EntityId].Count > 0 && names[entity.EntityId].All(name => !name.Contains(' ')))
                 .ToArray();
             if (copies.Length == 0) continue;
-            var read = await _decisions.GetEntityEvidenceMessageIdsAsync(live.Select(entity => entity.EntityId).ToArray(), ownerId,
-                cancellationToken).ConfigureAwait(false);
             var evidence = live.ToDictionary(entity => entity.EntityId,
-                entity => new HashSet<string>(read.TryGetValue(entity.EntityId, out var ids) ? ids : [], StringComparer.Ordinal),
-                StringComparer.Ordinal);
+                entity => new HashSet<string>(entity.EvidenceMessageIds, StringComparer.Ordinal), StringComparer.Ordinal);
+            var vetoes = live.ToDictionary(entity => entity.EntityId,
+                entity => new HashSet<string>(entity.VetoedEntityIds, StringComparer.Ordinal), StringComparer.Ordinal);
             foreach (var copy in copies)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -77,10 +81,22 @@ internal sealed class CopyJoinPass : ICopyJoinPass
                 if (targets.Length == 0) { noHolder++; continue; }
                 if (targets.Length > 1) { several++; continue; }
                 var target = targets[0];
+                if (vetoes[copy.EntityId].Contains(target) || vetoes[target].Contains(copy.EntityId)) { vetoed++; continue; }
                 if (evidence[copy.EntityId].Overlaps(evidence[target])) { together++; continue; }
+                // The record is written before the merge (a merge does not move it, and a rerun finds the copy retired), as
+                // "joining"; its answer then says what the store did.
+                await _decisions.RecordCopyJoinAsync(ownerId, copy.EntityId, target, "joining", cancellationToken).ConfigureAwait(false);
                 if (!await _entities.MergeEntitiesAsync(copy.EntityId, target, scope, cancellationToken).ConfigureAwait(false))
-                { refused++; continue; }
+                {
+                    await _decisions.RecordCopyJoinAsync(ownerId, copy.EntityId, target, "join refused", cancellationToken).ConfigureAwait(false);
+                    refused++; continue;
+                }
+                await _decisions.RecordCopyJoinAsync(ownerId, copy.EntityId, target, "joined", cancellationToken).ConfigureAwait(false);
                 await _entities.InvalidateAsync(copy.EntityId, scope, cancellationToken).ConfigureAwait(false);
+                // The copy's evidence moves to the survivor in the store, as it does in this run's memory, so the said-together
+                // guard holds on later runs.
+                await _decisions.MoveCopyEvidenceAsync(ownerId, copy.EntityId, target, evidence[copy.EntityId].Order(StringComparer.Ordinal).ToArray(),
+                    cancellationToken).ConfigureAwait(false);
                 evidence[target].UnionWith(evidence[copy.EntityId]);
                 var word = names[copy.EntityId].First(name => holders.TryGetValue(name, out var set) && set.Contains(target));
                 joins.Add(new CopyJoin(copy.EntityId, target, word));
@@ -98,12 +114,12 @@ internal sealed class CopyJoinPass : ICopyJoinPass
         return new CopyJoinPassReport
         {
             Considered = considered, Joined = joins.Count, NoHolder = noHolder, SeveralHolders = several, SaidTogether = together,
-            Refused = refused, Joins = joins,
+            Vetoed = vetoed, Refused = refused, Joins = joins,
         };
     }
 
     /// <summary>An entity's name and aliases, compared as the measurement compared them; blanks dropped, each once.</summary>
-    private static IReadOnlyList<string> Names(Entity entity) =>
+    private static IReadOnlyList<string> Names(LiveIdentity entity) =>
         new[] { entity.Name }.Concat(entity.Aliases ?? []).Select(Canonical).Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
 
     internal static string Canonical(string? value) =>

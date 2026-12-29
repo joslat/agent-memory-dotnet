@@ -2682,7 +2682,13 @@ the single live entity of the type with a name of two or more words whose
 first word is one of its names, unless a message is evidence for both. None
 or several such full names leave it alone. The join is `MergeEntitiesAsync`
 in the owner's own scope, then the copy is retired and the survivor embedded
-again from its name, as a corrected name's merge does.
+again from its name, as a corrected name's merge does. Candidates are the
+owner's live identities (`IIdentityDecisionRepository.ListLiveIdentitiesAsync`):
+nothing merged away and no observation shadow of a Confirmed or Pending
+decision, and a pair either side records as not one (a rejected candidate, a
+refused record) is left alone and counted as `Vetoed`. A join writes a
+`CONSIDERED` edge from the copy to its holder before the merge, and moves the
+copy's message evidence to the survivor after it.
 Anything else leaves it held. The reader is the keyed `IIdentityAdjudicator`
 `"held-record-pass"` when registered (another model than the writer's; the LLM
 package's `AddKeyedIdentityAdjudication`), else the default. Off, the service is

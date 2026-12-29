@@ -113,6 +113,41 @@ public interface IIdentityDecisionRepository
         string ownerId, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This identity backend cannot read an entity's evidence messages.");
 
+    /// <summary>
+    /// The copy-join pass (<c>IdentityResolutionOptions.CopyJoinPass</c>): the owner's LIVE IDENTITIES of the given types, in
+    /// the owner's own scope (no shared entities): entities not retired, not merged away, and not the observation entity of a
+    /// decision of the owner that is Confirmed (a shadow: the decision's identity is its confirmed target) or Pending (under
+    /// review). The observation of a New decision is an identity. Each row carries the entity's evidence messages (as
+    /// <see cref="GetEntityEvidenceMessageIdsAsync"/> reads them) and the entity ids recorded as NOT this identity: the
+    /// candidates rejected by the decisions whose identity it is, and the candidates of the owner's refused-reference records
+    /// (those with a refusal code) that said one of its names in one of its messages. Ordered by creation time, then id.
+    /// Backends that cannot answer reject it (see <see cref="SupportsHeldRecordPass"/>).
+    /// </summary>
+    Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesAsync(string ownerId, IReadOnlyCollection<string> types,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot list an owner's live identities.");
+
+    /// <summary>
+    /// The copy-join pass (design 44, the whole decision record): records that the owner's copy was weighed against its single
+    /// holder, and the answer: <c>joining</c> before the merge, then <c>joined</c> once the merge took, or <c>join refused</c> when
+    /// the store declined it. Writes <c>(copy)-[:CONSIDERED {rank: 1, name_form: 'first word', said_together: false, by:
+    /// 'copy-join'}]-&gt;(holder)</c> and <c>identity_answer</c>, <c>identity_answer_by = 'copy-join'</c> on the copy. A bare MERGE
+    /// then SET, no time in any id: a repeat writes nothing new. Both entities must be the owner's. No query reads the edge.
+    /// </summary>
+    Task RecordCopyJoinAsync(string ownerId, string copyEntityId, string holderEntityId, string answer,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot record a copy join.");
+
+    /// <summary>
+    /// The copy-join pass, AFTER its merge and retirement: the copy's evidence moves to the survivor, so the said-together guard
+    /// holds on later runs. Links the survivor <c>EXTRACTED_FROM</c> each of <paramref name="evidenceMessageIds"/> that belongs
+    /// to one of the owner's conversations, and adds the copy's <c>source_message_ids</c> to the survivor's. Both entities
+    /// must be the owner's.
+    /// </summary>
+    Task MoveCopyEvidenceAsync(string ownerId, string copyEntityId, string survivorEntityId,
+        IReadOnlyCollection<string> evidenceMessageIds, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot move a copy's evidence to its survivor.");
+
     /// <summary>Inspect an original relationship claim in its exact owner scope; null means shared-only.</summary>
     Task<IdentityRelationshipObservation?> GetRelationshipObservationAsync(string observationId,
         string? ownerId = null, CancellationToken cancellationToken = default) =>
@@ -164,3 +199,10 @@ public interface IIdentityDecisionRepository
     Task<IdentityDecision?> GetAsync(string decisionId, string? ownerId = null,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// One live identity of an owner (<see cref="IIdentityDecisionRepository.ListLiveIdentitiesAsync"/>): the entity, the messages
+/// that are evidence for it, and the entities recorded as not being it.
+/// </summary>
+public sealed record LiveIdentity(string EntityId, string Type, string Name, IReadOnlyList<string> Aliases, DateTimeOffset CreatedAtUtc,
+    IReadOnlyList<string> EvidenceMessageIds, IReadOnlyList<string> VetoedEntityIds);

@@ -232,4 +232,58 @@ internal static class IdentityDecisionQueries
                 CASE WHEN s IN names THEN names ELSE names + s END))
         RETURN b.id AS id
         """;
+
+    // COPY-JOIN (live identities): the owner's own entities of the given types that are not retired and not merged away. Whether an
+    // entity is a decision's observation shadow is read from the decisions (LiveDecisions), where the status is kept.
+    internal const string LiveEntities = """
+        MATCH (e:Entity {owner_id: $ownerId})
+        WHERE e.type IN $types AND e.invalidated_at IS NULL AND e.merged_into IS NULL
+        RETURN e.id AS id, e.type AS type, e.name AS name, coalesce(e.canonical_name, '') AS canonicalName,
+               coalesce(e.aliases, []) AS aliases, e.created_at AS createdAt, e.identity_observation_key AS observationKey
+        ORDER BY e.created_at, e.id
+        """;
+
+    // COPY-JOIN: the owner's decisions of these observation keys, through the (owner_scope, identity_observation_key) index.
+    internal const string ObservationDecisions = """
+        UNWIND $keys AS key
+        MATCH (d:IdentityDecision {owner_scope: $ownerScope, identity_observation_key: key})
+        RETURN d.identity_record_json AS recordJson
+        """;
+
+    // COPY-JOIN: the owner's decisions that are the observation of one of the entities, or whose stored record names one of them
+    // (a decision confirmed to it, or one that rejected it). The status and the rejected candidates live in the record only.
+    internal const string LiveDecisions = """
+        MATCH (d:IdentityDecision {owner_scope: $ownerScope})
+        WHERE any(id IN $ids WHERE d.identity_record_json CONTAINS '"' + id + '"')
+        RETURN d.identity_record_json AS recordJson
+        """;
+
+    // COPY-JOIN, before the merge: the copy was weighed against its single holder and joined to it (design 44). A bare MERGE on the
+    // edge, then SET: no time in any id, so a repeat writes the same edge. Nothing reads this edge.
+    internal const string RecordCopyJoin = """
+        MATCH (copy:Entity {id: $copyId}), (holder:Entity {id: $holderId})
+        WHERE copy.owner_id = $ownerId AND holder.owner_id = $ownerId
+        MERGE (copy)-[c:CONSIDERED]->(holder)
+        SET c.rank = 1, c.name_form = 'first word', c.said_together = false, c.by = 'copy-join',
+            copy.identity_answer = $answer, copy.identity_answer_by = 'copy-join'
+        RETURN count(c) AS written
+        """;
+
+    // COPY-JOIN, after the merge: the survivor takes the copy's evidence (the messages in the owner's conversations, and the
+    // copy's source_message_ids), so a later run sees the two as said together.
+    internal const string MoveCopyEvidence = """
+        MATCH (copy:Entity {id: $copyId}), (survivor:Entity {id: $survivorId})
+        WHERE copy.owner_id = $ownerId AND survivor.owner_id = $ownerId
+        CALL (survivor) {
+            UNWIND $messageIds AS messageId
+            MATCH (m:Message {id: messageId})
+            MATCH (c:Conversation {id: m.conversation_id})
+            WHERE c.user_id = $ownerId
+            MERGE (survivor)-[:EXTRACTED_FROM]->(m)
+            RETURN count(m) AS linked
+        }
+        SET survivor.source_message_ids = reduce(ids = coalesce(survivor.source_message_ids, []), id IN coalesce(copy.source_message_ids, []) |
+            CASE WHEN id IN ids THEN ids ELSE ids + id END)
+        RETURN linked
+        """;
 }

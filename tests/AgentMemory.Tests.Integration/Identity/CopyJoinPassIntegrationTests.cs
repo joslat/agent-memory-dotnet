@@ -1,4 +1,7 @@
+using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
+using System.Text.Json;
+using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Resolution;
 using AgentMemory.Neo4j.Infrastructure;
@@ -75,6 +78,32 @@ public sealed class CopyJoinPassIntegrationTests : IAsyncLifetime
     private async Task<T> One<T>(string cypher, object? parameters = null) => await _fixture.TransactionRunner.ReadAsync(async runner =>
     { var cursor = await runner.RunAsync(cypher, parameters); return ValueExtensions.As<T>((await cursor.SingleAsync())[0]); });
 
+    /// <summary>Stores an identity decision whose observation is the entity <paramref name="observationId"/> (a shadow when Confirmed or Pending).</summary>
+    private async Task Decide(string decisionId, string observationId, IdentityDecisionKind status, string? confirmed = null, params string[] rejected)
+    {
+        var key = "key-" + decisionId;
+        var observation = (await _entities.GetByIdAsync(observationId))!;
+        var decision = new IdentityDecision
+        {
+            DecisionId = decisionId, ObservationKey = key, Observation = observation, Policy = new(), Status = status,
+            ConfirmedEntityId = confirmed, EvidenceJson = JsonSerializer.Serialize(new { revalidation = new { rejectedEntityIds = rejected } }),
+            CreatedAtUtc = DateTimeOffset.UnixEpoch, UpdatedAtUtc = DateTimeOffset.UnixEpoch,
+        };
+        await Write("MATCH (e:Entity {id:$observationId}) SET e.identity_observation_key = $key", new { observationId, key });
+        await Write("""
+            CREATE (d:IdentityDecision {id:$decisionId, owner_scope:'owned:pablito', owner_id:'pablito', identity_observation_key:$key,
+                identity_record_json:$json, identity_revision:1, identity_lock_version:0, created_at:datetime('2026-01-01T00:00:00Z')})
+            """, new { decisionId, key, json = IdentityDecisionPayload.Encode(decision) });
+    }
+
+    private Task Refusal(string code, string said, string source, params string[] candidates) =>
+        ((IIdentityDecisionRepository)_decisions).SaveUnresolvedMentionsAsync([new UnresolvedMention
+        {
+            Id = "unresolved-" + code + said, OwnerId = Owner, Said = said, SaidCanonical = said.ToLowerInvariant(), SaidType = "PERSON",
+            SourceMessageIds = [source], CandidateIds = candidates, Origin = code is "scan" ? "scan" : UnresolvedMention.RefusedOrigin,
+            RefusalCode = code is "scan" ? null : code, CreatedAtUtc = DateTimeOffset.UnixEpoch,
+        }], Owner);
+
     [Fact]
     public async Task The_one_word_copy_joins_the_full_name_and_is_retired()
     {
@@ -128,4 +157,122 @@ public sealed class CopyJoinPassIntegrationTests : IAsyncLifetime
         report.Joins.Should().Equal(new CopyJoin("ana", "ana-lopez", "ana"));
         (await One<bool>("MATCH (e:Entity {id:'intruder-ana-ruiz'}) RETURN e.merged_into IS NULL AND e.invalidated_at IS NULL")).Should().BeTrue();
     }
+    [Theory]
+    [InlineData(IdentityDecisionKind.Confirmed)]
+    [InlineData(IdentityDecisionKind.Pending)]
+    public async Task An_observation_shadow_is_neither_a_copy_nor_a_holder(IdentityDecisionKind status)
+    {
+        await Seed("shadow-copy", "Ana", "m1", DateTimeOffset.UnixEpoch.AddMinutes(2));
+        await Seed("shadow-holder", "Ana Ruiz", "m1", DateTimeOffset.UnixEpoch.AddMinutes(3));
+        await Decide("d1", "shadow-copy", status, status == IdentityDecisionKind.Confirmed ? "ana-lopez" : null);
+        await Decide("d2", "shadow-holder", status, status == IdentityDecisionKind.Confirmed ? "ana-lopez" : null);
+
+        var report = await Pass().RunAsync(Owner);
+
+        report.Joins.Should().Equal(new CopyJoin("ana", "ana-lopez", "ana"));
+        report.Considered.Should().Be(1);
+        report.SeveralHolders.Should().Be(0);
+        (await One<bool>("MATCH (e:Entity) WHERE e.id IN ['shadow-copy','shadow-holder'] RETURN all(x IN collect(e) WHERE x.merged_into IS NULL AND x.invalidated_at IS NULL)")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_observation_of_a_new_decision_is_an_identity()
+    {
+        await Decide("d1", "ana", IdentityDecisionKind.New);
+
+        (await Pass().RunAsync(Owner)).Joined.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_entity_merged_away_is_neither_a_copy_nor_a_holder()
+    {
+        await Seed("ana-old", "Ana", "m1", DateTimeOffset.UnixEpoch.AddMinutes(2));
+        await Seed("ana-ruiz-old", "Ana Ruiz", "m1", DateTimeOffset.UnixEpoch.AddMinutes(3));
+        await Write("MATCH (e:Entity) WHERE e.id IN ['ana-old','ana-ruiz-old'] SET e.merged_into = 'somewhere-else'");
+
+        var report = await Pass().RunAsync(Owner);
+
+        report.Joins.Should().Equal(new CopyJoin("ana", "ana-lopez", "ana"));
+        report.Considered.Should().Be(1);
+        report.SeveralHolders.Should().Be(0);
+        (await One<string>("MATCH (e:Entity {id:'ana-old'}) RETURN e.merged_into")).Should().Be("somewhere-else");
+    }
+
+    [Theory]
+    [InlineData("ana", "ana-lopez")]
+    [InlineData("ana-lopez", "ana")]
+    public async Task A_decision_rejecting_the_other_side_blocks_the_join(string deciding, string rejected)
+    {
+        await Decide("d1", deciding, IdentityDecisionKind.New, null, rejected);
+
+        var report = await Pass().RunAsync(Owner);
+
+        report.Vetoed.Should().Be(1);
+        report.Joined.Should().Be(0);
+        (await One<bool>("MATCH (e:Entity {id:'ana'}) RETURN e.merged_into IS NULL AND e.invalidated_at IS NULL")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_decision_confirmed_to_an_entity_vetoes_for_that_entity()
+    {
+        await Seed("ana-shadow", "Ana Lopez Garcia", "m1", DateTimeOffset.UnixEpoch.AddMinutes(2));
+        await Decide("d1", "ana-shadow", IdentityDecisionKind.Confirmed, "ana-lopez", "ana");
+
+        var report = await Pass().RunAsync(Owner);
+
+        report.Vetoed.Should().Be(1);
+        report.Joined.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_refused_record_that_said_the_copy_s_name_in_its_message_blocks_the_join()
+    {
+        await Refusal("gated_different", "Ana", "m2", "ana-lopez");
+
+        var report = await Pass().RunAsync(Owner);
+
+        report.Vetoed.Should().Be(1);
+        report.Joined.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_record_without_a_refusal_or_of_another_message_does_not_block_the_join()
+    {
+        await Refusal("scan", "Ana", "m2", "ana-lopez");
+        await Refusal("gated_different", "Ana", "m1", "ana-lopez");
+
+        var report = await Pass().RunAsync(Owner);
+
+        report.Vetoed.Should().Be(0);
+        report.Joined.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task After_a_join_the_survivor_holds_the_copy_s_evidence()
+    {
+        await Pass().RunAsync(Owner);
+
+        (await Strings("MATCH (:Entity {id:'ana-lopez'})-[:EXTRACTED_FROM]->(m:Message) RETURN m.id AS value ORDER BY value")).Should().Equal("m1", "m2");
+        (await _entities.GetByIdAsync("ana-lopez"))!.SourceMessageIds.Should().BeEquivalentTo("m1", "m2");
+    }
+
+    [Fact]
+    public async Task A_join_leaves_one_considered_edge_with_its_signals_and_a_rerun_writes_no_more()
+    {
+        await Pass().RunAsync(Owner);
+        await Pass().RunAsync(Owner);
+        await ((IIdentityDecisionRepository)_decisions).RecordCopyJoinAsync(Owner, "ana", "ana-lopez", "joined");
+
+        (await One<long>("MATCH (:Entity {id:'ana'})-[c:CONSIDERED]->(:Entity {id:'ana-lopez'}) RETURN count(c)")).Should().Be(1);
+        (await One<long>("MATCH ()-[c:CONSIDERED]->() RETURN count(c)")).Should().Be(1);
+        (await One<bool>("""
+            MATCH (:Entity {id:'ana'})-[c:CONSIDERED]->(:Entity {id:'ana-lopez'})
+            RETURN c.rank = 1 AND c.name_form = 'first word' AND c.said_together = false AND c.by = 'copy-join'
+            """)).Should().BeTrue();
+        (await One<bool>("MATCH (e:Entity {id:'ana'}) RETURN e.identity_answer = 'joined' AND e.identity_answer_by = 'copy-join'")).Should().BeTrue();
+        (await One<bool>("MATCH (e:Entity {id:'ana-lopez'}) RETURN e.identity_answer IS NULL")).Should().BeTrue();
+    }
+
+    private async Task<List<string>> Strings(string cypher) => await _fixture.TransactionRunner.ReadAsync(async runner =>
+        (await (await runner.RunAsync(cypher)).ToListAsync()).Select(row => ValueExtensions.As<string>(row["value"])).ToList());
 }

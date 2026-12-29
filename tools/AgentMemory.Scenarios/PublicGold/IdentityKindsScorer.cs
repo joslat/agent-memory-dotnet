@@ -51,6 +51,33 @@ internal static class IdentityKindsScorer
         public const string SameName = "same-name";
     }
 
+    /// <summary>
+    /// W9: the joins a run with the copy-join pass made (<c>identity.merges</c>, copy to survivor). The store merged each copy
+    /// into its survivor, so an identity that is a copy is read as its survivor, as the Python scorers read it
+    /// (<c>a_common.py</c> survivor()). Empty when the store lists none: the count is then exactly what it was.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> CopyJoins(JsonElement store)
+    {
+        var joined = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (store.TryGetProperty("identity", out var identity) && identity.ValueKind == JsonValueKind.Object &&
+            identity.TryGetProperty("merges", out var merges) && merges.ValueKind == JsonValueKind.Array)
+            foreach (var merge in merges.EnumerateArray())
+                if (merge.ValueKind == JsonValueKind.Object &&
+                    merge.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.String && source.GetString() is { Length: > 0 } from &&
+                    merge.TryGetProperty("target", out var target) && target.ValueKind == JsonValueKind.String && target.GetString() is { Length: > 0 } to)
+                    joined[from] = to;
+        return joined;
+    }
+
+    /// <summary>The survivor of an identity: follows the joins from copy to survivor and stops at a loop.</summary>
+    internal static string Survivor(string identity, IReadOnlyDictionary<string, string> joined)
+    {
+        if (joined.Count == 0) return identity;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (joined.TryGetValue(identity, out var next) && seen.Add(identity)) identity = next;
+        return identity;
+    }
+
     public static IdentityKindsScore Score(IdentityKindsGold gold, Scenario scenario, JsonElement store, string view)
     {
         var statements = scenario.Turns().Select(t => t.Text).ToList();
@@ -77,6 +104,7 @@ internal static class IdentityKindsScorer
         if (view == IdentityGoldScorer.DecisionsView)
         {
             var decided = new Dictionary<string, (string Identity, string Name, string Type)>(StringComparer.Ordinal);
+            var joined = CopyJoins(store);
             foreach (var decision in store.GetProperty("identity").GetProperty("decisions").EnumerateArray())
             {
                 var observation = decision.GetProperty("Observation");
@@ -89,6 +117,7 @@ internal static class IdentityKindsScorer
                 if (status == 1) pending++;
                 var identity = status == 0 && decision.TryGetProperty("ConfirmedEntityId", out var confirmed) && confirmed.ValueKind == JsonValueKind.String
                     ? confirmed.GetString()! : observation.GetProperty("EntityId").GetString() ?? "";
+                identity = Survivor(identity, joined);
                 var name = observation.GetProperty("Name").GetString() ?? "";
                 var type = observation.GetProperty("Type").GetString() ?? "";
                 firstStatus.TryAdd(identity, status);
@@ -428,10 +457,11 @@ internal static class IdentityKindsScorer
         if (statementsOf is null || !store.GetProperty("identity").TryGetProperty("bindings", out var bindings))
             return null;
         var identityOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        var joined = CopyJoins(store);
         foreach (var d in store.GetProperty("identity").GetProperty("decisions").EnumerateArray())
             if (d.TryGetProperty("DecisionId", out var decisionId) && decisionId.GetString() is { Length: > 0 } key)
-                identityOf.TryAdd(key, d.GetProperty("Status").GetInt32() == 0 && d.TryGetProperty("ConfirmedEntityId", out var c) && c.ValueKind == JsonValueKind.String
-                    ? c.GetString()! : d.GetProperty("Observation").GetProperty("EntityId").GetString() ?? "");
+                identityOf.TryAdd(key, Survivor(d.GetProperty("Status").GetInt32() == 0 && d.TryGetProperty("ConfirmedEntityId", out var c) && c.ValueKind == JsonValueKind.String
+                    ? c.GetString()! : d.GetProperty("Observation").GetProperty("EntityId").GetString() ?? "", joined));
         int total = 0, right = 0, wrong = 0, merged = 0, unscored = 0;
         foreach (var binding in bindings.EnumerateArray())
         {

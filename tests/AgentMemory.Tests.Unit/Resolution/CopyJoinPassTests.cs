@@ -24,21 +24,37 @@ public sealed class CopyJoinPassTests
     private readonly List<Entity> _stored = [];
     private readonly Dictionary<string, IReadOnlyList<string>> _evidence = new(StringComparer.Ordinal);
     private readonly List<(string Source, string Target)> _merges = [];
+    // What the live-identities read leaves out by contract: shadows of Confirmed or Pending decisions, and entities merged away.
+    private readonly HashSet<string> _notLive = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string[]> _vetoes = new(StringComparer.Ordinal);
+    private readonly List<string> _calls = [];
 
     public CopyJoinPassTests()
     {
         _decisions.SupportsHeldRecordPass.Returns(true);
-        _entities.GetByTypeWithoutEmbeddingAsync(Arg.Any<string>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
-            .Returns(call => (IReadOnlyList<Entity>)_stored.Where(e => e.Type == call.ArgAt<string>(0)).ToList());
+        _decisions.ListLiveIdentitiesAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var owner = call.ArgAt<string>(0);
+                var types = call.ArgAt<IReadOnlyCollection<string>>(1);
+                return (IReadOnlyList<LiveIdentity>)_stored
+                    .Where(e => e.OwnerId == owner && types.Contains(e.Type) && !_notLive.Contains(e.EntityId))
+                    .OrderBy(e => e.CreatedAtUtc).ThenBy(e => e.EntityId, StringComparer.Ordinal)
+                    .Select(e => new LiveIdentity(e.EntityId, e.Type, e.Name, e.Aliases, e.CreatedAtUtc,
+                        _evidence.TryGetValue(e.EntityId, out var ids) ? ids : [], _vetoes.TryGetValue(e.EntityId, out var vetoed) ? vetoed : []))
+                    .ToList();
+            });
+        _decisions.RecordCopyJoinAsync(Owner, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => { _calls.Add($"record {call.ArgAt<string>(1)}>{call.ArgAt<string>(2)} {call.ArgAt<string>(3)}"); return Task.CompletedTask; });
+        _decisions.MoveCopyEvidenceAsync(Owner, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(call => { _calls.Add($"move {call.ArgAt<string>(1)}>{call.ArgAt<string>(2)} [{string.Join(',', call.ArgAt<IReadOnlyCollection<string>>(3))}]"); return Task.CompletedTask; });
         _entities.GetByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => _stored.FirstOrDefault(e => e.EntityId == call.ArgAt<string>(0)));
-        _decisions.GetEntityEvidenceMessageIdsAsync(Arg.Any<IReadOnlyCollection<string>>(), Owner, Arg.Any<CancellationToken>())
-            .Returns(call => (IReadOnlyDictionary<string, IReadOnlyList<string>>)call.ArgAt<IReadOnlyCollection<string>>(0)
-                .Where(_evidence.ContainsKey).ToDictionary(id => id, id => _evidence[id], StringComparer.Ordinal));
         _entities.MergeEntitiesAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 _merges.Add((call.ArgAt<string>(0), call.ArgAt<string>(1)));
+                _calls.Add($"merge {call.ArgAt<string>(0)}>{call.ArgAt<string>(1)}");
                 return true;
             });
         _entities.InvalidateAsync(Arg.Any<string>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>()).Returns(true);
@@ -200,6 +216,107 @@ public sealed class CopyJoinPassTests
 
         report.Should().BeEquivalentTo(new CopyJoinPassReport());
         await _entities.DidNotReceive().GetByTypeWithoutEmbeddingAsync(Arg.Any<string>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        await _decisions.DidNotReceive().ListLiveIdentitiesAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_pass_reads_live_identities_and_never_the_plain_type_read()
+    {
+        Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");
+        _evidence["ana-lopez"] = ["m1"]; _evidence["ana"] = ["m4"];
+
+        await Pass().RunAsync(Owner);
+
+        await _decisions.Received(1).ListLiveIdentitiesAsync(Owner, Arg.Is<IReadOnlyCollection<string>>(t => t.Single() == "PERSON"), Arg.Any<CancellationToken>());
+        await _entities.DidNotReceive().GetByTypeWithoutEmbeddingAsync(Arg.Any<string>(), Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_observation_shadow_of_a_confirmed_decision_is_neither_a_copy_nor_a_holder()
+    {
+        Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");
+        Stored("shadow-ana-ruiz", "Ana Ruiz");   // a Confirmed decision's observation: it would make a second holder
+        Stored("shadow-ana", "Ana");             // a Confirmed decision's observation: it would be a second copy
+        _notLive.UnionWith(["shadow-ana-ruiz", "shadow-ana"]);
+        _evidence["ana-lopez"] = ["m1"]; _evidence["ana"] = ["m4"]; _evidence["shadow-ana-ruiz"] = ["m8"]; _evidence["shadow-ana"] = ["m9"];
+
+        var report = await Pass().RunAsync(Owner);
+
+        _merges.Should().Equal(("ana", "ana-lopez"));
+        report.Considered.Should().Be(1);
+        report.SeveralHolders.Should().Be(0);
+        report.Joined.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_entity_merged_away_is_neither_a_copy_nor_a_holder()
+    {
+        Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");
+        Stored("old-ana-ruiz", "Ana Ruiz"); Stored("old-ana", "Ana");
+        _notLive.UnionWith(["old-ana-ruiz", "old-ana"]);
+        _evidence["ana-lopez"] = ["m1"]; _evidence["ana"] = ["m4"]; _evidence["old-ana-ruiz"] = ["m8"]; _evidence["old-ana"] = ["m9"];
+
+        var report = await Pass().RunAsync(Owner);
+
+        _merges.Should().Equal(("ana", "ana-lopez"));
+        report.Considered.Should().Be(1);
+        report.SeveralHolders.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("ana", "ana-lopez")]
+    [InlineData("ana-lopez", "ana")]
+    public async Task A_pair_either_side_lists_as_vetoed_is_not_joined_and_is_counted(string vetoing, string vetoed)
+    {
+        Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");
+        _evidence["ana-lopez"] = ["m1"]; _evidence["ana"] = ["m4"];
+        _vetoes[vetoing] = [vetoed];
+
+        var report = await Pass().RunAsync(Owner);
+
+        _merges.Should().BeEmpty();
+        report.Vetoed.Should().Be(1);
+        report.Joined.Should().Be(0);
+        report.Considered.Should().Be(1);
+        _calls.Should().BeEmpty("a vetoed pair leaves no record and moves nothing");
+    }
+
+    [Fact]
+    public async Task A_veto_of_another_entity_does_not_stop_the_join()
+    {
+        Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");
+        _evidence["ana-lopez"] = ["m1"]; _evidence["ana"] = ["m4"];
+        _vetoes["ana"] = ["someone-else"];
+
+        var report = await Pass().RunAsync(Owner);
+
+        _merges.Should().Equal(("ana", "ana-lopez"));
+        report.Vetoed.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_join_is_recorded_before_its_merge_and_its_evidence_moves_after_it()
+    {
+        Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");
+        _evidence["ana-lopez"] = ["m1"]; _evidence["ana"] = ["m4", "m7"];
+
+        await Pass().RunAsync(Owner);
+
+        _calls.Should().Equal("record ana>ana-lopez joining", "merge ana>ana-lopez", "record ana>ana-lopez joined", "move ana>ana-lopez [m4,m7]");
+    }
+
+    [Fact]
+    public async Task A_merge_the_store_declines_moves_no_evidence()
+    {
+        Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");
+        _evidence["ana-lopez"] = ["m1"]; _evidence["ana"] = ["m4"];
+        _entities.MergeEntitiesAsync("ana", "ana-lopez", Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>()).Returns(false);
+
+        await Pass().RunAsync(Owner);
+
+        _calls.Should().NotContain(call => call.StartsWith("move", StringComparison.Ordinal));
+        _calls.Should().Contain("record ana>ana-lopez join refused", "a declined merge must not leave the copy recorded as joined");
+        _calls.Should().NotContain("record ana>ana-lopez joined");
     }
 
     [Fact]

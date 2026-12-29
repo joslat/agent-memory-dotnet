@@ -444,7 +444,7 @@ internal sealed class GraphMemory : IMemory
             node["copyJoin"] = System.Text.Json.JsonSerializer.SerializeToNode(new
             {
                 sessions = _copyJoinSessions, considered = join.Considered, joined = join.Joined, noHolder = join.NoHolder,
-                severalHolders = join.SeveralHolders, saidTogether = join.SaidTogether, refused = join.Refused,
+                severalHolders = join.SeveralHolders, saidTogether = join.SaidTogether, vetoed = join.Vetoed, refused = join.Refused,
             });
             node["merges"] = System.Text.Json.JsonSerializer.SerializeToNode(join.Joins.Select(j => new { source = j.SourceEntityId,
                 target = j.TargetEntityId, word = j.Word }).ToArray());
