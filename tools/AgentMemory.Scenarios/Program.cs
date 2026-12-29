@@ -460,7 +460,8 @@ if (args.Contains("--preset-evidence-selection"))
     if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");
     if (Arms.CopyJoin) Console.WriteLine("PRESET-EQUALITY: --identity-copy-join is added on top of the preset, which leaves the pass off.");
     if (Arms.WholeRecord) Console.WriteLine("PRESET-EQUALITY: --identity-whole-record is added on top of the preset, which leaves it off.");
-    var ignored = PresetArm.IgnoredUnderPreset(Arms.ConfirmPlacesAndThings, Arms.DecideStoredFactEnds, Arms.FileFactsByNameWord);
+    var ignored = PresetArm.IgnoredUnderPreset(Arms.ConfirmPlacesAndThings, Arms.DecideStoredFactEnds, Arms.FileFactsByNameWord,
+        Arms.OfferRefusedWriterReferences, Arms.JoinExactNameThings, Arms.ReadUnresolvedMentions);
     if (Arms.NameWordReview) Console.WriteLine("PRESET-EQUALITY: --identity-name-word-review is added on top of the preset, which leaves it off.");
     if (ignored.Count > 0)
         Console.WriteLine($"PRESET-EQUALITY: the preset decides these itself, so the run does not apply them: {string.Join(", ", ignored)}.");

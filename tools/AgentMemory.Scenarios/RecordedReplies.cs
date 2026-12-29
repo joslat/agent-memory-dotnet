@@ -12,7 +12,7 @@ namespace AgentMemory.Scenarios;
 /// recorded (after its own caps), with one allowance: identifiers a run makes up (hex ids and hashes of 32 digits or more, GUIDs) differ between
 /// runs, so they are matched by their order of first appearance, and the recorded reply's identifiers are rewritten to the
 /// new run's before it is served. Requests that repeat within a run get their recorded replies in order; past the last
-/// one, the last is served again.
+/// one, the last is served again, and the summary counts it under "reused" (WIRING-AUDIT W10).
 /// </summary>
 /// <remarks>
 /// <see cref="ReplayMisses.Fail"/> refuses any request the recording does not hold, so nothing leaves the machine and
@@ -32,6 +32,8 @@ internal sealed class RecordedReplies
     private readonly ConcurrentDictionary<string, (string[] Ids, string Reply)> _last = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _hits = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> _misses = new(StringComparer.Ordinal);
+    // WIRING-AUDIT W10: past a shape's recorded replies its last one is served again; counted, so an exact-looking replay shows it.
+    private readonly ConcurrentDictionary<string, int> _reused = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (string[] Ids, string Reply)> _served = new(StringComparer.Ordinal);
     private readonly object _gate = new();
 
@@ -94,6 +96,7 @@ internal sealed class RecordedReplies
             }
             if (_replies.TryGetValue(shape, out var queue))
             {
+                if (queue.Count == 0) _reused.AddOrUpdate(role, 1, (_, n) => n + 1);
                 var (recordedIds, reply) = queue.Count > 0 ? queue.Dequeue() : _last[shape];
                 if (SameRepeats) _served[shape] = (recordedIds, reply);
                 response = Rename(reply, recordedIds, ids);
@@ -168,6 +171,7 @@ internal sealed class RecordedReplies
         misses = Misses.ToString().ToLowerInvariant(),
         hits = _hits.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary(pair => pair.Key, pair => pair.Value),
         missed = _misses.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary(pair => pair.Key, pair => pair.Value),
+        reused = _reused.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary(pair => pair.Key, pair => pair.Value),
     };
 }
 

@@ -155,6 +155,34 @@ public sealed class RecordedRepliesTests : IDisposable
     }
 
     [Fact]
+    public void Past_its_recorded_replies_a_repeat_gets_the_last_one_again_and_the_summary_counts_it_reused()
+    {
+        var replay = new RecordedReplies([TwoReplies()], ReplayMisses.Fail);
+
+        replay.TryReply("r", "same request", out _).Should().BeTrue();
+        replay.TryReply("r", "same request", out _).Should().BeTrue();
+        replay.TryReply("r", "same request", out var third).Should().BeTrue();
+
+        third.Should().Be("second");
+        var summary = System.Text.Json.JsonSerializer.SerializeToElement(replay.Summary);
+        summary.GetProperty("hits").GetProperty("r").GetInt32().Should().Be(3);
+        summary.GetProperty("reused").GetProperty("r").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public void Replies_taken_in_order_or_served_again_under_same_repeats_are_not_counted_reused()
+    {
+        var inOrder = new RecordedReplies([TwoReplies()], ReplayMisses.Fail);
+        var same = new RecordedReplies([TwoReplies()], ReplayMisses.Fail) { SameRepeats = true };
+
+        for (var i = 0; i < 2; i++) inOrder.TryReply("r", "same request", out _);
+        for (var i = 0; i < 3; i++) same.TryReply("r", "same request", out _);
+
+        System.Text.Json.JsonSerializer.SerializeToElement(inOrder.Summary).GetProperty("reused").EnumerateObject().Should().BeEmpty();
+        System.Text.Json.JsonSerializer.SerializeToElement(same.Summary).GetProperty("reused").EnumerateObject().Should().BeEmpty();
+    }
+
+    [Fact]
     public void With_same_repeats_a_repeated_request_gets_the_reply_its_first_asking_got()
     {
         var replay = new RecordedReplies([TwoReplies()], ReplayMisses.Fail) { SameRepeats = true };

@@ -29,12 +29,29 @@ internal static class PresetArm
         return options;
     }
 
-    /// <summary>The identity switches passed to the run that the preset arm does not apply, by their command-line names.</summary>
+    /// <summary>
+    /// The identity switches whose value in the run differs from what the preset itself sets, by their command-line names
+    /// (WIRING-AUDIT W11): one the run turns on that the preset leaves off, or one the run leaves off (no flag, no profile)
+    /// that the preset turns on. Compared with the preset's own options, so a switch the preset later changes is caught
+    /// without editing a list. The defaults of the last three are the preset's, so a caller passing three keeps its meaning.
+    /// </summary>
     public static IReadOnlyList<string> IgnoredUnderPreset(bool confirmPlacesAndThings, bool decideStoredFactEnds,
-        bool fileFactsByNameWord) =>
-    [
-        .. confirmPlacesAndThings ? ["--identity-confirm-places-things"] : Array.Empty<string>(),
-        .. decideStoredFactEnds ? ["--identity-fact-ends"] : Array.Empty<string>(),
-        .. fileFactsByNameWord ? ["--identity-file-by-name"] : Array.Empty<string>(),
-    ];
+        bool fileFactsByNameWord, bool offerRefusedWriterReferences = true, bool joinExactNameThings = true,
+        bool readUnresolvedMentions = true)
+    {
+        var preset = Identity(new IdentityResolutionOptions(), placeSharedNames: false, bindFactEnds: false);
+        var named = new List<string>();
+        void Compare(string flag, bool run, bool presets)
+        {
+            if (run == presets) return;
+            named.Add(presets ? $"{flag} (the preset turns it on)" : flag);
+        }
+        Compare("--identity-confirm-places-things", confirmPlacesAndThings, preset.ConfirmPlacesAndThings);
+        Compare("--identity-fact-ends", decideStoredFactEnds, preset.DecideStoredFactEnds);
+        Compare("--identity-file-by-name", fileFactsByNameWord, preset.FileFactsByNameWord);
+        Compare("--identity-offer-refused-references", offerRefusedWriterReferences, preset.OfferRefusedWriterReferences);
+        Compare("--identity-join-exact-names", joinExactNameThings, preset.JoinExactNameThings);
+        Compare("--identity-read-records", readUnresolvedMentions, preset.ReadUnresolvedMentions);
+        return named;
+    }
 }

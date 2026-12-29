@@ -70,4 +70,28 @@ public sealed class PresetIdentityArmTests
             .Should().Equal("--identity-confirm-places-things", "--identity-fact-ends", "--identity-file-by-name");
         PresetArm.IgnoredUnderPreset(false, false, false).Should().BeEmpty();
     }
+
+    [Fact]
+    public void Switches_the_preset_turns_on_are_named_when_the_run_leaves_them_off()
+    {
+        PresetArm.IgnoredUnderPreset(false, false, false, offerRefusedWriterReferences: false, joinExactNameThings: false,
+                readUnresolvedMentions: false)
+            .Should().Equal("--identity-offer-refused-references (the preset turns it on)",
+                "--identity-join-exact-names (the preset turns it on)", "--identity-read-records (the preset turns it on)");
+        PresetArm.IgnoredUnderPreset(false, false, false, offerRefusedWriterReferences: true, joinExactNameThings: true,
+            readUnresolvedMentions: true).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Each_switch_named_differs_from_what_the_preset_itself_sets()
+    {
+        var preset = PresetArm.Identity(new IdentityResolutionOptions(), placeSharedNames: false, bindFactEnds: false);
+
+        PresetArm.IgnoredUnderPreset(!preset.ConfirmPlacesAndThings, !preset.DecideStoredFactEnds, !preset.FileFactsByNameWord,
+                !preset.OfferRefusedWriterReferences, !preset.JoinExactNameThings, !preset.ReadUnresolvedMentions)
+            .Should().HaveCount(6);
+        PresetArm.IgnoredUnderPreset(preset.ConfirmPlacesAndThings, preset.DecideStoredFactEnds, preset.FileFactsByNameWord,
+                preset.OfferRefusedWriterReferences, preset.JoinExactNameThings, preset.ReadUnresolvedMentions)
+            .Should().BeEmpty();
+    }
 }
