@@ -211,12 +211,12 @@ internal sealed class GraphMemory : IMemory
     public async Task<HeldRecordPassReport?> EndSessionAsync(string session, CancellationToken cancellationToken = default)
     {
         if (!_writes) return null;
-        var report = _scope.ServiceProvider.GetService<IHeldRecordPass>() is { } pass
-            ? await pass.RunAsync(Owner, $"{Owner}-{session}", cancellationToken).ConfigureAwait(false) : null;
+        var ended = await _scope.ServiceProvider.GetRequiredService<IIdentitySessionEnd>()
+            .RunAsync(Owner, $"{Owner}-{session}", cancellationToken).ConfigureAwait(false);
+        var report = ended.HeldPass;
         // COPY-JOIN (--identity-copy-join): after the held pass, so a record it links is already filed when copies are joined.
-        if (_scope.ServiceProvider.GetService<ICopyJoinPass>() is { } joiner)
+        if (ended.CopyJoin is { } joined)
         {
-            var joined = await joiner.RunAsync(Owner, cancellationToken).ConfigureAwait(false);
             var sum = _copyJoin ?? new CopyJoinPassReport();
             _copyJoinSessions++;
             _copyJoin = sum with

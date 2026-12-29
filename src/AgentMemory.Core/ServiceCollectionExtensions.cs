@@ -533,6 +533,9 @@ public static class ServiceCollectionExtensions
             return decisions is null || entities is null || embeddings is null ? null!
                 : new CopyJoinPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, embeddings);
         });
+        // The one call a host makes when a conversation session ends: the held-record pass, then the copy join, each only when
+        // registered above. Always registered; with both options off it does nothing.
+        services.TryAddScoped<IIdentitySessionEnd>(sp => new IdentitySessionEnd(sp.GetService<IHeldRecordPass>(), sp.GetService<ICopyJoinPass>()));
 
         // each leg's tier, said once on the first write (and to a host that asks, IMemoryTiers). The gate adds
         // retrieval's; dreaming is off until the library has it.
