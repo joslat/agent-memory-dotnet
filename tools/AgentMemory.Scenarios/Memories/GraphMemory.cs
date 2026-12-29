@@ -479,7 +479,21 @@ internal sealed class GraphMemory : IMemory
             var labels = await RowsAsync(driver,
                 "MATCH (u:UnresolvedMention {owner_id:$owner})-[c:CONSIDERED]->(:Entity) RETURN coalesce(c.label, '(none)') AS l, count(*) AS n ORDER BY l",
                 row => new { label = row["l"].As<string>(), count = row["n"].As<long>() });
-            node["wholeRecord"] = System.Text.Json.JsonSerializer.SerializeToNode(new { counts = counts.FirstOrDefault(), answers, labels });
+            // Design 44's audit: no CONSIDERED edge from this owner's nodes to another owner's, no SAID_IN to another owner's message.
+            var crossConsidered = await RowsAsync(driver,
+                "MATCH (a {owner_id:$owner})-[c:CONSIDERED]->(b) WHERE b.owner_id IS NULL OR b.owner_id <> $owner RETURN count(c) AS n",
+                row => row["n"].As<long>());
+            var crossSaidIn = await RowsAsync(driver, """
+                MATCH (u:UnresolvedMention {owner_id:$owner})-[:SAID_IN]->(m:Message)
+                OPTIONAL MATCH (cv:Conversation {id: m.conversation_id})
+                WITH u, m, cv WHERE cv IS NULL OR cv.user_id <> $owner
+                RETURN count(*) AS n
+                """, row => row["n"].As<long>());
+            node["wholeRecord"] = System.Text.Json.JsonSerializer.SerializeToNode(new
+            {
+                counts = counts.FirstOrDefault(), answers, labels,
+                crossOwnerConsidered = crossConsidered.FirstOrDefault(), crossOwnerSaidIn = crossSaidIn.FirstOrDefault(),
+            });
         }
         return node;
     }
