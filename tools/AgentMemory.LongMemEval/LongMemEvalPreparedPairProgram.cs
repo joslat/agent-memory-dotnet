@@ -20,6 +20,15 @@ namespace AgentMemory.LongMemEval;
 
 internal static class LongMemEvalPreparedPairProgram
 {
+    /// <summary>
+    /// An evidence-selection arm whose selection reader made no call measured Recommended's recall under another name
+    /// (LME-READ attempt 5, 29 Dec 2026): it is not accepted. Null for any other arm, or when no question ran.
+    /// </summary>
+    internal static string? SelectionReaderIssue(LongMemEvalPreset preset, long readerCalls, int questions) =>
+        preset == LongMemEvalPreset.EvidenceSelection && questions > 0 && readerCalls == 0
+            ? $"The evidence-selection arm's selection reader made no call over {questions} question(s): the preset's recall did not run."
+            : null;
+
     private const int DefaultQuestions = 10;
     private const int DefaultSeed = 42;
     private const int DefaultMaxRelevant = 30;
@@ -1201,6 +1210,7 @@ internal static class LongMemEvalPreparedPairProgram
                 // 27.4. Null unless --query-formulation was asked for, which is byte-for-byte the
                 // historical retrieval path: the question text, verbatim.
                 QueryFormulator = formulator,
+                MeasuredSelection = options.Preset == LongMemEvalPreset.EvidenceSelection,
                 MaxRelevantMessages = options.MaxRelevantMessages,
                 MinSimilarityScore = 0,
                 ModelId = deployment,
@@ -1271,6 +1281,8 @@ internal static class LongMemEvalPreparedPairProgram
             // 3.7: the validator must know which judge protocol ran, or it reconciles a structured
             // verdict against a free-text re-parse and rejects every question.
             verdictProtocol: options.JudgeProtocol);
+        if (SelectionReaderIssue(options.Preset, identityReaderCalls?.Snapshot().Calls ?? 0, effectiveQuestions) is { } readerIssue)
+            validation = validation with { Accepted = false, Issues = [.. validation.Issues, readerIssue] };
         total.Stop();
         return new PreparedArmExecution(
             mode,

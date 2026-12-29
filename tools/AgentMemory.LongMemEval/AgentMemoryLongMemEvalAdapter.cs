@@ -759,6 +759,10 @@ public sealed partial class AgentMemoryLongMemEvalAdapter :
                 IncludeDiagnostics = evidenceQuestion is not null
             }
         };
+        // LME-READ attempt 5: the request's options replace the configured ones, so the evidence-selection preset's recall
+        // never ran. Its arm carries the measured selection stack here; every other arm's request is unchanged.
+        if (_options.MeasuredSelection)
+            recallRequest = recallRequest with { Options = recallRequest.Options.WithMeasuredSelection() };
 
         RecallResult recall;
         try
@@ -1904,6 +1908,14 @@ public sealed record LongMemEvalAdapterOptions
     /// question verbatim, which is what ships and what every sealed measurement used.
     /// </summary>
     internal LongMemEvalQueryFormulator? QueryFormulator { get; init; }
+
+    /// <summary>
+    /// The evidence-selection arm: each question's recall request carries <see cref="RecallOptions.WithMeasuredSelection"/>
+    /// on top of the harness's own options. The adapter builds its options per question, and a request's options replace
+    /// the configured ones, so without this the preset's recall never ran (LME-READ attempt 5, 29 Dec 2026). Default off:
+    /// the request is exactly as before.
+    /// </summary>
+    internal bool MeasuredSelection { get; init; }
 
     internal bool PreparationOnly { get; init; }
 
