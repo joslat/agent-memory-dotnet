@@ -445,9 +445,10 @@ internal sealed class GraphMemory : IMemory
             OPTIONAL MATCH (f)-[:EXTRACTED_FROM]->(m:Message)
             WITH f, [text IN collect(DISTINCT m.content) WHERE text IS NOT NULL] AS sources
             OPTIONAL MATCH (f)-[:SUPERSEDED_BY]->(n:Fact)
+            WITH f, sources, [id IN collect(DISTINCT n.id) WHERE id IS NOT NULL] AS successors
             RETURN f.id AS factId, f.subject AS subject, f.predicate AS predicate, f.object AS object, f.category AS category,
                    toString(f.occurred_on) AS occurred, toString(f.valid_from) AS validFrom, toString(f.valid_until) AS validUntil,
-                   sources, f.invalidated_reason AS reason, collect(DISTINCT n.id) AS successors
+                   sources, f.invalidated_reason AS reason, successors
             ORDER BY f.created_at
             """, row => new ClosedFact(new StoredFact(
                 row["subject"].As<string>(), row["predicate"].As<string>(), row["object"].As<string>(),
