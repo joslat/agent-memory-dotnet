@@ -147,6 +147,13 @@ internal static class Arms
     public static bool CopyJoin { get; set; }
 
     /// <summary>
+    /// NEW-PERSON-REVIEW (<c>--identity-new-person-review</c>; IdentityResolutionOptions.NewPersonReview, the library's default, off):
+    /// at each session's end, each person the session stored as new is put to the identity reader with the session and the
+    /// owner's earlier people, and joins the one it recognises. Applied to every identity writer arm; off, the options are untouched.
+    /// </summary>
+    public static bool NewPersonReview { get; set; }
+
+    /// <summary>
     /// WHOLE-RECORD (<c>--identity-whole-record</c>; IdentityResolutionOptions.WholeRecord, design 44 phase 1, the library's default, off):
     /// a held identity record keeps its candidates (CONSIDERED) and source messages (SAID_IN) on the graph, and the held-record pass
     /// writes each answer it gives. Applied to every identity writer arm; off, the options are untouched.
@@ -271,6 +278,7 @@ internal static class Arms
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
                 if (CopyJoin) o.CopyJoinPass.Enabled = true;
+                if (NewPersonReview) o.NewPersonReview.Enabled = true;
                 if (WholeRecord) o.WholeRecord.Enabled = true;
                 o.ApplyConversationalPolicies();
             }),
@@ -306,6 +314,7 @@ internal static class Arms
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
                 if (CopyJoin) o.CopyJoinPass.Enabled = true;
+                if (NewPersonReview) o.NewPersonReview.Enabled = true;
                 if (WholeRecord) o.WholeRecord.Enabled = true;
                 o.ApplyConversationalPolicies();
             }),

@@ -2,8 +2,9 @@ namespace AgentMemory.Abstractions.Services;
 
 /// <summary>
 /// The identity work a host does when a conversation session ends: one call that runs the held-record pass
-/// (<see cref="IHeldRecordPass"/>) for that session, then the copy join (<see cref="ICopyJoinPass"/>), each only when its
-/// option is on. Always registered; with both options off it reads and writes nothing and returns both reports null.
+/// (<see cref="IHeldRecordPass"/>) for that session, then the new-person review (<see cref="INewPersonReviewPass"/>) for it, then
+/// the copy join (<see cref="ICopyJoinPass"/>), each only when its option is on. Always registered; with every option off it
+/// reads and writes nothing and returns every report null.
 /// </summary>
 public interface IIdentitySessionEnd
 {
@@ -24,4 +25,7 @@ public sealed record IdentitySessionEndReport
 
     /// <summary>The copy join's report; null when that pass is off.</summary>
     public CopyJoinPassReport? CopyJoin { get; init; }
+
+    /// <summary>The new-person review's report (after the held pass, before the copy join); null when that pass is off.</summary>
+    public NewPersonReviewReport? NewPersonReview { get; init; }
 }

@@ -202,6 +202,10 @@ internal sealed class GraphMemory : IMemory
     private int _heldPassSessions;
     private CopyJoinPassReport? _copyJoin;
     private int _copyJoinSessions;
+    private NewPersonReviewReport? _newPerson;
+    private int _newPersonSessions;
+    // Every join a session-end pass made, in the order made (the review's, then the copy join's, per session): the report's merges.
+    private readonly List<CopyJoin> _mergeLog = [];
 
     /// <summary>
     /// HELD-RECORD-PASS: a session of the writing loop has ended. Runs the pass for this owner and the session id
@@ -214,11 +218,26 @@ internal sealed class GraphMemory : IMemory
         var ended = await _scope.ServiceProvider.GetRequiredService<IIdentitySessionEnd>()
             .RunAsync(Owner, $"{Owner}-{session}", cancellationToken).ConfigureAwait(false);
         var report = ended.HeldPass;
+        // NEW-PERSON-REVIEW (--identity-new-person-review): after the held pass and before the copy join; counts add up.
+        if (ended.NewPersonReview is { } reviewed)
+        {
+            var sum = _newPerson ?? new NewPersonReviewReport();
+            _newPersonSessions++;
+            _mergeLog.AddRange(reviewed.Joins);
+            _newPerson = sum with
+            {
+                NewInSession = sum.NewInSession + reviewed.NewInSession, Asked = sum.Asked + reviewed.Asked, NoEarlierPeople = sum.NoEarlierPeople + reviewed.NoEarlierPeople,
+                Joined = sum.Joined + reviewed.Joined, AnsweredNew = sum.AnsweredNew + reviewed.AnsweredNew, Unsure = sum.Unsure + reviewed.Unsure,
+                ReaderFailed = sum.ReaderFailed + reviewed.ReaderFailed, Vetoed = sum.Vetoed + reviewed.Vetoed, SaidTogether = sum.SaidTogether + reviewed.SaidTogether,
+                Refused = sum.Refused + reviewed.Refused, SkippedExisting = sum.SkippedExisting + reviewed.SkippedExisting, Joins = [.. sum.Joins, .. reviewed.Joins],
+            };
+        }
         // COPY-JOIN (--identity-copy-join): after the held pass, so a record it links is already filed when copies are joined.
         if (ended.CopyJoin is { } joined)
         {
             var sum = _copyJoin ?? new CopyJoinPassReport();
             _copyJoinSessions++;
+            _mergeLog.AddRange(joined.Joins);
             _copyJoin = sum with
             {
                 Considered = sum.Considered + joined.Considered, Joined = sum.Joined + joined.Joined, NoHolder = sum.NoHolder + joined.NoHolder,
@@ -453,7 +472,7 @@ internal sealed class GraphMemory : IMemory
                 originalBindings = row["originalBindings"].As<long>(), restatedBindings = row["restatedBindings"].As<long>(),
             })).FirstOrDefault();
         // HELD-RECORD-PASS: the pass's counts, only when it ran (--identity-held-pass); without it the snapshot is exactly as it was.
-        if (_heldPass is null && _copyJoin is null && (renames is null || renames.restated == 0) && !Arms.ReportAbout) return snapshot;
+        if (_heldPass is null && _copyJoin is null && _newPerson is null && (renames is null || renames.restated == 0) && !Arms.ReportAbout) return snapshot;
         var node = System.Text.Json.JsonSerializer.SerializeToNode(snapshot)!.AsObject();
         if (renames is { restated: > 0 }) node["renames"] = System.Text.Json.JsonSerializer.SerializeToNode(renames);
         if (Arms.ReportAbout) node["about"] = System.Text.Json.JsonSerializer.SerializeToNode(await AboutAsync(driver));
@@ -473,9 +492,20 @@ internal sealed class GraphMemory : IMemory
                 sessions = _copyJoinSessions, considered = join.Considered, joined = join.Joined, noHolder = join.NoHolder,
                 severalHolders = join.SeveralHolders, saidTogether = join.SaidTogether, vetoed = join.Vetoed, refused = join.Refused,
             });
-            node["merges"] = System.Text.Json.JsonSerializer.SerializeToNode(join.Joins.Select(j => new { source = j.SourceEntityId,
-                target = j.TargetEntityId, word = j.Word }).ToArray());
         }
+        // NEW-PERSON-REVIEW: the review's counts, only when it ran; its joins are merges too (word "new-person-review"), in the
+        // order made: the review's joins of a session come before that session's copy joins.
+        if (_newPerson is { } review)
+            node["newPersonReview"] = System.Text.Json.JsonSerializer.SerializeToNode(new
+            {
+                sessions = _newPersonSessions, newInSession = review.NewInSession, asked = review.Asked, noEarlierPeople = review.NoEarlierPeople,
+                joined = review.Joined, answeredNew = review.AnsweredNew, unsure = review.Unsure, readerFailed = review.ReaderFailed,
+                vetoed = review.Vetoed, saidTogether = review.SaidTogether, refused = review.Refused, skippedExisting = review.SkippedExisting,
+            });
+        // A copy-join run writes merges as before, even when it joined none (an empty list).
+        if (_copyJoin is not null || _mergeLog.Count > 0)
+            node["merges"] = System.Text.Json.JsonSerializer.SerializeToNode(_mergeLog.Select(j => new { source = j.SourceEntityId,
+                target = j.TargetEntityId, word = j.Word }).ToArray());
         // WHOLE-RECORD (--identity-whole-record): what the record left on the graph, counts and fixed codes only, so a run shows
         // the wiring took (design 44). Absent without the switch, so the report is as before.
         if (Arms.WholeRecord)

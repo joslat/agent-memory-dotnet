@@ -34,6 +34,10 @@ internal sealed record IdentityConfiguration
     public TimeSpan HeldRecordPassTimeout { get; private init; }
     /// <summary>The copy-join pass: a snapshot of <see cref="IdentityResolutionOptions.CopyJoinPass"/>; off unless switched on.</summary>
     public CopyJoinPassOptions CopyJoinPass { get; private init; } = new();
+    /// <summary>The new-person review: a snapshot of <see cref="IdentityResolutionOptions.NewPersonReview"/>; off unless switched on.</summary>
+    public NewPersonReviewOptions NewPersonReview { get; private init; } = new();
+    /// <summary>The longest wait for one new-person review call: the review's own, or the identity default.</summary>
+    public TimeSpan NewPersonReviewTimeout { get; private init; }
     /// <summary>The whole decision record (design 44, phase 1): a snapshot of <see cref="IdentityResolutionOptions.WholeRecord"/>; off unless switched on.</summary>
     public WholeRecordOptions WholeRecord { get; private init; } = new();
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
@@ -83,6 +87,16 @@ internal sealed record IdentityConfiguration
         var join = options.CopyJoinPass ?? new CopyJoinPassOptions();
         if (join.Types is null || join.Types.Count == 0 || join.Types.Any(string.IsNullOrWhiteSpace))
             errors.Add("CopyJoinPass.Types must name at least one entity type, and no blank one.");
+        var review = options.NewPersonReview ?? new NewPersonReviewOptions();
+        if (review.Types is null || review.Types.Count == 0 || review.Types.Any(string.IsNullOrWhiteSpace))
+            errors.Add("NewPersonReview.Types must name at least one entity type, and no blank one.");
+        if (review.MaxPeople is < 1 or > 200) errors.Add("NewPersonReview.MaxPeople must be from 1 to 200.");
+        if (review.FactsPerPerson is < 0 or > 20) errors.Add("NewPersonReview.FactsPerPerson must be from 0 to 20.");
+        if (review.MaxReviewsPerSession is < 1 or > 400) errors.Add("NewPersonReview.MaxReviewsPerSession must be from 1 to 400.");
+        if (review.AdjudicationTimeout is { } reviewTimeout && (reviewTimeout <= TimeSpan.Zero || reviewTimeout > TimeSpan.FromMinutes(5)))
+            errors.Add("NewPersonReview.AdjudicationTimeout must be positive and at most five minutes.");
+        if (review.ReasoningEffort is not null && !TryEffort(review.ReasoningEffort, out _))
+            errors.Add("NewPersonReview.ReasoningEffort must be omit, none, low, medium, high or extra-high.");
         var whole = options.WholeRecord ?? new WholeRecordOptions();
         var policies = new Dictionary<string, EntityIdentityPolicy>(StringComparer.OrdinalIgnoreCase);
         if (options.Policies is null) errors.Add("Policies cannot be null.");
@@ -142,6 +156,8 @@ internal sealed record IdentityConfiguration
             HeldRecordPass = held with { },
             HeldRecordPassTimeout = held.AdjudicationTimeout ?? options.AdjudicationTimeout,
             CopyJoinPass = join with { Types = [.. join.Types ?? []] },
+            NewPersonReview = review with { Types = [.. review.Types ?? []] },
+            NewPersonReviewTimeout = review.AdjudicationTimeout ?? options.AdjudicationTimeout,
             WholeRecord = whole with { },
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };

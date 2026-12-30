@@ -206,8 +206,25 @@ public sealed class WholeRecordIntegrationTests : IAsyncLifetime
         (await Edges())["ana-b"].Should().Be(("picked: unsure", true));
     }
 
+    [Fact]
+    public async Task An_unsure_answer_keeps_the_leaning_pick_on_the_record_and_links_nothing()
+    {
+        // 946d793a: the whole record keeps the reader's leaning pick on an unsure answer; the pass never links on it.
+        await Hold("ana-a", "ana-b");
+
+        var report = await Pass(new Reply("""{"answers":[{"id":"R1","pick":"2","confidence":"unsure"}]}""")).RunAsync(Owner, Session);
+
+        report.Linked.Should().Be(0);
+        report.Unsure.Should().Be(1);
+        var row = await RecordRow();
+        ValueExtensions.As<string>(row["answer"]).Should().Be("unsure");
+        ValueExtensions.As<string>(row["pick"]).Should().Be("ana-b");
+        var edges = await Edges();
+        edges["ana-b"].Should().Be(("picked: unsure", true));
+        edges.Where(edge => edge.Key != "ana-b").Select(edge => edge.Value).Should().OnlyContain(edge => edge.Label == "not picked" && edge.Shown == true);
+    }
+
     [Theory]
-    [InlineData("""{"answers":[{"id":"R1","pick":"2","confidence":"unsure"}]}""", "unsure")]
     [InlineData("""{"answers":[{"id":"R1","pick":"none","confidence":"sure"}]}""", "none")]
     [InlineData("""{"answers":[{"id":"R1","pick":"cannot tell","confidence":"unsure"}]}""", "cannot tell")]
     [InlineData("""{"answers":[{"id":"R1","pick":"7","confidence":"sure"}]}""", "off list")]

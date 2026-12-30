@@ -187,6 +187,13 @@ public sealed class IdentityResolutionOptions
     public CopyJoinPassOptions CopyJoinPass { get; set; } = new();
 
     /// <summary>
+    /// The new-person review (NEW-PERSON-REVIEW): at a session's end, each person the session stored as new is put to a reader
+    /// with the session and the owner's earlier people, and joins the one the reader recognises. Off by default
+    /// (<see cref="NewPersonReviewOptions.Enabled"/>): the service is not registered and nothing is read, asked or written.
+    /// </summary>
+    public NewPersonReviewOptions NewPersonReview { get; set; } = new();
+
+    /// <summary>
     /// The whole decision record (design 44, phase 1): a held identity record keeps the candidates weighed for it and its source
     /// messages on the graph, and the held-record pass writes every answer it gives it. Off by default
     /// (<see cref="WholeRecordOptions.Enabled"/>): nothing new is written.

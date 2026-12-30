@@ -533,9 +533,25 @@ public static class ServiceCollectionExtensions
             return decisions is null || entities is null || embeddings is null ? null!
                 : new CopyJoinPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, embeddings);
         });
-        // The one call a host makes when a conversation session ends: the held-record pass, then the copy join, each only when
-        // registered above. Always registered; with both options off it does nothing.
-        services.TryAddScoped<IIdentitySessionEnd>(sp => new IdentitySessionEnd(sp.GetService<IHeldRecordPass>(), sp.GetService<ICopyJoinPass>()));
+        // The new-person review (NEW-PERSON-REVIEW): opt-in, so off, nothing resolves it and nothing is read, asked or written. It
+        // asks the keyed "new-person-review" adjudicator when there is one, else the default.
+        services.TryAddScoped<INewPersonReviewPass>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<IdentityResolutionOptions>>().Value;
+            var active = sp.GetRequiredService<IdentityActivation>().Active;
+            if (!options.NewPersonReview.Enabled || !active) return null!;
+            var decisions = sp.GetService<Abstractions.Repositories.IIdentityDecisionRepository>();
+            var entities = sp.GetService<Abstractions.Repositories.IEntityRepository>();
+            var embeddings = sp.GetService<IEmbeddingOrchestrator>();
+            var reader = sp.GetKeyedService<IIdentityAdjudicator>(NewPersonReviewOptions.AdjudicatorKey) ?? sp.GetService<IIdentityAdjudicator>();
+            return decisions is null || entities is null || embeddings is null || reader is null ? null!
+                : new NewPersonReviewPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, embeddings,
+                    reader, sp.GetRequiredService<TimeProvider>());
+        });
+        // The one call a host makes when a conversation session ends: the held-record pass, then the new-person review, then the
+        // copy join, each only when registered above. Always registered; with every option off it does nothing.
+        services.TryAddScoped<IIdentitySessionEnd>(sp => new IdentitySessionEnd(sp.GetService<IHeldRecordPass>(), sp.GetService<ICopyJoinPass>(),
+            sp.GetService<INewPersonReviewPass>()));
 
         // each leg's tier, said once on the first write (and to a host that asks, IMemoryTiers). The gate adds
         // retrieval's; dreaming is off until the library has it.

@@ -291,6 +291,38 @@ internal static class IdentityDecisionQueries
         RETURN count(c) AS written
         """;
 
+    // NEW-PERSON-REVIEW: an earlier review's answer on each of the owner's entities, and the live facts each is the subject of
+    // by an identity binding, with their source messages.
+    internal const string ReadReviewViews = """
+        UNWIND $ids AS id
+        MATCH (e:Entity {id: id})
+        WHERE e.owner_id = $ownerId
+        OPTIONAL MATCH (b:IdentityFactBinding {owner_id: $ownerId})-[:RESOLVES_TO]->(e)
+        WHERE toLower(coalesce(b.identity_fact_role, '')) = 'subject'
+        OPTIONAL MATCH (f:Fact {owner_id: $ownerId})-[:HAS_IDENTITY_BINDING]->(b)
+        WHERE f.invalidated_at IS NULL
+        WITH e, f ORDER BY f.id
+        WITH e, collect(DISTINCT CASE WHEN f IS NULL THEN null ELSE {id: f.id,
+            text: coalesce(f.subject, '') + ' ' + replace(coalesce(f.predicate, ''), '_', ' ') + ' ' + coalesce(f.object, ''),
+            sources: coalesce(f.source_message_ids, [])} END) AS facts
+        RETURN e.id AS id, e.identity_answer_by AS answerBy, facts
+        """;
+
+    // NEW-PERSON-REVIEW (design 44): the answer on the new entity, and a CONSIDERED edge to each person shown (picked only for the
+    // pick). Written before a join; a merge does not move it.
+    internal const string RecordNewPersonReview = """
+        MATCH (n:Entity {id: $newId})
+        WHERE n.owner_id = $ownerId
+        SET n.identity_answer = $answer, n.identity_answer_by = 'new-person-review', n.identity_answer_reason = $reason
+        WITH n
+        UNWIND $shown AS row
+        MATCH (p:Entity {id: row.id})
+        WHERE p.owner_id = $ownerId AND p <> n
+        MERGE (n)-[c:CONSIDERED]->(p)
+        SET c.by = 'new-person-review', c.label = row.label, c.shown = true, c.picked = ($pickId IS NOT NULL AND row.id = $pickId)
+        RETURN count(c) AS written
+        """;
+
     // COPY-JOIN, after the merge: the survivor takes the copy's evidence (the messages in the owner's conversations, and the
     // copy's source_message_ids), so a later run sees the two as said together.
     internal const string MoveCopyEvidence = """

@@ -126,11 +126,21 @@ public interface IIdentityDecisionRepository
     /// <see cref="GetEntityEvidenceMessageIdsAsync"/> reads them) and the entity ids recorded as NOT this identity: the
     /// candidates rejected by the decisions whose identity it is, and the candidates of the owner's refused-reference records
     /// (those with a refusal code) that said one of its names in one of its messages. Ordered by creation time, then id.
-    /// Backends that cannot answer reject it (see <see cref="SupportsHeldRecordPass"/>).
+    /// Evidence and vetoes are read only for the entities that can be one side of a copy-join pair (every name one word and
+    /// that word starting another name, or a name whose first word is such a copy's name); the others carry none. Backends
+    /// that cannot answer reject it (see <see cref="SupportsHeldRecordPass"/>).
     /// </summary>
     Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesAsync(string ownerId, IReadOnlyCollection<string> types,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This identity backend cannot list an owner's live identities.");
+
+    /// <summary>
+    /// The new-person review: the owner's live identities as <see cref="ListLiveIdentitiesAsync"/> lists them, with evidence and
+    /// vetoes read for every one of them.
+    /// </summary>
+    Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesWithEvidenceAsync(string ownerId, IReadOnlyCollection<string> types,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot list an owner's live identities with their evidence.");
 
     /// <summary>
     /// The copy-join pass (design 44, the whole decision record): records that the owner's copy was weighed against its single
@@ -175,6 +185,28 @@ public interface IIdentityDecisionRepository
     Task<bool> WithdrawPendingDecisionAsync(string decisionId, string observationEntityId, string ownerId,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This identity backend cannot withdraw a pending decision.");
+
+    /// <summary>
+    /// The new-person review (<c>IdentityResolutionOptions.NewPersonReview</c>): for each of <paramref name="entityIds"/> that is
+    /// an entity of the owner, the answer an earlier review left on it (<c>identity_answer_by</c>, null for none) and the live
+    /// facts it is the subject of by an identity binding (fact id, the text "subject predicate object", its source messages),
+    /// by fact id. An id that is gone or another owner's is absent. At most 400 ids.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, IdentityReviewView>> ReadIdentityReviewViewsAsync(IReadOnlyCollection<string> entityIds, string ownerId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot read identities for the new-person review.");
+
+    /// <summary>
+    /// The new-person review (design 44, the whole decision record): records the answer for the owner's new entity
+    /// <paramref name="newEntityId"/>: <c>identity_answer</c>, <c>identity_answer_by = 'new-person-review'</c> and
+    /// <c>identity_answer_reason</c> on it, and <c>(new)-[:CONSIDERED {by: 'new-person-review', label, shown: true, picked}]-&gt;(person)</c>
+    /// to each person in <paramref name="shownLabels"/> (entity id to label), <c>picked</c> true only for
+    /// <paramref name="pickEntityId"/>. A bare MERGE then SET: a repeat writes nothing new. Every entity must be the owner's.
+    /// Written before a join (a merge does not move it). No query reads the edges.
+    /// </summary>
+    Task RecordNewPersonReviewAsync(string ownerId, string newEntityId, string answer, string? reason, string? pickEntityId,
+        IReadOnlyDictionary<string, string> shownLabels, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot record a new-person review.");
 
     /// <summary>Inspect an original relationship claim in its exact owner scope; null means shared-only.</summary>
     Task<IdentityRelationshipObservation?> GetRelationshipObservationAsync(string observationId,
@@ -227,6 +259,12 @@ public interface IIdentityDecisionRepository
     Task<IdentityDecision?> GetAsync(string decisionId, string? ownerId = null,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>One entity as the new-person review reads it: an earlier review's answer, and the facts it is the subject of.</summary>
+public sealed record IdentityReviewView(string EntityId, string? AnswerBy, IReadOnlyList<IdentityFactText> Facts);
+
+/// <summary>A live fact bound to an entity as its subject: its id, "subject predicate object", and its source messages.</summary>
+public sealed record IdentityFactText(string FactId, string Text, IReadOnlyList<string> SourceMessageIds);
 
 /// <summary>
 /// One live identity of an owner (<see cref="IIdentityDecisionRepository.ListLiveIdentitiesAsync"/>): the entity, the messages

@@ -129,6 +129,11 @@ if (args.Contains("--identity-bind-fact-ends"))
     Arms.BindFactEnds = true;
     Console.WriteLine("FACT-END-BIND: a fact end holding the whole name of one undisputed stored person, organisation or place is bound to it, no model call (--identity-bind-fact-ends).");
 }
+if (args.Contains("--identity-new-person-review"))
+{
+    Arms.NewPersonReview = true;
+    Console.WriteLine("NEW-PERSON-REVIEW: at each session's end each person stored as new is put to the identity reader with the session and the owner's earlier people, and joins the one it recognises (--identity-new-person-review).");
+}
 if (args.Contains("--identity-copy-join"))
 {
     Arms.CopyJoin = true;
@@ -459,11 +464,12 @@ if (args.Contains("--preset-evidence-selection"))
         Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
         // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends,
         // --identity-name-word-review); without them, the preset as it ships (PresetArm).
-        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) o.CopyJoinPass.Enabled = true; if (Arms.WholeRecord) o.WholeRecord.Enabled = true; },
+        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) o.CopyJoinPass.Enabled = true; if (Arms.NewPersonReview) o.NewPersonReview.Enabled = true; if (Arms.WholeRecord) o.WholeRecord.Enabled = true; },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
     if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");
     if (Arms.CopyJoin) Console.WriteLine("PRESET-EQUALITY: --identity-copy-join is added on top of the preset, which leaves the pass off.");
+    if (Arms.NewPersonReview) Console.WriteLine("PRESET-EQUALITY: --identity-new-person-review is added on top of the preset, which leaves the pass off.");
     if (Arms.WholeRecord) Console.WriteLine("PRESET-EQUALITY: --identity-whole-record is added on top of the preset, which leaves it off.");
     var ignored = PresetArm.IgnoredUnderPreset(Arms.ConfirmPlacesAndThings, Arms.DecideStoredFactEnds, Arms.FileFactsByNameWord,
         Arms.OfferRefusedWriterReferences, Arms.JoinExactNameThings, Arms.ReadUnresolvedMentions);

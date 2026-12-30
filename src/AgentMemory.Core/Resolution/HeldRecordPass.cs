@@ -162,7 +162,7 @@ internal sealed class HeldRecordPass : IHeldRecordPass
     }
 
     /// <summary>Numbers the owner's messages by time then id, from 1; sessions by their first message, with its UTC date.</summary>
-    private static IReadOnlyList<HeldRecordMessage> Number(IReadOnlyList<OwnerMessageText> stored)
+    internal static IReadOnlyList<HeldRecordMessage> Number(IReadOnlyList<OwnerMessageText> stored)
     {
         var ordered = stored.OrderBy(message => message.TimestampUtc).ThenBy(message => message.MessageId, StringComparer.Ordinal).ToArray();
         var sessions = new Dictionary<string, (int Number, string Date)>(StringComparer.Ordinal);

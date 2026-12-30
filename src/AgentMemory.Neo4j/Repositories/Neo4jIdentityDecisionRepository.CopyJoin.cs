@@ -13,8 +13,16 @@ internal sealed partial class Neo4jIdentityDecisionRepository
     // Entities read, and named in one record scan, per call: the evidence read takes at most MaxHeldRecordEntities.
     private const int CopyJoinChunk = 256;
 
-    public async Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesAsync(string ownerId, IReadOnlyCollection<string> types,
-        CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesAsync(string ownerId, IReadOnlyCollection<string> types,
+        CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: false, cancellationToken);
+
+    public Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesWithEvidenceAsync(string ownerId, IReadOnlyCollection<string> types,
+        CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: true, cancellationToken);
+
+    // everyone: evidence and vetoes for every live identity (the new-person review); otherwise only for the entities that can be
+    // one side of a copy-join pair (the copy join's own read).
+    private async Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesCoreAsync(string ownerId, IReadOnlyCollection<string> types, bool everyone,
+        CancellationToken cancellationToken)
     {
         Check(cancellationToken); Text(ownerId);
         ArgumentNullException.ThrowIfNull(types);
@@ -61,7 +69,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             .Select(CopyJoinPass.Canonical).Where(name => name.Length > 0).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
         var firstWords = namesOf.Values.SelectMany(names => names).Where(name => name.Contains(' ')).Select(name => name[..name.IndexOf(' ')]).ToHashSet(StringComparer.Ordinal);
         var copyWords = namesOf.Values.Where(names => names.Count > 0 && names.All(name => !name.Contains(' '))).SelectMany(names => names).ToHashSet(StringComparer.Ordinal);
-        var members = live.Where(row => namesOf[row.Id] is var names && (names.Count > 0 && names.All(name => !name.Contains(' ')) && names.Overlaps(firstWords)
+        var members = everyone ? live.Select(row => row.Id).ToArray() : live.Where(row => namesOf[row.Id] is var names && (names.Count > 0 && names.All(name => !name.Contains(' ')) && names.Overlaps(firstWords)
             || names.Any(name => name.Contains(' ') && copyWords.Contains(name[..name.IndexOf(' ')])))).Select(row => row.Id).ToArray();
 
         // Vetoes: the decisions whose stored record names a member (its own observation's, one confirmed to it, one that
