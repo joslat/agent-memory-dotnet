@@ -319,6 +319,26 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_the_judge_on_every_line_the_preset_is_asked_again_with_turns_and_preferences_judged()
+    {
+        // JUDGE-ALL (strategy REGISTER, 30 Dec): the host preset (S60PEWKAEGN) with the namesake judge also reading the
+        // recalled turns (the past-message picks among them) and preferences, so every recalled line kind passes one gate;
+        // pairs with S60PEWKAEGN on one store; nothing else changes.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, laneOff: true, entitiesAfterPicks: true, judgeAll: true);
+
+        plan.Select(v => v.Name).Should().Contain(["S60PEWKAEGN", "S60PEWKAEGNJ"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNJ"))(arm)
+            .Should().Be(PresetNow(arm) with { NamesakeLineJudgeTurns = true, NamesakeLineJudgePreferences = true });
+        var preset = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm);
+        preset.NamesakeLineJudgeTurns.Should().BeFalse();
+        preset.NamesakeLineJudgePreferences.Should().BeFalse();
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+            oneGate: true, laneOff: true, entitiesAfterPicks: true).Should().NotContain(v => v.Name == "S60PEWKAEGNJ");
+    }
+
+    [Fact]
     public void Asked_for_the_complete_reader_the_preset_is_asked_again_with_only_that_switch_on()
     {
         // READER-COMPLETE (strategy REGISTER, 29 Dec): the host preset (S60PEWKAEGN) with RecallOptions.FactSelectionComplete on,
