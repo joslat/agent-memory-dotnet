@@ -29,6 +29,10 @@
     <PackageReference Include="Microsoft.Bcl.Memory" Version="10.0.11" />
     <!-- AgentEval/PDFsharp resolves PKCS 8.0.1; 8.0.2 fixes CVE-2026-70162 and CVE-2026-84008. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
+    <!-- AgentEval 1.0.0-rc.3 resolves YamlDotNet 16.3.0; every version below 18.1.2 has GHSA-r5w3-c3gf-w53h (high:
+         recursive node hashing can exhaust the stack). AgentEval uses YAML only in its compliance scenario loaders,
+         which this tool never calls. Pinned explicitly rather than suppressed. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup>
