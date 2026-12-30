@@ -56,7 +56,7 @@ public sealed class IdentityStoredFactEndTests
 
     private Task<IReadOnlyList<ExtractedEntity>> Ends(IdentityIngestion ingestion, IReadOnlyList<ExtractedFact> facts,
         IReadOnlyList<ExtractedEntity>? mentions = null, string message = Message) =>
-        ingestion.StoredFactEndsAsync(facts, mentions ?? [], message, MemoryScope.For(Owner, false), default);
+        ingestion.StoredFactEndsAsync(facts, mentions ?? [], message, MemoryScope.For(Owner, false), recordsKept: true, default);
 
     [Fact]
     public void The_option_is_off_by_default() => new IdentityResolutionOptions().DecideStoredFactEnds.Should().BeFalse();

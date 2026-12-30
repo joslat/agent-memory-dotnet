@@ -343,7 +343,9 @@ internal sealed class ExtractionStage : IExtractionStage
         if (_identity?.Enabled == true &&
             messages.Count == 1 && messages[0].Content is { Length: > 0 } turnText)
         {
-            var factEnds = await _identity.StoredFactEndsAsync(validFacts, rawEntities, turnText, scope, cancellationToken).ConfigureAwait(false);
+            // WIRING-AUDIT W5: a writer that keeps unresolved-mention records lists the turn's names (an empty list included).
+            var recordsKept = (written?.Result ?? preExtracted)?.ListedMentions is not null && _identity.KeepsUnresolvedMentions;
+            var factEnds = await _identity.StoredFactEndsAsync(validFacts, rawEntities, turnText, scope, recordsKept, cancellationToken).ConfigureAwait(false);
             if (factEnds.Count > 0) toResolve = [.. rawEntities, .. factEnds];
         }
 

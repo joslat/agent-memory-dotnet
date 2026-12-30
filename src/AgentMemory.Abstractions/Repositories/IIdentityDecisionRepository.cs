@@ -71,7 +71,9 @@ public interface IIdentityDecisionRepository
     /// FACT-END-BIND (<see cref="Options.IdentityResolutionOptions.BindStoredFactEnds"/>): the owner's unresolved-mention records
     /// of refused references (<see cref="UnresolvedMention.RefusedOrigin"/>) whose refusal code is <c>gated_different</c> or
     /// <c>gated_unsure</c> and whose candidates hold one of <paramref name="candidateIds"/> (at most 32): evidence that the
-    /// store has met someone the reader would not take for that entity. At most 64 records, by id. Null when the backend
+    /// store has met someone the reader would not take for that entity. One record per said name, refusal code and candidate
+    /// list (repeats of one refusal are read once), at most 256, by id. A merge points the records at the survivor, so a
+    /// dispute recorded against a merged-away entity lists its survivor. Null when the backend
     /// cannot tell, and the caller then binds nothing on a name alone.
     /// </summary>
     Task<IReadOnlyList<UnresolvedMention>?> ListRefusedNameRecordsAsync(IReadOnlyCollection<string> candidateIds, string ownerId,

@@ -124,7 +124,8 @@ public sealed class IdentityResolutionOptions
     /// (<see cref="ApplyConversationalPolicies"/>). No model call; one fitting read per end (at most eight a turn) and one dispute read per turn. Two
     /// holders, no holder, an end that says more than the stored name or alias, or a dispute bind nothing. Takes precedence over <see cref="DecideStoredFactEnds"/>. Needs a backend
     /// that keeps unresolved-mention records (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>); one that cannot
-    /// tell disputes binds nothing. Off by default.
+    /// tell disputes binds nothing, and so does a write that keeps no records (its writer listed no names: with the writer
+    /// option off, no dispute could ever be seen). Off by default.
     /// </summary>
     public bool BindStoredFactEnds { get; set; }
 

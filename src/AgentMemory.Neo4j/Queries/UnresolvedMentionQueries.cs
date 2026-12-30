@@ -8,16 +8,19 @@ internal static class UnresolvedMentionQueries
 {
     /// <summary>
     /// FACT-END-BIND: the owner's records of refused references with one of the given refusal codes whose candidates hold
-    /// one of the given entity ids, by id, at most 64. Read through the owner-scope index.
+    /// one of the given entity ids: one row per said name, refusal code and candidate list (the first record's id), at most
+    /// 256, by id. Read through the owner-scope index. WIRING-AUDIT W5: a name refused again in later sessions repeats the
+    /// same record content, and 64 rows by id could cut another holder's dispute.
     /// </summary>
     internal const string RefusedNames = """
         MATCH (u:UnresolvedMention)
         WHERE u.owner_scope = 'owned:' + $ownerId AND u.owner_id = $ownerId AND u.origin = $origin AND u.refusal_code IN $codes
           AND any(c IN coalesce(u.identity_candidate_ids, []) WHERE c IN $ids)
-        RETURN u.id AS id, u.said AS said, u.said_canonical AS saidCanonical, u.origin AS origin,
-               u.refusal_code AS refusal, coalesce(u.identity_candidate_ids, []) AS candidateIds
-        ORDER BY u.id
-        LIMIT 64
+        WITH u.said AS said, u.said_canonical AS saidCanonical, u.origin AS origin, u.refusal_code AS refusal,
+             coalesce(u.identity_candidate_ids, []) AS candidateIds, min(u.id) AS id
+        RETURN id, said, saidCanonical, origin, refusal, candidateIds
+        ORDER BY id
+        LIMIT 256
         """;
 
     /// <summary>

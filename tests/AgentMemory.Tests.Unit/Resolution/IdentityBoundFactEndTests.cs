@@ -76,8 +76,8 @@ public sealed class IdentityBoundFactEndTests
     }
 
     private Task<IReadOnlyList<ExtractedEntity>> Ends(IdentityIngestion ingestion, IReadOnlyList<ExtractedFact> facts,
-        IReadOnlyList<ExtractedEntity>? mentions = null, string message = Message, string owner = Owner) =>
-        ingestion.StoredFactEndsAsync(facts, mentions ?? [], message, MemoryScope.For(owner, false), default);
+        IReadOnlyList<ExtractedEntity>? mentions = null, string message = Message, string owner = Owner, bool recordsKept = true) =>
+        ingestion.StoredFactEndsAsync(facts, mentions ?? [], message, MemoryScope.For(owner, false), recordsKept, default);
 
     [Fact]
     public void The_option_is_off_by_default() => new IdentityResolutionOptions().BindStoredFactEnds.Should().BeFalse();
@@ -88,6 +88,18 @@ public sealed class IdentityBoundFactEndTests
         _live.Add(Held("Marco Bellini", "person-marco"));
 
         (await Ends(Ingestion(on: false), [Fact("Lucia Ferro", "Marco Bellini")])).Should().BeEmpty();
+        await _entities.DidNotReceiveWithAnyArgs().FindFittingAsync(default!, default!, default, default, default!, default, default);
+        await _store.DidNotReceiveWithAnyArgs().ListRefusedNameRecordsAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Without_kept_records_no_dispute_can_be_seen_so_an_end_binds_nothing()
+    {
+        // WIRING-AUDIT W5: a writer that keeps no unresolved-mention records (MemoryWriterUnresolvedMentions off) leaves the
+        // dispute read empty, not unknown, so the end bound with no guard. Now it binds nothing and reads nothing.
+        _live.Add(Held("Marco Bellini", "person-marco"));
+
+        (await Ends(Ingestion(), [Fact("user", "Marco Bellini")], recordsKept: false)).Should().BeEmpty();
         await _entities.DidNotReceiveWithAnyArgs().FindFittingAsync(default!, default!, default, default, default!, default, default);
         await _store.DidNotReceiveWithAnyArgs().ListRefusedNameRecordsAsync(default!, default!, default);
     }

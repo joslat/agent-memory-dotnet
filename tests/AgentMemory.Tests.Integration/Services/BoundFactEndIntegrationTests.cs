@@ -57,7 +57,9 @@ public sealed class BoundFactEndIntegrationTests(Neo4jIntegrationFixture fixture
         return services.BuildServiceProvider();
     }
 
-    private static async Task Ingest(IServiceProvider services)
+    // recordsKept: what a writer that keeps unresolved-mention records sends (its listed names, here none); without, the
+    // store keeps no record that could dispute a name (WIRING-AUDIT W5).
+    private static async Task Ingest(IServiceProvider services, bool recordsKept = true)
     {
         var scope = MemoryScope.For(Owner, false);
         var message = new Message { MessageId = "source", ConversationId = "conversation", SessionId = "scenario", Role = "user", Content = Text,
@@ -66,6 +68,7 @@ public sealed class BoundFactEndIntegrationTests(Neo4jIntegrationFixture fixture
         {
             Entities = [new ExtractedEntity { Name = "Bruno", Type = "PERSON", Confidence = 1 }],
             Facts = [new ExtractedFact { Subject = "Bruno", Predicate = "had lunch with", Object = "Ana Ruiz", Confidence = 1 }],
+            ListedMentions = recordsKept ? [] : null,
         };
         var staged = await services.GetRequiredService<IExtractionStage>().ProcessUnifiedAsync([message], input, ExtractionTypes.All, scope);
         await services.GetRequiredService<IPersistenceStage>().PersistAsync(staged, Owner);
@@ -141,5 +144,68 @@ public sealed class BoundFactEndIntegrationTests(Neo4jIntegrationFixture fixture
         record.RefusalCode.Should().Be("gated_different");
         record.CandidateIds.Should().Equal("ana-own", "bea");
         (await store.ListRefusedNameRecordsAsync([], Owner)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_kept_records_a_later_fact_end_is_not_bound()
+    {
+        using (var host = Host(bind: true))
+        {
+            using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+            await Seed(services, "ana-own", "Ana Ruiz");
+            await Ingest(services, recordsKept: false);
+        }
+        (await AnaBoundTo()).Should().BeEmpty("a store that keeps no records cannot have seen the name disputed");
+    }
+
+    [Fact]
+    public async Task A_merge_points_the_held_records_at_the_survivor_so_a_dispute_on_the_merged_id_still_counts()
+    {
+        await Write("""
+            CREATE (:UnresolvedMention {id:'r1', owner_id:'pablito', owner_scope:'owned:pablito', said:'Ana Ruiz', said_canonical:'ana ruiz',
+                       origin:'refused', refusal_code:'gated_different', identity_candidate_ids:['ana-old', 'bea'], identity_pointer_id:'ana-old'}),
+                   (:UnresolvedMention {id:'r2', owner_id:'pablito', owner_scope:'owned:pablito', said:'Ana', said_canonical:'ana',
+                       origin:'scan', identity_candidate_ids:['ana-old', 'ana-own']}),
+                   (:UnresolvedMention {id:'r3', owner_id:'intruder', owner_scope:'owned:intruder', said:'Ana Ruiz', said_canonical:'ana ruiz',
+                       origin:'refused', refusal_code:'gated_unsure', identity_candidate_ids:['ana-old']})
+            """);
+        using var host = Host(bind: true); using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        await Seed(services, "ana-old", "Ana Ruiz");
+        await Seed(services, "ana-own", "Ana Ruiz");
+        var store = services.GetRequiredService<IIdentityDecisionRepository>();
+        (await store.ListRefusedNameRecordsAsync(["ana-own"], Owner)).Should().BeEmpty("before the merge the dispute lists the other id");
+
+        (await services.GetRequiredService<IEntityRepository>().MergeEntitiesAsync("ana-old", "ana-own", MemoryScope.For(Owner, false))).Should().BeTrue();
+
+        var record = (await store.ListRefusedNameRecordsAsync(["ana-own"], Owner)).Should().ContainSingle().Subject;
+        record.Id.Should().Be("r1");
+        record.CandidateIds.Should().Equal("ana-own", "bea");
+        var rows = await Rows("""
+            MATCH (u:UnresolvedMention) RETURN u.id AS id, u.identity_candidate_ids AS candidates, u.identity_pointer_id AS pointer ORDER BY id
+            """);
+        rows.Select(row => ValueExtensions.As<List<string>>(row["candidates"])).Should().BeEquivalentTo(
+            new[] { new List<string> { "ana-own", "bea" }, new List<string> { "ana-own" }, new List<string> { "ana-old" } },
+            options => options.WithStrictOrdering(), "a candidate the merge folds into one already listed is listed once; another owner's record is not touched");
+        rows.Select(row => ValueExtensions.As<string?>(row["pointer"])).Should().Equal(new string?[] { "ana-own", null, null });
+    }
+
+    [Fact]
+    public async Task Repeated_refusals_of_one_name_are_read_once_so_the_bound_does_not_cut_another_dispute()
+    {
+        await Write("""
+            UNWIND range(10, 89) AS n
+            CREATE (:UnresolvedMention {id:'a' + toString(n), owner_id:'pablito', owner_scope:'owned:pablito', said:'Ana Ruiz', said_canonical:'ana ruiz',
+                       origin:'refused', refusal_code:'gated_different', identity_candidate_ids:['ana-own']})
+            """);
+        await Write("""
+            CREATE (:UnresolvedMention {id:'z1', owner_id:'pablito', owner_scope:'owned:pablito', said:'Carla Ruiz', said_canonical:'carla ruiz',
+                       origin:'refused', refusal_code:'gated_unsure', identity_candidate_ids:['carla']})
+            """);
+        using var host = Host(bind: true); using var scope = host.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IIdentityDecisionRepository>();
+
+        var records = await store.ListRefusedNameRecordsAsync(["ana-own", "carla"], Owner);
+
+        records!.Select(record => (record.Id, record.Said)).Should().Equal(("a10", "Ana Ruiz"), ("z1", "Carla Ruiz"));
     }
 }

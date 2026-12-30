@@ -25,14 +25,21 @@ internal sealed partial class IdentityIngestion
     /// <summary>
     /// The turn's facts' ends that name exactly one live stored person, organisation or place of the owner, as gated implied
     /// mentions. Empty unless <see cref="Abstractions.Options.IdentityResolutionOptions.DecideStoredFactEnds"/> is on.
+    /// <paramref name="recordsKept"/>: whether this write keeps unresolved-mention records (the writer listed the turn's names),
+    /// the only evidence a binding by name alone can be disputed with.
     /// </summary>
     internal async Task<IReadOnlyList<ExtractedEntity>> StoredFactEndsAsync(IReadOnlyList<ExtractedFact> facts,
-        IReadOnlyList<ExtractedEntity> mentions, string message, MemoryScope? scope, CancellationToken cancellationToken)
+        IReadOnlyList<ExtractedEntity> mentions, string message, MemoryScope? scope, bool recordsKept, CancellationToken cancellationToken)
     {
         // FACT-END-BIND (BindStoredFactEnds, opt-in) binds by the stored name with no reader; it takes precedence.
         if (Enabled && _configuration.BindStoredFactEnds)
+        {
+            // WIRING-AUDIT W5: with no records kept, the dispute read is empty rather than unknown, so a name the store has
+            // seen disputed bound with no guard; a binding by name alone needs the evidence that could dispute it.
+            if (!recordsKept) { SpanCounts.AddToCurrent("memory.extract.resolution", "identity.fact_end_bind_no_records"); return []; }
             return _entities is null || scope?.OwnerId is not { Length: > 0 } bindOwner || string.IsNullOrWhiteSpace(message) ? []
                 : await BoundFactEndsAsync(facts, mentions, message, bindOwner, scope, cancellationToken).ConfigureAwait(false);
+        }
         if (!Enabled || !_configuration.DecideStoredFactEnds || _entities is null || _reader is null ||
             scope?.OwnerId is not { Length: > 0 } owner || string.IsNullOrWhiteSpace(message)) return [];
         var added = new List<ExtractedEntity>();

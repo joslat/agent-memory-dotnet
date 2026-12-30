@@ -364,6 +364,9 @@ internal static class EntityQueries
             : includeShared
                 ? "WHERE (f.owner_id = $ownerId OR f.owner_id IS NULL)\n                "
                 : "WHERE f.owner_id = $ownerId\n                ";
+        // WIRING-AUDIT W5. Unresolved-mention records are always owned: a scoped merge moves only the owner's own.
+        var recordGuard = !hasOwnerFilter ? string.Empty
+            : "AND u.owner_scope = 'owned:' + $ownerId AND u.owner_id = $ownerId\n                ";
         return @"
             MATCH (source:Entity {id: $sourceEntityId})
             MATCH (target:Entity {id: $targetEntityId})
@@ -426,6 +429,20 @@ internal static class EntityQueries
                 " + factGuard.Replace("WHERE ", "AND ").Replace("f.owner_id", "b.owner_id") + @"MERGE (b)-[:RESOLVES_TO]->(target)
                 DELETE r
                 RETURN count(r) AS resolvedMoved
+            }
+            // WIRING-AUDIT W5. The unresolved-mention records that hold the merged person as a candidate or a pointer hold the
+            // survivor, as its decisions and bindings do. Left behind, a dispute recorded against the merged id no longer
+            // reached the survivor, and a reader of the record was offered an entity every live read skips. A candidate the
+            // survivor already is stays listed once. No record, no write (records are opt-in).
+            CALL (source, target) {
+                MATCH (u:UnresolvedMention)
+                WHERE (source.id IN coalesce(u.identity_candidate_ids, []) OR u.identity_pointer_id = source.id)
+                " + recordGuard + @"SET u.identity_candidate_ids = CASE WHEN u.identity_candidate_ids IS NULL THEN null ELSE
+                        reduce(ids = [], c IN u.identity_candidate_ids |
+                            CASE WHEN (CASE c WHEN source.id THEN target.id ELSE c END) IN ids THEN ids
+                                 ELSE ids + (CASE c WHEN source.id THEN target.id ELSE c END) END) END,
+                    u.identity_pointer_id = CASE u.identity_pointer_id WHEN source.id THEN target.id ELSE u.identity_pointer_id END
+                RETURN count(u) AS recordsMoved
             }
             // P231-A F1. Every name the merged person was known by becomes a name of the survivor, or a
             // namesake could hide behind a name nobody live has. As Bind keeps them: only on a survivor owned by the merged
