@@ -21,4 +21,13 @@ public sealed record CopyJoinPassOptions
     /// named, and it is the case the pass was measured on.
     /// </summary>
     public IReadOnlyList<string> Types { get; set; } = ["PERSON"];
+
+    /// <summary>
+    /// Also joins identities kept apart by a Pending decision (COPY-JOIN-PENDING, REGISTER 30 Dec 2026). A Pending decision
+    /// preserves a separate identity with a reviewable proposal, so its observation can be a copy or a holder like any other
+    /// identity; only a Confirmed decision's observation (a duplicate of the identity it joined) stays out. The merge carries the
+    /// decision and its fact bindings to the survivor, where the proposal stays reviewable. Off by default: the pass reads
+    /// <see cref="Repositories.IIdentityDecisionRepository.ListLiveIdentitiesAsync"/>, which leaves both kinds of observation out.
+    /// </summary>
+    public bool JoinPendingIdentities { get; set; }
 }

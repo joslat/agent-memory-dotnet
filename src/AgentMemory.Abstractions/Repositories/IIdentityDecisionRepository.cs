@@ -135,6 +135,16 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This identity backend cannot list an owner's live identities.");
 
     /// <summary>
+    /// The copy-join pass with <c>CopyJoinPassOptions.JoinPendingIdentities</c>: the owner's live identities as
+    /// <see cref="ListLiveIdentitiesAsync"/> lists them, except that the observation of a Pending decision is an identity (a
+    /// Pending decision preserves a separate identity with a reviewable proposal); only a Confirmed decision's observation is
+    /// left out. Evidence and vetoes as there: for possible copy pairs.
+    /// </summary>
+    Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesIncludingPendingAsync(string ownerId, IReadOnlyCollection<string> types,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot list an owner's live identities with pending ones.");
+
+    /// <summary>
     /// The new-person review: the owner's live identities as <see cref="ListLiveIdentitiesAsync"/> lists them, with evidence and
     /// vetoes read for every one of them.
     /// </summary>

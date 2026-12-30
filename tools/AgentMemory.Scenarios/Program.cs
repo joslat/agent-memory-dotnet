@@ -139,6 +139,12 @@ if (args.Contains("--identity-copy-join"))
     Arms.CopyJoin = true;
     Console.WriteLine("COPY-JOIN: at each session's end a one-word person joins the single stored full name starting with its word, never two said in one message, no model call (--identity-copy-join).");
 }
+if (args.Contains("--identity-copy-join-pending"))
+{
+    Arms.CopyJoin = true;
+    Arms.CopyJoinPending = true;
+    Console.WriteLine("COPY-JOIN-PENDING: the copy join also joins people kept apart by a pending decision; a confirmed decision's observation stays out (--identity-copy-join-pending, implies --identity-copy-join).");
+}
 if (args.Contains("--report-about"))
 {
     Arms.ReportAbout = true;
@@ -464,7 +470,7 @@ if (args.Contains("--preset-evidence-selection"))
         Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
         // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends,
         // --identity-name-word-review); without them, the preset as it ships (PresetArm).
-        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) o.CopyJoinPass.Enabled = true; if (Arms.NewPersonReview) o.NewPersonReview.Enabled = true; if (Arms.WholeRecord) o.WholeRecord.Enabled = true; },
+        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) o.NewPersonReview.Enabled = true; if (Arms.WholeRecord) o.WholeRecord.Enabled = true; },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
     if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");

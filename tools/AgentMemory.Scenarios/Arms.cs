@@ -147,6 +147,12 @@ internal static class Arms
     public static bool CopyJoin { get; set; }
 
     /// <summary>
+    /// COPY-JOIN-PENDING (<c>--identity-copy-join-pending</c>; CopyJoinPassOptions.JoinPendingIdentities, off): the copy join
+    /// also treats a Pending decision's observation as an identity. Implies <see cref="CopyJoin"/>.
+    /// </summary>
+    public static bool CopyJoinPending { get; set; }
+
+    /// <summary>
     /// NEW-PERSON-REVIEW (<c>--identity-new-person-review</c>; IdentityResolutionOptions.NewPersonReview, the library's default, off):
     /// at each session's end, each person the session stored as new is put to the identity reader with the session and the
     /// owner's earlier people, and joins the one it recognises. Applied to every identity writer arm; off, the options are untouched.
@@ -277,7 +283,7 @@ internal static class Arms
                 o.ReviewNameWordContainment = NameWordReview;
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
-                if (CopyJoin) o.CopyJoinPass.Enabled = true;
+                if (CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = CopyJoinPending; }
                 if (NewPersonReview) o.NewPersonReview.Enabled = true;
                 if (WholeRecord) o.WholeRecord.Enabled = true;
                 o.ApplyConversationalPolicies();
@@ -313,7 +319,7 @@ internal static class Arms
                 o.ReviewNameWordContainment = NameWordReview;
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
-                if (CopyJoin) o.CopyJoinPass.Enabled = true;
+                if (CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = CopyJoinPending; }
                 if (NewPersonReview) o.NewPersonReview.Enabled = true;
                 if (WholeRecord) o.WholeRecord.Enabled = true;
                 o.ApplyConversationalPolicies();

@@ -14,15 +14,21 @@ internal sealed partial class Neo4jIdentityDecisionRepository
     private const int CopyJoinChunk = 256;
 
     public Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesAsync(string ownerId, IReadOnlyCollection<string> types,
-        CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: false, cancellationToken);
+        CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: false, pendingAreIdentities: false, cancellationToken);
 
     public Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesWithEvidenceAsync(string ownerId, IReadOnlyCollection<string> types,
-        CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: true, cancellationToken);
+        CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: true, pendingAreIdentities: false, cancellationToken);
+
+    public Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesIncludingPendingAsync(string ownerId, IReadOnlyCollection<string> types,
+        CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: false, pendingAreIdentities: true,
+        cancellationToken);
 
     // everyone: evidence and vetoes for every live identity (the new-person review); otherwise only for the entities that can be
-    // one side of a copy-join pair (the copy join's own read).
+    // one side of a copy-join pair (the copy join's own read). pendingAreIdentities: a Pending decision's observation is an
+    // identity (COPY-JOIN-PENDING); a Confirmed decision's observation is always a shadow.
+
     private async Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesCoreAsync(string ownerId, IReadOnlyCollection<string> types, bool everyone,
-        CancellationToken cancellationToken)
+        bool pendingAreIdentities, CancellationToken cancellationToken)
     {
         Check(cancellationToken); Text(ownerId);
         ArgumentNullException.ThrowIfNull(types);
@@ -55,7 +61,8 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             {
                 var decision = IdentityDecisionPayload.Decode(record);
                 if (!string.Equals(decision.Observation.OwnerId, ownerId, StringComparison.Ordinal)) continue;
-                if (decision.Status is IdentityDecisionKind.Confirmed or IdentityDecisionKind.Pending && decision.Observation.EntityId is { } observed
+                if ((decision.Status is IdentityDecisionKind.Confirmed || (!pendingAreIdentities && decision.Status is IdentityDecisionKind.Pending))
+                    && decision.Observation.EntityId is { } observed
                     && byKey.TryGetValue(decision.ObservationKey, out var ids) && ids.Contains(observed))
                     shadows.Add(observed);
             }

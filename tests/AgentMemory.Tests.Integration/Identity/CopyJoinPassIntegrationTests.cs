@@ -68,8 +68,8 @@ public sealed class CopyJoinPassIntegrationTests : IAsyncLifetime
         await Write("MATCH (e:Entity {id:$id}), (m:Message {id:$message}) MERGE (e)-[:EXTRACTED_FROM]->(m)", new { id, message });
     }
 
-    private CopyJoinPass Pass() => new(
-        IdentityConfiguration.Capture(new IdentityResolutionOptions { Enabled = true, CopyJoinPass = new() { Enabled = true } }),
+    private CopyJoinPass Pass(bool joinPending = false) => new(
+        IdentityConfiguration.Capture(new IdentityResolutionOptions { Enabled = true, CopyJoinPass = new() { Enabled = true, JoinPendingIdentities = joinPending } }),
         _decisions, _entities, _embeddings);
 
     private Task Write(string cypher, object? parameters = null) => _fixture.TransactionRunner.WriteAsync(async runner =>
@@ -173,6 +173,34 @@ public sealed class CopyJoinPassIntegrationTests : IAsyncLifetime
         report.Considered.Should().Be(1);
         report.SeveralHolders.Should().Be(0);
         (await One<bool>("MATCH (e:Entity) WHERE e.id IN ['shadow-copy','shadow-holder'] RETURN all(x IN collect(e) WHERE x.merged_into IS NULL AND x.invalidated_at IS NULL)")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task With_pending_identities_joined_a_pending_observation_is_a_copy_and_a_confirmed_one_stays_a_shadow()
+    {
+        // COPY-JOIN-PENDING (REGISTER 30 Dec): a Pending decision keeps a separate identity awaiting review.
+        await Seed("bea-ruiz", "Bea Ruiz", "m1", DateTimeOffset.UnixEpoch.AddMinutes(2));
+        await Seed("bea", "Bea", "m2", DateTimeOffset.UnixEpoch.AddMinutes(3));
+        await Decide("d1", "bea", IdentityDecisionKind.Pending);
+        await Seed("shadow-bea", "Bea", "m1", DateTimeOffset.UnixEpoch.AddMinutes(4));   // its message is evidence of Bea Ruiz
+        await Decide("d2", "shadow-bea", IdentityDecisionKind.Confirmed, "bea-ruiz");
+
+        var report = await Pass(joinPending: true).RunAsync(Owner);
+
+        report.Joins.Should().Equal(new CopyJoin("ana", "ana-lopez", "ana"), new CopyJoin("bea", "bea-ruiz", "bea"));
+        (await One<string>("MATCH (e:Entity {id:'bea'}) RETURN e.merged_into")).Should().Be("bea-ruiz");
+        (await One<bool>("MATCH (e:Entity {id:'shadow-bea'}) RETURN e.merged_into IS NULL AND e.invalidated_at IS NULL")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task With_pending_identities_joined_a_pending_full_name_is_a_holder()
+    {
+        await Seed("bea-ruiz", "Bea Ruiz", "m1", DateTimeOffset.UnixEpoch.AddMinutes(2));
+        await Decide("d1", "bea-ruiz", IdentityDecisionKind.Pending);
+        await Seed("bea", "Bea", "m2", DateTimeOffset.UnixEpoch.AddMinutes(3));
+
+        (await Pass().RunAsync(Owner)).Joins.Should().NotContain(join => join.SourceEntityId == "bea");
+        (await Pass(joinPending: true).RunAsync(Owner)).Joins.Should().Equal(new CopyJoin("bea", "bea-ruiz", "bea"));
     }
 
     [Fact]

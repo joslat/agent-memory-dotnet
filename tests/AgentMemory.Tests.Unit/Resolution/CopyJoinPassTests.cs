@@ -220,6 +220,35 @@ public sealed class CopyJoinPassTests
     }
 
     [Fact]
+    public async Task With_pending_identities_joined_the_pass_reads_the_list_that_keeps_pending_observations()
+    {
+        // COPY-JOIN-PENDING (REGISTER 30 Dec): a Pending decision keeps a separate identity with a reviewable proposal, so its
+        // observation may be a copy or a holder; only a Confirmed decision's observation stays a shadow.
+        Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");
+        _evidence["ana-lopez"] = ["m1"]; _evidence["ana"] = ["m4"];
+        _decisions.ListLiveIdentitiesIncludingPendingAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(call => _decisions.ListLiveIdentitiesAsync(call.ArgAt<string>(0), call.ArgAt<IReadOnlyCollection<string>>(1), call.ArgAt<CancellationToken>(2)));
+
+        var report = await Pass(new CopyJoinPassOptions { Enabled = true, JoinPendingIdentities = true }).RunAsync(Owner);
+
+        await _decisions.Received(1).ListLiveIdentitiesIncludingPendingAsync(Owner, Arg.Is<IReadOnlyCollection<string>>(t => t.Single() == "PERSON"), Arg.Any<CancellationToken>());
+        report.Joined.Should().Be(1);
+        _merges.Should().Equal(("ana", "ana-lopez"));
+    }
+
+    [Fact]
+    public async Task Without_the_switch_the_pass_never_reads_pending_observations()
+    {
+        Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");
+        _evidence["ana-lopez"] = ["m1"]; _evidence["ana"] = ["m4"];
+
+        await Pass().RunAsync(Owner);
+
+        await _decisions.DidNotReceive().ListLiveIdentitiesIncludingPendingAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+        new CopyJoinPassOptions().JoinPendingIdentities.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task The_pass_reads_live_identities_and_never_the_plain_type_read()
     {
         Stored("ana-lopez", "Ana Lopez"); Stored("ana", "Ana");

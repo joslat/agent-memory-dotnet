@@ -50,7 +50,11 @@ internal sealed class CopyJoinPass : ICopyJoinPass
         var types = _configuration.CopyJoinPass.Types.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         // The owner's LIVE IDENTITIES only: nothing merged away, no observation shadow of a Confirmed or Pending decision, and
         // each with the entities recorded as not being it. The plain type read (GetByTypeWithoutEmbedding) sees none of that.
-        var identities = await _decisions.ListLiveIdentitiesAsync(ownerId, types, cancellationToken).ConfigureAwait(false);
+        // With JoinPendingIdentities a Pending decision's observation is an identity too (COPY-JOIN-PENDING): it preserves a
+        // separate identity awaiting review, and the merge carries its decision and bindings to the survivor.
+        var identities = _configuration.CopyJoinPass.JoinPendingIdentities
+            ? await _decisions.ListLiveIdentitiesIncludingPendingAsync(ownerId, types, cancellationToken).ConfigureAwait(false)
+            : await _decisions.ListLiveIdentitiesAsync(ownerId, types, cancellationToken).ConfigureAwait(false);
         foreach (var type in types)
         {
             var live = identities.Where(entity => string.Equals(entity.Type, type, StringComparison.OrdinalIgnoreCase))
