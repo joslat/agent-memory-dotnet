@@ -81,7 +81,9 @@ internal sealed class NewPersonReviewPass : INewPersonReviewPass
 
         var types = options.Types.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         // Evidence and vetoes for every identity: the copy join's own read fills them only for possible copy pairs.
-        var identities = await _decisions.ListLiveIdentitiesWithEvidenceAsync(ownerId, types, cancellationToken).ConfigureAwait(false);
+        var identities = options.IncludePendingIdentities
+            ? await _decisions.ListLiveIdentitiesWithEvidenceIncludingPendingAsync(ownerId, types, cancellationToken).ConfigureAwait(false)
+            : await _decisions.ListLiveIdentitiesWithEvidenceAsync(ownerId, types, cancellationToken).ConfigureAwait(false);
         var numbers = identities.ToDictionary(i => i.EntityId,
             i => i.EvidenceMessageIds.Select(id => numberOf.GetValueOrDefault(id)).Where(n => n > 0).Distinct().Order().ToArray(), StringComparer.Ordinal);
         var newOnes = identities.Where(i => numbers[i.EntityId] is { Length: > 0 } n && messages[n[0] - 1].SessionNumber == sessionNumber)

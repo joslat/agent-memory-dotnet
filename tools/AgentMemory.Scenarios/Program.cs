@@ -134,6 +134,17 @@ if (args.Contains("--identity-new-person-review"))
     Arms.NewPersonReview = true;
     Console.WriteLine("NEW-PERSON-REVIEW: at each session's end each person stored as new is put to the identity reader with the session and the owner's earlier people, and joins the one it recognises (--identity-new-person-review).");
 }
+if (args.Contains("--identity-review-pending"))
+{
+    Arms.NewPersonReview = true;
+    Arms.NewPersonReviewPending = true;
+    Console.WriteLine("NPR-PENDING-END: the new-person review also shows and reviews people known only through a held mention (--identity-review-pending, implies --identity-new-person-review).");
+}
+if (args.Contains("--identity-consolidate-at-end"))
+{
+    Arms.ConsolidateAtEnd = true;
+    Console.WriteLine("NPR-PENDING-END: the new-person review and the copy join run once after the last session, session by session; the held pass stays at each session's end (--identity-consolidate-at-end).");
+}
 if (args.Contains("--identity-copy-join"))
 {
     Arms.CopyJoin = true;
@@ -470,7 +481,7 @@ if (args.Contains("--preset-evidence-selection"))
         Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
         // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends,
         // --identity-name-word-review); without them, the preset as it ships (PresetArm).
-        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) o.NewPersonReview.Enabled = true; if (Arms.WholeRecord) o.WholeRecord.Enabled = true; },
+        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = Arms.NewPersonReviewPending; } if (Arms.WholeRecord) o.WholeRecord.Enabled = true; },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
     if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");
@@ -723,6 +734,18 @@ try
             }
         }
     }
+
+    // NPR-PENDING-END: the consolidation step, once both owners' sessions are written (owners never share a store).
+    if (Arms.ConsolidateAtEnd)
+        foreach (var graph in memories.OfType<GraphMemory>().Concat(otherMemories))
+        {
+            spans.Scope = log.Scope = $"consolidate {graph.Name} {graph.Owner}";
+            try { Console.WriteLine($"\n  consolidate {graph.Name} {graph.Owner}: {await graph.ConsolidateAsync()} joins"); }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                failures.Add($"consolidate {graph.Name} {graph.Owner}: {exception.Message}");
+            }
+        }
 
     Console.WriteLine();
     foreach (var memory in memories)

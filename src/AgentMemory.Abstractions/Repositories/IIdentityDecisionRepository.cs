@@ -153,6 +153,14 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This identity backend cannot list an owner's live identities with their evidence.");
 
     /// <summary>
+    /// The new-person review with pending people included (NPR-PENDING-END): as <see cref="ListLiveIdentitiesWithEvidenceAsync"/>,
+    /// but a Pending decision's observation is an identity, as <see cref="ListLiveIdentitiesIncludingPendingAsync"/> lists it.
+    /// </summary>
+    Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesWithEvidenceIncludingPendingAsync(string ownerId, IReadOnlyCollection<string> types,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot list an owner's live identities with pending ones and their evidence.");
+
+    /// <summary>
     /// The copy-join pass (design 44, the whole decision record): records that the owner's copy was weighed against its single
     /// holder, and the answer: <c>joining</c> before the merge, then <c>joined</c> once the merge took, or <c>join refused</c> when
     /// the store declined it. Writes <c>(copy)-[:CONSIDERED {rank: 1, name_form: 'first word', said_together: false, by:

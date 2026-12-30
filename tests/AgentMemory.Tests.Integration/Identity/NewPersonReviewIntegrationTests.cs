@@ -1,3 +1,4 @@
+using AgentMemory.Abstractions.Domain;
 using System.Text.Json;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
@@ -76,9 +77,45 @@ public sealed class NewPersonReviewIntegrationTests : IAsyncLifetime
         await Write("MATCH (e:Entity {id:$id}), (m:Message {id:$message}) MERGE (e)-[:EXTRACTED_FROM]->(m)", new { id, message });
     }
 
-    private NewPersonReviewPass Pass() => new(
-        IdentityConfiguration.Capture(new IdentityResolutionOptions { Enabled = true, NewPersonReview = new() { Enabled = true } }),
+    private NewPersonReviewPass Pass(bool includePending = false) => new(
+        IdentityConfiguration.Capture(new IdentityResolutionOptions
+        { Enabled = true, NewPersonReview = new() { Enabled = true, IncludePendingIdentities = includePending } }),
         _decisions, _entities, _embeddings, _reader, TimeProvider.System);
+
+    /// <summary>Stores an identity decision whose observation is the entity <paramref name="observationId"/>.</summary>
+    private async Task Decide(string decisionId, string observationId, IdentityDecisionKind status)
+    {
+        var key = "key-" + decisionId;
+        var observation = (await _entities.GetByIdAsync(observationId))!;
+        var decision = new IdentityDecision
+        {
+            DecisionId = decisionId, ObservationKey = key, Observation = observation, Policy = new(), Status = status,
+            CreatedAtUtc = DateTimeOffset.UnixEpoch, UpdatedAtUtc = DateTimeOffset.UnixEpoch,
+        };
+        await Write("MATCH (e:Entity {id:$observationId}) SET e.identity_observation_key = $key", new { observationId, key });
+        await Write("""
+            CREATE (d:IdentityDecision {id:$decisionId, owner_scope:'owned:pablito', owner_id:'pablito', identity_observation_key:$key,
+                identity_record_json:$json, identity_revision:1, identity_lock_version:0, created_at:datetime('2026-01-01T00:00:00Z')})
+            """, new { decisionId, key, json = IdentityDecisionPayload.Encode(decision) });
+    }
+
+    [Fact]
+    public async Task A_person_known_only_through_a_held_mention_is_shown_and_joined_when_pending_people_are_included()
+    {
+        // NPR-PENDING-END (REGISTER 30 Dec): Anna Weber's mention is held (a Pending decision), so the review left her out as a shadow.
+        await Decide("d1", "anna-weber", IdentityDecisionKind.Pending);
+
+        var without = await Pass().RunAsync(Owner, "pablito-s2");
+        without.Joined.Should().Be(0);
+        _data.Should().BeEmpty();
+
+        var report = await Pass(includePending: true).RunAsync(Owner, "pablito-s2");
+
+        report.Joined.Should().Be(1);
+        report.Joins.Should().Equal(new CopyJoin("annie", "anna-weber", "new-person-review"));
+        using var data = JsonDocument.Parse(_data.Single());
+        data.RootElement.GetProperty("stored people").EnumerateArray().Select(p => p.GetProperty("names")[0].GetString()).Should().Equal("Anna Weber");
+    }
 
     private Task Write(string cypher, object? parameters = null) => _fixture.TransactionRunner.WriteAsync(async runner =>
     { await (await runner.RunAsync(cypher, parameters)).ConsumeAsync(); });

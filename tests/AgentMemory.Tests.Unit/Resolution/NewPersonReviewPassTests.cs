@@ -87,6 +87,32 @@ public sealed class NewPersonReviewPassTests
     }
 
     [Fact]
+    public async Task With_pending_people_included_the_review_reads_the_list_that_keeps_pending_observations()
+    {
+        // NPR-PENDING-END (REGISTER 30 Dec): a Pending decision keeps a separate identity with a reviewable proposal; the review
+        // left it out as a shadow, so a person known only through a held mention was never shown nor reviewed.
+        _decisions.ListLiveIdentitiesWithEvidenceIncludingPendingAsync(Owner, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => (IReadOnlyList<LiveIdentity>)_identities.ToList());
+
+        var report = await Pass(o => o.IncludePendingIdentities = true).RunAsync(Owner, "s2");
+
+        await _decisions.Received(1).ListLiveIdentitiesWithEvidenceIncludingPendingAsync(Owner,
+            Arg.Is<IReadOnlyCollection<string>>(t => t.Single() == "PERSON"), Arg.Any<CancellationToken>());
+        await _decisions.DidNotReceive().ListLiveIdentitiesWithEvidenceAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+        report.Joined.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Without_pending_people_included_the_review_never_reads_pending_observations()
+    {
+        await Pass().RunAsync(Owner, "s2");
+
+        await _decisions.DidNotReceive().ListLiveIdentitiesWithEvidenceIncludingPendingAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(),
+            Arg.Any<CancellationToken>());
+        await _decisions.Received(1).ListLiveIdentitiesWithEvidenceAsync(Owner, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task A_recognised_new_person_joins_the_earlier_one_and_the_record_comes_first()
     {
         var report = await Pass().RunAsync(Owner, "s2");

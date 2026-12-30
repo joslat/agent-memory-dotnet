@@ -215,8 +215,48 @@ internal sealed class GraphMemory : IMemory
     public async Task<HeldRecordPassReport?> EndSessionAsync(string session, CancellationToken cancellationToken = default)
     {
         if (!_writes) return null;
-        var ended = await _scope.ServiceProvider.GetRequiredService<IIdentitySessionEnd>()
-            .RunAsync(Owner, $"{Owner}-{session}", cancellationToken).ConfigureAwait(false);
+        IdentitySessionEndReport ended;
+        if (Arms.ConsolidateAtEnd)
+        {
+            // NPR-PENDING-END (--identity-consolidate-at-end): only the held pass at a session's end; the new-person review and
+            // the copy join wait for ConsolidateAsync, so every writer request of the run is the one its base run sent.
+            _endedSessions.Add($"{Owner}-{session}");
+            var heldPass = _scope.ServiceProvider.GetService<IHeldRecordPass>();
+            ended = new IdentitySessionEndReport
+            {
+                HeldPass = heldPass is null ? null : await heldPass.RunAsync(Owner, $"{Owner}-{session}", cancellationToken).ConfigureAwait(false),
+            };
+        }
+        else
+        {
+            ended = await _scope.ServiceProvider.GetRequiredService<IIdentitySessionEnd>()
+                .RunAsync(Owner, $"{Owner}-{session}", cancellationToken).ConfigureAwait(false);
+        }
+        return Tally(ended);
+    }
+
+    private readonly List<string> _endedSessions = [];
+
+    /// <summary>
+    /// NPR-PENDING-END (--identity-consolidate-at-end): after the last session, the new-person review for each session in the
+    /// order they ended, then the copy join once: the session-end passes as one consolidation step over the written store.
+    /// Returns the number of joins made; nothing runs without the option or a written store.
+    /// </summary>
+    public async Task<int> ConsolidateAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_writes || !Arms.ConsolidateAtEnd) return 0;
+        var before = _mergeLog.Count;
+        var review = _scope.ServiceProvider.GetService<INewPersonReviewPass>();
+        if (review is not null)
+            foreach (var session in _endedSessions)
+                Tally(new IdentitySessionEndReport { NewPersonReview = await review.RunAsync(Owner, session, cancellationToken).ConfigureAwait(false) });
+        if (_scope.ServiceProvider.GetService<ICopyJoinPass>() is { } copyJoin)
+            Tally(new IdentitySessionEndReport { CopyJoin = await copyJoin.RunAsync(Owner, cancellationToken).ConfigureAwait(false) });
+        return _mergeLog.Count - before;
+    }
+
+    private HeldRecordPassReport? Tally(IdentitySessionEndReport ended)
+    {
         var report = ended.HeldPass;
         // NEW-PERSON-REVIEW (--identity-new-person-review): after the held pass and before the copy join; counts add up.
         if (ended.NewPersonReview is { } reviewed)

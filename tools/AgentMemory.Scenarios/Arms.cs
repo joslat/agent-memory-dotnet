@@ -160,6 +160,18 @@ internal static class Arms
     public static bool NewPersonReview { get; set; }
 
     /// <summary>
+    /// NPR-PENDING-END (<c>--identity-review-pending</c>; NewPersonReviewOptions.IncludePendingIdentities, off): the review also
+    /// shows and reviews people known only through a held mention. Implies <see cref="NewPersonReview"/>.
+    /// </summary>
+    public static bool NewPersonReviewPending { get; set; }
+
+    /// <summary>
+    /// NPR-PENDING-END (<c>--identity-consolidate-at-end</c>, harness only): the new-person review and the copy join run once after
+    /// the last session (session by session, then the copy join), not at each session's end; the held pass stays at each end.
+    /// </summary>
+    public static bool ConsolidateAtEnd { get; set; }
+
+    /// <summary>
     /// WHOLE-RECORD (<c>--identity-whole-record</c>; IdentityResolutionOptions.WholeRecord, design 44 phase 1, the library's default, off):
     /// a held identity record keeps its candidates (CONSIDERED) and source messages (SAID_IN) on the graph, and the held-record pass
     /// writes each answer it gives. Applied to every identity writer arm; off, the options are untouched.
@@ -284,7 +296,7 @@ internal static class Arms
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
                 if (CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = CopyJoinPending; }
-                if (NewPersonReview) o.NewPersonReview.Enabled = true;
+                if (NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = NewPersonReviewPending; }
                 if (WholeRecord) o.WholeRecord.Enabled = true;
                 o.ApplyConversationalPolicies();
             }),
@@ -320,7 +332,7 @@ internal static class Arms
                 o.BindStoredFactEnds = BindFactEnds;
                 HeldPass.Apply(o);
                 if (CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = CopyJoinPending; }
-                if (NewPersonReview) o.NewPersonReview.Enabled = true;
+                if (NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = NewPersonReviewPending; }
                 if (WholeRecord) o.WholeRecord.Enabled = true;
                 o.ApplyConversationalPolicies();
             }),

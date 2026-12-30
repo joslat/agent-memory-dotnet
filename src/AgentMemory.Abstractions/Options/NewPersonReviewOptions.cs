@@ -43,6 +43,13 @@ public sealed record NewPersonReviewOptions
     /// </summary>
     public bool SurePicksOnly { get; set; }
 
+    /// <summary>
+    /// NPR-PENDING-END: people known only through a held mention (the observation of a Pending decision) are stored people the
+    /// reader is shown, and can be reviewed as new. Off by default: the review leaves them out as shadows, as it was measured
+    /// (on v24s they were 53 of 96 stored people, and the only right partner in 5 of 13 should-join cases).
+    /// </summary>
+    public bool IncludePendingIdentities { get; set; }
+
     /// <summary>The reasoning effort the request names ("none", "low", "medium", "high", "extra-high"), or null to send none.</summary>
     public string? ReasoningEffort { get; set; }
 

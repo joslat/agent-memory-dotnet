@@ -19,6 +19,10 @@ internal sealed partial class Neo4jIdentityDecisionRepository
     public Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesWithEvidenceAsync(string ownerId, IReadOnlyCollection<string> types,
         CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: true, pendingAreIdentities: false, cancellationToken);
 
+    public Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesWithEvidenceIncludingPendingAsync(string ownerId, IReadOnlyCollection<string> types,
+        CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: true, pendingAreIdentities: true,
+        cancellationToken);
+
     public Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesIncludingPendingAsync(string ownerId, IReadOnlyCollection<string> types,
         CancellationToken cancellationToken = default) => ListLiveIdentitiesCoreAsync(ownerId, types, everyone: false, pendingAreIdentities: true,
         cancellationToken);
