@@ -129,7 +129,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false, bool profileGate = false, bool recommended = false, bool laneOff = false, bool entitiesAfterPicks = false, bool readerComplete = false, bool fill = false, bool judgeAll = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false, bool profileGate = false, bool recommended = false, bool laneOff = false, bool entitiesAfterPicks = false, bool readerComplete = false, bool fill = false, bool judgeAll = false, bool pickCap = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -308,6 +308,15 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKAEGNJ", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "judge-all"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, NamesakeLineJudgeTurns = true, NamesakeLineJudgePreferences = true }),
+            }
+            : [],
+        // PICK-CAP (--ask-pick-cap with the ENTITIES-AFTER-PICKS stack, strategy REGISTER 30 Dec): S60PEWKAEGN keeping up to
+        // 20 of the reader's picks (RecallOptions.FactSelectionPickCap), not the first MaxFacts. Pairs with S60PEWKAEGN on one
+        // store; no model request changes before the answer.
+        .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff && entitiesAfterPicks && pickCap
+            ? new Variant[]
+            {
+                new("S60PEWKAEGNM", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "pick-cap"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionPickCap = 20 }),
             }
             : [],
         // PROFILE-GATE (--ask-profile-gate with the shipped stack, strategy review 10 step 2c): S60PEWKLAEG with

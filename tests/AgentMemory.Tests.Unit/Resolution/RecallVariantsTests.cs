@@ -339,6 +339,22 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_the_pick_cap_the_preset_is_asked_again_keeping_up_to_twenty_picks()
+    {
+        // PICK-CAP (strategy REGISTER, 30 Dec): the host preset (S60PEWKAEGN) keeping up to 20 of the reader's picks; pairs with
+        // S60PEWKAEGN on one store; nothing else changes.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, laneOff: true, entitiesAfterPicks: true, pickCap: true);
+
+        plan.Select(v => v.Name).Should().Contain(["S60PEWKAEGN", "S60PEWKAEGNM"]);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNM"))(arm).Should().Be(PresetNow(arm) with { FactSelectionPickCap = 20 });
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm).FactSelectionPickCap.Should().Be(0);
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+            oneGate: true, laneOff: true, entitiesAfterPicks: true).Should().NotContain(v => v.Name == "S60PEWKAEGNM");
+    }
+
+    [Fact]
     public void Asked_for_the_complete_reader_the_preset_is_asked_again_with_only_that_switch_on()
     {
         // READER-COMPLETE (strategy REGISTER, 29 Dec): the host preset (S60PEWKAEGN) with RecallOptions.FactSelectionComplete on,

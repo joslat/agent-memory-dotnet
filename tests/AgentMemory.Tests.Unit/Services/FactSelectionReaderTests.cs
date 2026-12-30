@@ -228,6 +228,31 @@ public sealed class FactSelectionReaderTests
     }
 
     [Fact]
+    public void The_pick_cap_is_off_by_default() =>
+        RecallOptions.Default.FactSelectionPickCap.Should().Be(0, "PICK-CAP is opt-in until measured");
+
+    [Fact]
+    public async Task Picks_only_with_a_pick_cap_keeps_the_readers_picks_past_max_facts_up_to_the_cap()
+    {
+        // PICK-CAP (strategy REGISTER, 30 Dec): the reader picked 12 or 13 lines on v25s read D and the picks past MaxFacts
+        // were dropped unseen, two needed history values among them.
+        ReaderSays("""{"use":[6,5,4,3,2],"other":[]}""");
+
+        Ids(await AskAsync(PicksOnly with { FactSelectionPickCap = 5 })).Should().Equal("f6", "f5", "f4", "f3", "f2");
+        Ids(await AskAsync(PicksOnly with { FactSelectionPickCap = 4 })).Should().Equal("f6", "f5", "f4", "f3");
+        Ids(await AskAsync(PicksOnly)).Should().Equal("f6", "f5", "f4");
+    }
+
+    [Fact]
+    public async Task A_pick_cap_below_max_facts_or_without_picks_only_changes_nothing()
+    {
+        ReaderSays("""{"use":[6,5,4,3,2],"other":[]}""");
+
+        Ids(await AskAsync(PicksOnly with { FactSelectionPickCap = 2 })).Should().Equal("f6", "f5", "f4");
+        Ids(await AskAsync(Selecting with { FactSelectionPickCap = 5 })).Should().Equal("f6", "f5", "f4");
+    }
+
+    [Fact]
     public async Task Picks_only_with_an_empty_use_list_recalls_no_facts()
     {
         ReaderSays("""{"use":[],"other":[]}""");

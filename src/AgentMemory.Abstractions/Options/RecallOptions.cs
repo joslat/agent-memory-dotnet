@@ -123,6 +123,15 @@ public sealed record RecallOptions
     public bool FactSelectionComplete { get; init; }
 
     /// <summary>
+    /// PICK-CAP (strategy REGISTER, 30 Dec 2026): with <see cref="FactSelectionReader"/> and <see cref="FactSelectionPicksOnly"/>
+    /// on, recall keeps up to this many of the reader's picks when it is above <see cref="MaxFacts"/>; at or below it, or 0
+    /// (default), the picks are cut at <see cref="MaxFacts"/> as before. The reader chose those lines for the question: on v25s
+    /// read D it picked 12 or 13 on 11 questions, and the picks past the tenth, two needed history values among them, were
+    /// dropped unseen. Without picks-only (the search's order fills) nothing changes. <b>Opt-in</b>, not yet measured.
+    /// </summary>
+    public int FactSelectionPickCap { get; init; }
+
+    /// <summary>
     /// PROFILE-GATE (strategy review 10, step 2c): with <see cref="FactSelectionReader"/> on, once a readable reply has put at
     /// least this many of the reader's own picks in the context, recall leaves the profile block (the owner's compiled working
     /// memory, <c>MemoryContext.WorkingMemoryBlock</c>) out: the reader has chosen this question's evidence, and the

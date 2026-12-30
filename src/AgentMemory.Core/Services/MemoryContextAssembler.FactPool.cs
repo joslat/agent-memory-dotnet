@@ -100,7 +100,7 @@ internal sealed partial class MemoryContextAssembler
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores)> RerankFactPoolAsync(
         string? question, IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, int keep,
         string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken, bool select = false, bool picksOnly = false,
-        FactSelectionOutcome? outcome = null, bool complete = false)
+        FactSelectionOutcome? outcome = null, bool complete = false, int pickCap = 0)
     {
         var shared = splitOwner is null ? [] : facts.Where(f => !string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
         if (shared.Length > 0) facts = facts.Where(f => string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
@@ -124,7 +124,7 @@ internal sealed partial class MemoryContextAssembler
         {
             var passages = facts.Select(NamesakeLineJudge.FactText).ToArray();
             if (select && _lineJudge is not null)
-                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome, cancellationToken, complete).ConfigureAwait(false));
+                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome, cancellationToken, complete, pickCap).ConfigureAwait(false));
             var scored = await TimedAsync("memory.recall.fact_rerank",
                 () => _passageScorer!.ScoreAsync(question!, passages, token)).ConfigureAwait(false);
             if (scored.Count != facts.Count)
@@ -171,7 +171,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<IReadOnlyList<Fact>> SelectFactsAsync(string question, IReadOnlyList<Fact> facts,
         IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false,
-        FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default, bool complete = false)
+        FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default, bool complete = false, int pickCap = 0)
     {
         var pooled = facts.Count;
         LaneLines? lane;
@@ -222,7 +222,9 @@ internal sealed partial class MemoryContextAssembler
             Activity.Current?.SetTag("memory.recall.fact_select.unreadable", true);
             return searchTop;
         }
-        var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, keep, pad: !picksOnly, padCount: pooled).Select(i => facts[i]).ToArray();
+        // PICK-CAP (RecallOptions.FactSelectionPickCap): under picks-only, the reader's picks past the search's keep, up to the cap.
+        var kept = picksOnly && pickCap > keep ? pickCap : keep;
+        var chosen = FactSelectionReader.Choose(facts.Count, read.Use, read.Other, kept, pad: !picksOnly, padCount: pooled).Select(i => facts[i]).ToArray();
         // PROFILE-GATE: the reader's own picks among the kept facts (its numbers are the shown lines, from 1; fill does not count).
         if (outcome is not null)
         {
