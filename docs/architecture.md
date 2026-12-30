@@ -358,7 +358,7 @@ time in an internal comparison.
 | **Purpose** | Domain contracts — all models, interfaces, and configuration types shared across the system |
 | **Dependencies** | **Microsoft.Extensions.AI.Abstractions** 10.10.1 (approved, D-AR2-1) — .NET BCL otherwise (multi-targets net8.0/net9.0/net10.0) |
 | **MUST NOT reference** | Neo4j.Driver, Microsoft.Agents.*, any GraphRAG SDK, any MCP SDK, any NuGet package **except** Microsoft.Extensions.AI.Abstractions |
-| **Key types** | 121 domain records (`IdentityNameFiling`, `ListedMention`, `UnresolvedMention`, `PersonHolder`, `PersonNamesPage`, `NamedPersonDetails`, `IdentityResolution`, `IdentityResolutionStep`, `IdentitySeparation`, `RecalledItemEntity`, `MemoryOperationReceipt`, `PersonIdentity`, `OwnerIdentityState`, `OwnerGraphNode`, `OwnerGraphEdge`, `OwnerGraphValue`, `ExtractedEntityReference`, `IdentityReviewRequest`, `IdentityReviewEntry`, `IdentityReviewResult`, `IdentityRelationshipObservation`, `IdentityAdjudicationEvidence`, `IdentityAdjudicationCitation`, `TimeWindow`, `MemoryWhyNot`, `OwnerMemoryExport`, `OwnerErasure`, `OwnerImportResult`, `MemoryLink`, `MemoryIntegrityReport`, `MemoryIntegrityRule`, `MemoryRoute`, `MemoryRoutePlan`, `RecalledRelationship`, Conversation, Message, Entity, Fact, Preference, Relationship, MemoryHistoryQuery, MemoryHistoryRecord, ReasoningTrace, ReasoningStep, ToolCall, ToolCallStats, IngestionItemOutcome, MemoryContextRankedItem, MemoryContextSectionDiagnostics, UnifiedExtractionResult, ExtractionWindow, EntitySummary, MemoryBlock, BulkIngestionResult, `ProjectedContext`, `ProjectedItemAnnotation`, `ProjectedBlock`, `SupersededFact`, `WorkingMemoryBlock`, `MemoryDelta`, `MemoryDeltaRequest`, `SupersededFactPair`, `SupersededPreferencePair`, `FactDeltaRows`, `PreferenceDeltaRows`, `ProspectiveDueResult`, `ForgottenTopicSummary`, `RecallSubQuery`, `SubQueryYield`, `RecallFanOutReport`, etc.), 67 service interfaces (incl. `IIdentitySessionEnd`, `ICopyJoinPass`, `IPassageRelevanceScorer`, `IMemoryDoctor`, `IIdentitySourceProvider`, `IMemoryClosingApprover`, `IPreferenceSourceCheck`, `IMemoryUpdateJudgeFallback`, `IMemoryTiers`, `IMemoryTierSource`, `IMemoryWriter`, `IMemoryGate`, `IMemoryUpdateJudge`, `IMemoryRecallExplainer`, `IMemoryOwnerDataService`, `IMemoryIntegrityService`, `IMemoryRouter`, `IMemoryAccessTracker`, `IWorkingMemoryService`) (incl. `IMemoryIsolationPolicy`, `IUnifiedMemoryExtractor`, `IMultiSessionUnifiedMemoryExtractor`, and `IMemoryReranker`, `IEntitySummaryService`), 17 repository interfaces (incl. `IOwnedMessageReader`, `IOwnerPastMessageSearch`, `IMemoryOperationReceiptStore`), 20 configuration types (incl. `DerivedMemoryOptions`, `WorkingMemoryOptions`) (incl. `MemoryRankingOptions`, `MemoryIsolationOptions`, `MemoryProjectionOptions`, and `ReasoningMemoryOptions` with its `DefaultTraceTrustLevel`), 46 enums (incl. `MemoryDoctorSeverity`, `IdentityReviewAction`, `IdentityAdjudicationVerdict`, `MemoryPreset`, `ExtractionPath`, `ExtractionInputMode`, `FactClosureReason`, `DatePrecision`, `DerivedFactMode`, `DerivationOperators`, `MemoryProfile`, `RankingIntent`, `DuplicateStatus`, `EntityMatchType`, `MemoryNodeKind`, `MemoryOperationAccess`, `MemoryIsolationMode`, `IngestionStatus`, `IngestionStage`, `IngestionItemStatus`, `MemoryItemKind`, `IngestionFailureMode`, `MemoryTrustLevel`, `AssistantContentMode`, `TemporalValidityMode`, `ValidTimeMode`, `TraceKind`, `ExtractionProvenanceMode`, `TemporalQueryClocks`, `ProjectedBlockKind`, `MemoryTypeAffinity`) |
+| **Key types** | 121 domain records (`IdentityNameFiling`, `ListedMention`, `UnresolvedMention`, `PersonHolder`, `PersonNamesPage`, `NamedPersonDetails`, `IdentityResolution`, `IdentityResolutionStep`, `IdentitySeparation`, `RecalledItemEntity`, `MemoryOperationReceipt`, `PersonIdentity`, `OwnerIdentityState`, `OwnerGraphNode`, `OwnerGraphEdge`, `OwnerGraphValue`, `ExtractedEntityReference`, `IdentityReviewRequest`, `IdentityReviewEntry`, `IdentityReviewResult`, `IdentityRelationshipObservation`, `IdentityAdjudicationEvidence`, `IdentityAdjudicationCitation`, `TimeWindow`, `MemoryWhyNot`, `OwnerMemoryExport`, `OwnerErasure`, `OwnerImportResult`, `MemoryLink`, `MemoryIntegrityReport`, `MemoryIntegrityRule`, `MemoryRoute`, `MemoryRoutePlan`, `RecalledRelationship`, Conversation, Message, Entity, Fact, Preference, Relationship, MemoryHistoryQuery, MemoryHistoryRecord, ReasoningTrace, ReasoningStep, ToolCall, ToolCallStats, IngestionItemOutcome, MemoryContextRankedItem, MemoryContextSectionDiagnostics, UnifiedExtractionResult, ExtractionWindow, EntitySummary, MemoryBlock, BulkIngestionResult, `ProjectedContext`, `ProjectedItemAnnotation`, `ProjectedBlock`, `SupersededFact`, `WorkingMemoryBlock`, `MemoryDelta`, `MemoryDeltaRequest`, `SupersededFactPair`, `SupersededPreferencePair`, `FactDeltaRows`, `PreferenceDeltaRows`, `ProspectiveDueResult`, `ForgottenTopicSummary`, `RecallSubQuery`, `SubQueryYield`, `RecallFanOutReport`, etc.), 68 service interfaces (incl. `INewPersonReviewPass`, `IIdentitySessionEnd`, `ICopyJoinPass`, `IPassageRelevanceScorer`, `IMemoryDoctor`, `IIdentitySourceProvider`, `IMemoryClosingApprover`, `IPreferenceSourceCheck`, `IMemoryUpdateJudgeFallback`, `IMemoryTiers`, `IMemoryTierSource`, `IMemoryWriter`, `IMemoryGate`, `IMemoryUpdateJudge`, `IMemoryRecallExplainer`, `IMemoryOwnerDataService`, `IMemoryIntegrityService`, `IMemoryRouter`, `IMemoryAccessTracker`, `IWorkingMemoryService`) (incl. `IMemoryIsolationPolicy`, `IUnifiedMemoryExtractor`, `IMultiSessionUnifiedMemoryExtractor`, and `IMemoryReranker`, `IEntitySummaryService`), 17 repository interfaces (incl. `IOwnedMessageReader`, `IOwnerPastMessageSearch`, `IMemoryOperationReceiptStore`), 20 configuration types (incl. `DerivedMemoryOptions`, `WorkingMemoryOptions`) (incl. `MemoryRankingOptions`, `MemoryIsolationOptions`, `MemoryProjectionOptions`, and `ReasoningMemoryOptions` with its `DefaultTraceTrustLevel`), 46 enums (incl. `MemoryDoctorSeverity`, `IdentityReviewAction`, `IdentityAdjudicationVerdict`, `MemoryPreset`, `ExtractionPath`, `ExtractionInputMode`, `FactClosureReason`, `DatePrecision`, `DerivedFactMode`, `DerivationOperators`, `MemoryProfile`, `RankingIntent`, `DuplicateStatus`, `EntityMatchType`, `MemoryNodeKind`, `MemoryOperationAccess`, `MemoryIsolationMode`, `IngestionStatus`, `IngestionStage`, `IngestionItemStatus`, `MemoryItemKind`, `IngestionFailureMode`, `MemoryTrustLevel`, `AssistantContentMode`, `TemporalValidityMode`, `ValidTimeMode`, `TraceKind`, `ExtractionProvenanceMode`, `TemporalQueryClocks`, `ProjectedBlockKind`, `MemoryTypeAffinity`) |
 
 **Namespace structure:**
 ```
@@ -2698,10 +2698,34 @@ not registered and nothing is read, asked or written. Options:
 
 A host runs both passes with one call at each session end:
 `IIdentitySessionEnd.RunAsync(owner, session)`. It runs the held-record pass for
-that session, then the copy join, each only when its option is on, and returns
-an `IdentitySessionEndReport` (`HeldPass`, `CopyJoin`; null for a pass that is
-off). It is always registered; with both options off it reads and writes
-nothing.
+that session, then the new-person review for it, then the copy join, each only
+when its option is on, and returns an `IdentitySessionEndReport` (`HeldPass`,
+`NewPersonReview`, `CopyJoin`; null for a pass that is off). It is always
+registered; with every option off it reads and writes nothing.
+
+`IdentityResolutionOptions.NewPersonReview` (NEW-PERSON-REVIEW, default off)
+asks whether a person a session stored as new is someone stored before, called
+by another form of the name (a nickname, a short or full form) or by a
+description. `INewPersonReviewPass.RunAsync(owner, session)` takes each live
+identity of a reviewed type (`Types`, people by default) whose earliest evidence
+message is in the session, and asks the reader once with the session's messages
+and the owner's identities first evidenced before it (`MaxPeople`, the most
+recently mentioned first; each with its names and up to `FactsPerPerson` facts
+it is the subject of, said before the session). A "same" answer naming a person
+shown joins the new entity to that person as the copy join does
+(`MergeEntitiesAsync`, then retired, evidence moved, survivor embedded again),
+unless a recorded veto or a message that is evidence for both says they are
+two. Every answer (joined, new, unsure, vetoed, said together, off the list,
+reader failed) is written on the new entity as `identity_answer` with
+`identity_answer_by = 'new-person-review'`, with a `CONSIDERED {by, label, shown,
+picked}` edge to each person shown, before any merge; a re-run does not ask
+again. Candidates come from `ListLiveIdentitiesWithEvidenceAsync` (evidence and
+vetoes for every identity; the copy join's own read carries them only for
+possible copy pairs). The reader is the keyed `IIdentityAdjudicator`
+`"new-person-review"` when registered, else the default. Off, the service is not
+registered and nothing is read, asked or written. Options: `SurePicksOnly`
+(off), `MaxReviewsPerSession`, `ReasoningEffort`, `AdjudicationTimeout`,
+`ReaderModelId`.
 
 `IdentityResolutionOptions.WholeRecord` (design 44 phase 1, default off) keeps
 the whole of a held identity record on the graph. With it on, the writer's
