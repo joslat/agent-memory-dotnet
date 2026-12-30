@@ -133,6 +133,9 @@ public class RecallOptionsTests
             // ENTITIES-AFTER-PICKS (28 Dec): once the reader's reply was read the entities block leaves; a library replay of four
             // sealed stores reproduced the free count (+9 / -1 of 442 prompts, forbidden 63 to 52), no model request changed.
             FactSelectionDropsEntities = true,
+            // PICK-CAP (30 Dec): the reader's picks past MaxFacts are kept up to 20; a library replay of two sealed stores matched the
+            // free count (+2 of 246 question-reads, none lost, forbidden prompts 34 both ways), no model request before the answer changed.
+            FactSelectionPickCap = 20,
         });
     }
 

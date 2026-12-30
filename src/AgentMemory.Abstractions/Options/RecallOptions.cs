@@ -127,7 +127,8 @@ public sealed record RecallOptions
     /// on, recall keeps up to this many of the reader's picks when it is above <see cref="MaxFacts"/>; at or below it, or 0
     /// (default), the picks are cut at <see cref="MaxFacts"/> as before. The reader chose those lines for the question: on v25s
     /// read D it picked 12 or 13 on 11 questions, and the picks past the tenth, two needed history values among them, were
-    /// dropped unseen. Without picks-only (the search's order fills) nothing changes. <b>Opt-in</b>, not yet measured.
+    /// dropped unseen. Without picks-only (the search's order fills) nothing changes. <b>Opt-in</b>; <see cref="WithMeasuredSelection"/>
+    /// sets 20 since a replay of two sealed stores (30 Dec 2026: +2 of 246 question-reads, none lost, forbidden prompts unchanged).
     /// </summary>
     public int FactSelectionPickCap { get; init; }
 
@@ -750,6 +751,11 @@ public sealed record RecallOptions
     /// (<see cref="FactSelectionDropsEntities"/>): replayed on four recorded sealed stores (both writer models), 9 more
     /// prompts passed and 1 fewer of 442, and prompts carrying a wrong person's or a stale item fell from 63 to 52, with no
     /// model request changed.
+    /// Since 30 Dec 2026 (PICK-CAP) it keeps up to 20 of the reader's picks, not the first <see cref="MaxFacts"/>
+    /// (<see cref="FactSelectionPickCap"/>): replayed on two recorded sealed stores (v25s fold 0, both writer models), 2 more of
+    /// 246 question-reads passed (history questions), none fewer, and prompts carrying a wrong person's or a stale item stayed at
+    /// 34, with no model request before the answer changed. The gain is below what one fold can confirm (about 3.5); it is kept
+    /// as a wiring fix: the reader chose those lines for the question.
     /// Idempotent. Returns a new instance.
     /// </summary>
     public RecallOptions WithMeasuredSelection() => this with
@@ -769,6 +775,7 @@ public sealed record RecallOptions
         FactSelectionRelationEdges = true,
         ReadersTogether = true,
         FactSelectionDropsEntities = true,
+        FactSelectionPickCap = 20,
     };
 
     /// <summary>

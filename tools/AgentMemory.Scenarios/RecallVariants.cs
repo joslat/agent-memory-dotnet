@@ -278,7 +278,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff && entitiesAfterPicks
             ? new Variant[]
             {
-                new("S60PEWKAEGN", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0 }),
+                new("S60PEWKAEGN", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks"], o => Stack(o) with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0 }),
             }
             : [],
         // READER-COMPLETE (--ask-reader-complete with the ENTITIES-AFTER-PICKS stack, strategy REGISTER 29 Dec): S60PEWKAEGN
@@ -287,7 +287,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff && entitiesAfterPicks && readerComplete
             ? new Variant[]
             {
-                new("S60PEWKAEGNC", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "reader-complete"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionComplete = true }),
+                new("S60PEWKAEGNC", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "reader-complete"], o => Stack(o) with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionComplete = true }),
             }
             : [],
         // SELECT-FILL (--ask-select-fill with the ENTITIES-AFTER-PICKS stack, strategy REGISTER 29 Dec): S60PEWKAEGN with
@@ -296,7 +296,7 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff && entitiesAfterPicks && fill
             ? new Variant[]
             {
-                new("S60PEWKAEGNF", 1, ["selection", "pool-60", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "select-fill"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionPicksOnly = false }),
+                new("S60PEWKAEGNF", 1, ["selection", "pool-60", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "select-fill"], o => Stack(o) with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionPicksOnly = false }),
             }
             : [],
         // JUDGE-ALL (--ask-judge-all with the ENTITIES-AFTER-PICKS stack, strategy REGISTER 30 Dec): S60PEWKAEGN with the
@@ -307,16 +307,16 @@ internal static class RecallVariants
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff && entitiesAfterPicks && judgeAll
             ? new Variant[]
             {
-                new("S60PEWKAEGNJ", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "judge-all"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, NamesakeLineJudgeTurns = true, NamesakeLineJudgePreferences = true }),
+                new("S60PEWKAEGNJ", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "judge-all"], o => Stack(o) with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, NamesakeLineJudgeTurns = true, NamesakeLineJudgePreferences = true }),
             }
             : [],
         // PICK-CAP (--ask-pick-cap with the ENTITIES-AFTER-PICKS stack, strategy REGISTER 30 Dec): S60PEWKAEGN keeping up to
         // 20 of the reader's picks (RecallOptions.FactSelectionPickCap), not the first MaxFacts. Pairs with S60PEWKAEGN on one
-        // store; no model request changes before the answer.
+        // store; no model request changes before the answer. The host preset since it joined the preset (30 Dec).
         .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff && entitiesAfterPicks && pickCap
             ? new Variant[]
             {
-                new("S60PEWKAEGNM", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "pick-cap"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionPickCap = 20 }),
+                new("S60PEWKAEGNM", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "pick-cap"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0 }),
             }
             : [],
         // PROFILE-GATE (--ask-profile-gate with the shipped stack, strategy review 10 step 2c): S60PEWKLAEG with
@@ -385,10 +385,17 @@ internal static class RecallVariants
 
     /// <summary>
     /// The host preset as every variant before ENTITIES-AFTER-PICKS (28 Dec 2026) measured it: <c>RecallOptions.WithMeasuredSelection()</c>
-    /// with <c>FactSelectionDropsEntities</c> off, which the preset turns on since then. Only S60PEWKAEGN asks the preset itself, so a
+    /// with <c>FactSelectionDropsEntities</c> off, which the preset turns on since then, and <c>FactSelectionPickCap</c> off (PICK-CAP,
+    /// 30 Dec). Only S60PEWKAEGNM asks the preset itself (S60PEWKAEGN did from 28 to 30 Dec, see <see cref="Stack"/>), so a
     /// replay of an earlier store asks what was measured.
     /// </summary>
-    internal static RecallOptions Preset(RecallOptions o) => o.WithMeasuredSelection() with { FactSelectionDropsEntities = false };
+    internal static RecallOptions Preset(RecallOptions o) => o.WithMeasuredSelection() with { FactSelectionDropsEntities = false, FactSelectionPickCap = 0 };
+
+    /// <summary>
+    /// The host preset as S60PEWKAEGN and the variants built on it measured it, 28 to 30 Dec 2026: <c>RecallOptions.WithMeasuredSelection()</c>
+    /// with <c>FactSelectionPickCap</c> off, which the preset sets since PICK-CAP (30 Dec). S60PEWKAEGNM asks the preset itself from then on.
+    /// </summary>
+    internal static RecallOptions Stack(RecallOptions o) => o.WithMeasuredSelection() with { FactSelectionPickCap = 0 };
 
     /// <summary>
     /// The referent lane's size in the host preset until LANE-OFF (27 Dec 2026), when the preset dropped the lane. The

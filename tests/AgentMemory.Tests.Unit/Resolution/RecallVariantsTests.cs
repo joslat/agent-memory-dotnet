@@ -221,7 +221,10 @@ public sealed class RecallVariantsTests
     /// it, and the run's --ask-readers-together switch decides it for every asked recall (the preset turns it on since 26 Dec);
     /// and they keep the entities block, which the preset leaves out since ENTITIES-AFTER-PICKS (28 Dec).
     /// </summary>
-    private static RecallOptions Preset(RecallOptions arm) => PresetNow(arm) with { FactSelectionDropsEntities = false };
+    private static RecallOptions Preset(RecallOptions arm) => PresetNow(arm) with { FactSelectionDropsEntities = false, FactSelectionPickCap = 0 };
+
+    // The host preset as S60PEWKAEGN measured it, 28 to 30 Dec: the preset before PICK-CAP joined it.
+    private static RecallOptions Stack(RecallOptions arm) => PresetNow(arm) with { FactSelectionPickCap = 0 };
 
     /// <summary>The host preset as S60PEWKAEGN asks it (28 Dec on): readers together as the arm has it.</summary>
     private static RecallOptions PresetNow(RecallOptions arm) => arm.WithMeasuredSelection() with { ReadersTogether = arm.ReadersTogether };
@@ -295,7 +298,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().Contain(["S60PEWKAEG", "S60PEWKAEGN"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm)
-            .Should().Be(PresetNow(arm), "ENTITIES-AFTER-PICKS joined the preset (28 Dec): the host preset is S60PEWKAEGN from then on");
+            .Should().Be(Stack(arm), "ENTITIES-AFTER-PICKS joined the preset (28 Dec); S60PEWKAEGN keeps what it measured when PICK-CAP joined (30 Dec)");
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEG"))(arm).FactSelectionDropsEntities.Should().BeFalse();
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
             oneGate: true, laneOff: true).Should().NotContain(v => v.Name == "S60PEWKAEGN");
@@ -312,7 +315,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().Contain(["S60PEWKAEGN", "S60PEWKAEGNF"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNF"))(arm)
-            .Should().Be(PresetNow(arm) with { FactSelectionPicksOnly = false });
+            .Should().Be(Stack(arm) with { FactSelectionPicksOnly = false });
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm).FactSelectionPicksOnly.Should().BeTrue();
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
             oneGate: true, laneOff: true, entitiesAfterPicks: true).Should().NotContain(v => v.Name == "S60PEWKAEGNF");
@@ -330,7 +333,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().Contain(["S60PEWKAEGN", "S60PEWKAEGNJ"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNJ"))(arm)
-            .Should().Be(PresetNow(arm) with { NamesakeLineJudgeTurns = true, NamesakeLineJudgePreferences = true });
+            .Should().Be(Stack(arm) with { NamesakeLineJudgeTurns = true, NamesakeLineJudgePreferences = true });
         var preset = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm);
         preset.NamesakeLineJudgeTurns.Should().BeFalse();
         preset.NamesakeLineJudgePreferences.Should().BeFalse();
@@ -348,7 +351,9 @@ public sealed class RecallVariantsTests
             edges: true, oneGate: true, laneOff: true, entitiesAfterPicks: true, pickCap: true);
 
         plan.Select(v => v.Name).Should().Contain(["S60PEWKAEGN", "S60PEWKAEGNM"]);
-        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNM"))(arm).Should().Be(PresetNow(arm) with { FactSelectionPickCap = 20 });
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNM"))(arm).Should()
+            .Be(PresetNow(arm), "PICK-CAP joined the preset (30 Dec): the host preset is S60PEWKAEGNM from then on");
+        PresetNow(arm).FactSelectionPickCap.Should().Be(20);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm).FactSelectionPickCap.Should().Be(0);
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
             oneGate: true, laneOff: true, entitiesAfterPicks: true).Should().NotContain(v => v.Name == "S60PEWKAEGNM");
@@ -365,7 +370,7 @@ public sealed class RecallVariantsTests
 
         plan.Select(v => v.Name).Should().Contain(["S60PEWKAEGN", "S60PEWKAEGNC"]);
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNC"))(arm)
-            .Should().Be(PresetNow(arm) with { FactSelectionComplete = true });
+            .Should().Be(Stack(arm) with { FactSelectionComplete = true });
         RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm).FactSelectionComplete.Should().BeFalse();
         RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
             oneGate: true, laneOff: true, entitiesAfterPicks: true).Should().NotContain(v => v.Name == "S60PEWKAEGNC");
