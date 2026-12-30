@@ -397,6 +397,23 @@ internal sealed class GraphMemory : IMemory
             ORDER BY f.created_at
             """, row => row["text"].As<string>()).ConfigureAwait(false);
 
+        // CLOSED-CHOOSE (REGISTER 30 Dec): each closed fact with its own source messages, why it was closed and what replaced
+        // it (SUPERSEDED_BY), so a question-time choice between a live fact and the one it replaced can be simulated offline.
+        var closedFacts = await RowsAsync(driver, """
+            MATCH (f:Fact {owner_id: $owner})
+            WHERE f.invalidated_at IS NOT NULL
+            OPTIONAL MATCH (f)-[:EXTRACTED_FROM]->(m:Message)
+            WITH f, [text IN collect(DISTINCT m.content) WHERE text IS NOT NULL] AS sources
+            OPTIONAL MATCH (f)-[:SUPERSEDED_BY]->(n:Fact)
+            RETURN f.id AS factId, f.subject AS subject, f.predicate AS predicate, f.object AS object, f.category AS category,
+                   toString(f.occurred_on) AS occurred, toString(f.valid_from) AS validFrom, toString(f.valid_until) AS validUntil,
+                   sources, f.invalidated_reason AS reason, collect(DISTINCT n.id) AS successors
+            ORDER BY f.created_at
+            """, row => new ClosedFact(new StoredFact(
+                row["subject"].As<string>(), row["predicate"].As<string>(), row["object"].As<string>(),
+                Day(row["occurred"]), Day(row["validFrom"]), Day(row["validUntil"]), row["category"].As<string?>(), row["factId"].As<string>())
+            { Sources = row["sources"].As<List<string>>() }, row["reason"].As<string?>(), row["successors"].As<List<string>>())).ConfigureAwait(false);
+
         var entities = await RowsAsync(driver, """
             MATCH (e:Entity {owner_id: $owner})
             RETURN e.name AS name, coalesce(e.type, '') AS type
@@ -415,7 +432,7 @@ internal sealed class GraphMemory : IMemory
             ORDER BY text
             """, row => row["text"].As<string>()).ConfigureAwait(false);
 
-        return new GraphSnapshot(facts, closed, entities, relationships, preferences);
+        return new GraphSnapshot(facts, closed, entities, relationships, preferences) { ClosedFacts = closedFacts };
     }
 
     /// <summary>Original scoped decision/relationship receipts for the opt-in validation report.</summary>
@@ -610,6 +627,13 @@ internal sealed record GraphSnapshot(
     IReadOnlyList<string> Closed,
     IReadOnlyList<string> Entities,
     IReadOnlyList<string> Relationships,
-    IReadOnlyList<string> Preferences);
+    IReadOnlyList<string> Preferences)
+{
+    /// <summary>CLOSED-CHOOSE: the closed facts with their sources, reason and successors (empty in older reports).</summary>
+    public IReadOnlyList<ClosedFact> ClosedFacts { get; init; } = [];
+}
+
+/// <summary>A closed fact as the snapshot keeps it: the fact (with its sources), why it was closed, and the facts it was superseded by.</summary>
+internal sealed record ClosedFact(StoredFact Fact, string? Reason, IReadOnlyList<string> SupersededBy);
 
 internal sealed record EventDetailProbe(IReadOnlyList<string> DatedSeeds, IReadOnlyList<EventDetailFact> UndatedDetails, IReadOnlyList<string> SeedFactIds);
