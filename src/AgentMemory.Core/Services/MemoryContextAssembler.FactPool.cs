@@ -116,7 +116,8 @@ internal sealed partial class MemoryContextAssembler
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores)> RerankFactPoolAsync(
         string? question, IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, int keep,
         string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken, bool select = false, bool picksOnly = false,
-        FactSelectionOutcome? outcome = null, bool complete = false, int pickCap = 0, RecallTrace? trace = null)
+        FactSelectionOutcome? outcome = null, bool complete = false, int pickCap = 0, RecallTrace? trace = null,
+        MemoryProjectionOptions? historyNotes = null)
     {
         var started = trace is null ? 0 : IdentityTrace.Start();
         var shared = splitOwner is null ? [] : facts.Where(f => !string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
@@ -147,7 +148,8 @@ internal sealed partial class MemoryContextAssembler
         {
             var passages = facts.Select(NamesakeLineJudge.FactText).ToArray();
             if (select && _lineJudge is not null)
-                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome, cancellationToken, complete, pickCap, trace).ConfigureAwait(false));
+                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome, cancellationToken, complete, pickCap, trace,
+                    historyNotes).ConfigureAwait(false));
             var scored = await TimedAsync("memory.recall.fact_rerank",
                 () => _passageScorer!.ScoreAsync(question!, passages, token)).ConfigureAwait(false);
             if (scored.Count != facts.Count)
@@ -209,7 +211,7 @@ internal sealed partial class MemoryContextAssembler
     private async Task<IReadOnlyList<Fact>> SelectFactsAsync(string question, IReadOnlyList<Fact> facts,
         IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false,
         FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default, bool complete = false, int pickCap = 0,
-        RecallTrace? trace = null)
+        RecallTrace? trace = null, MemoryProjectionOptions? historyNotes = null)
     {
         var started = trace is null ? 0 : IdentityTrace.Start();
         var pooled = facts.Count;
@@ -247,12 +249,15 @@ internal sealed partial class MemoryContextAssembler
             outcome!.Lane = [.. outcome.Lane, .. anchored.Facts];
             if (anchored.About.Count > 0) told = RelationAnchor.Merge(anchored.About, lane?.About);
         }
+        // HISTORY-NOTES (RecallOptions.FactSelectionHistoryNotes): each line with the supersession note the prompt will give it,
+        // so a line holding an old value does not read as the present; off, the lines as before.
+        var (shown, noted) = historyNotes is null ? (passages, 0) : await WithHistoryNotesAsync(facts, passages, historyNotes, token).ConfigureAwait(false);
         // READER-COMPLETE (RecallOptions.FactSelectionComplete): the same request with the complete text; off, as before.
         var instructions = complete ? FactSelectionReader.CompleteInstructions : FactSelectionReader.Instructions;
         var reply = await TimedAsync("memory.recall.fact_select", () => _lineJudge!.GetDecisionAsync(new IdentityAdjudicationRequest
         {
             SystemInstructions = told is null ? instructions : ReferentLane.WithAbout(instructions),
-            DataJson = FactSelectionReader.Data(question, passages, told),
+            DataJson = FactSelectionReader.Data(question, shown, told),
             MaxOutputTokens = FactSelectionReader.OutputTokens,
             VerdictReply = true,
         }, token)).ConfigureAwait(false);
@@ -294,8 +299,40 @@ internal sealed partial class MemoryContextAssembler
             if (complete) reasons.Add("complete_instructions");
             if (lane is not null) reasons.Add("referent_lane_added:" + lane.Facts.Count);
             if (anchored is not null) reasons.Add("relation_anchor_added:" + anchored.Facts.Count);
+            if (historyNotes is not null) reasons.Add("history_notes:" + noted);
             TraceSelect(trace, "FactSelectionReader", "picked", facts, chosen, started, [.. reasons]);
         }
         return chosen;
+    }
+
+    /// <summary>
+    /// HISTORY-NOTES: <paramref name="lines"/> (one per fact of <paramref name="facts"/>, in the same order) with each fact's
+    /// supersession note appended, as <see cref="Projection.SupersessionProjectionFeature"/> will render it in the prompt, and
+    /// how many lines got one. Only when that feature is registered and on for <paramref name="projection"/>: otherwise the
+    /// prompt shows no note, and neither does the reader. A failed read leaves the lines bare (the reader still runs).
+    /// </summary>
+    private async Task<(IReadOnlyList<string> Lines, int Noted)> WithHistoryNotesAsync(IReadOnlyList<Fact> facts,
+        IReadOnlyList<string> lines, MemoryProjectionOptions projection, CancellationToken token)
+    {
+        var feature = _projector.Features.OfType<Projection.SupersessionProjectionFeature>().FirstOrDefault();
+        if (feature is null || !feature.IsEnabled(projection))
+        {
+            _logger.LogDebug("Fact reader: history notes are on but the supersession projection is off; the lines are shown bare.");
+            return (lines, 0);
+        }
+        IReadOnlyDictionary<string, string> notes;
+        try
+        {
+            notes = await feature.NotesAsync(facts, projection.MaxSupersessionChain, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Fact reader: reading the pool's supersession history failed; the lines are shown bare.");
+            return (lines, 0);
+        }
+        var shown = lines.Select((line, i) => notes.TryGetValue(facts[i].FactId, out var note) ? line + " " + note : line).ToArray();
+        var noted = facts.Count(f => notes.ContainsKey(f.FactId));
+        _logger.LogDebug("Fact reader: history notes on {Noted} of {Lines} lines.", noted, lines.Count);
+        return (shown, noted);
     }
 }

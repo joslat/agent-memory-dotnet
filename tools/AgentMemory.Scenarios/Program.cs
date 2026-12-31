@@ -307,6 +307,8 @@ var askSelectFill = args.Contains("--ask-select-fill");
 var askJudgeAll = args.Contains("--ask-judge-all");
 // PICK-CAP (strategy REGISTER 30 Dec): adds S60PEWKAEGNM (up to 20 of the reader's picks kept) beside S60PEWKAEGN.
 var askPickCap = args.Contains("--ask-pick-cap");
+// HISTORY-NOTES (strategy REGISTER 31 Dec): adds S60PEWKAEGNH (the fact reader shown each line's history note) beside S60PEWKAEGN.
+var askHistoryNotes = args.Contains("--ask-history-notes");
 // DEFAULT-EVIDENCE (strategy review 10 step 3): --ask-recommended adds REC, today's Recommended recall, to the areas variants.
 var askRecommended = args.Contains("--ask-recommended");
 if (askPastMessages) Arms.StampOwner = true;
@@ -1097,7 +1099,7 @@ try
     // run's own are (every needed fact in the prompt, no namesake's); the console prints totals by variant only.
     if (askVariants && !skipAsking)
     {
-        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes, askPastKeptThree, askOneGate, askDetailsOn, askEvidenceEditor, askEditorEvery, askEditorHop, askEditorHopRank, askProfileGate, askRecommended, askLaneOff, askEntitiesAfterPicks, askReaderComplete, askSelectFill, askJudgeAll, askPickCap) : RecallVariants.All();
+        var plan = areasVariants ? RecallVariants.Areas(askSelect, askSelectPicks, askPastMessages, askPastPartly, askPastKept, askReferentLane, askRelationAnchor, askLaneDepth, askHarvest, askEdges, askPastJudged, askSourceQuotes, askPastKeptThree, askOneGate, askDetailsOn, askEvidenceEditor, askEditorEvery, askEditorHop, askEditorHopRank, askProfileGate, askRecommended, askLaneOff, askEntitiesAfterPicks, askReaderComplete, askSelectFill, askJudgeAll, askPickCap, askHistoryNotes) : RecallVariants.All();
         // R9-SAME-REPEATS: from here on a repeated request gets the reply its first asking got (see RecordedReplies).
         if (replay is not null && args.Contains("--replay-same-repeats")) replay.SameRepeats = true;
         // --ask-only S60,S60P: just those variants (measurement runs that re-ask a stored run under a few switches).

@@ -133,6 +133,18 @@ public sealed record RecallOptions
     public int FactSelectionPickCap { get; init; }
 
     /// <summary>
+    /// HISTORY-NOTES (strategy REGISTER, 31 Dec 2026): with <see cref="FactSelectionReader"/> on, the reader is shown each pooled
+    /// fact with the supersession note the prompt will give it ("(since D; previously V)", from
+    /// <see cref="MemoryProjectionOptions.ResolveSupersessions"/>), so it can pick the line that holds an old value. The note is
+    /// added only when that projection is on for the recall, so the reader is shown what the answer is written from. Until now
+    /// the reader picked from bare "subject predicate object" lines and the note was rendered after its picks: on a question
+    /// about an earlier value the line holding it read as the present, ranked first in the pool and was left out. One batched
+    /// read of the pool's predecessors per reader call; a read that fails leaves the lines bare. <b>Opt-in</b>, not measured
+    /// (a mechanism check only). Off (default): no read, and the reader's request is exactly as before.
+    /// </summary>
+    public bool FactSelectionHistoryNotes { get; init; }
+
+    /// <summary>
     /// PROFILE-GATE (strategy review 10, step 2c): with <see cref="FactSelectionReader"/> on, once a readable reply has put at
     /// least this many of the reader's own picks in the context, recall leaves the profile block (the owner's compiled working
     /// memory, <c>MemoryContext.WorkingMemoryBlock</c>) out: the reader has chosen this question's evidence, and the

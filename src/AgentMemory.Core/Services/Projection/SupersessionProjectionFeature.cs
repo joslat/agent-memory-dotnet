@@ -63,6 +63,28 @@ internal sealed class SupersessionProjectionFeature(IFactRepository? facts) : IP
     }
 
     /// <summary>
+    /// HISTORY-NOTES (<see cref="RecallOptions.FactSelectionHistoryNotes"/>): the note each fact of <paramref name="pool"/> would
+    /// get from <see cref="ApplyAsync"/>, by fact id, from one batched read of the predecessors; facts with no note are absent.
+    /// Without a repository nothing is read and the map is empty.
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<string, string>> NotesAsync(IReadOnlyList<Fact> pool, int maxChain,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+        var notes = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (facts is null || pool.Count == 0) return notes;
+
+        var ids = pool.Select(fact => fact.FactId).Distinct(StringComparer.Ordinal).ToList();
+        var predecessors = await facts.GetSupersessionPredecessorsAsync(ids, maxChain, cancellationToken).ConfigureAwait(false);
+        foreach (var fact in pool)
+        {
+            if (notes.ContainsKey(fact.FactId) || !predecessors.TryGetValue(fact.FactId, out var chain) || chain.Count == 0) continue;
+            if (Render(chain, fact.Object) is { } note) notes[fact.FactId] = note;
+        }
+        return notes;
+    }
+
+    /// <summary>
     /// Builds <c>"(since 2023-05-12; previously Globex)"</c>, extending with <c>"; earlier …"</c>.
     /// </summary>
     /// <remarks>

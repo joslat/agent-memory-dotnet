@@ -129,7 +129,7 @@ internal static class RecallVariants
     /// </summary>
     internal static IReadOnlyList<Variant> Areas(bool select = false, bool picks = false, bool past = false,
         bool partly = false, bool kept = false, bool lane = false,
-        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false, bool profileGate = false, bool recommended = false, bool laneOff = false, bool entitiesAfterPicks = false, bool readerComplete = false, bool fill = false, bool judgeAll = false, bool pickCap = false) =>
+        bool relation = false, bool depth = false, bool harvest = false, bool edges = false, bool pastJudged = false, bool quotes = false, bool keptThree = false, bool oneGate = false, bool detailsOn = false, bool editor = false, bool editorEvery = false, bool editorHop = false, bool editorHopRank = false, bool profileGate = false, bool recommended = false, bool laneOff = false, bool entitiesAfterPicks = false, bool readerComplete = false, bool fill = false, bool judgeAll = false, bool pickCap = false, bool historyNotes = false) =>
     [
         new("A", 1, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
         new("A", 2, [], o => o with { NamesakeLineJudge = true, NamesakeLineJudgePreferences = false, FactRerankPool = 0 }),
@@ -317,6 +317,15 @@ internal static class RecallVariants
             ? new Variant[]
             {
                 new("S60PEWKAEGNM", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "pick-cap"], o => o.WithMeasuredSelection() with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0 }),
+            }
+            : [],
+        // HISTORY-NOTES (--ask-history-notes with the ENTITIES-AFTER-PICKS stack, strategy REGISTER 31 Dec): S60PEWKAEGN with the
+        // fact reader shown each pooled line's supersession note (RecallOptions.FactSelectionHistoryNotes), as the prompt renders it.
+        // Pairs with S60PEWKAEGN on one store; only reader requests whose pool holds a fact with a predecessor change.
+        .. select && picks && past && partly && kept && lane && relation && edges && oneGate && laneOff && entitiesAfterPicks && historyNotes
+            ? new Variant[]
+            {
+                new("S60PEWKAEGNH", 1, ["selection", "pool-60", "picks-only", "past-messages", "past-partly", "past-kept", "relation-anchor", "relation-edges", "one-gate", "lane-off", "entities-after-picks", "history-notes"], o => Stack(o) with { PersonDetails = false, EventDetails = false, FactSelectionReferentLane = 0, FactSelectionHistoryNotes = true }),
             }
             : [],
         // PROFILE-GATE (--ask-profile-gate with the shipped stack, strategy review 10 step 2c): S60PEWKLAEG with

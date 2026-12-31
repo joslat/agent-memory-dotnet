@@ -360,6 +360,24 @@ public sealed class RecallVariantsTests
     }
 
     [Fact]
+    public void Asked_for_history_notes_the_stack_is_asked_again_with_only_that_switch_on()
+    {
+        // HISTORY-NOTES (strategy REGISTER, 31 Dec): S60PEWKAEGN with the fact reader shown each line's supersession note; pairs
+        // with S60PEWKAEGN on one store; nothing else changes.
+        var arm = new RecallOptions { MaxFacts = 10, FactRerankPool = 50, PersonDetails = true, EventDetails = true };
+        var plan = RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true,
+            edges: true, oneGate: true, laneOff: true, entitiesAfterPicks: true, historyNotes: true);
+
+        plan.Select(v => v.Name).Should().Contain(["S60PEWKAEGN", "S60PEWKAEGNH"]);
+        var stack = RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGN"))(arm);
+        RecallVariants.Options(plan.Single(v => v.Name == "S60PEWKAEGNH"))(arm).Should()
+            .Be(stack with { FactSelectionHistoryNotes = true });
+        stack.FactSelectionHistoryNotes.Should().BeFalse();
+        RecallVariants.Areas(select: true, picks: true, past: true, partly: true, kept: true, lane: true, relation: true, edges: true,
+            oneGate: true, laneOff: true, entitiesAfterPicks: true).Should().NotContain(v => v.Name == "S60PEWKAEGNH");
+    }
+
+    [Fact]
     public void Asked_for_the_complete_reader_the_preset_is_asked_again_with_only_that_switch_on()
     {
         // READER-COMPLETE (strategy REGISTER, 29 Dec): the host preset (S60PEWKAEGN) with RecallOptions.FactSelectionComplete on,
