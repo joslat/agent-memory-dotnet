@@ -94,6 +94,8 @@ if (identityValidation && Arms.JoinExactNameThings)
     Console.WriteLine("ER-JOIN-EXACT: a thing whose only candidate has its exact proper name and type joins it (--identity-join-exact-names).");
 // ER-FULL-NAME: the identity-writer arms' writer makes a shown person's full name said in the turn an implied reference.
 if (args.Contains("--writer-full-name-mentions")) Arms.FullNameMentions = true;
+if (args.Contains("--writer-namesake-view")) Arms.NamesakeView = true;
+if (Arms.NamesakeView) Console.WriteLine("WRITER-VIEW: a bare first name two or more stored people have shows the writer all of them (--writer-namesake-view).");
 if (identityValidation && Arms.FullNameMentions)
     Console.WriteLine("ER-FULL-NAME: a shown person's full name said in the turn is an implied reference (--writer-full-name-mentions).");
 // LINK-SLICE: the writer proposes gated candidates that identity's reader decides on what the store bound to the entity.

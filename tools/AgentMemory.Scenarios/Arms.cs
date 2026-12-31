@@ -45,6 +45,14 @@ internal static class Arms
         new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterFullNameMentions;
 
     /// <summary>
+    /// WRITER-VIEW: whether the identity-writer arms' writer is shown every live person a bare first name of the last message
+    /// is the first name of, when two or more are (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterNamesakeView"/>).
+    /// The library's default (off); <c>--writer-namesake-view</c> turns it on.
+    /// </summary>
+    public static bool NamesakeView { get; set; } =
+        new AgentMemory.Extraction.Llm.LlmExtractionOptions().MemoryWriterNamesakeView;
+
+    /// <summary>
     /// LINK-SLICE: whether the identity-writer arms' writer proposes gated candidates that identity's reader decides
     /// (<see cref="AgentMemory.Extraction.Llm.LlmExtractionOptions.MemoryWriterGatedCandidates"/>). The library's default
     /// (off); <c>--identity-gated-candidates</c> turns it on.
@@ -322,7 +330,7 @@ internal static class Arms
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
             IdentityMemoryOptions,
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.ApplyIdentityCoverage();
-                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates;
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterNamesakeView=NamesakeView; o.MemoryWriterGatedCandidates=GatedCandidates;
                 o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
             o => o.ApplyRecommended(),
             Gate: null,
@@ -358,7 +366,7 @@ internal static class Arms
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
             () => Filled(IdentityMemoryOptions()),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.ApplyIdentityCoverage();
-                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterGatedCandidates=GatedCandidates;
+                o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterNamesakeView=NamesakeView; o.MemoryWriterGatedCandidates=GatedCandidates;
                 o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
             o => o.ApplyRecommended(),
             Gate: null,

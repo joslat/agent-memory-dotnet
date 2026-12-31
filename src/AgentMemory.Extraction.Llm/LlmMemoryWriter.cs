@@ -458,6 +458,25 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                     named.Add(entity);
         }
 
+        // 1c. WRITER-VIEW (MemoryWriterNamesakeView, opt-in): a one-word name no stored person has exactly may be the first
+        // name of two or more stored people ("Keith" for Keith Teahan and Keith Tierney). Name lookup finds none of them, so
+        // the writer saw whichever one similarity brought and wrote that one's full name (v21s storage cases, 31 Dec). Every
+        // such live person is shown, at most four, so the contract's rule for a first name STORED also gives someone else
+        // applies. A first name only one stored person has shows nobody here: it may be someone new who shares it.
+        if (_options.MemoryWriterNamesakeView && unknown.Count > 0)
+            foreach (var name in unknown.Where(n => !n.Contains(' ', StringComparison.Ordinal)).ToList())
+            {
+                var fitting = await entities.FindFittingAsync(name, [name.ToLowerInvariant()], ["PERSON"], null, scope, 8,
+                    cancellationToken).ConfigureAwait(false);
+                var sharing = fitting
+                    .Where(e => e.Name.Contains(' ', StringComparison.Ordinal)
+                        && string.Equals(e.Name.Split(' ', 2)[0], name, StringComparison.OrdinalIgnoreCase))
+                    .DistinctBy(e => e.EntityId).Take(4).ToList();
+                if (sharing.Count < 2) continue;
+                foreach (var entity in sharing.Where(e => named.All(n => n.EntityId != e.EntityId))) named.Add(entity);
+                unknown.Remove(name);
+            }
+
         // 2. The live memories that mention them, by their full names.
         var byName = new List<MemoryWriterOps.Stored>();
         if (named.Count > 0)

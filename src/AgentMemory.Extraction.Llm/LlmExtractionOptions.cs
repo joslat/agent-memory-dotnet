@@ -200,6 +200,16 @@ public sealed class LlmExtractionOptions
     public bool MemoryWriterFullNameMentions { get; set; }
 
     /// <summary>
+    /// WRITER-VIEW (default false; opt-in): a one-word name in the last message that no stored person has exactly, but that
+    /// two or more live stored people have as their first name ("Keith" for Keith Teahan and Keith Tierney), shows the writer
+    /// every one of them (at most four), so the contract's rule that a first name STORED also gives someone else could be
+    /// either applies; without it the writer saw whichever one similarity brought and wrote that one's full name (v21s storage
+    /// cases, 31 Dec 2026). A first name only one stored person has shows nobody by this step: it may be someone new. One
+    /// entity read per such name; no model call.
+    /// </summary>
+    public bool MemoryWriterNamesakeView { get; set; }
+
+    /// <summary>
     /// LINK-SLICE (event-identity mode; default false): the links today's guards refuse become gated candidates
     /// (<c>ExtractedEntityReference.Gated</c>) that evidence-based identity confirms only on a reader's "same": a fact end
     /// naming exactly one shown stored person, organisation or place that is refused for a one-word name not said in the

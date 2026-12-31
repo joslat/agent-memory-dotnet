@@ -55,13 +55,13 @@ public sealed class LlmMemoryWriterTests
             });
     }
 
-    private LlmMemoryWriter Writer(bool eventIdentities = false)
+    private LlmMemoryWriter Writer(bool eventIdentities = false, bool namesakeView = false)
     {
         var services = new ServiceCollection()
             .AddSingleton(_facts).AddSingleton(_preferences).AddSingleton(_entities).AddSingleton(_relationships)
             .AddSingleton(_embeddings).AddSingleton(_clock).AddSingleton(_messages)
             .BuildServiceProvider();
-        return new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions { UseMemoryWriter = true, MemoryWriterEventIdentities = eventIdentities }), services,
+        return new LlmMemoryWriter(_chat, Options.Create(new LlmExtractionOptions { UseMemoryWriter = true, MemoryWriterEventIdentities = eventIdentities, MemoryWriterNamesakeView = namesakeView }), services,
             NullLogger<LlmMemoryWriter>.Instance);
     }
 
@@ -288,6 +288,73 @@ public sealed class LlmMemoryWriterTests
 
         await _entities.DidNotReceive().FindLiveByNameAsync("Beatriz Molina", Arg.Any<string?>(), Arg.Any<MemoryScope>(), Arg.Any<CancellationToken>());
     }
+
+    /// <summary>
+    /// WRITER-VIEW (31 Dec, v21s storage cases): "Keith plays badminton" was written as "Keith Teahan plays badminton" for the
+    /// union rep Keith Tierney. Name lookup found neither Keith for the bare first name; similarity showed the writer one, and
+    /// the contract's "a first name alone is part of the stored name" made it write his full name. Shown both, the contract's
+    /// "a first name STORED also gives someone else could be either" applies.
+    /// </summary>
+    [Fact]
+    public async Task With_the_namesake_view_a_bare_first_name_shows_every_stored_person_who_has_it()
+    {
+        Fitting("Keith", Person("e-teahan", "Keith Teahan"), Person("e-tierney", "Keith Tierney"));
+
+        await Writer(namesakeView: true).WriteAsync(Turn("Keith plays badminton on Tuesday evenings now.", MemoryScope.For("nessa")));
+
+        var stored = Stored(_asked.Single().User);
+        stored.Should().Contain(line => line.EndsWith(": Keith Teahan (PERSON)")).And.Contain(line => line.EndsWith(": Keith Tierney (PERSON)"));
+    }
+
+    [Fact]
+    public async Task Without_the_namesake_view_the_writer_never_asks_for_people_who_share_a_first_name()
+    {
+        Fitting("Keith", Person("e-teahan", "Keith Teahan"), Person("e-tierney", "Keith Tierney"));
+
+        await Writer().WriteAsync(Turn("Keith plays badminton on Tuesday evenings now.", MemoryScope.For("nessa")));
+
+        await _entities.DidNotReceiveWithAnyArgs().FindFittingAsync(default!, default!, default, default, default!, default, default);
+        Stored(_asked.Single().User).Should().NotContain(line => line.Contains("Keith"));
+    }
+
+    [Fact]
+    public async Task The_namesake_view_shows_nobody_for_a_first_name_only_one_stored_person_has()
+    {
+        // A lone known first name may be someone new who shares it (level 4): this step does not offer the known one.
+        Fitting("Declan", Person("e-declan", "Declan O'Brien"));
+
+        await Writer(namesakeView: true).WriteAsync(Turn("Rita Mulcahy is Declan's wife.", MemoryScope.For("nessa")));
+
+        Stored(_asked.Single().User).Should().NotContain(line => line.Contains("Declan"));
+    }
+
+    [Fact]
+    public async Task The_namesake_view_counts_a_shared_first_name_only_not_a_surname()
+    {
+        Fitting("Keith", Person("e-teahan", "Keith Teahan"), Person("e-ann", "Ann Keith"));
+
+        await Writer(namesakeView: true).WriteAsync(Turn("Keith plays badminton on Tuesday evenings now.", MemoryScope.For("nessa")));
+
+        Stored(_asked.Single().User).Should().NotContain(line => line.Contains("Keith"));
+    }
+
+    [Fact]
+    public async Task The_namesake_view_leaves_a_full_name_the_message_says_to_name_lookup()
+    {
+        Fitting("Keith Teahan", Person("e-teahan", "Keith Teahan"), Person("e-tierney", "Keith Tierney"));
+
+        await Writer(namesakeView: true).WriteAsync(Turn("Keith Teahan plays badminton on Tuesday evenings now.", MemoryScope.For("nessa")));
+
+        await _entities.DidNotReceive().FindFittingAsync("Keith Teahan", Arg.Any<IReadOnlyCollection<string>>(),
+            Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<string?>(), Arg.Any<MemoryScope>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    private void Fitting(string said, params Entity[] people) =>
+        _entities.FindFittingAsync(said, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<string?>(),
+            Arg.Any<MemoryScope>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(people);
+
+    private static Entity Person(string id, string name) =>
+        new() { EntityId = id, Name = name, Type = "PERSON", Confidence = 1, CreatedAtUtc = Now };
 
     private static Entity Beatriz(string[] aliases) =>
         new() { EntityId = "e-beatriz", Name = "Beatriz Molina", Type = "PERSON", Aliases = aliases, Confidence = 1, CreatedAtUtc = Now };
