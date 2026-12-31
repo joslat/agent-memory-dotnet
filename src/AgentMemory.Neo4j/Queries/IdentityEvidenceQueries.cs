@@ -87,7 +87,9 @@ internal static class IdentityEvidenceQueries
     /// <summary>
     /// OWNERFIRST-ID: <see cref="LexicalIds"/> without the store-wide index: the scope's own entities (the owner's, and the
     /// shared ones when the lookup includes them, never another owner's) scored by the scan alone, so the result follows
-    /// that data only. Same columns (<c>pool</c> 0, <c>pooled</c> empty).
+    /// that data only. Same columns (<c>pool</c> 0, <c>pooled</c> empty). The list is collected before the constant columns
+    /// are added, so the query returns its one row even when nothing matches (an aggregate beside constant columns groups by
+    /// them, and over no input returns no row).
     /// </summary>
     internal static string OwnScanLexicalIds(bool shared) => $$"""
         MATCH (e:Entity) WHERE {{OwnScope(true, shared)}}
@@ -95,7 +97,8 @@ internal static class IdentityEvidenceQueries
              size([term IN $namePatterns WHERE coalesce(e.description, '') =~ term]) AS inDescription
         WHERE (inName > 0 OR inDescription > 0) AND {{Typed}}
         WITH e, 2 * inName + inDescription AS score ORDER BY score DESC, size(e.name), toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
-        RETURN 0 AS pool, [] AS pooled, collect({id: e.id, score: toFloat(score)}) AS scanned
+        WITH collect({id: e.id, score: toFloat(score)}) AS scanned
+        RETURN 0 AS pool, [] AS pooled, scanned
         """;
 
     /// <summary>OWNERFIRST-ID: <see cref="VectorIds"/> without the store-wide index: the scope's own entities by exact cosine.</summary>
@@ -103,7 +106,8 @@ internal static class IdentityEvidenceQueries
         MATCH (e:Entity) WHERE {{OwnScope(true, shared)}}
           AND e.embedding IS NOT NULL AND size(e.embedding) = size($embedding) AND {{Typed}}
         WITH e, vector.similarity.cosine(e.embedding, $embedding) AS score ORDER BY score DESC, toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
-        RETURN 0 AS pool, [] AS pooled, collect({id: e.id, score: score}) AS scanned
+        WITH collect({id: e.id, score: score}) AS scanned
+        RETURN 0 AS pool, [] AS pooled, scanned
         """;
 
     /// <summary>

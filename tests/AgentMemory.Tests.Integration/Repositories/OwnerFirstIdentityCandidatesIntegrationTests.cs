@@ -146,6 +146,40 @@ public sealed class OwnerFirstIdentityCandidatesIntegrationTests : IAsyncLifetim
     /// With the switch and the planner's default scope, a shared entity (no owner) is still proposed: the owner scan reads
     /// the owner's entities and the shared ones, never another owner's.
     /// </summary>
+    /// <summary>
+    /// With the switch, a lookup that finds nothing in the owner's scope returns no candidates and does not fail: a brand-new
+    /// owner's first mention, and a name none of the owner's entities matches. Cypher returns no row for an aggregate with
+    /// grouping keys over no input, so each scan query must return its one row whatever it finds (a v25s read on 31 Dec failed
+    /// every such turn's ingestion).
+    /// </summary>
+    [Theory]
+    [InlineData("lexical", true)]
+    [InlineData("vector", true)]
+    [InlineData("both", true)]
+    [InlineData("lexical", false)]
+    [InlineData("vector", false)]
+    [InlineData("both", false)]
+    public async Task With_the_switch_a_lookup_that_finds_nothing_returns_no_candidates(string routes, bool includeShared)
+    {
+        await Seed("Jose Garcia", "owner-a", [1, 0, 0, 0], 99);
+        await RefreshAsync(_fixture);
+        IdentityCandidateQuery Query(string owner, string name) =>
+            new() { Name = name, Type = "PERSON", OwnerId = owner, Limit = Limit, IncludeShared = includeShared };
+        async Task<int> Count(IdentityCandidateQuery query) => (routes switch
+        {
+            "vector" => await Identity(true).FindApproximateCandidatesAsync(query with { UseFuzzyCandidates = false }, [0, 0, 0, 1]),
+            "lexical" => await Identity(true).FindApproximateCandidatesAsync(query, null),
+            _ => await Identity(true).FindApproximateCandidatesAsync(query, [0, 0, 0, 1]),
+        }).Candidates.Count;
+
+        (await Count(Query("owner-new", "Jose Garcia"))).Should().Be(0, "a new owner has no entities, and another owner's are never shown");
+
+        await SeedBAsync();
+        await RefreshAsync(_fixture);
+        if (routes == "lexical")
+            (await Count(Query("owner-b", "Xavier Quint"))).Should().Be(0, "no entity of owner B matches the name");
+    }
+
     [Fact]
     public async Task With_the_switch_a_shared_entity_is_still_proposed()
     {

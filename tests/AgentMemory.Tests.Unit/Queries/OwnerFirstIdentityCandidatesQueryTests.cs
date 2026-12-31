@@ -38,7 +38,14 @@ public sealed class OwnerFirstIdentityCandidatesQueryTests
                 if (shared) query.Should().Contain("(e.owner_key = '*' AND e.owner_id IS NULL)");
                 else query.Should().NotContain("owner_key = '*'");
             }
-        IdentityEvidenceQueries.OwnScanLexicalIds(false).Should().Contain("RETURN 0 AS pool, [] AS pooled, collect(");
+        foreach (var shared in new[] { false, true })
+            foreach (var query in new[] { IdentityEvidenceQueries.OwnScanLexicalIds(shared), IdentityEvidenceQueries.OwnScanVectorIds(shared) })
+            {
+                // One row whatever matches: the list is collected with no grouping key, then the constant columns are added.
+                query.Should().Contain("WITH collect({id: e.id, score: ");
+                query.Should().Contain("RETURN 0 AS pool, [] AS pooled, scanned");
+                query.Should().NotContain("RETURN 0 AS pool, [] AS pooled, collect(");
+            }
         IdentityEvidenceQueries.OwnScanVectorIds(false).Should().Contain("vector.similarity.cosine(e.embedding, $embedding)");
     }
 
