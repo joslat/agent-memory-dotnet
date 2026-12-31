@@ -81,6 +81,8 @@ internal sealed class GraphMemory : IMemory
         Neo4jTarget neo4j, string owner, bool writes, ILoggerProvider log, CallLedger? ledger = null, CancellationToken cancellationToken = default, IChatClient? identityChat = null, IChatClient? heldPassChat = null)
     {
         var options = arm.Memory();
+        // ISOLATION (--owner-first-entities): one owner's rows cannot reorder another owner's entity and preference search.
+        if (Arms.OwnerFirstEntities) options = options with { OwnerFirstEntityAndPreferenceSearch = true };
         var services = new ServiceCollection();
         services.AddLogging(logging => logging.ClearProviders().AddProvider(log).SetMinimumLevel(LogLevel.Debug));
         services.AddSingleton(clock);

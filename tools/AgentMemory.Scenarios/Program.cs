@@ -225,6 +225,10 @@ if (args.Contains("--exact-vector-scores")) Arms.ExactVectorScores = true;
 if (Arms.ExactVectorScores)
     Console.WriteLine("R9-EXACT-VECTOR-SCORES: vector searches score the index's candidates with the exact cosine (--exact-vector-scores).");
 if (args.Contains("--ordered-ids")) Arms.OrderedIds = true;
+// ISOLATION: owner-first entity and preference vector search (MemoryOptions.OwnerFirstEntityAndPreferenceSearch).
+if (args.Contains("--owner-first-entities")) Arms.OwnerFirstEntities = true;
+if (Arms.OwnerFirstEntities)
+    Console.WriteLine("ISOLATION: entity and preference vector search scan a small owner's own rows exactly (--owner-first-entities).");
 if (Arms.OrderedIds)
     Console.WriteLine("DETERMINISTIC-IDS: each store's ids sort in the order they were made; on the run's own database they and the owner suffixes are the same on every rebuild, so a rebuilt store keeps the same ties (--ordered-ids).");
 if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;

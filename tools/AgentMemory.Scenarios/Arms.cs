@@ -128,6 +128,13 @@ internal static class Arms
     /// </summary>
     public static bool OrderedIds { get; set; }
 
+    /// <summary>
+    /// ISOLATION (strategy REGISTER, 31 Dec 2026): entity and preference vector search follow G-14's owner-first plan
+    /// (<see cref="AgentMemory.Abstractions.Options.MemoryOptions.OwnerFirstEntityAndPreferenceSearch"/>), so one owner's
+    /// rows cannot reorder another owner's (<c>--owner-first-entities</c>; off: the library default).
+    /// </summary>
+    public static bool OwnerFirstEntities { get; set; }
+
     /// <summary>NAME-WORD-REVIEW, re-measured by outcome (<c>--identity-name-word-review</c>; IdentityResolutionOptions.ReviewNameWordContainment, the library's default, off).</summary>
     public static bool NameWordReview { get; set; } = new AgentMemory.Abstractions.Options.IdentityResolutionOptions().ReviewNameWordContainment;
 
