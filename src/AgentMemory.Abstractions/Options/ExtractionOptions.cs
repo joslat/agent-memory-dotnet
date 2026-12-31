@@ -343,8 +343,8 @@ public sealed class ExtractionOptions
     /// host-verified keys (<see cref="Services.IIdentityContextProvider"/>) conflict by the identity policy's own rule. Both
     /// facts stay live and the update judge is not asked: the host has proved they are about different people (two Emil
     /// Strands with different employee numbers), so one's change is not the other's correction. Without keys on both sides,
-    /// with the same identity, or when the bindings cannot be read, the close goes on as before. Opt-in; off: no read, closes
-    /// exactly as before.
+    /// with the same identity, or when the bindings cannot be read, the close goes on as before. When no entity type names
+    /// identity properties no keys can conflict, so nothing is read either. Opt-in; off: no read, closes exactly as before.
     /// </summary>
     public bool HostKeyedClosings { get; set; }
 

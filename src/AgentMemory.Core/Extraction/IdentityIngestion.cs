@@ -62,6 +62,9 @@ internal sealed partial class IdentityIngestion
     /// <summary>KEYED-CLOSE: the policy an entity type's verified keys are compared under.</summary>
     internal EntityIdentityPolicy PolicyFor(string type) => _configuration.PolicyFor(type);
 
+    /// <summary>KEYED-CLOSE: whether any type names identity properties; without them no two host keys can conflict.</summary>
+    internal bool HasIdentityProperties => _configuration.HasIdentityProperties;
+
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
         MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
         bool readerOnly = false)

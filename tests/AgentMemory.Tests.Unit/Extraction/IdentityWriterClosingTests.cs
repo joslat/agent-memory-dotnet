@@ -21,18 +21,23 @@ public sealed class IdentityWriterClosingTests
         public readonly IMemoryUpdateJudge Judge = Substitute.For<IMemoryUpdateJudge>();
         public readonly List<bool> ModelTransactionStates = [];
         public readonly PersistenceStage Stage;
+        public readonly IIdentityDecisionRepository Store;
         public bool InTransaction, FailCommit;
-        public Fixture()
+        public Fixture(bool hostKeyedClosings = false, bool identityProperties = false)
         {
             var embeddings = Substitute.For<IEmbeddingOrchestrator>();
             embeddings.EmbedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new float[] { 1, 0 });
             var ids = Substitute.For<IIdGenerator>(); ids.GenerateId().Returns(_ => Guid.NewGuid().ToString("N"));
             var candidates = Substitute.For<IIdentityCandidateProvider>();
-            candidates.Capabilities.Returns(new IdentityCandidateCapabilities { BoundedReads = true, CalendarValueLookup = true });
+            candidates.Capabilities.Returns(new IdentityCandidateCapabilities { BoundedReads = true, CalendarValueLookup = true, VerifiedKeyLookup = identityProperties });
             var store = Substitute.For<IIdentityDecisionRepository>(); store.IsEnabled.Returns(true); store.SupportsAtomicIngestion.Returns(true);
             store.ExecuteScopedAsync(Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<Func<CancellationToken, Task<PersistenceResult>>>(), Arg.Any<CancellationToken>())
                 .Returns(call => Atomic(call.Arg<Func<CancellationToken, Task<PersistenceResult>>>(), call.Arg<CancellationToken>()));
-            var identity = new IdentityIngestion(IdentityConfiguration.Capture(new() { Enabled = true }), TimeProvider.System, candidates, store, embeddings, ids);
+            Store = store;
+            var identityOptions = new IdentityResolutionOptions { Enabled = true };
+            if (identityProperties)
+                identityOptions.Policies["PERSON"] = new EntityIdentityPolicy { IdentityProperties = ["employee"] };
+            var identity = new IdentityIngestion(IdentityConfiguration.Capture(identityOptions), TimeProvider.System, candidates, store, embeddings, ids);
             Facts.UpsertAsync(Arg.Any<Fact>(), Arg.Any<CancellationToken>()).Returns(call =>
                 call.Arg<Fact>() with { FactId = call.Arg<Fact>().Subject == "Acme go" ? "new1" : "new2" });
             Facts.GetByIdAsync("old1", Arg.Any<CancellationToken>()).Returns(new Fact
@@ -49,7 +54,8 @@ public sealed class IdentityWriterClosingTests
             Stage = new PersistenceStage(embeddings, Substitute.For<IEntityRepository>(), Facts,
                 Substitute.For<IPreferenceRepository>(), Substitute.For<IRelationshipRepository>(), TimeProvider.System, ids,
                 NullLogger<PersistenceStage>.Instance, new PassThroughMemoryPersistenceTransaction(),
-                Options.Create(new ExtractionOptions { UseBatchEmbeddingRequests = false }), updateJudge: Judge, identity: identity);
+                Options.Create(new ExtractionOptions { UseBatchEmbeddingRequests = false, HostKeyedClosings = hostKeyedClosings }),
+                updateJudge: Judge, identity: identity);
         }
         private async Task<PersistenceResult> Atomic(Func<CancellationToken, Task<PersistenceResult>> body, CancellationToken cancellationToken)
         {
@@ -83,6 +89,18 @@ public sealed class IdentityWriterClosingTests
     {
         var f = new Fixture { FailCommit = true }; var action = () => f.Persist();
         await action.Should().ThrowAsync<MemoryIngestionException>(); f.ModelTransactionStates.Should().BeEmpty();
+    }
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task Host_keyed_closings_read_bindings_only_when_a_type_names_identity_properties(bool identityProperties, int reads)
+    {
+        // KEYED-CLOSE: without identity properties no two keys can conflict, so the guard is not built and no binding is read.
+        var f = new Fixture(hostKeyedClosings: true, identityProperties: identityProperties);
+        await f.Persist();
+        await f.Store.Received(reads == 0 ? 0 : 2).ReadSubjectIdentitiesAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await f.Facts.Received(1).SupersedeAsync("old1", "new1", Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
+        await f.Facts.Received(1).SupersedeAsync("old2", "new2", Arg.Any<MemoryScope?>(), Arg.Any<CancellationToken>());
     }
     [Fact]
     public async Task Without_named_closings_the_existing_judge_is_not_called()
