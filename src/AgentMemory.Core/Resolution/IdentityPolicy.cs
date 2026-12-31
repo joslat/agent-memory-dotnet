@@ -108,16 +108,9 @@ internal static class IdentityPolicy
                 continue;
             }
 
-            var ownKeys = context.VerifiedKeys.Where(key => Complete(key, policy)).ToList();
-            var candidateKeys = candidate.VerifiedKeys.Where(key => Complete(key, policy)).ToList();
-            var pairs = ownKeys.SelectMany(left => candidateKeys
-                .Where(right => string.Equals(left.Namespace, right.Namespace, StringComparison.Ordinal))
-                .Select(right => (Left: left, Right: right))).ToList();
-            bool EqualKey((VerifiedIdentityKey Left, VerifiedIdentityKey Right) pair) =>
-                policy.IdentityProperties.All(property =>
-                    string.Equals(Component(pair.Left, property), Component(pair.Right, property), StringComparison.Ordinal));
+            var pairs = KeyPairs(context.VerifiedKeys, candidate.VerifiedKeys, policy);
             // A conflicting active key is a veto even when another key/name/score appears to agree.
-            if (pairs.Any(pair => !EqualKey(pair)))
+            if (pairs.Any(pair => !EqualKey(pair, policy)))
             {
                 rejected.Add(id);
                 reasons[id] = "verified_key_conflict";
@@ -244,6 +237,28 @@ internal static class IdentityPolicy
 
     internal static IReadOnlyList<VerifiedIdentityKey> CompleteKeys(
         IReadOnlyList<VerifiedIdentityKey> keys, EntityIdentityPolicy policy) => keys.Where(key => Complete(key, policy)).ToArray();
+
+    // The complete keys of both sides that share a namespace: the pairs a verified identity is judged on.
+    private static List<(VerifiedIdentityKey Left, VerifiedIdentityKey Right)> KeyPairs(IReadOnlyList<VerifiedIdentityKey> left,
+        IReadOnlyList<VerifiedIdentityKey> right, EntityIdentityPolicy policy)
+    {
+        var rightKeys = right.Where(key => Complete(key, policy)).ToList();
+        return left.Where(key => Complete(key, policy)).SelectMany(l => rightKeys
+            .Where(r => string.Equals(l.Namespace, r.Namespace, StringComparison.Ordinal))
+            .Select(r => (Left: l, Right: r))).ToList();
+    }
+
+    private static bool EqualKey((VerifiedIdentityKey Left, VerifiedIdentityKey Right) pair, EntityIdentityPolicy policy) =>
+        policy.IdentityProperties.All(property =>
+            string.Equals(Component(pair.Left, property), Component(pair.Right, property), StringComparison.Ordinal));
+
+    /// <summary>
+    /// KEYED-CLOSE: true when two sets of host-verified keys prove different identities by the rule a join is vetoed on: a
+    /// complete key of each side in one namespace, with an identity property that differs. Keys in other namespaces, or
+    /// incomplete ones, prove nothing either way.
+    /// </summary>
+    internal static bool KeysConflict(IReadOnlyList<VerifiedIdentityKey> left, IReadOnlyList<VerifiedIdentityKey> right,
+        EntityIdentityPolicy policy) => KeyPairs(left, right, policy).Any(pair => !EqualKey(pair, policy));
 
     internal static bool IsCalendarLiteral(ExtractedEntity mention, EntityIdentityResolutionContext context,
         EntityIdentityPolicy policy, out CalendarValues.CalendarValue? calendar)

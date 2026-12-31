@@ -21,12 +21,14 @@ internal sealed class JudgedMemoryClosings
     private readonly ILogger _logger;
     private readonly ClosingPolicy _policy;
     private readonly ClosingPipeline _closings;
+    private readonly KeyedClosingGuard? _keyed;
 
     public JudgedMemoryClosings(IEmbeddingOrchestrator embeddingOrchestrator, IEntityRepository entityRepository,
         IFactRepository factRepository, IPreferenceRepository preferenceRepository,
         IRelationshipRepository relationshipRepository, TimeProvider clock, ExtractionOptions options, ILogger logger,
-        ClosingPolicy policy, ClosingPipeline closings, bool structuredFactKeys = false)
+        ClosingPolicy policy, ClosingPipeline closings, bool structuredFactKeys = false, KeyedClosingGuard? keyed = null)
     {
+        _keyed = options.HostKeyedClosings ? keyed : null;
         _structuredFactKeys = structuredFactKeys;
         _embeddingOrchestrator = embeddingOrchestrator;
         _entityRepository = entityRepository;
@@ -223,6 +225,13 @@ internal sealed class JudgedMemoryClosings
                 if (!item.ReplacementIsCorrection && NarrowingValue.KeepsBoth(written, stored))
                 {
                     _logger.LogInformation("Memory writer: '{New}' narrows '{Stored}' without restating it; both are kept.",
+                        NamedFactText(written), NamedFactText(stored));
+                    continue;
+                }
+                // KEYED-CLOSE: the host keys the two subjects as different people; one's change does not close the other's fact.
+                if (_keyed is not null && await _keyed.KeepsBothAsync(stored, written, ownerId, cancellationToken).ConfigureAwait(false))
+                {
+                    _logger.LogInformation("Memory writer: '{New}' and '{Stored}' are about different people by the host's keys; both are kept.",
                         NamedFactText(written), NamedFactText(stored));
                     continue;
                 }

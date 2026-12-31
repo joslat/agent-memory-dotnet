@@ -113,6 +113,22 @@ internal static class IdentityDecisionQueries
         RETURN d.identity_record_json AS identity_record_json ORDER BY d.created_at, d.id LIMIT $limit
         """;
 
+    // KEYED-CLOSE: each fact's live subject identities by a current binding in the exact owner scope, with the key
+    // assertions on each (at most 32, oldest first). A writer's named close reads this before closing one fact for another.
+    internal const string SubjectIdentities = $$"""
+        UNWIND $factIds AS fid
+        MATCH (f:Fact {id: fid})-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(e:Entity)
+        WHERE b.identity_fact_role = 'Subject' AND b.owner_scope = $ownerScope AND {{CurrentBinding}}
+          AND e.invalidated_at IS NULL AND e.merged_into IS NULL
+        WITH DISTINCT fid, e
+        OPTIONAL MATCH (e)-[:HAS_IDENTITY_EVIDENCE]->(a:IdentityEvidenceAssertion {assertion_kind: 'key'})
+        WHERE a.owner_scope = $ownerScope
+        WITH fid, e, a ORDER BY a.created_at, a.namespace, a.id
+        RETURN fid, e.id AS entityId, coalesce(e.type, '') AS type,
+               [x IN collect(a {.namespace, .authority, .source_id, .payload}) WHERE x IS NOT NULL][..32] AS keys
+        ORDER BY fid, entityId
+        """;
+
     // W3 (held-record pass): withdraws a decision that is still the pending save of a refused review: its revisions, its fact
     // bindings (with their RESOLVES_TO and DECIDED_BY edges) and the decision with its POSSIBLE_SAME_AS edges. Facts and entities stay.
     internal const string WithdrawPending = """

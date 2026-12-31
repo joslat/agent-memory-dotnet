@@ -278,7 +278,20 @@ public interface IIdentityDecisionRepository
     /// <summary>Read the current decision only in its exact owner scope.</summary>
     Task<IdentityDecision?> GetAsync(string decisionId, string? ownerId = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// KEYED-CLOSE: for each of <paramref name="factIds"/> (at most 64) in the exact owner scope, the live identities its
+    /// subject is bound to by a current binding, each with the host-verified keys asserted on it. A fact with no current
+    /// subject binding is absent. What a writer's named close reads before closing one person's fact for another's
+    /// statement (<c>ExtractionOptions.HostKeyedClosings</c>). Backends without it reject it, and the close goes on as before.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<SubjectIdentity>>> ReadSubjectIdentitiesAsync(IReadOnlyList<string> factIds,
+        string? ownerId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This backend does not read the identities facts are bound to.");
 }
+
+/// <summary>An identity a fact's subject is bound to, with the host-verified keys asserted on it (KEYED-CLOSE).</summary>
+public sealed record SubjectIdentity(string EntityId, string Type, IReadOnlyList<VerifiedIdentityKey> Keys);
 
 /// <summary>One entity as the new-person review reads it: an earlier review's answer, and the facts it is the subject of.</summary>
 public sealed record IdentityReviewView(string EntityId, string? AnswerBy, IReadOnlyList<IdentityFactText> Facts);

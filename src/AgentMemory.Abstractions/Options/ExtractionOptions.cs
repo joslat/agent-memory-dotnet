@@ -338,6 +338,17 @@ public sealed class ExtractionOptions
     public double NamedClosingThreshold { get; set; } = 0.60;
 
     /// <summary>
+    /// KEYED-CLOSE (strategy REGISTER, 31 Dec 2026): with identity resolution on, a store-aware writer's named close of a fact
+    /// is refused when the stored fact's subject and the new fact's subject are bound to different identities whose
+    /// host-verified keys (<see cref="Services.IIdentityContextProvider"/>) conflict by the identity policy's own rule. Both
+    /// facts stay live and the update judge is not asked: the host has proved they are about different people (two Emil
+    /// Strands with different employee numbers), so one's change is not the other's correction. Without keys on both sides,
+    /// with the same identity, or when the bindings cannot be read, the close goes on as before. Opt-in; off: no read, closes
+    /// exactly as before.
+    /// </summary>
+    public bool HostKeyedClosings { get; set; }
+
+    /// <summary>
     /// What a turn gets when the store-aware writer's call fails (<see cref="Services.IMemoryWriter"/>): true by
     /// default, the extractors write that turn as they would without a writer, so a model that is down, slow or answers
     /// without JSON costs the turn its writer, never its memory. The step down is logged as a warning, tagged on the

@@ -75,7 +75,8 @@ internal sealed class PersistenceStage : IPersistenceStage
         _factPersistence = new FactPersistence(factRepository, clock, _options, logger, factPreparation, closings, preserveIdentity: _identity?.Enabled == true);
         _judgedClosings = new JudgedMemoryClosings(embeddingOrchestrator, entityRepository, factRepository,
             preferenceRepository, relationshipRepository, clock, _options, logger,
-            new ClosingPolicy(_options, updateJudge, fallbackJudge, logger), closings, structuredFactKeys: _identity?.Enabled == true);
+            new ClosingPolicy(_options, updateJudge, fallbackJudge, logger), closings, structuredFactKeys: _identity?.Enabled == true,
+            keyed: _identity is { Enabled: true } ? new KeyedClosingGuard(_identity, logger) : null);
         _namePropagation = new CorrectedNamePropagation(entityRepository, factRepository, embeddingOrchestrator,
             clock, idGenerator, _options, logger, closings);
         _edgeEnding = new EdgeEnding(entityRepository, factRepository, relationshipRepository, clock, _options, logger, closings);

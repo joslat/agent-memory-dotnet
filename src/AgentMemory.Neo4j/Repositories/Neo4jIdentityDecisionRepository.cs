@@ -209,6 +209,38 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<SubjectIdentity>>> ReadSubjectIdentitiesAsync(IReadOnlyList<string> factIds,
+        string? ownerId, CancellationToken cancellationToken = default)
+    {
+        Check(cancellationToken); ArgumentNullException.ThrowIfNull(factIds);
+        if (factIds.Count > 64) throw new ArgumentOutOfRangeException(nameof(factIds), "Subject identities are read for at most 64 facts at a time.");
+        foreach (var id in factIds) Text(id);
+        if (ownerId is not null) Text(ownerId);
+        if (factIds.Count == 0) return new Dictionary<string, IReadOnlyList<SubjectIdentity>>(StringComparer.Ordinal);
+        return await tx.ReadAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(IdentityDecisionQueries.SubjectIdentities,
+                new { factIds = factIds.Distinct(StringComparer.Ordinal).ToArray(), ownerScope = Scope(ownerId) }).ConfigureAwait(false);
+            var rows = await cursor.ToListAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var byFact = new Dictionary<string, List<SubjectIdentity>>(StringComparer.Ordinal);
+            foreach (var row in rows)
+            {
+                var keys = row["keys"].As<List<Dictionary<string, object>>>().Select(item => new VerifiedIdentityKey
+                {
+                    Namespace = item["namespace"].As<string>(), Authority = item["authority"].As<string>(), SourceId = item["source_id"].As<string>(),
+                    Values = JsonSerializer.Deserialize<Dictionary<string, string>>(item["payload"].As<string>())
+                        ?? throw new InvalidOperationException("Invalid stored identity key.")
+                }).ToArray();
+                var fact = row["fid"].As<string>();
+                if (!byFact.TryGetValue(fact, out var list)) byFact[fact] = list = [];
+                list.Add(new SubjectIdentity(row["entityId"].As<string>(), row["type"].As<string>(), keys));
+            }
+            return (IReadOnlyDictionary<string, IReadOnlyList<SubjectIdentity>>)byFact.ToDictionary(pair => pair.Key,
+                pair => (IReadOnlyList<SubjectIdentity>)pair.Value, StringComparer.Ordinal);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IdentityDecision?> GetAsync(string decisionId, string? ownerId = null, CancellationToken cancellationToken = default)
     {
         Check(cancellationToken); Text(decisionId);

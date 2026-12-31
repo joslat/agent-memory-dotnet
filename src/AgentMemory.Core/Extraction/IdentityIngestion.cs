@@ -56,6 +56,12 @@ internal sealed partial class IdentityIngestion
 
     internal IdentityAdjudicationBudget CreateAdjudicationBudget() => new(_configuration.MaxAdjudicationsPerIngestion);
 
+    /// <summary>KEYED-CLOSE: the decision store a writer's named close reads facts' subject identities from (none when off).</summary>
+    internal IIdentityDecisionRepository? Decisions => _configuration.Enabled ? _repository : null;
+
+    /// <summary>KEYED-CLOSE: the policy an entity type's verified keys are compared under.</summary>
+    internal EntityIdentityPolicy PolicyFor(string type) => _configuration.PolicyFor(type);
+
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
         MemoryScope? scope, CancellationToken cancellationToken, IdentityAdjudicationBudget? budget = null,
         bool readerOnly = false)
