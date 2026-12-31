@@ -230,6 +230,65 @@ public sealed class IdentityTraceTests
         (await bare.RunAsync(Owner, "owner-s1")).Should().Be(report);
     }
 
+    [Fact]
+    public async Task A_link_that_fails_shows_as_refused_and_the_pass_goes_on_to_the_next_record()
+    {
+        // WIRING-AUDIT W3's signature in the trace: before f5c2227a a failing link (here its decision save) stopped the session's pass, so every later record
+        // went unasked and left no Link record. The trace must show the failure as "refused" on its own record and the next record's
+        // decision after it.
+        var decisions = Substitute.For<IIdentityDecisionRepository>();
+        var entities = Substitute.For<IEntityRepository>();
+        var facts = Substitute.For<IFactRepository>();
+        var decider = Substitute.For<IHeldRecordDecider>();
+        decisions.SupportsHeldRecordPass.Returns(true);
+        string[] texts = ["Ana is my sister.", "Ana lives near the river.", "Ana called me.", "Ana, my colleague, joined.", "Ana wrote."];
+        decisions.ListOwnerMessagesAsync(Owner, Arg.Any<CancellationToken>()).Returns(texts
+            .Select((t, i) => new OwnerMessageText($"m{i + 1}", "owner-s1", t, new DateTimeOffset(2026, 1, 1, 10, i, 0, TimeSpan.Zero))).ToList());
+        decisions.GetAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns((IdentityDecision?)null);
+        IdentityDecision? saved = null;
+        var saves = 0;
+        decisions.SaveAsync(Arg.Any<IdentityDecisionWrite>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call =>
+            ++saves == 1 ? throw new InvalidOperationException("store down") : saved = call.ArgAt<IdentityDecisionWrite>(0).Decision with { Version = 1 });
+        decisions.ReviewAsync(Arg.Any<IdentityReviewRequest>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var decision = saved! with { Status = IdentityDecisionKind.Confirmed, ConfirmedEntityId = "ana-b", PendingEntityIds = [], Version = 2 };
+            return new IdentityReviewResult { CurrentDecision = decision, AppliedRevision = decision, AlreadyApplied = false };
+        });
+        foreach (var id in new[] { "ana-a", "ana-b" })
+            entities.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(new Entity
+            { EntityId = id, Name = "Ana", Type = "PERSON", OwnerId = Owner, Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch });
+        decisions.GetEntityEvidenceMessageIdsAsync(Arg.Any<IReadOnlyCollection<string>>(), Owner, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyDictionary<string, IReadOnlyList<string>>)new Dictionary<string, IReadOnlyList<string>>
+            { ["ana-a"] = ["m1", "m2"], ["ana-b"] = ["m4"] });
+        foreach (var id in new[] { "f1", "f2" })
+            facts.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(new Fact { FactId = id, Subject = "Ana", Predicate = "wrote", Object = "x",
+                Confidence = 1, OwnerId = Owner, SourceMessageIds = ["m5"], CreatedAtUtc = DateTimeOffset.UnixEpoch });
+        decider.DecideAsync(Arg.Any<HeldRecordCase>(), Arg.Any<CancellationToken>()).Returns(call =>
+            call.Arg<HeldRecordCase>().Record.Id == "rec-1"
+                ? new HeldRecordDecision("ana-a", HeldRecordOutcomes.Pick, 1.0, "first")
+                : new HeldRecordDecision("ana-b", HeldRecordOutcomes.Pick, 1.0, "second"));
+        UnresolvedMention Rec(string id, string[] facts2) => new()
+        {
+            Id = id, OwnerId = Owner, Said = "Ana", SaidCanonical = "ana", SaidType = "PERSON", Origin = "scan",
+            SourceMessageIds = ["m5"], CandidateIds = ["ana-a", "ana-b"], FactIds = facts2, CreatedAtUtc = DateTimeOffset.UnixEpoch,
+        };
+        decisions.ListSessionUnresolvedMentionsAsync(Owner, "owner-s1", Arg.Any<CancellationToken>()).Returns([Rec("rec-1", ["f1"]), Rec("rec-2", ["f2"])]);
+        var sink = new Sink();
+        var pass = new HeldRecordPass(IdentityConfiguration.Capture(new IdentityResolutionOptions
+            { Enabled = true, HeldRecordPass = new HeldRecordPassOptions { Enabled = true } }), decisions, entities, facts, decider, TimeProvider.System, sink);
+
+        var report = await pass.RunAsync(Owner, "owner-s1");
+
+        report.Refused.Should().Be(1);
+        report.Linked.Should().Be(1);
+        var links = sink.Records.Where(r => r.Stage == IdentityTraceStage.Link).ToList();
+        links.Select(r => (r.MentionKey, r.Decision)).Should().Equal(("rec-1", "refused"), ("rec-2", "joined"));
+        links[0].ChosenEntityId.Should().BeNull();
+        links[0].OutputIds.Should().BeEmpty();
+        links[0].ReasonCodes.Should().Contain("answer_refused");
+        links[1].ChosenEntityId.Should().Be("ana-b");
+    }
+
     // ── Link: the copy join ───────────────────────────────────────────────────
 
     [Fact]
