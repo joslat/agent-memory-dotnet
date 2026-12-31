@@ -62,6 +62,8 @@ internal sealed class MemoryTierReport(IEnumerable<IMemoryTierSource> sources) :
             {
                 tier = new MemoryTier(source.GetType().Name, "unknown", ex.Message);
             }
+            // A leg with no tier has nothing to say for this host (the evidence-selection leg when the preset is not used).
+            if (tier.Tier.Length == 0) continue;
             byLeg[tier.Leg] = tier;
         }
         byLeg.TryAdd(MemoryTiers.Retrieval, new MemoryTier(MemoryTiers.Retrieval, "similarity floor", "no gate added"));

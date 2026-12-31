@@ -112,6 +112,8 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IMultiSessionUnifiedMemoryExtractor, LlmMultiSessionUnifiedMemoryExtractor>();
         // Registered always, asked only when UseMemoryWriter is on: it reads the store only when asked.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IMemoryWriter, LlmMemoryWriter>());
+        // The evidence-selection leg of the tiers line: left out unless the host applies some of the preset.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IMemoryTierSource, EvidenceSelectionTierSource>());
         // ILC-25: what evidence-based identity was measured with follows it, decided once by Core (IdentityActivation):
         // the writer's event identities (unless the host chose) and alias capture where it runs, nothing where it does not.
         llmOptions.PostConfigure<IServiceProvider>((options, provider) =>

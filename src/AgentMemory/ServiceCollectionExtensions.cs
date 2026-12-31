@@ -107,6 +107,62 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers core, Neo4j, LLM extraction and identity adjudication with the evidence-selection preset in one call: the
+    /// memory half (<see cref="MemoryOptions.CreateEvidenceSelection"/>), the writer half
+    /// (<see cref="LlmExtractionOptions.ApplyEvidenceSelection"/>) and the identity half
+    /// (<see cref="IdentityResolutionOptions.ApplyEvidenceSelection"/>), then the caller's overrides on each.
+    /// </summary>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="configureNeo4j">Configures Neo4j connection options.</param>
+    /// <param name="adjudicatorClient">
+    /// The chat model identity adjudication and the recall readers ask (<c>AddIdentityAdjudication</c>). The preset's readers
+    /// start together, so it is registered to take up to <paramref name="adjudicatorMaxInFlight"/> calls at once.
+    /// </param>
+    /// <param name="configureMemory">Optional: overrides on the memory half.</param>
+    /// <param name="configureLlm">Optional: overrides on the writer half.</param>
+    /// <param name="configureIdentity">Optional: overrides on the identity half, for example host identity keys.</param>
+    /// <param name="configureStore">Optional: the application / memory-store isolation tier.</param>
+    /// <param name="adjudicatorMaxInFlight">Calls the adjudicator takes at once; at least 3 (default 8).</param>
+    /// <remarks>
+    /// Opt-in: the defaults and <see cref="MemoryOptions.CreateRecommended"/> do not change. The memory tiers line reports
+    /// <c>evidence-selection: complete</c>, or <c>partial</c> with the settings an override changed
+    /// (<see cref="EvidenceSelectionPreset.Check"/>). The writer keeps its default retries.
+    /// </remarks>
+    public static IServiceCollection AddNeo4jAgentMemoryEvidenceSelection(
+        this IServiceCollection services,
+        Action<NeoInfra.Neo4jOptions> configureNeo4j,
+        Func<IServiceProvider, Microsoft.Extensions.AI.IChatClient> adjudicatorClient,
+        Action<MemoryOptions>? configureMemory = null,
+        Action<LlmExtractionOptions>? configureLlm = null,
+        Action<IdentityResolutionOptions>? configureIdentity = null,
+        Action<NeoInfra.MemoryStoreOptions>? configureStore = null,
+        int adjudicatorMaxInFlight = 8)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configureNeo4j);
+        ArgumentNullException.ThrowIfNull(adjudicatorClient);
+        if (adjudicatorMaxInFlight < 3) throw new ArgumentOutOfRangeException(nameof(adjudicatorMaxInFlight),
+            "The preset's readers start together and need at least 3 adjudicator calls at once.");
+
+        var memory = MemoryOptions.CreateEvidenceSelection();
+        configureMemory?.Invoke(memory);
+        services.AddAgentMemoryCore(memory);
+        NeoInfra.ServiceCollectionExtensions.AddNeo4jAgentMemory(services, configureNeo4j, configureStore);
+        services.AddLlmExtraction(llm =>
+        {
+            llm.ApplyEvidenceSelection();
+            configureLlm?.Invoke(llm);
+        });
+        services.Configure<IdentityResolutionOptions>(identity =>
+        {
+            identity.ApplyEvidenceSelection();
+            configureIdentity?.Invoke(identity);
+        });
+        services.AddIdentityAdjudication(adjudicatorClient, adjudicatorMaxInFlight);
+        return services;
+    }
+
+    /// <summary>
     /// Registers all core, Neo4j infrastructure, and LLM extraction services in one call.
     /// </summary>
     /// <param name="services">The service collection to configure.</param>

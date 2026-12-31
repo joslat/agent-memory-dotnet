@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The evidence-selection preset in one call, and a check for half a preset (opt-in).** The preset has three halves in two
+  assemblies: `MemoryOptions.CreateEvidenceSelection()`, `LlmExtractionOptions.ApplyEvidenceSelection()` and
+  `IdentityResolutionOptions.ApplyEvidenceSelection()`. A host that applied one got half a preset with no warning.
+  `AddNeo4jAgentMemoryEvidenceSelection(configureNeo4j, adjudicatorClient, ...)` applies all three and registers identity
+  adjudication. `EvidenceSelectionPreset.Check` says whether a host runs none, all or part of it, and `AddLlmExtraction`
+  reports it as the `evidence-selection` leg of the memory tiers line (`complete (version 1)`, or `partial (differs: ...)` with
+  one warning logged). A host that does not use the preset has no such leg, so its tiers line is unchanged.
+
 - **Question-time identity trace records (TRACE-2b; opt-in through the same `AddIdentityTrace` sink as TRACE-2a).**
   The write-time trace said how a mention became an entity; it could not say which facts a recall chose from, which it
   picked, who a question meant, what a judge dropped, or which facts reached the prompt. With a sink registered, the context
