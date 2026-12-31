@@ -3,6 +3,7 @@ using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.AgentFramework;
+using AgentMemory.Core;
 using AgentMemory.Extraction.Llm;
 using AgentMemory.Gate;
 using AgentMemory.Neo4j.Infrastructure;
@@ -90,6 +91,8 @@ internal sealed class GraphMemory : IMemory
         services.AddSingleton(embeddings);
         // DETERMINISTIC-IDS (--ordered-ids): registered first, so the library's own random generator is not added.
         if (Arms.OrderedIds) services.AddSingleton(ScenarioIds.Run.CreateOrdered());
+        // TRACE-2a (--identity-trace-out): the one shared JSONL sink; each record carries its store's owner.
+        if (Arms.IdentityTraceSink() is { } traceSink) services.AddIdentityTrace(traceSink);
         services.AddNeo4jAgentMemory(
             options,
             o =>

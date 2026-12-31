@@ -417,6 +417,7 @@ internal sealed class ExtractionStage : IExtractionStage
                             SpanCounts.Add(resolutionActivity, "identity.refused." + why);
                         // R9-RECORD: kept, with its code, only for its unresolved-mention record; nothing else reads it.
                         refusedReferences?.Add(new(extracted, why ?? plan.Decision.Diagnostics.LastOrDefault() ?? "implied_refused"));
+                        if (_identity.Traces) _identity.TraceRefusedReference(plan, AgentMemory.Core.Services.SharedScopes.WriteOwner(scope), sourceMessageIds, why ?? plan.Decision.Diagnostics.LastOrDefault() ?? "implied_refused");
                         continue;
                     }
                     var baseKey = plan.Decision.ObservationKey;

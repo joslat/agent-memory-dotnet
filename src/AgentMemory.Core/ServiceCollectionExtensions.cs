@@ -493,7 +493,8 @@ public static class ServiceCollectionExtensions
                 configuration.MaxAdjudicationsPerIngestion > 0 ? sp.GetService<IIdentitySourceProvider>() : null,
                 // LINK-FACT-ENDS: the owner-scoped name read, only when the option is on. R9-RECORD: the fitting read of the
                 // unresolved-mention records, only when a writer lists a turn's names (LlmExtractionOptions, opt-in).
-                sp.GetService<Abstractions.Repositories.IEntityRepository>());
+                sp.GetService<Abstractions.Repositories.IEntityRepository>(),
+                sp.GetService<IIdentityTraceSink>());
         });
         services.TryAddScoped<IExtractionStage, ExtractionStage>();
         // The held-record pass (design 41): registered by a factory that yields nothing unless it is switched on and identity runs,
@@ -519,7 +520,7 @@ public static class ServiceCollectionExtensions
             var facts = sp.GetService<Abstractions.Repositories.IFactRepository>();
             return decider is null || decisions is null || entities is null || facts is null ? null!
                 : new HeldRecordPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, facts, decider,
-                    sp.GetRequiredService<TimeProvider>());
+                    sp.GetRequiredService<TimeProvider>(), sp.GetService<IIdentityTraceSink>());
         });
         // The copy-join pass (MERGE-CEILING): opt-in, so off, nothing resolves it and nothing is read or written.
         services.TryAddScoped<ICopyJoinPass>(sp =>
@@ -531,7 +532,7 @@ public static class ServiceCollectionExtensions
             var entities = sp.GetService<Abstractions.Repositories.IEntityRepository>();
             var embeddings = sp.GetService<IEmbeddingOrchestrator>();
             return decisions is null || entities is null || embeddings is null ? null!
-                : new CopyJoinPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, embeddings);
+                : new CopyJoinPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, embeddings, sp.GetService<IIdentityTraceSink>(), sp.GetRequiredService<TimeProvider>());
         });
         // The new-person review (NEW-PERSON-REVIEW): opt-in, so off, nothing resolves it and nothing is read, asked or written. It
         // asks the keyed "new-person-review" adjudicator when there is one, else the default.

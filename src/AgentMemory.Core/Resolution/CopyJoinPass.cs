@@ -28,10 +28,15 @@ internal sealed class CopyJoinPass : ICopyJoinPass
     private readonly IIdentityDecisionRepository _decisions;
     private readonly IEntityRepository _entities;
     private readonly IEmbeddingOrchestrator _embeddings;
+    private readonly IIdentityTraceSink? _trace;
+    private readonly TimeProvider _clock;
 
     public CopyJoinPass(IdentityConfiguration configuration, IIdentityDecisionRepository decisions, IEntityRepository entities,
-        IEmbeddingOrchestrator embeddings)
+        IEmbeddingOrchestrator embeddings,
+        // TRACE-2a: opt-in; null leaves every path as it was.
+        IIdentityTraceSink? trace = null, TimeProvider? clock = null)
     {
+        _trace = trace; _clock = clock ?? TimeProvider.System;
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _decisions = decisions ?? throw new ArgumentNullException(nameof(decisions));
         _entities = entities ?? throw new ArgumentNullException(nameof(entities));
@@ -82,18 +87,18 @@ internal sealed class CopyJoinPass : ICopyJoinPass
                 considered++;
                 var targets = names[copy.EntityId].SelectMany(name => holders.TryGetValue(name, out var set) ? set : [])
                     .Where(id => id != copy.EntityId).Distinct(StringComparer.Ordinal).ToArray();
-                if (targets.Length == 0) { noHolder++; continue; }
-                if (targets.Length > 1) { several++; continue; }
+                if (targets.Length == 0) { noHolder++; Trace(ownerId, copy.EntityId, "kept", "no_holder", targets, null); continue; }
+                if (targets.Length > 1) { several++; Trace(ownerId, copy.EntityId, "kept", "several_holders", targets, null); continue; }
                 var target = targets[0];
-                if (vetoes[copy.EntityId].Contains(target) || vetoes[target].Contains(copy.EntityId)) { vetoed++; continue; }
-                if (evidence[copy.EntityId].Overlaps(evidence[target])) { together++; continue; }
+                if (vetoes[copy.EntityId].Contains(target) || vetoes[target].Contains(copy.EntityId)) { vetoed++; Trace(ownerId, copy.EntityId, "refused", "vetoed", targets, null); continue; }
+                if (evidence[copy.EntityId].Overlaps(evidence[target])) { together++; Trace(ownerId, copy.EntityId, "refused", "said_together", targets, null); continue; }
                 // The record is written before the merge (a merge does not move it, and a rerun finds the copy retired), as
                 // "joining"; its answer then says what the store did.
                 await _decisions.RecordCopyJoinAsync(ownerId, copy.EntityId, target, "joining", cancellationToken).ConfigureAwait(false);
                 if (!await _entities.MergeEntitiesAsync(copy.EntityId, target, scope, cancellationToken).ConfigureAwait(false))
                 {
                     await _decisions.RecordCopyJoinAsync(ownerId, copy.EntityId, target, "join refused", cancellationToken).ConfigureAwait(false);
-                    refused++; continue;
+                    refused++; Trace(ownerId, copy.EntityId, "refused", "merge_refused", targets, null); continue;
                 }
                 await _decisions.RecordCopyJoinAsync(ownerId, copy.EntityId, target, "joined", cancellationToken).ConfigureAwait(false);
                 await _entities.InvalidateAsync(copy.EntityId, scope, cancellationToken).ConfigureAwait(false);
@@ -104,6 +109,7 @@ internal sealed class CopyJoinPass : ICopyJoinPass
                 evidence[target].UnionWith(evidence[copy.EntityId]);
                 var word = names[copy.EntityId].First(name => holders.TryGetValue(name, out var set) && set.Contains(target));
                 joins.Add(new CopyJoin(copy.EntityId, target, word));
+                Trace(ownerId, copy.EntityId, "joined", "first_word_holder", targets, target);
                 if (!survivors.Contains(target, StringComparer.Ordinal)) survivors.Add(target);
             }
         }
@@ -120,6 +126,23 @@ internal sealed class CopyJoinPass : ICopyJoinPass
             Considered = considered, Joined = joins.Count, NoHolder = noHolder, SeveralHolders = several, SaidTogether = together,
             Vetoed = vetoed, Refused = refused, Joins = joins,
         };
+    }
+
+    /// <summary>TRACE-2a (Link): one copy's outcome, as codes and ids.</summary>
+    private void Trace(string ownerId, string copyId, string decision, string code, IReadOnlyList<string> targets, string? survivor)
+    {
+        if (_trace is null) return;
+        try
+        {
+            _trace.Record(new IdentityTraceRecord
+            {
+                Stage = IdentityTraceStage.Link, Component = "CopyJoinPass", OwnerId = ownerId, MentionKey = copyId,
+                Candidates = [.. targets.Select((id, i) => new IdentityTraceCandidate(id, 0, i + 1, "first_word_holder"))],
+                Decision = decision, ReasonCodes = [code], ChosenEntityId = survivor, InputIds = [copyId],
+                OutputIds = survivor is null ? [] : [survivor], TimestampUtc = _clock.GetUtcNow(),
+            });
+        }
+        catch (Exception) { /* A trace is an observer: it never changes or fails a decision. */ }
     }
 
     /// <summary>An entity's name and aliases, compared as the measurement compared them; blanks dropped, each once.</summary>

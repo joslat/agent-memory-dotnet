@@ -20,7 +20,9 @@ internal sealed partial class IdentityIngestion
     private readonly IIdentityContextProvider? _hostContext;
     private readonly IdentityContextualAdjudication? _contextual;
     private readonly TimeProvider _clock;
+    private readonly IIdentityTraceSink? _trace;
     public bool Enabled => _configuration.Enabled;
+    internal bool Traces => _trace is not null;
     public int MaxMentions => _configuration.MaxMentionsPerIngestion;
     public IdentityIngestion(IdentityConfiguration configuration, TimeProvider clock,
         IIdentityCandidateProvider? candidates = null, IIdentityDecisionRepository? repository = null,
@@ -28,9 +30,11 @@ internal sealed partial class IdentityIngestion
         IIdentityAdjudicator? adjudicator = null, IIdentitySourceProvider? sources = null,
         // LINK-FACT-ENDS: read only when DecideStoredFactEnds is on (IdentityIngestion.FactEnds). R9-RECORD: read only for
         // unresolved-mention records, when a writer lists the turn's names (IdentityIngestion.Unresolved).
-        Abstractions.Repositories.IEntityRepository? entities = null)
+        Abstractions.Repositories.IEntityRepository? entities = null,
+        // TRACE-2a: opt-in write-time identity trace; null leaves every path exactly as it was.
+        IIdentityTraceSink? trace = null)
     {
-        _configuration = configuration; _clock = clock;
+        _configuration = configuration; _clock = clock; _trace = trace;
         if (!Enabled) return;
         _entities = configuration.DecideStoredFactEnds || configuration.BindStoredFactEnds ? entities : null;
         _fitting = entities;
@@ -59,6 +63,7 @@ internal sealed partial class IdentityIngestion
         if (!Enabled) throw new InvalidOperationException("Evidence-based identity is disabled.");
         cancellationToken.ThrowIfCancellationRequested();
         AssertOwnsTransactionBoundary();
+        var traceStart = _trace is null ? 0 : IdentityTrace.Start();
         // ER-REFUSE-TO-ASK: an offered reference is read only when the option is on; otherwise the mention is planned as one
         // without a reference, exactly as before the writer carried it.
         if (mention.Reference is { Offered: true } && !_configuration.OfferRefusedWriterReferences) mention = mention with { Reference = null };
@@ -150,7 +155,7 @@ internal sealed partial class IdentityIngestion
         if (plan.Result is { Decision: IdentityDecisionKind.Confirmed, ConfirmedEntityId: { } target } &&
             plan.Candidates.Any(candidate => candidate.Signals.WriterOffered && candidate.Entity.EntityId == target))
             plan = plan with { Diagnostics = [.. plan.Diagnostics, "writer_offered_joined"] };
-        return IdentityDecisionPayload.Capture(initial with
+        var write = IdentityDecisionPayload.Capture(initial with
         {
             Decision = initial.Decision with
             {
@@ -174,6 +179,47 @@ internal sealed partial class IdentityIngestion
                 Diagnostics = omitted ? [.. plan.Diagnostics, "identity_sources_omitted_budget"] : plan.Diagnostics
             }, ExpectedCandidates = plan.Candidates
         }, owner);
+        // TRACE-2a (Identify): the final decision of this mention, with the candidates it was weighed against and every code.
+        if (_trace is not null) TraceIdentify(write, owner, roots, mention, readerOnly, traceStart);
+        return write;
+    }
+
+    private static string BoundEntityId(IdentityDecisionWrite plan) => plan.Decision.ConfirmedEntityId ?? plan.Decision.Observation.EntityId;
+
+    private void TraceFile(IdentityDecisionWrite plan, string? owner, string decision, IReadOnlyList<string> codes,
+        IReadOnlyList<string> factIds, IReadOnlyList<string> entityIds) =>
+        IdentityTrace.Emit(_trace, new IdentityTraceRecord
+        {
+            Stage = IdentityTraceStage.File, Component = "IdentityIngestion.BindFactsAsync", OwnerId = owner,
+            SourceId = plan.Decision.Context.SourceMessageIds.FirstOrDefault(), MentionKey = plan.Decision.ObservationKey,
+            Decision = decision, ReasonCodes = codes, ChosenEntityId = plan.Decision.ConfirmedEntityId,
+            InputIds = factIds, OutputIds = entityIds, TimestampUtc = _clock.GetUtcNow(),
+        });
+
+    /// <summary>TRACE-2a (Identify): a reference the writer implied that the identity checks refused: no decision is kept for it.</summary>
+    internal void TraceRefusedReference(IdentityDecisionWrite plan, string? owner, IReadOnlyList<string> sourceIds, string code) =>
+        IdentityTrace.Emit(_trace, new IdentityTraceRecord
+        {
+            Stage = IdentityTraceStage.Identify, Component = "ExtractionStage.implied_reference", OwnerId = owner,
+            SourceId = sourceIds.FirstOrDefault(), MentionKey = plan.Decision.ObservationKey,
+            Candidates = IdentityTrace.Candidates(plan.ExpectedCandidates), Decision = "refused",
+            ReasonCodes = [.. plan.Decision.Diagnostics, code], InputIds = sourceIds, TimestampUtc = _clock.GetUtcNow(),
+        });
+
+    private void TraceIdentify(IdentityDecisionWrite write, string? owner, IReadOnlyList<string> roots, ExtractedEntity mention,
+        bool readerOnly, long start)
+    {
+        var decision = write.Decision;
+        IdentityTrace.Emit(_trace, new IdentityTraceRecord
+        {
+            Stage = IdentityTraceStage.Identify, Component = readerOnly ? "IdentityIngestion.PlanAsync.record_read" : "IdentityIngestion.PlanAsync",
+            OwnerId = owner, SourceId = roots.Count > 0 ? roots[0] : null, MentionKey = decision.ObservationKey,
+            Candidates = IdentityTrace.Candidates(write.ExpectedCandidates),
+            Decision = decision.Status.ToString().ToLowerInvariant(),
+            ReasonCodes = decision.Diagnostics, ChosenEntityId = decision.ConfirmedEntityId,
+            InputIds = roots, OutputIds = [decision.DecisionId, .. decision.PendingEntityIds],
+            ElapsedMs = IdentityTrace.ElapsedMs(start), TimestampUtc = _clock.GetUtcNow(),
+        });
     }
 
     private const string ObservationPrefix = "identity-observation-";
@@ -282,7 +328,14 @@ internal sealed partial class IdentityIngestion
         foreach (var group in plans.DistinctBy(plan => plan.Decision.ObservationKey)
             .GroupBy(plan => MemoryTripleCanonicalizer.CanonicalValue(plan.Decision.Observation.Name), StringComparer.Ordinal))
         {
-            if (group.Count() != 1) continue;
+            if (group.Count() != 1)
+            {
+                // TRACE-2a (File): several decisions share this written name, so none can be bound to its facts.
+                if (_trace is not null)
+                    foreach (var shared in group)
+                        TraceFile(shared, ownerId, "unbound", ["name_shared_by_decisions"], [], []);
+                continue;
+            }
             var plan = group.Single(); var bindings = new List<IdentityFactBinding>();
             foreach (var fact in persisted.WrittenFacts.DistinctBy(fact => fact.FactId))
             {
@@ -296,7 +349,13 @@ internal sealed partial class IdentityIngestion
             {
                 await _repository!.SaveAsync(plan with { Bindings = bindings }, ownerId, cancellationToken)
                     .ConfigureAwait(false);
+                // TRACE-2a (File): after the write, so a record is a binding that was stored.
+                if (_trace is not null)
+                    TraceFile(plan, ownerId, "bound", bindings.Select(b => "role_" + b.Role.ToString().ToLowerInvariant()).Distinct().ToArray(),
+                        bindings.Select(b => b.FactId).Distinct(StringComparer.Ordinal).ToArray(), [ BoundEntityId(plan) ]);
             }
+            else if (_trace is not null)
+                TraceFile(plan, ownerId, "unbound", ["no_fact_names_mention"], [], []);
         }
         // AREAS-P1-FILE: after the bindings, each fact filed under the turn's decision whose name it says; for the store only,
         // read by nothing the writer, the reader or recall asks today. Off by default.

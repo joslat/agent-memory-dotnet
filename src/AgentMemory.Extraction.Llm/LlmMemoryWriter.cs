@@ -123,6 +123,9 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
         }
         var result = MemoryWriterOps.ToResult(ops, stored, owner, _operationFormat is null ? null : message, earlierTurns,
             _options.MemoryWriterFullNameMentions, _options.MemoryWriterGatedCandidates);
+        // TRACE-2a (Store): the writer's per-fact operations and the ones it dropped, as codes and ids. Opt-in: no sink, no work.
+        if (_services.GetService<IIdentityTraceSink>() is { } trace)
+            TraceStore(trace, SharedScopes.WriteOwner(request.Scope), said[^1].MessageId, ops, drops, stored, now);
         if (_options.DatesFromText)
         {
             // The dates the facts' own words state, as date fields too (the words stay as written). A yearless date is
@@ -193,6 +196,41 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
             }
         }
         throw new FormatException($"The memory writer's model gave no JSON: {(reply is null ? "" : reply[..Math.Min(160, reply.Length)])}");
+    }
+
+    /// <summary>
+    /// TRACE-2a (Store): one record per operation the writer answered (add, replace, correct, confirm, with the stored id it names)
+    /// and per operation dropped (its drop reason). The operation's text is not recorded: ids and codes only.
+    /// </summary>
+    private static void TraceStore(IIdentityTraceSink trace, string? owner, string messageId, IReadOnlyList<MemoryWriterOps.Op> ops,
+        IReadOnlyList<MemoryWriterOps.DroppedOp> drops, IReadOnlyList<MemoryWriterOps.Stored> stored, DateTimeOffset now)
+    {
+        try
+        {
+            var byLabel = stored.ToDictionary(s => s.Label, StringComparer.OrdinalIgnoreCase);
+            foreach (var op in ops)
+            {
+                var target = op.Action != "add" && op.Id is not null && byLabel.TryGetValue(op.Id, out var named) ? named : null;
+                var codes = new List<string> { "kind_" + op.Kind };
+                if (op.Action != "add" && op.Action != "confirm" && target is null) codes.Add("replacement_unresolved");
+                if (op.Quote is not null) codes.Add(op.QuoteStart is null ? "quote_unlocated" : "quote_located");
+                trace.Record(new IdentityTraceRecord
+                {
+                    Stage = IdentityTraceStage.Store, Component = "LlmMemoryWriter", OwnerId = owner, SourceId = messageId,
+                    MentionKey = "op" + op.Index.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Decision = target is null && op.Action is "replace" or "correct" ? "add" : op.Action,
+                    ReasonCodes = codes, InputIds = target is null ? [] : [target.Id], TimestampUtc = now,
+                });
+            }
+            foreach (var drop in drops)
+                trace.Record(new IdentityTraceRecord
+                {
+                    Stage = IdentityTraceStage.Store, Component = "LlmMemoryWriter", OwnerId = owner, SourceId = messageId,
+                    MentionKey = "op" + drop.Index.ToString(System.Globalization.CultureInfo.InvariantCulture), Decision = "skip",
+                    ReasonCodes = [drop.Reason.ToString(), .. drop.Kind is null ? [] : new[] { "kind_" + drop.Kind }], TimestampUtc = now,
+                });
+        }
+        catch (Exception) { /* A trace is an observer: it never changes or fails a write. */ }
     }
 
     /// <summary>Locates each quote in the message (#249); an operation whose quote is not there is dropped and recorded.</summary>

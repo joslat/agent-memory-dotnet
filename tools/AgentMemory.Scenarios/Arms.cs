@@ -135,6 +135,30 @@ internal static class Arms
     /// </summary>
     public static bool OwnerFirstEntities { get; set; }
 
+    /// <summary>
+    /// TRACE-2a (<c>--identity-trace-out &lt;path&gt;</c>): every store (the main one and the other owner's) registers one shared,
+    /// thread-safe JSONL sink here, and each record carries its owner. Ids and codes only. Off (null): nothing is registered.
+    /// </summary>
+    public static string? IdentityTraceOut { get; set; }
+
+    private static AgentMemory.Core.JsonlIdentityTraceSink? _traceSink;
+    private static readonly object TraceGate = new();
+
+    /// <summary>The run's one trace sink for <see cref="IdentityTraceOut"/>, opened on first use and flushed when the process exits.</summary>
+    public static AgentMemory.Abstractions.Services.IIdentityTraceSink? IdentityTraceSink()
+    {
+        if (IdentityTraceOut is not { Length: > 0 } path) return null;
+        lock (TraceGate)
+        {
+            if (_traceSink is null)
+            {
+                _traceSink = new AgentMemory.Core.JsonlIdentityTraceSink(path);
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => _traceSink.Dispose();
+            }
+            return _traceSink;
+        }
+    }
+
     /// <summary>NAME-WORD-REVIEW, re-measured by outcome (<c>--identity-name-word-review</c>; IdentityResolutionOptions.ReviewNameWordContainment, the library's default, off).</summary>
     public static bool NameWordReview { get; set; } = new AgentMemory.Abstractions.Options.IdentityResolutionOptions().ReviewNameWordContainment;
 

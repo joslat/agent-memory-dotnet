@@ -32,10 +32,14 @@ internal sealed class HeldRecordPass : IHeldRecordPass
     private readonly IFactRepository _facts;
     private readonly IHeldRecordDecider _decider;
     private readonly TimeProvider _clock;
+    private readonly IIdentityTraceSink? _trace;
 
     public HeldRecordPass(IdentityConfiguration configuration, IIdentityDecisionRepository decisions, IEntityRepository entities,
-        IFactRepository facts, IHeldRecordDecider decider, TimeProvider clock)
+        IFactRepository facts, IHeldRecordDecider decider, TimeProvider clock,
+        // TRACE-2a: opt-in; null leaves every path as it was.
+        IIdentityTraceSink? trace = null)
     {
+        _trace = trace;
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _decisions = decisions ?? throw new ArgumentNullException(nameof(decisions));
         _entities = entities ?? throw new ArgumentNullException(nameof(entities));
@@ -43,6 +47,28 @@ internal sealed class HeldRecordPass : IHeldRecordPass
         _decider = decider ?? throw new ArgumentNullException(nameof(decider));
         _clock = clock ?? TimeProvider.System;
     }
+
+    /// <summary>TRACE-2a (Link): one decision of this pass, as codes and ids. The decider's reason is free text and is not recorded.</summary>
+    private void Trace(string ownerId, UnresolvedMention record, string decision, IReadOnlyList<string> codes,
+        IReadOnlyList<IdentityTraceCandidate> candidates, string? chosen, IReadOnlyList<string> outputs) =>
+        _trace?.Record(new IdentityTraceRecord
+        {
+            Stage = IdentityTraceStage.Link, Component = "HeldRecordPass", OwnerId = ownerId,
+            SourceId = record.SourceMessageIds.FirstOrDefault(), MentionKey = record.Id, Candidates = candidates,
+            Decision = decision, ReasonCodes = codes, ChosenEntityId = chosen, InputIds = record.FactIds,
+            OutputIds = outputs, TimestampUtc = _clock.GetUtcNow(),
+        });
+
+    private void TraceSafe(string ownerId, UnresolvedMention record, string decision, IReadOnlyList<string> codes,
+        IReadOnlyList<IdentityTraceCandidate> candidates, string? chosen, IReadOnlyList<string> outputs)
+    {
+        if (_trace is null) return;
+        try { Trace(ownerId, record, decision, codes, candidates, chosen, outputs); }
+        catch (Exception) { /* A trace is an observer: it never changes or fails a decision. */ }
+    }
+
+    private static IReadOnlyList<IdentityTraceCandidate> Shown(IReadOnlyList<HeldRecordCandidate> candidates) =>
+        candidates.Select((c, i) => new IdentityTraceCandidate(c.EntityId, 0, i + 1, "held_candidate")).ToArray();
 
     internal static string DecisionId(string recordId) => "held-record-pass-decision-" + Hash(recordId)[..32];
 
@@ -72,8 +98,9 @@ internal sealed class HeldRecordPass : IHeldRecordPass
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (await _decisions.GetAsync(DecisionId(record.Id), ownerId, cancellationToken).ConfigureAwait(false) is not null)
-            { report.SkippedExisting++; continue; }
-            if (record.SourceMessageIds.Count == 0 || !numberOf.TryGetValue(record.SourceMessageIds[0], out var at)) { report.NoCandidate++; continue; }
+            { report.SkippedExisting++; if (_trace is not null) TraceSafe(ownerId, record, "kept", ["skipped_existing"], [], null, []); continue; }
+            if (record.SourceMessageIds.Count == 0 || !numberOf.TryGetValue(record.SourceMessageIds[0], out var at))
+            { report.NoCandidate++; if (_trace is not null) TraceSafe(ownerId, record, "kept", ["no_candidate", "no_source_message"], [], null, []); continue; }
             var home = messages[at - 1];
             var candidates = new List<HeldRecordCandidate>();
             var taken = new HashSet<int>();
@@ -90,10 +117,11 @@ internal sealed class HeldRecordPass : IHeldRecordPass
                 candidates.Add(new(id, entity.Name, entity.Type, numbers[0], before[^1], before.Length,
                     before.Any(number => messages[number - 1].SessionNumber == home.SessionNumber)));
             }
-            if (candidates.Count == 0) { report.NoCandidate++; continue; }
+            if (candidates.Count == 0) { report.NoCandidate++; if (_trace is not null) TraceSafe(ownerId, record, "kept", ["no_candidate"], [], null, []); continue; }
             if (candidates.Count < options.MinCandidates)
             {
                 report.BelowMinCandidates++;
+                if (_trace is not null) TraceSafe(ownerId, record, "kept", ["below_min_candidates"], Shown(candidates), null, []);
                 await RecordAnswerAsync(ownerId, record, WholeRecordAnswers.None, $"below min candidates: {candidates.Count} of {options.MinCandidates}", null,
                     [], decision: null, cancellationToken).ConfigureAwait(false);
                 continue;
@@ -122,6 +150,13 @@ internal sealed class HeldRecordPass : IHeldRecordPass
                 case HeldRecordOutcomes.OffList: report.OffList++; answer = WholeRecordAnswers.OffList; break;
                 case HeldRecordOutcomes.ReaderFailed: report.ReaderFailed++; answer = WholeRecordAnswers.ReaderFailed; break;
                 default: report.None++; answer = WholeRecordAnswers.None; break;
+            }
+            if (_trace is not null)
+            {
+                var joined = answer == WholeRecordAnswers.Linked;
+                TraceSafe(ownerId, record, joined ? "joined" : answer == WholeRecordAnswers.Refused ? "refused" : "kept",
+                    [decision.Outcome, "answer_" + answer.Replace(' ', '_')], Shown(candidates), joined ? decision.PickEntityId : null,
+                    joined ? [DecisionId(record.Id)] : []);
             }
             await RecordAnswerAsync(ownerId, record, answer, decision.Reason, decision.PickEntityId, candidates.Select(c => c.EntityId).ToArray(), decision,
                 cancellationToken).ConfigureAwait(false);
@@ -228,6 +263,18 @@ internal sealed class HeldRecordPass : IHeldRecordPass
                 Action = IdentityReviewAction.Confirm, CandidateEntityId = pick, Actor = Actor,
                 Reason = $"Held-record pass: record {record.Id}; {decision.Reason}",
             }, ownerId, includeShared: false, cancellationToken).ConfigureAwait(false);
+            if (_trace is not null && bindings.Count > 0)
+                try
+                {
+                    _trace.Record(new IdentityTraceRecord
+                    {
+                        Stage = IdentityTraceStage.File, Component = "HeldRecordPass.LinkAsync", OwnerId = ownerId,
+                        SourceId = record.SourceMessageIds.FirstOrDefault(), MentionKey = record.Id, Decision = "bound",
+                        ReasonCodes = [.. bindings.Select(b => "role_" + b.Role.ToString().ToLowerInvariant()).Distinct()], ChosenEntityId = pick,
+                        InputIds = [.. bindings.Select(b => b.FactId).Distinct(StringComparer.Ordinal)], OutputIds = [pick], TimestampUtc = now,
+                    });
+                }
+                catch (Exception) { /* A trace is an observer: it never changes or fails a decision. */ }
             return true;
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)

@@ -225,6 +225,12 @@ if (args.Contains("--exact-vector-scores")) Arms.ExactVectorScores = true;
 if (Arms.ExactVectorScores)
     Console.WriteLine("R9-EXACT-VECTOR-SCORES: vector searches score the index's candidates with the exact cosine (--exact-vector-scores).");
 if (args.Contains("--ordered-ids")) Arms.OrderedIds = true;
+// TRACE-2a: the write-time identity trace, one JSONL line per decision (ids and codes only; the owner is in each record).
+if (Argument("--identity-trace-out") is { Length: > 0 } traceOut)
+{
+    Arms.IdentityTraceOut = traceOut;
+    Console.WriteLine($"TRACE-2a: write-time identity decisions are appended to {traceOut} (--identity-trace-out).");
+}
 // ISOLATION: owner-first entity and preference vector search (MemoryOptions.OwnerFirstEntityAndPreferenceSearch).
 if (args.Contains("--owner-first-entities")) Arms.OwnerFirstEntities = true;
 if (Arms.OwnerFirstEntities)
