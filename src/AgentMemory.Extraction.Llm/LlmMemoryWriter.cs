@@ -463,6 +463,8 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
         // the writer saw whichever one similarity brought and wrote that one's full name (v21s storage cases, 31 Dec). Every
         // such live person is shown, at most four, so the contract's rule for a first name STORED also gives someone else
         // applies. A first name only one stored person has shows nobody here: it may be someone new who shares it.
+        if (_options.MemoryWriterNamesakeView)
+            _logger.LogDebug("Memory writer: namesake view, names with no stored person: [{Unknown}].", string.Join(", ", unknown));
         if (_options.MemoryWriterNamesakeView && unknown.Count > 0)
             foreach (var name in unknown.Where(n => !n.Contains(' ', StringComparison.Ordinal)).ToList())
             {
@@ -472,6 +474,8 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
                     .Where(e => e.Name.Contains(' ', StringComparison.Ordinal)
                         && string.Equals(e.Name.Split(' ', 2)[0], name, StringComparison.OrdinalIgnoreCase))
                     .DistinctBy(e => e.EntityId).Take(4).ToList();
+                _logger.LogDebug("Memory writer: namesake view for '{Name}': {Fitting} fitting, {Sharing} with that first name.",
+                    name, fitting.Count, sharing.Count);
                 if (sharing.Count < 2) continue;
                 foreach (var entity in sharing.Where(e => named.All(n => n.EntityId != e.EntityId))) named.Add(entity);
                 unknown.Remove(name);
