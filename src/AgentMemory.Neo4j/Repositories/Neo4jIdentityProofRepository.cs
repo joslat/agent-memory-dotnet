@@ -91,6 +91,16 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
         ArgumentNullException.ThrowIfNull(proof);
         ValidateProof(proof, revision);
         if (!IsEnabled) return false;
+        return await tx.WriteAsync(runner => WriteDecisionProofAsync(runner, ownerId, decisionId, revision, proof), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The write of <see cref="SaveDecisionProofAsync"/> on a runner the caller already holds, so a decision's record joins the
+    /// transaction that wrote the decision (a review's revision, an ingestion's decision).
+    /// </summary>
+    internal static async Task<bool> WriteDecisionProofAsync(IAsyncQueryRunner runner, string ownerId, string decisionId, int revision, IdentityDecisionProof proof)
+    {
+        ValidateProof(proof, revision);
         var props = new Dictionary<string, object?>
         {
             ["proof_class"] = proof.ProofClass, ["outcome"] = proof.Outcome, ["proof_basis"] = proof.ProofBasis,
@@ -100,15 +110,12 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
             ["candidates_truncated"] = proof.CandidatesTruncated, ["said_canonical"] = proof.SaidCanonical,
         };
         var revisionProps = new Dictionary<string, object?>(props) { ["trigger"] = proof.Trigger, ["trigger_ref"] = proof.TriggerRef };
-        return await tx.WriteAsync(async runner =>
+        var cursor = await runner.RunAsync(IdentityProofQueries.SaveDecisionProof, new Dictionary<string, object?>
         {
-            var cursor = await runner.RunAsync(IdentityProofQueries.SaveDecisionProof, new Dictionary<string, object?>
-            {
-                ["decisionId"] = decisionId, ["ownerId"] = ownerId, ["scope"] = Scope(ownerId), ["revision"] = revision, ["rank"] = proof.AuthorityRank,
-                ["props"] = props, ["revisionProps"] = revisionProps, ["decidedAt"] = proof.DecidedAtUtc.ToString("O"),
-            }).ConfigureAwait(false);
-            return (await cursor.SingleAsync().ConfigureAwait(false))["written"].As<long>() > 0;
-        }, cancellationToken).ConfigureAwait(false);
+            ["decisionId"] = decisionId, ["ownerId"] = ownerId, ["scope"] = Scope(ownerId), ["revision"] = revision, ["rank"] = proof.AuthorityRank,
+            ["props"] = props, ["revisionProps"] = revisionProps, ["decidedAt"] = proof.DecidedAtUtc.ToString("O"),
+        }).ConfigureAwait(false);
+        return (await cursor.SingleAsync().ConfigureAwait(false))["written"].As<long>() > 0;
     }
 
     public async Task<IReadOnlyList<string>> SaveHypothesesAsync(string ownerId, string decisionId, int revision, IReadOnlyList<IdentityHypothesisRecord> hypotheses,
@@ -117,11 +124,25 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
         Check(cancellationToken); Owner(ownerId); Text(decisionId); Bounded(hypotheses);
         if (revision < 1) throw new ArgumentOutOfRangeException(nameof(revision));
         if (!IsEnabled || hypotheses.Count == 0) return [];
+        ValidateHypotheses(hypotheses, decisionId, revision);
+        return await tx.WriteAsync(runner => WriteHypothesesAsync(runner, ownerId, decisionId, revision, hypotheses), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void ValidateHypotheses(IReadOnlyList<IdentityHypothesisRecord> hypotheses, string decisionId, int revision)
+    {
         foreach (var hypothesis in hypotheses) ValidateHypothesis(hypothesis);
         if (hypotheses.Count(h => h.Kind == "new") != 1) throw new ArgumentException("A revision has exactly one new-person hypothesis.", nameof(hypotheses));
         if (hypotheses.Count(h => h.Chosen) > 1) throw new ArgumentException("A revision has at most one chosen hypothesis.", nameof(hypotheses));
         var ids = hypotheses.Select(h => IdentityProofIds.Hypothesis(decisionId, revision, h.CandidateEntityId)).ToList();
         if (ids.Distinct(StringComparer.Ordinal).Count() != ids.Count) throw new ArgumentException("A candidate is listed twice.", nameof(hypotheses));
+    }
+
+    /// <summary>The write of <see cref="SaveHypothesesAsync"/> on a runner the caller already holds, in the caller's transaction.</summary>
+    internal static async Task<IReadOnlyList<string>> WriteHypothesesAsync(IAsyncQueryRunner runner, string ownerId, string decisionId, int revision,
+        IReadOnlyList<IdentityHypothesisRecord> hypotheses)
+    {
+        ValidateHypotheses(hypotheses, decisionId, revision);
+        var ids = hypotheses.Select(h => IdentityProofIds.Hypothesis(decisionId, revision, h.CandidateEntityId)).ToList();
         var rows = hypotheses.Select((hypothesis, i) =>
         {
             var props = new Dictionary<string, object?>
@@ -134,15 +155,28 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
             return (object)new Dictionary<string, object?>
             { ["id"] = ids[i], ["createdAt"] = hypothesis.CreatedAtUtc.ToString("O"), ["candidateId"] = hypothesis.CandidateEntityId, ["props"] = props };
         }).ToList();
-        var written = await tx.WriteAsync(async runner =>
-        {
-            var cursor = await runner.RunAsync(IdentityProofQueries.SaveHypotheses, new Dictionary<string, object?>
-            { ["rows"] = rows, ["ownerId"] = ownerId, ["scope"] = Scope(ownerId), ["decisionId"] = decisionId, ["revision"] = revision }).ConfigureAwait(false);
-            var result = await cursor.ToListAsync().ConfigureAwait(false);
-            return result.Count == 0 ? 0 : result[0]["written"].As<long>();
-        }, cancellationToken).ConfigureAwait(false);
+        var cursor = await runner.RunAsync(IdentityProofQueries.SaveHypotheses, new Dictionary<string, object?>
+        { ["rows"] = rows, ["ownerId"] = ownerId, ["scope"] = Scope(ownerId), ["decisionId"] = decisionId, ["revision"] = revision }).ConfigureAwait(false);
+        var result = await cursor.ToListAsync().ConfigureAwait(false);
+        var written = result.Count == 0 ? 0 : result[0]["written"].As<long>();
         return written == 0 ? [] : ids;
     }
+
+    /// <summary>The candidates of one revision, read on a runner the caller already holds (a review reads the revision it replaces).</summary>
+    internal static async Task<IReadOnlyList<IdentityHypothesisRecord>> ReadHypothesesAsync(IAsyncQueryRunner runner, string ownerId, string decisionId, int revision)
+    {
+        var rows = await (await runner.RunAsync(IdentityProofQueries.HypothesesOfRevision, new Dictionary<string, object?>
+        { ["scope"] = Scope(ownerId), ["decisionId"] = decisionId, ["revision"] = revision }).ConfigureAwait(false)).ToListAsync().ConfigureAwait(false);
+        return rows.Select(row => ToHypothesis(row["node"].As<INode>().Properties)).ToList();
+    }
+
+    private static IdentityHypothesisRecord ToHypothesis(IReadOnlyDictionary<string, object> p) => new()
+    {
+        Id = Str(p, "id"), Kind = Str(p, "kind")!, CandidateEntityId = Str(p, "candidate_entity_id"), Rank = Int(p, "rank") ?? 0,
+        Score = Num(p, "score"), Estimate = Num(p, "estimate"), Chosen = Flag(p, "chosen") ?? false, Eligible = Flag(p, "eligible") ?? true,
+        IneligibleReason = Str(p, "ineligible_reason"), CreatedAtUtc = Time(p, "created_at") ?? default,
+        Features = IdentityHypothesisRecord.FeatureNames.Where(p.ContainsKey).ToDictionary(name => name, name => (object?)p[name], StringComparer.Ordinal),
+    };
 
     public async Task<IReadOnlyList<IdentityHypothesisRecord>> ListHypothesesAsync(string ownerId, string decisionId, int revision, CancellationToken cancellationToken = default)
     {
@@ -152,17 +186,7 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
         {
             var rows = await (await runner.RunAsync(IdentityProofQueries.HypothesesOfRevision, new Dictionary<string, object?>
             { ["scope"] = Scope(ownerId), ["decisionId"] = decisionId, ["revision"] = revision }).ConfigureAwait(false)).ToListAsync().ConfigureAwait(false);
-            return (IReadOnlyList<IdentityHypothesisRecord>)rows.Select(row =>
-            {
-                var p = row["node"].As<INode>().Properties;
-                return new IdentityHypothesisRecord
-                {
-                    Id = Str(p, "id"), Kind = Str(p, "kind")!, CandidateEntityId = Str(p, "candidate_entity_id"), Rank = Int(p, "rank") ?? 0,
-                    Score = Num(p, "score") ?? 0, Estimate = Num(p, "estimate") ?? 0, Chosen = Flag(p, "chosen") ?? false, Eligible = Flag(p, "eligible") ?? true,
-                    IneligibleReason = Str(p, "ineligible_reason"), CreatedAtUtc = Time(p, "created_at") ?? default,
-                    Features = IdentityHypothesisRecord.FeatureNames.Where(p.ContainsKey).ToDictionary(name => name, name => (object?)p[name], StringComparer.Ordinal),
-                };
-            }).ToList();
+            return (IReadOnlyList<IdentityHypothesisRecord>)rows.Select(row => ToHypothesis(row["node"].As<INode>().Properties)).ToList();
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -261,9 +285,12 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
         In(proof.DeciderKind, IdentityProofCodes.DeciderKinds, "decider kind"); Text(proof.ProofBasis); Text(proof.DeciderName);
         if (proof.WidenedTo is not null) In(proof.WidenedTo, IdentityProofCodes.WidenedTo, "widened to");
         if (proof.AuthorityRank is < 1 or > 6) throw new ArgumentOutOfRangeException(nameof(proof), "An authority rank is 1 to 6.");
-        // held <=> open <=> no chosen identity.
-        if ((proof.Outcome == "held") != (proof.ProofClass == "open") || (proof.ProofClass == "open" && proof.ChosenEntityId is not null))
-            throw new ArgumentException("An open decision is held and chooses no identity; a held outcome is an open decision.", nameof(proof));
+        // A held decision is open and chooses no identity; an open decision has no link, so it is never "linked". An open decision that
+        // today still gets an identity of its own (a pending mention) is recorded as minted, with that identity: the record says what
+        // the code did, and the contract check exists to count it.
+        if (proof.Outcome == "held" && (proof.ProofClass != "open" || proof.ChosenEntityId is not null) ||
+            proof.ProofClass == "open" && proof.Outcome == "linked")
+            throw new ArgumentException("A held decision is open and chooses no identity; an open decision is never linked.", nameof(proof));
     }
 
     private static void ValidateHypothesis(IdentityHypothesisRecord hypothesis)

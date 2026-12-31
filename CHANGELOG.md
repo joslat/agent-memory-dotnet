@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Every identity decision records why it holds (opt-in).** With `IdentityResolutionOptions.Proof.Enabled`, each decision and each
+  review revision stores a proof class (`proved`, `presumed` or `open`), an outcome (`linked`, `minted` or `held`), a basis code, the
+  decider's kind and name, an authority rank (host key 6, user 5, reviewer 4, proved rule 3, model 2, presumed rule 1) and the chosen
+  identity. Its candidates are stored as `IdentityHypothesis` nodes: one for each candidate considered, in the order listed, plus
+  exactly one for a new person, at most one chosen and none when the class is `open`. The class is read from what today's code decided,
+  so no decision, binding or request changes: a full name with one holder is `proved`, a link on the writer's word is `presumed`, and
+  a mention held for review is `open`. A held mention still gets an identity of its own today, so it is recorded as `minted`. A turn
+  writes its records in the turn's transaction and a review writes its own in the review's transaction. With an identity trace
+  attached, each record adds `proof:<class>` and `basis:<code>` codes only. The contract check's I2 counts no decision without a class for
+  a store written with the switch on. Off by default: no query, node, edge or property is added.
 - **The said form of each person mention is kept (opt-in).** `IdentityResolutionOptions.Proof.Enabled`
   (`IdentityProofOptions`): for each person mention of a turn, a lookup in the message finds the name as the message said it, using
   the writer contract's own name-word pattern and short-form rule, with no model call and no word list. The result (the said

@@ -99,8 +99,9 @@ internal sealed record IdentityHypothesisRecord
     /// <summary>The candidate identity; null exactly for <c>new</c>.</summary>
     public string? CandidateEntityId { get; init; }
     public required int Rank { get; init; }
-    public double Score { get; init; }
-    public double Estimate { get; init; }
+    /// <summary>Null when no scorer has run (not computed).</summary>
+    public double? Score { get; init; }
+    public double? Estimate { get; init; }
     /// <summary>At most one hypothesis of a revision is chosen; none when the decision is open.</summary>
     public bool Chosen { get; init; }
     public bool Eligible { get; init; } = true;

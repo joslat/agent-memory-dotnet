@@ -17,7 +17,8 @@ using Neo4j.Driver;
 namespace AgentMemory.Neo4j.Repositories;
 
 /// <summary>Atomic, source-preserving decision storage. No model runs inside these transactions.</summary>
-internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionRunner tx, IOptions<Neo4jOptions> options, TimeProvider? clock = null)
+internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionRunner tx, IOptions<Neo4jOptions> options, TimeProvider? clock = null,
+    IOptions<IdentityResolutionOptions>? identity = null)
     : IIdentityDecisionRepository, IQuotedPersonStore, IOwnedConversationStore
 {
     public bool IsEnabled => options.Value.Extensions.Contains("identity-evidence");

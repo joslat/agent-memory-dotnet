@@ -34,7 +34,9 @@ internal sealed partial class IdentityIngestion
         // TRACE-2a: opt-in write-time identity trace; null leaves every path exactly as it was.
         IIdentityTraceSink? trace = null,
         // B-STORE-1 (IdentityResolutionOptions.Proof, opt-in): where the said form of each person mention is kept.
-        IIdentityMentionStore? mentions = null)
+        IIdentityMentionStore? mentions = null,
+        // B-IDENT-1 (IdentityResolutionOptions.Proof, opt-in): where the record of each decision (class, basis, decider, candidates) is kept.
+        IIdentityProofStore? proofs = null)
     {
         _configuration = configuration; _clock = clock; _trace = trace;
         if (!Enabled) return;
@@ -47,6 +49,8 @@ internal sealed partial class IdentityIngestion
             _mentions = mentions is { IsEnabled: true }
                 ? mentions
                 : throw new InvalidOperationException("IdentityProof.Enabled requires a store that keeps identity mentions (the identity-evidence extension).");
+        // The decision record is written beside the said form: without a store for it the switch is still on and only the mentions are kept.
+        _proofs = configuration.Proof.Enabled && proofs is { IsEnabled: true } ? proofs : null;
         _hostContext = hostContext;
         _reader = adjudicator;
         if (adjudicator is not null && configuration.MaxAdjudicationsPerIngestion > 0)
@@ -334,6 +338,8 @@ internal sealed partial class IdentityIngestion
             var decision = await _repository!.SaveAsync(request, ownerId, cancellationToken).ConfigureAwait(false);
             var entity = decision.Observation with { EntityId = decision.ConfirmedEntityId ?? decision.Observation.EntityId };
             saved.Add((decision, entity));
+            // B-IDENT-1 (IdentityResolutionOptions.Proof, opt-in): why the decision holds, in the same transaction as the decision.
+            if (RecordsProof) await RecordProofAsync(plan, decision, extraction, ownerId, cancellationToken).ConfigureAwait(false);
             PersistenceOutcomes.RecordSuccess(outcomes, MemoryItemKind.Entity, decision.Observation.Name, entity.EntityId,
                 decision.Status == IdentityDecisionKind.Confirmed ? MemoryWriteEffect.AlreadyStored : MemoryWriteEffect.Unreported);
         }

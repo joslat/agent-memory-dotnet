@@ -497,7 +497,8 @@ public static class ServiceCollectionExtensions
                 // unresolved-mention records, only when a writer lists a turn's names (LlmExtractionOptions, opt-in).
                 sp.GetService<Abstractions.Repositories.IEntityRepository>(),
                 sp.GetService<IIdentityTraceSink>(),
-                configuration.Proof.Enabled ? sp.GetService<IIdentityMentionStore>() : null);
+                configuration.Proof.Enabled ? sp.GetService<IIdentityMentionStore>() : null,
+                configuration.Proof.Enabled ? sp.GetService<IIdentityProofStore>() : null);
         });
         services.TryAddScoped<IExtractionStage, ExtractionStage>();
         // The held-record pass (design 41): registered by a factory that yields nothing unless it is switched on and identity runs,

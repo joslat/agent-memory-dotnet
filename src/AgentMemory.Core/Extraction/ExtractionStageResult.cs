@@ -31,6 +31,8 @@ internal sealed record ExtractionStageResult
     /// <c>IdentityResolutionOptions.Proof</c> is on (opt-in).
     /// </summary>
     internal SaidFormTurn? SaidForms { get; init; }
+    /// <summary>B-IDENT-1: each person mention with its plan and whether it was kept as judged a different person; null when the decision record is off.</summary>
+    internal IReadOnlyList<IdentityProofMention>? ProofMentions { get; init; }
 
     // ── Raw extracted items — returned to callers via ExtractionResult ──
 

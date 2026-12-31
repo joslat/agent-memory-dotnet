@@ -51,14 +51,15 @@ internal static class IdentityProofQueries
 
     /// <summary>
     /// Writes the proof properties on the revision node of one number, and on the decision too when that is its current revision.
-    /// A write for the current revision with a lower authority rank than the stored one writes nothing (a revision may replace a
-    /// decision only when its own rank is equal or higher). Nothing is written when the decision is not the owner's or the
-    /// revision does not exist.
+    /// A second write for the same revision with a lower authority rank than the one that revision already stores writes nothing.
+    /// A new revision is always recorded as it was decided: whether a lower rank may move a decision at all is decided before
+    /// the move, not here, so the record never disagrees with the decision it describes. Nothing is written when the decision is
+    /// not the owner's or the revision does not exist.
     /// </summary>
     internal const string SaveDecisionProof = """
         MATCH (d:IdentityDecision {id: $decisionId, owner_scope: $scope})-[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision {identity_revision: $revision})
         WHERE d.owner_id = $ownerId AND v.owner_id = $ownerId
-          AND (d.identity_revision <> $revision OR d.authority_rank IS NULL OR d.authority_rank <= $rank)
+          AND (v.authority_rank IS NULL OR v.authority_rank <= $rank)
         SET v += $revisionProps, v.decided_at = datetime($decidedAt)
         FOREACH (_ IN CASE WHEN d.identity_revision = $revision THEN [1] ELSE [] END |
           SET d += $props, d.decided_at = datetime($decidedAt))

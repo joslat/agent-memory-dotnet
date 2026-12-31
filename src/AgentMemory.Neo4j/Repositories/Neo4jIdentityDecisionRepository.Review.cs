@@ -125,6 +125,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository
             }).ConfigureAwait(false);
             if((await committed.ToListAsync().ConfigureAwait(false)).Count!=1)
                 throw new InvalidOperationException("The review lost its expected version; no support change is committed.");
+            // B-IDENT-1 (IdentityResolutionOptions.Proof, opt-in): why the revision holds, in the review's own transaction.
+            if(RecordsProof && ownerId is not null)
+                await RecordReviewProofAsync(runner,current,next,frozen,ownerId,cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return new IdentityReviewResult { CurrentDecision=next,AppliedRevision=next,AlreadyApplied=false };
         },cancellationToken).ConfigureAwait(false);
