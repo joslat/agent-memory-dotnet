@@ -90,7 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays an option: a host that
   wants it sets `FactSelectionReferentLane` after the call. Defaults and
   `CreateRecommended()` are unchanged.
-- Eight opt-in identity and recall switches that failed their measured bars are now marked experimental (`AMIDEXP001`): the evidence editor's four (`ContestedEvidenceEditor`, `EvidenceEditorEveryQuestion`, `EvidenceEditorNameHop`, `EvidenceEditorHopByQuestion`), `NamesakeLineJudgeTurns`, `ConfirmPlacesAndThings`, `ReviewNameWordContainment` and `DecideStoredFactEnds`. Off by default as before; code that sets one needs the suppression. See docs/migration-2.0.md.
+- Eight opt-in identity and recall switches that failed their measured bars are now marked experimental (`AMIDEXP001`): the evidence editor's four (`ContestedEvidenceEditor`, `EvidenceEditorEveryQuestion`, `EvidenceEditorNameHop`, `EvidenceEditorHopByQuestion`), `NamesakeLineJudgeTurns`, `ConfirmPlacesAndThings`, `ReviewNameWordContainment` and `DecideStoredFactEnds` (nine attributes: `ReviewNameWordContainment` is marked both on the resolution option and on its per-type policy flag). Off by default as before; code that sets one needs the suppression. See docs/migration-2.0.md.
 
 - **A warning that names the missing identity adjudicator when the fact selection
   reader is on.** With `RecallOptions.FactSelectionReader` on and no

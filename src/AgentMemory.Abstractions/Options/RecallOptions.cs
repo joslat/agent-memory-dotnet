@@ -768,6 +768,10 @@ public sealed record RecallOptions
     /// 246 question-reads passed (history questions), none fewer, and prompts carrying a wrong person's or a stale item stayed at
     /// 34, with no model request before the answer changed. The gain is below what one fold can confirm (about 3.5); it is kept
     /// as a wiring fix: the reader chose those lines for the question.
+    /// It sets <see cref="NamesakeLineJudgePreferences"/> false because its sealed reads measured the stack that way, so
+    /// recalled preference lines reach the prompt without the judge. The default (true) was measured with the judge alone,
+    /// before the fact-selection reader existed, and stays the value a host gets when it turns the judge on without this
+    /// method. Whether this stack gains from judged preferences is not measured.
     /// Idempotent. Returns a new instance.
     /// </summary>
     public RecallOptions WithMeasuredSelection() => this with

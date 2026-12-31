@@ -402,6 +402,8 @@ public sealed class LlmExtractionOptions
     /// reads measured it): <see cref="ApplyRecommended"/> and <see cref="ApplyIdentityCoverage"/>, with mentions no kept
     /// identity path confirms kept as unresolved-mention records (<see cref="MemoryWriterUnresolvedMentions"/>, no model
     /// call). Opt-in; Recommended does not change. Idempotent. Returns this instance.
+    /// The measured reads ran the writer with <see cref="MaxRetries"/> 0 (the scenario tool's arms); this method leaves it
+    /// as set (2 by default), so a writer call that fails transiently is retried where the measured runs dropped it.
     /// </summary>
     public LlmExtractionOptions ApplyEvidenceSelection()
     {
