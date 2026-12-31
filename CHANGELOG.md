@@ -70,24 +70,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after the namesake line judge and the evidence editor, which still read them, so every
   model request is the one asked without it; the relationship search still starts from
   the recalled entities. A reply it cannot read, a failed call or a spent budget keep
-  them. Both recall paths, current and as of an instant. Counted on recorded sealed
-  who's-who prompts: development 1,113 prompts passed 9 more and lost 1, with prompts
-  carrying a wrong person's or a stale item down from 127 to 118; on a set built around
-  people who share a name (242 prompts) 8 more and 1 lost, 21 such prompts down to 12;
-  prompts 11-12% shorter. A replay of four of those stores through the library
-  reproduced every number, so `RecallOptions.WithMeasuredSelection()` (and
+  them. Both recall paths, current and as of an instant. On internal evaluation
+  conversations it passed more prompts than it lost, reduced prompts carrying a wrong
+  person's or a stale item, and made prompts about 11-12% shorter, so
+  `RecallOptions.WithMeasuredSelection()` (and
   `MemoryOptions.CreateEvidenceSelection()`) now turn it on. Defaults and
   `CreateRecommended()` are unchanged. Off, or with the reader off, recall is exactly as
   before.
 - **The evidence-selection preset no longer turns on the referent lane (opt-in preset
   change).** `RecallOptions.WithMeasuredSelection()` now sets `FactSelectionReferentLane`
-  to 0 instead of 10, so each recall makes one model call fewer. Asked again without the
-  lane on two sealed who's-who stores (200 prompts), the preset passed the same 149
-  prompts (2 gained, 2 lost) with the same 42 prompts carrying a wrong person's or a
-  stale fact, for at least 31% less recall input. On a third sealed set built around
-  people who share a name (242 prompts) it passed one prompt fewer and left one more
-  such prompt, the size of the difference between two identical runs there. The lane
-  stays an option: a host that
+  to 0 instead of 10, so each recall makes one model call fewer. On internal evaluation
+  conversations, asked again without the lane, the preset passed about the same prompts
+  with about the same number carrying a wrong person's or a stale fact, for at least 31%
+  less recall input. The lane stays an option: a host that
   wants it sets `FactSelectionReferentLane` after the call. Defaults and
   `CreateRecommended()` are unchanged.
 - Eight opt-in identity and recall switches that failed their measured bars are now marked experimental (`AMIDEXP001`): the evidence editor's four (`ContestedEvidenceEditor`, `EvidenceEditorEveryQuestion`, `EvidenceEditorNameHop`, `EvidenceEditorHopByQuestion`), `NamesakeLineJudgeTurns`, `ConfirmPlacesAndThings`, `ReviewNameWordContainment` and `DecideStoredFactEnds` (nine attributes: `ReviewNameWordContainment` is marked both on the resolution option and on its per-type policy flag). Off by default as before; code that sets one needs the suppression. See docs/migration-2.0.md.
@@ -101,11 +96,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The evidence-selection preset no longer files facts by name word, and needs no
   reranker (opt-in preset change).** `IdentityResolutionOptions.ApplyEvidenceSelection()`
   no longer turns on `FileFactsByNameWord`: no read uses a filing, and with it off a dry
-  replay of a sealed who's-who store sent every recorded request again, unchanged. The
+  replay of an internal evaluation store sent every recorded request again, unchanged. The
   preset's documentation no longer asks for a cross-encoder reranker: with the selection
   reader on, the reader chooses from the search's own pool and a registered reranker is
-  not consulted. Dry replays of three sealed stores with filing off and no reranker gave
-  the same prompts (576 of 576). A host that wants filings sets the option after the
+  not consulted. Dry replays of internal evaluation stores with filing off and no reranker gave
+  the same prompts. A host that wants filings sets the option after the
   call. Defaults and `CreateRecommended()` are unchanged.
 - **The profile block can be left out once the fact reader has chosen (opt-in:
   `RecallOptions.FactSelectionProfileMinPicks`, default 0, off).** With the fact
@@ -113,9 +108,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own picks in the context, the owner's compiled profile block is not shown (the
   recalled preferences still are). Fill from the search's order does not count, and
   fewer picks, an unreadable reply, a failed call or a spent budget keep the profile. At
-  3 on three sealed who's-who stores (576 prompts, exact replays): 425 to 427 prompts
-  passed with none lost, two fewer prompts carrying a wrong person's or a stale fact, and
-  the median prompt a third shorter. Not yet in any preset: a fresh sealed set decides.
+  3, on internal evaluation conversations, it lost no passing prompt, reduced prompts
+  carrying a wrong person's or a stale fact, and made the median prompt about a third
+  shorter. Not yet in any preset: not yet confirmed on a fresh evaluation set.
 
 - **The evidence editor (opt-in: `RecallOptions.ContestedEvidenceEditor`).** On a
   question that names a contested person (a name two or more stored people hold, or one
@@ -128,8 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the sessions searched, and each line reads as the prompt shows it (its dates and change
   notes). Live recall only (its reads have no point-in-time form). Off by default and
   outside the presets, so recall without it is byte-identical. Measured so far only as an
-  offline replay on three development stores (net +20 questions of 576, namesake
-  questions +15); it is not yet validated on a fresh sealed set.
+  offline replay on internal evaluation stores, where it passed more questions,
+  mostly namesake ones; it is not yet confirmed on a fresh evaluation set.
 
 - **Two opt-in steps for the evidence editor: every question and the name hop
   (`RecallOptions.EvidenceEditorEveryQuestion`, `RecallOptions.EvidenceEditorNameHop`).**
@@ -139,8 +134,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sessions, newest first), so a question that reaches one person through another ("where
   does my sister's husband work?") gets the second person's own sessions. Both off by
   default and outside the presets; with them off the editor asks exactly what it asked
-  before. Measured so far only offline on development stores (576 questions: 450 to 457 to
-  480 passed; multi-hop questions 58 to 73 of 96).
+  before. Measured so far only offline on internal evaluation stores, where each step passed
+  more questions, multi-hop ones included.
 
 - **The name hop's sessions ranked by the question (opt-in,
   `RecallOptions.EvidenceEditorHopByQuestion`).** With the name hop on, its sessions come
@@ -154,9 +149,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The measured selection adds no facts after the reader has chosen (opt-in preset
   change).** `RecallOptions.WithMeasuredSelection()` now sets `PersonDetails` and
   `EventDetails` to false, and `MemoryOptions.CreateEvidenceSelection()` no longer
-  turns them on, so the facts block holds only the reader's picks. On three sealed
-  who's-who stores it measured +8 / -1 prompts, seven fewer prompts carrying a wrong
-  person's or a stale fact, no needed fact lost, and a quarter fewer fact lines.
+  turns them on, so the facts block holds only the reader's picks. On internal evaluation
+  conversations it passed more prompts than it lost, reduced prompts carrying a wrong
+  person's or a stale fact, lost no needed fact, and cut fact lines by about a quarter.
   Hosts that want either step set it after the call. Defaults and
   `CreateRecommended()` are unchanged.
 - **Identity can bind a fact end to the one stored person it names, with no
@@ -202,13 +197,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failed read, recall is byte-identical.
 - **The measured fact-selection stack applies in one call (opt-in).**
   `RecallOptions.WithMeasuredSelection()` returns the options with the recall
-  half the sealed who's-who reads ran (the selection reader over a pool of 60
+  half the internal evaluation reads ran (the selection reader over a pool of 60
   showing only its picks, the namesake line judge, ten past messages with partly
   corrected ones withheld and six kept, the referent lane of ten, and the
   relation anchor shown the owner's connections); the scenario tool's
-  `S60PEWKLAE` variant is built from it. Before the v18s sealed reads it held
-  neither the anchor nor its connections (the `S60PEWKL` variant, kept as
-  measured). Defaults and `CreateRecommended()` are unchanged.
+  `S60PEWKLAE` variant is built from it. Earlier versions of the stack held
+  neither the anchor nor its connections (the `S60PEWKL` variant). Defaults and `CreateRecommended()` are unchanged.
 - **The fact selection reader can be offered the facts of whom a question
   reaches through another person (opt-in).**
   `RecallOptions.FactSelectionRelationAnchor` (default false), with
@@ -227,10 +221,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ILongTermMemoryService.FindOwnerFactsClosestAsync`; implemented by the Neo4j
   repository): an owner's live facts, the closest to an embedding first, at
   most 1,000. Both are default interface methods that throw
-  `NotSupportedException`, so existing implementations compile. A pilot on
-  recorded pools and a replay of the library on five development stores passed
-  their registered bars (+42 / −6 final prompts against the same stack without
-  it); an unseen sealed set decides the claim. Off, with no owner, a store that
+  `NotSupportedException`, so existing implementations compile. On internal
+  evaluation stores it passed more prompts than it lost against the same stack without
+  it; not yet confirmed on a fresh evaluation set. Off, with no owner, a store that
   cannot read or rank an owner's facts, or on a failed read or call, recall is
   byte-identical.
 - **The measured identity Coverage profile applies in one call (opt-in).**
@@ -279,22 +272,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the session's relevant messages. The reader call runs after the fact selection
   reader, never beside it. Only conversations stamped with their owner are
   searched, so writes must run under the owner context (as
-  `MemoryOwnerScopingAgent` sets it). Replayed on three recorded real-writer
-  stores (264 prompts, development data): prompts holding every needed fact and
-  no namesake's fact 163 to 191 (28 gained, none lost), prompts with a
-  namesake's or superseded fact 29 to 29. Adds one reader call, a median of
+  `MemoryOwnerScopingAgent` sets it). Replayed on recorded internal evaluation
+  stores, it gained prompts holding every needed fact and no namesake's fact, lost
+  none, and left prompts with a namesake's or superseded fact unchanged. Adds one reader call, a median of
   about 0.47 s after the fact reader. Off, or without the reader or an owner,
   recall is unchanged and nothing is read.
 - **Recall can keep only the facts the selection reader picked (opt-in).**
   `RecallOptions.FactSelectionPicksOnly`, with `FactSelectionReader` on, keeps
   the reader's picks (less those it also named as about a namesake), at most
   `MaxFacts`, and no longer fills the rest from the search's order. The reader
-  picked about three facts a question and only 5 of 134 pooled namesake facts;
-  the fill brought in almost every namesake fact that reached a failing prompt
-  through the pool. Replayed on three recorded real-writer stores (210 prompts,
-  development data): prompts with a namesake's fact 34 to 19, prompts holding
-  every needed fact and no namesake's fact 149 to 156 (11 gained, 4 lost), prompts
-  holding every needed fact 162 to 153, and prompts about 16% shorter. Off by
+  picks about three facts a question and few namesake facts; the fill brought in
+  almost every namesake fact that reached a failing prompt through the pool. Replayed
+  on recorded internal evaluation stores, prompts with a namesake's fact fell, prompts
+  holding every needed fact and no namesake's fact rose, prompts holding every needed
+  fact fell, and prompts were about 16% shorter. Off by
   default; off, or with the reader off, recall is unchanged. A reply the reader
   cannot read keeps the search's order; a readable reply with no picks recalls no
   facts.
@@ -329,7 +320,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CorrectionNeedsIdentityReview` outcome flag and the
   `MEMORY_FACT_CITATION_PRESERVED` code that only they used). Measured with a
   real model writer, turning them on gained no prompt (the parser options
-  changed 13 of 630 writes and nothing else, and the correction rules
+  changed almost no writes, and the correction rules
   refused every correction, so stale facts stayed live), so their parsers,
   code and tests are gone; the default path is unchanged.
   None was ever released.
@@ -362,10 +353,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   question to that model in one call. It picks the facts that help answer, most
   useful first, and names the facts about a namesake. Recall keeps the picks,
   then fills to `MaxFacts` in the search's order without the named ones. Off by
-  default; off, or with no adjudicator, recall is unchanged. On a fresh sealed
-  conversation set nobody had read, with the judge on and a pool of 60, prompts
-  holding every needed fact and no namesake's fact went from 36 to 45 of 84,
-  none lost; it is the recommended setup with `NamesakeLineJudge`
+  default; off, or with no adjudicator, recall is unchanged. On a fresh
+  internal evaluation set, with the judge on and a pool of 60, more prompts
+  held every needed fact and no namesake's fact, and none was lost; it is the recommended setup with `NamesakeLineJudge`
   (docs/configuration/memory-options.md).
 
 - **Read the scanned names nobody decided (opt-in).**
@@ -1599,7 +1589,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The evidence-selection preset (opt-in).** `MemoryOptions.CreateEvidenceSelection()`,
   `LlmExtractionOptions.ApplyEvidenceSelection()` and `IdentityResolutionOptions.ApplyEvidenceSelection()` give a host,
-  in three calls, the configuration the sealed who's-who reads measured: Recommended with four extraction context
+  in three calls, the configuration the internal evaluation reads measured: Recommended with four extraction context
   turns and the measured selection (`RecallOptions.WithMeasuredSelection()`); the
   writer's identity coverage with unresolved-mention records; the identity Coverage profile with name-word filing and
   record reading. Register identity adjudication and, as measured, a cross-encoder reranker. Recall makes model calls.
