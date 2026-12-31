@@ -6,7 +6,7 @@ using AgentMemory.Core.Memory;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// R9-QUESTION-RESOLVE (<see cref="Abstractions.Options.RecallOptions.ResolveContestedNames"/>): which one of the people
+/// <see cref="Abstractions.Options.RecallOptions.ResolveContestedNames"/>: which one of the people
 /// holding a contested name the question means, with the evidence the write side uses, or nobody. Pure. A pick needs
 /// exactly one fit, so the order the holders come in never decides who is chosen; when the evidence does not single out
 /// one confirmed person the name stays unresolved (no guess).
@@ -15,8 +15,7 @@ namespace AgentMemory.Core.Resolution;
 /// Two legs, by precedence: the title ("Auntie Ana" is the one holder also called "Aunt Ana"), and the relation the
 /// question gives ("my sister Ana", "Ana, my sister", and the title's own relation) against what each holder is known as.
 /// Holders an open decision has not told apart are one group: a group fits when a member is known as something the
-/// question's relation fits, and the pick is the one confirmed member of the one fitting group. Design:
-/// strategy 12-round9/03-question-resolve-design.md (the recent-turns leg is not built).
+/// question's relation fits, and the pick is the one confirmed member of the one fitting group. The recent-turns leg is not built.
 /// </remarks>
 internal static class QuestionNameResolver
 {

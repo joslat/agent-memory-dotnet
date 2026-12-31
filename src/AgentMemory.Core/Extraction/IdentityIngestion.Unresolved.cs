@@ -10,14 +10,14 @@ using AgentMemory.Core.Services;
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>
-/// R9-RECORD option 1 (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>, opt-in): the mentions of a turn no kept
+/// Opt-in (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>): the mentions of a turn no kept
 /// identity path confirms, kept as <see cref="UnresolvedMention"/> records. Two inputs: each implied reference identity
 /// refused (with the entity it pointed at and the refusing check's code) and the names the writer listed in the last
 /// message. A mention becomes a record only when the write is owned and the mention is not the owner, it is said whole in
 /// the message, no decision of the turn covers it, it fits live stored entities of the owner, and it holds a proper word or
 /// is a candidate's very name; one record per message and canonical words (a refused reference wins and the candidates
 /// merge), at most eight a turn in quote order. A record never creates or changes an entity, a decision, a binding or an
-/// alias, and no model is called. Design: strategy designs/entity/12-round9/04-record-design.md, sections 3 and 4.
+/// alias, and no model is called.
 /// </summary>
 internal sealed partial class IdentityIngestion
 {
@@ -35,14 +35,14 @@ internal sealed partial class IdentityIngestion
     /// <summary>Whether records can be kept here: identity on, an entity store to fit names against, a backend that keeps them.</summary>
     internal bool KeepsUnresolvedMentions => Enabled && _fitting is not null && _repository!.SupportsUnresolvedMentions;
 
-    /// <summary>READ-RECORDS: whether scanned records are read (<see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>).</summary>
+    /// <summary>Whether scanned records are read (<see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>).</summary>
     internal bool ReadsUnresolvedMentions => KeepsUnresolvedMentions && _configuration.ReadUnresolvedMentions && _reader is not null;
 
-    /// <summary>SHARED-NAME-PLACE: whether the placement reader is on (<see cref="IdentityResolutionOptions.PlaceSharedNames"/>).</summary>
+    /// <summary>Whether the placement reader is on (<see cref="IdentityResolutionOptions.PlaceSharedNames"/>).</summary>
     internal bool PlacesSharedNames => _configuration.PlaceSharedNames;
 
     /// <summary>
-    /// READ-RECORDS: the gated reference a scanned record stands for, its said words pointing at its first candidate and
+    /// The gated reference a scanned record stands for, its said words pointing at its first candidate and
     /// typed as that entity. Null for a record that is not a scan, or whose candidate is gone or not the owner's own.
     /// </summary>
     internal async Task<ExtractedEntity?> RecordReferenceAsync(UnresolvedMention record, string owner, CancellationToken cancellationToken)

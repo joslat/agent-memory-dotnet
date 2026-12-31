@@ -34,13 +34,13 @@ internal static class MemoryWriterContract
         /// <summary>
         /// For a repeated name: whether a writer's ref can confirm the stored entity's type (a person or an organisation).
         /// When it cannot (a place, a thing), the same thing is left out: its facts carry it under the stored name, and a
-        /// ref'd re-mention would only stay pending as another identity of it (ikb-cover2-1, statement 41).
+        /// ref'd re-mention would only stay pending as another identity of it.
         /// </summary>
         public bool Confirmable { get; init; }
     }
 
     /// <summary>
-    /// IDENTITY-PERSON-REF-GUARD: what the checks of a person need beyond the reply: the last message, the window's earlier
+    /// What the checks of a person need beyond the reply: the last message, the window's earlier
     /// user turns (latest first), and what each stored person the reply refers to or names by a short form is known as, by
     /// label (<see cref="IdentityRelationCue.Known(Entity, IEnumerable{string})"/>).
     /// </summary>
@@ -50,7 +50,7 @@ internal static class MemoryWriterContract
     /// Problems reported as they are, never sent for a correction: an operation past the limit, an empty connection end (only
     /// a new name could fix it), and a person reference the conversation's relation words refuse (nothing is left to decide).
     /// </summary>
-    /// <summary>ER-YARD-TRACE: the store-aware writer's span, on which the contract's silent removals are counted.</summary>
+    /// <summary>The store-aware writer's span, on which the contract's silent removals are counted.</summary>
     internal const string WriterSpan = "memory.write.store_aware";
 
     internal static bool ReportedOnly(MemoryWriterOps.DropReason reason) => reason is MemoryWriterOps.DropReason.OverLimit
@@ -439,7 +439,7 @@ internal static class MemoryWriterContract
             : null;
 
     /// <summary>
-    /// ER-REFUSE-TO-ASK: the entity a reference turned away for its name named (<see cref="MemoryWriterOps.Op.OfferedRef"/>), as
+    /// The entity a reference turned away for its name named (<see cref="MemoryWriterOps.Op.OfferedRef"/>), as
     /// an offered reference, under the checks <see cref="Reference"/> makes; null otherwise.
     /// </summary>
     internal static ExtractedEntityReference? Offered(MemoryWriterOps.Op op, IReadOnlyDictionary<string, MemoryWriterOps.Stored> byLabel, string message) =>
@@ -463,12 +463,12 @@ internal static class MemoryWriterContract
     }
 
     /// <summary>
-    /// IDENTITY-NICKNAME-SPLIT: the other name a referred entity add gives a stored person, or null. In six tier 2 runs the
+    /// The other name a referred entity add gives a stored person, or null. In evaluation the
     /// writer, shown the stored "Valentina Ríos", wrote "Vale" as a new person: a reference had to carry the stored name, so
     /// there was no way to say "this stored person, called Vale here". A person's entity add that refers to a stored person
     /// under a short form of the stored name (<see cref="IsShortFormOf"/>), in words its quote holds, says exactly that: the
     /// mention keeps the stored name, which tells namesakes apart, and the short form becomes its alias. Only people: an
-    /// organisation, place, thing or event keeps the exact stored-name rule (ILC-10).
+    /// organisation, place, thing or event keeps the exact stored-name rule.
     /// </summary>
     internal static string? AlsoCalled(MemoryWriterOps.Op op, MemoryWriterOps.Stored item, string? message = null)
     {
@@ -502,13 +502,13 @@ internal static class MemoryWriterContract
         + @"|will\s+be\s+(?:called|named|known\s+as)|(?:going|about)\s+to\s+be\s+(?:called|named)|married|maiden\s+name|(?:re)?opens?\s+as|relaunch\w*\s+as)\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    /// <summary>ER-RENAME-CUE: the namings that say a new name on their own, without the old name beside it.</summary>
+    /// <summary>The namings that say a new name on their own, without the old name beside it.</summary>
     private static readonly Regex ExplicitRename = new(
         @"\b(?:renamed|rebranded|new\s+name|will\s+be\s+(?:called|named|known\s+as)|(?:going|about)\s+to\s+be\s+(?:called|named))\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// ER-RENAME-CUE, second design: the cues that say a rename wherever they stand in the turn. The weak ones of
+    /// Second design: the cues that say a rename wherever they stand in the turn. The weak ones of
     /// <see cref="RenameCue"/> ("not", "actually", "spelling", "correction") count only in the reference's own quote.
     /// </summary>
     private static readonly Regex StrongRenameCue = new(
@@ -518,7 +518,7 @@ internal static class MemoryWriterContract
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// IDENTITY-HARD-CASES E (whos-who-v2, every run): "it's Ms. Okafor, not Okoro". The writer referred the corrected name to
+    /// For example "it's Ms. Okafor, not Okoro". The writer referred the corrected name to
     /// the stored person and the contract refused a reference under another name, so the correction became a second person.
     /// A reference under a new name is that stored entity, also called by it, when the quote says the new name, a word of
     /// the stored one and a correction or a rename, for the kinds a reference may confirm (a person, an organisation, an
@@ -567,7 +567,7 @@ internal static class MemoryWriterContract
         item.AlsoCalled is { } names ? names.Split(", ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
 
     /// <summary>
-    /// IDENTITY-PERSON-REF-GUARD: the stored people a reply's person entities refer to or name by another name, whose
+    /// The stored people a reply's person entities refer to or name by another name, whose
     /// description <see cref="Check"/> reads; none when the reply names no stored person.
     /// </summary>
     internal static IReadOnlyList<MemoryWriterOps.Stored> PersonsToRead(IReadOnlyList<MemoryWriterOps.Op> ops, IReadOnlyList<MemoryWriterOps.Stored> stored,
@@ -595,7 +595,7 @@ internal static class MemoryWriterContract
         !HoldsName(message, storedName) && ops.Any(op => NamesInText(op) && HoldsName(op.Text, storedName));
 
     /// <summary>
-    /// IDENTITY-HARD-CASES A4: the message holds a stored person's name and gives it a relation ("my boss Marta"), and the
+    /// The message holds a stored person's name and gives it a relation ("my boss Marta"), and the
     /// reply names it only in its facts, preferences or connections, with no entity of that name.
     /// </summary>
     private static bool NamesakeInFactsOnly(IReadOnlyList<MemoryWriterOps.Op> ops, string storedName, string message) =>

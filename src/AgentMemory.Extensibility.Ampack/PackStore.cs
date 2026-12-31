@@ -23,11 +23,11 @@ public sealed record InstalledPack(string Id, string Version, string Digest, str
 }
 
 /// <summary>
-/// A host's installed packs in one folder (PACK-toolset, <c>ampack install</c>): <c>packs/&lt;id&gt;@&lt;version&gt;.ampack</c>, an
+/// A host's installed packs in one folder (<c>ampack install</c>): <c>packs/&lt;id&gt;@&lt;version&gt;.ampack</c>, an
 /// index, and the install ledger, which outlives every removal so an older version or other content under a known version
 /// is never installed again. A pack is verified in full before a byte is written, and written whole or not at all. A newer
 /// version of an installed id replaces it; a pack set installs as one file, and a composite only inside the set that carries
-/// its members. Installing and removing hold the store's lock, so two processes never lose each other's work (review 1, M8).
+/// its members. Installing and removing hold the store's lock, so two processes never lose each other's work.
 /// Removing a pack removes its file; records a host already imported from it stay in that host's store until the host
 /// removes them (<c>KnowledgePackImporter.RemoveAsync</c>).
 /// </summary>

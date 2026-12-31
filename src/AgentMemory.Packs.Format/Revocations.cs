@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 namespace AgentMemory.Packs.Format;
 
 /// <summary>
-/// A signed revocation document (pack format v1.2 §8; PACK-harden, review 1.10): pack digests and keys that no longer count,
+/// A signed revocation document: pack digests and keys that no longer count,
 /// with when it was issued and when it goes stale. A DSSE envelope signed by a key the host's trust policy names in the role
 /// <c>revoker</c>. A host applies it to its policy: the revocations are added, never removed, and its expiry becomes the
 /// policy's, so after it nothing verifies until the host fetches a fresh document.

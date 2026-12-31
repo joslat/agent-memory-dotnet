@@ -5,10 +5,10 @@ using System.Text.Json;
 namespace AgentMemory.Extensibility.Ingestion;
 
 /// <summary>
-/// Stored text in one normal form (pack format v1.2 §6.1, review 5): a record's key, its string properties, its link targets and
+/// Stored text in one normal form: a record's key, its string properties, its link targets and
 /// the keys it replaces in Unicode NFC, by the format's own Unicode 15 tables. Producers bring what they read into it (a snapshot
 /// as it is built, a provider's proposals as they are received); admission refuses what is still not in it. A walk takes its
-/// anchors in NFC, so a record written in another form could never be reached (review 5: a code map imported from a
+/// anchors in NFC, so a record written in another form could never be reached (a code map imported from a
 /// repository with decomposed file names), while the same records in a pack, whose JSON profile requires NFC, could.
 /// </summary>
 [Experimental("AMEXT001")]

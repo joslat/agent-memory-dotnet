@@ -19,7 +19,7 @@ public static class OwnerDataQueries
             RETURN 'Message' AS label, count(*) AS deleted";
 
     /// <summary>
-    /// RVW-CONVERSATION-OWNER-BACKFILL: a page of the conversations with no owner (written before the message paths stamped
+    /// A page of the conversations with no owner (written before the message paths stamped
     /// one), each with the owners of the memories extracted from its messages. Paged by id after <c>$after</c>.
     /// </summary>
     public const string OwnerlessConversationEvidence = @"
@@ -33,7 +33,7 @@ public static class OwnerDataQueries
             ORDER BY id";
 
     /// <summary>
-    /// RVW-CONVERSATION-OWNER-BACKFILL: gives each conversation the one owner its memories came from, only while it still has
+    /// Gives each conversation the one owner its memories came from, only while it still has
     /// none (a conversation claimed meanwhile keeps its owner). Returns the ids it stamped.
     /// </summary>
     public const string StampConversationOwners = @"
@@ -107,7 +107,7 @@ public static class OwnerDataQueries
             SET p.invalidated_at = datetime($invalidatedAt)";
 
     /// <summary>
-    /// ILC-30: the identity records a full round trip carries, each with its export and import. The scope lock is left
+    /// The identity records a full round trip carries, each with its export and import. The scope lock is left
     /// out: it is infrastructure, made again by the next identity write in the new owner's scope.
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, (string Export, string Import)> IdentityRecords =
@@ -135,7 +135,7 @@ public static class OwnerDataQueries
                 "UNWIND $rows AS row CREATE (n:UnresolvedMention) SET n = row RETURN count(n) AS written"),
         };
 
-    /// <summary>ILC-30: the identity properties of the owner's entities, live and retired (import keeps those it creates).</summary>
+    /// <summary>The identity properties of the owner's entities, live and retired (import keeps those it creates).</summary>
     public const string ExportEntityIdentity = @"
             MATCH (e:Entity) WHERE e.owner_id = $ownerId
               AND (e.identity_observation_key IS NOT NULL OR e.identity_evidence_version IS NOT NULL OR e.identity_calendar_key IS NOT NULL
@@ -147,8 +147,7 @@ public static class OwnerDataQueries
             ORDER BY e.id";
 
     /// <summary>
-    /// ILC-30: an imported entity's identity properties, these three only and on the importing owner's entities only
-    /// (PR260-F9: the file names nothing else).
+    /// An imported entity's identity properties, these three only and on the importing owner's entities only.
     /// </summary>
     public const string ImportEntityIdentity = @"
             UNWIND $rows AS row
@@ -161,7 +160,7 @@ public static class OwnerDataQueries
             RETURN count(e) AS written";
 
     /// <summary>
-    /// PR260-F1: the owner's merged-away or forgotten entities that its identity records point at, with how each was
+    /// The owner's merged-away or forgotten entities that its identity records point at, with how each was
     /// retired.
     /// </summary>
     public const string ExportRetiredIdentityEntities = @"
@@ -169,12 +168,12 @@ public static class OwnerDataQueries
               AND EXISTS { MATCH (n)-[:HAS_IDENTITY_EVIDENCE|RESOLVES_TO|POSSIBLE_SAME_AS]-(r) WHERE r.owner_id = $ownerId }
             RETURN n, n.invalidated_at AS invalidatedAt, n.merged_into AS mergedInto ORDER BY n.created_at, n.id";
 
-    /// <summary>PR260-F9: the owner's retired entities among those a current decision's record names, linked or not.</summary>
+    /// <summary>The owner's retired entities among those a current decision's record names, linked or not.</summary>
     public const string ExportRetiredEntitiesById = @"
             MATCH (n:Entity) WHERE n.id IN $ids AND n.owner_id = $ownerId AND (n.invalidated_at IS NOT NULL OR n.merged_into IS NOT NULL)
             RETURN n, n.invalidated_at AS invalidatedAt, n.merged_into AS mergedInto ORDER BY n.created_at, n.id";
 
-    /// <summary>PR260-F1: an imported retired entity's retirement, on the importing owner's entities only.</summary>
+    /// <summary>An imported retired entity's retirement, on the importing owner's entities only.</summary>
     public const string RestoreEntityRetirement = @"
             UNWIND $rows AS row
             MATCH (e:Entity {id: row.id}) WHERE e.owner_id = $ownerId
@@ -183,7 +182,7 @@ public static class OwnerDataQueries
             RETURN count(e) AS written";
 
     /// <summary>
-    /// PR260-F9/F10: the entities a file names that the import does not create. Each must be a shared entity here; one
+    /// The entities a file names that the import does not create. Each must be a shared entity here; one
     /// that belongs to an owner stops the import, and one that is missing leaves its link out.
     /// </summary>
     public const string ForeignEndpoints = @"
@@ -192,7 +191,7 @@ public static class OwnerDataQueries
             RETURN id, e IS NOT NULL AS present, e IS NOT NULL AND e.owner_id IS NULL AS shared";
 
     /// <summary>
-    /// REV1-H2: which of the ids a file names are messages of the importing owner in this store; only those stay as they
+    /// Which of the ids a file names are messages of the importing owner in this store; only those stay as they
     /// are, every other becomes a marker.
     /// </summary>
     public const string OwnMessages = @"
@@ -202,7 +201,7 @@ public static class OwnerDataQueries
             RETURN DISTINCT m.id AS id";
 
     /// <summary>
-    /// REV3-6: removes what a failed import created, by kind, only the importing owner's; a relationship is found from its
+    /// Removes what a failed import created, by kind, only the importing owner's; a relationship is found from its
     /// source entity.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> RemoveImported = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -220,7 +219,7 @@ public static class OwnerDataQueries
     };
 
     /// <summary>
-    /// REV2-2b: an imported owner's people get the names their bindings saw, as binding gives them (see
+    /// An imported owner's people get the names their bindings saw, as binding gives them (see
     /// IdentityDecisionQueries.Bind): from the owner's own entities, never a shared one.
     /// </summary>
     public const string RefreshPersonSurfaces = @"
@@ -232,32 +231,32 @@ public static class OwnerDataQueries
             SET t.identity_surfaces = surfaces
             RETURN count(t) AS written";
 
-    /// <summary>REV2-10: how many of these ids already exist as messages.</summary>
+    /// <summary>How many of these ids already exist as messages.</summary>
     public const string ExistingMessages = @"
             UNWIND $ids AS id
             MATCH (m:Message {id: id})
             RETURN count(m) AS taken";
 
-    /// <summary>REV2-14: the owner's fact in its open period with these keys, the one a write would merge onto.</summary>
+    /// <summary>The owner's fact in its open period with these keys, the one a write would merge onto.</summary>
     public const string HeldFact = @"
             MATCH (f:Fact {subject_key: $subjectKey, predicate_key: $predicateKey, object_key: $objectKey, owner_key: $ownerKey, period_key: ''})
             WHERE f.owner_id = $ownerId
             RETURN f.id AS id LIMIT 1";
 
-    /// <summary>PR260-F7: an imported decision's record and target fingerprint, rebuilt for its imported target.</summary>
+    /// <summary>An imported decision's record and target fingerprint, rebuilt for its imported target.</summary>
     public const string ReadImportedDecision = @"
             MATCH (d:IdentityDecision {id: $id}) WHERE d.owner_id = $ownerId
             RETURN d.identity_record_json AS recordJson, d.identity_target_snapshot AS targetSnapshot";
 
-    /// <summary>PR260-F7: see <see cref=""ReadImportedDecision""/>.</summary>
+    /// <summary>See <see cref=""ReadImportedDecision""/>.</summary>
     public const string RefreshImportedDecision = @"
             MATCH (d:IdentityDecision {id: $id}) WHERE d.owner_id = $ownerId
             SET d.identity_record_json = $recordJson, d.identity_target_snapshot = $targetSnapshot";
 
     /// <summary>
-    /// ILC-30: every link identity storage makes (IdentityEvidenceSchemaExtension's relationship types), by the kinds of
+    /// Every link identity storage makes (IdentityEvidenceSchemaExtension's relationship types), by the kinds of
     /// record it joins, with its export (the owner's side) and import. Identity links carry no properties. On import each
-    /// end must be the importing owner's (or, for an entity, shared); the import has already refused any other (PR260-F9).
+    /// end must be the importing owner's (or, for an entity, shared); the import has already refused any other.
     /// </summary>
     internal static readonly IReadOnlyList<(string FromLabel, string Type, string ToLabel, string Export, string Import)> IdentityLinks =
     [

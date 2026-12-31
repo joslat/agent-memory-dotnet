@@ -3,12 +3,10 @@ using System.Text.RegularExpressions;
 namespace AgentMemory.Neo4j.Services;
 
 /// <summary>
-/// Which generic entities a consolidation closes (<c>ConsolidationOptions.CloseGenericEntities</c>, AMDREAM001): Dreaming
-/// round 2's P4s, as measured in the router arena (<c>dream_passes.p4</c>, <c>dream_passes2.p4s</c>). An entity is generic
+/// Which generic entities a consolidation closes (<c>ConsolidationOptions.CloseGenericEntities</c>, AMDREAM001). An entity is generic
 /// when it has a type, no <c>|</c> in its name, at most four words, and is an <c>OBJECT</c> or a thing without a name (its
 /// name starts lower-case and it is not a <c>PERSON</c>). A generic entity some live fact or preference of its owner names is
-/// closed: the fact carries what was said. One no fact or preference names is spared: it may be the only carrier (Dreaming
-/// round 1 closed "New school backpack (OBJECT)", which alone held "Vasco tried on his new school backpack").
+/// closed: the fact carries what was said. One no fact or preference names is spared: it may be the only carrier (closing "New school backpack (OBJECT)" would lose "Vasco tried on his new school backpack", which only it held).
 /// </summary>
 internal static class GenericEntityRule
 {

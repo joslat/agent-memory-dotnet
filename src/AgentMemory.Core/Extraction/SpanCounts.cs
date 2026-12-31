@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>
-/// ER-YARD-TRACE: counts kept as tags on a span, so a drop that changes no stored count still leaves a number in the run's
+/// Counts kept as tags on a span, so a drop that changes no stored count still leaves a number in the run's
 /// trace. Nothing is counted when no listener records the span.
 /// </summary>
 internal static class SpanCounts

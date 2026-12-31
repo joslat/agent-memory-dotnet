@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace AgentMemory.Packs.Format;
 
 /// <summary>
-/// The one form a time takes in a pack and in a host's trust policy (PACK-conformance-v12): an RFC 3339 date-time, with
+/// The one form a time takes in a pack and in a host's trust policy: an RFC 3339 date-time, with
 /// <c>Z</c> or an offset and at most seven fraction digits. A lenient parser in one language and a strict one in another
 /// would read the same <c>validUntil</c> differently; the Python verifier holds the same grammar.
 /// </summary>

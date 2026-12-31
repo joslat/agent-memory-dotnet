@@ -10,13 +10,13 @@ using YamlDotNet.RepresentationModel;
 namespace AgentMemory.Packs.Intent;
 
 /// <summary>
-/// Reads a repository's product intent into the intent pack's records (CMP-6), deterministically:
+/// Reads a repository's product intent into the intent pack's records, deterministically:
 /// <list type="bullet">
 /// <item>requirements: lines that say "shall" in requirement documents (<c>REQUIREMENTS.md</c>, <c>*requirements*.md</c>,
 /// <c>*.req.md</c>, <c>docs/requirements/</c>), each with an id where it starts with one (<c>REQ-12:</c>, <c>[REQ-12]</c>,
 /// <c>**REQ-12**</c>), its EARS pattern (When: event; While: state; Where: optional; If ... then: unwanted; several:
 /// complex; else ubiquitous), and a status where the line names one (<c>(accepted)</c>, <c>[implemented]</c>); a line that
-/// names its parent (<c>(parent: REQ-1)</c>, <c>[parent REQ-1]</c>) decomposes it (CO-2b, <see cref="IntentPack.Decomposes"/>),
+/// names its parent (<c>(parent: REQ-1)</c>, <c>[parent REQ-1]</c>) decomposes it (<see cref="IntentPack.Decomposes"/>),
 /// stored on the child, when this read holds the parent;</item>
 /// <item>Gherkin <c>.feature</c> files (English keywords): features, rules, scenarios and outlines with their steps; a
 /// scenario tagged <c>@REQ-12</c> (or <c>@req:REQ-12</c>) verifies requirement REQ-12;</item>
@@ -134,7 +134,7 @@ public static partial class IntentReader
 
     internal sealed record Record(string Type, string Key, Dictionary<string, object?> Properties)
     {
-        /// <summary>The parents a requirement names (CO-2b), in its line's order.</summary>
+        /// <summary>The parents a requirement names, in its line's order.</summary>
         internal IReadOnlyList<string> Parents { get; init; } = [];
 
         /// <summary>Where it is now, for the proposal's excerpt, when its compared <c>source</c> leaves the line out.</summary>
@@ -366,7 +366,7 @@ public static partial class IntentReader
     private static string Clip(string value, int length) => value.Length <= length ? value : value[..(length - 1)].TrimEnd() + "…";
 }
 
-/// <summary>What a host tells the intent reader about its own repository (CO-2f): all off by default.</summary>
+/// <summary>What a host tells the intent reader about its own repository: all off by default.</summary>
 [Experimental("AMEXT001")]
 public sealed record IntentReaderOptions
 {

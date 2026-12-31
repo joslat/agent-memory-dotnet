@@ -7,10 +7,9 @@ using Tokenizers.DotNet;
 namespace AgentMemory.Reranking.Onnx;
 
 /// <summary>
-/// AREAS-P3-RERANK: a cross-encoder on the CPU. Each passage is read with the question as one input by an exported model
+/// A cross-encoder on the CPU. Each passage is read with the question as one input by an exported model
 /// (ONNX Runtime) and the model's own Hugging Face tokenizer (Tokenizers.DotNet), all passages of a call in one batch.
-/// Measured with <c>hindsight-ai/hs-rerank-1</c>: the same top 10 as the model in PyTorch in 168 of 168 stored recall
-/// pools, the same token ids in 7,057 of 7,057 pairs, a median 241 ms for 50 facts on a laptop CPU.
+/// With <c>hindsight-ai/hs-rerank-1</c> it returns the same top 10 as the model in PyTorch, with the same token ids, in a median of about 240 ms for 50 facts on a laptop CPU.
 /// </summary>
 /// <remarks>
 /// The model and tokenizer load on the first call; a load that fails is tried again on a call a minute later or more (until

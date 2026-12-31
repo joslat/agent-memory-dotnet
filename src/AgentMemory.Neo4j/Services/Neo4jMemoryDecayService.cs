@@ -214,7 +214,7 @@ internal sealed class Neo4jMemoryDecayService : IMemoryDecayService, IMemoryRead
 
     /// <inheritdoc/>
     /// <remarks>
-    /// DRT-5 (way A of the read-records design): one write transaction, and in it, read after read in the order given,
+    /// One write transaction, and in it, read after read in the order given,
     /// the same statement <see cref="UpdateAccessTimestampsAsync"/> runs, with that read's own time. So the stored state
     /// is exactly that of one write per read, by construction, and the statement text does not change. The driver sends
     /// the statements without waiting for each, so the transaction costs about the round trips of one.

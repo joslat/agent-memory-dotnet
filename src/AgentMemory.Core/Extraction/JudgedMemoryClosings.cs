@@ -158,7 +158,7 @@ internal sealed class JudgedMemoryClosings
     /// update judge, and the stored memory is closed, as a change or as a correction (a stored relationship is ended, and
     /// stays as history), at <see cref="ExtractionOptions.NamedClosingThreshold"/>, the judge asked the named question
     /// (<see cref="MemoryUpdateRequest.Named"/>). A pair the judge does not confirm leaves the stored memory open beside the new
-    /// one (measured on a fresh world: 20 of 30 replaced memories closed, 1.0 wrong closures a run). Without a judge, or when it
+    /// one (on internal evaluation conversations most replaced memories were closed, with very few wrong closures). Without a judge, or when it
     /// fails, nothing is closed: a stale memory is a smaller harm than a true one erased.
     /// </summary>
     public async Task CloseNamedAsync(

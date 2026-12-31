@@ -32,7 +32,7 @@ public enum ProjectionState
 public sealed record ProjectionCheck(string Path, ProjectionState State, IReadOnlyList<string> Records);
 
 /// <summary>
-/// CMP-7: files as projections of the graph. A pack's records render to one deterministic Markdown file: a header naming the
+/// Files as projections of the graph. A pack's records render to one deterministic Markdown file: a header naming the
 /// module, its version and the digest of everything below it (not the commit: a projection must not change with every commit); then each record as a block
 /// marked with its key and revision (a digest of its properties), headed by its title, its type's render line and its
 /// properties, sorted by type and key. The same records give the same bytes. A file whose body no longer matches its own

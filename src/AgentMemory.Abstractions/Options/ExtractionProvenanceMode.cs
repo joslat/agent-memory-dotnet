@@ -6,8 +6,8 @@ namespace AgentMemory.Abstractions.Options;
 /// <remarks>
 /// <para>
 /// <c>EXTRACTED_FROM</c> is written per <b>ingestion batch</b>: every item extracted from a call is
-/// linked to every message that call saw. Measured on the evaluation corpus, a single fact links to a
-/// mean of <b>12</b> source messages and as many as 30. That is broader than the field's other
+/// linked to every message that call saw. On a typical corpus a single fact links to
+/// a dozen or more source messages. That is broader than the field's other
 /// implementations — upstream binds a mention to one message with character offsets, Zep binds to one
 /// episode — and being broader <i>and</i> coarser is the worst of both, because <b>any attribution
 /// metric derived from that edge is satisfied by construction and can never fail</b>: ask "is the
@@ -16,8 +16,8 @@ namespace AgentMemory.Abstractions.Options;
 /// <para>
 /// This is opt-in and defaults to <see cref="Batch"/> for one reason: <see cref="PerItem"/> numbers the
 /// turns in the extraction transcript and asks the model which one stated each item, so it changes the
-/// prompt <b>and</b> the rendered conversation. Prompt bytes are fingerprinted into every measured run
-/// here, and a default that moved them would silently invalidate every sealed base.
+/// prompt <b>and</b> the rendered conversation. A default that moved the prompt would silently change
+/// the behaviour of every existing deployment.
 /// </para>
 /// </remarks>
 public enum ExtractionProvenanceMode

@@ -16,7 +16,7 @@ public sealed record IdentityCandidateCapabilities
     /// <summary>The approximate route can return same-type entities observed in given context messages, bounded and scoped.</summary>
     public bool ContextRootedLookup { get; init; }
     /// <summary>
-    /// ER-REFUSE-TO-ASK: the approximate route can return the entities a query offers by id
+    /// The approximate route can return the entities a query offers by id
     /// (<see cref="IdentityCandidateQuery.OfferedEntityIds"/>), bounded, owner-scoped and resolved to their current identity.
     /// </summary>
     public bool WriterOfferedLookup { get; init; }
@@ -56,7 +56,7 @@ public sealed record IdentityCandidateQuery
     /// </summary>
     public IReadOnlyList<string> ContextSourceMessageIds { get; init; } = Array.Empty<string>();
     /// <summary>
-    /// ER-REFUSE-TO-ASK: the stored entity a store-aware writer named for this mention in a reference its contract turned
+    /// The stored entity a store-aware writer named for this mention in a reference its contract turned
     /// away for the name (<see cref="AgentMemory.Abstractions.Domain.ExtractedEntityReference.Offered"/>). When non-empty, the
     /// approximate route also returns those entities by id, only within the query's owner scope and types, resolved to
     /// their current identity and marked <see cref="AgentMemory.Abstractions.Domain.IdentityCandidateSignals.WriterOffered"/>.

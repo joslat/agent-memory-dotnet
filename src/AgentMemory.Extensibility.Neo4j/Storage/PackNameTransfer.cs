@@ -13,7 +13,7 @@ using static AgentMemory.Extensibility.Neo4j.Storage.ModuleRecordTransaction;
 namespace AgentMemory.Extensibility.Neo4j.Storage;
 
 /// <summary>
-/// Transfers what a store holds of a removed pack id to a new pack id (PACK-NAME-TAKEOVER, decision D-06, 22 Nov 2026): the
+/// Transfers what a store holds of a removed pack id to a new pack id: the
 /// schema names it owns, its records and its erasures' tombstones. Checked first, reading only; then moved in one transaction
 /// that checks again, compares the records' counts and walk before and after, switches the names, and asks the new pack's own
 /// migration plan whether it owns them. Any difference throws, and the transaction leaves everything as it was.

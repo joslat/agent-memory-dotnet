@@ -10,26 +10,26 @@ namespace AgentMemory.Core.Services;
 
 internal sealed partial class MemoryContextAssembler
 {
-    /// <summary>REFERENT-LANE: the owner's lines about the owner, and the words that mean the owner.</summary>
+    /// <summary>The owner's lines about the owner, and the words that mean the owner.</summary>
     internal sealed record OwnerLines(IReadOnlyList<Fact> Lines, ReferentLane.Owner Owner);
 
-    /// <summary>REFERENT-LANE: the referent's facts the reader's pool lacks, and what the reader is told about whom they are.</summary>
+    /// <summary>The referent's facts the reader's pool lacks, and what the reader is told about whom they are.</summary>
     internal sealed record LaneLines(IReadOnlyList<Fact> Facts, IReadOnlyList<ReferentLane.Referent> About);
 
     /// <summary>
-    /// REFERENT-LANE: the rows each owner read asks for. The read finds the facts whose subject or object CONTAINS a word; only
+    /// The rows each owner read asks for. The read finds the facts whose subject or object CONTAINS a word; only
     /// those whose end is the owner are kept, so it asks for twice the lines kept.
     /// </summary>
     private const int OwnerReadLimit = 2 * RecallOptions.MaxReferentLaneOwnerLines;
 
     /// <summary>
-    /// REFERENT-LANE: the rows the referent read asks for. The read finds the facts whose subject or object CONTAINS a name, the
+    /// The rows the referent read asks for. The read finds the facts whose subject or object CONTAINS a name, the
     /// closest first; the whole-word test and the pool's texts then leave some out, so it asks for four times the lane and 40.
     /// </summary>
     private static int LaneReadLimit(int size) => (int)Math.Min(1000L, 4L * size + 40);
 
     /// <summary>
-    /// REFERENT-LANE (<see cref="RecallOptions.FactSelectionReferentLane"/>), first half, started beside the fact search: the
+    /// For <see cref="RecallOptions.FactSelectionReferentLane"/>, first half, started beside the fact search: the
     /// owner's live facts whose subject or object is the owner, in the store's order (oldest first), each text once, at most
     /// <see cref="RecallOptions.MaxReferentLaneOwnerLines"/>. The store-aware writer calls the owner "user" until a stored naming
     /// fact gives a plain name, and by that name after; so the name of the latest such fact (as the writer reads it) means the
@@ -62,11 +62,11 @@ internal sealed partial class MemoryContextAssembler
             owner);
     }
 
-    /// <summary>REFERENT-LANE: not closed and not ended, as the connection hop reads a person's facts; the store reads so too.</summary>
+    /// <summary>Not closed and not ended, as the connection hop reads a person's facts; the store reads so too.</summary>
     private static bool Live(Fact fact, DateTimeOffset now) => fact.InvalidatedAtUtc is null && (fact.ValidUntil is null || fact.ValidUntil > now);
 
     /// <summary>
-    /// REFERENT-LANE, second half, in the fact selection reader's first read: one pick-only call through the reader's judge
+    /// Second half, in the fact selection reader's first read: one pick-only call through the reader's judge
     /// chooses the owner lines that say whom the question refers to; the names on their other end (and the names and aliases of
     /// a stored entity with that name) are the referent's forms. A question that holds none of them gets the owner's live facts
     /// that name them and that <paramref name="pool"/> lacks, the closest to the question first, at most the option's value.
@@ -173,7 +173,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// REFERENT-LANE: the names and aliases of the stored entities each name is, by its folded form: one entity read for each
+    /// The names and aliases of the stored entities each name is, by its folded form: one entity read for each
     /// way a name was written.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> SpellingsAsync(

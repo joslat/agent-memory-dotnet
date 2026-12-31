@@ -29,7 +29,7 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
     private readonly INeo4jTransactionRunner _tx;
     private readonly ILogger<Neo4jMessageRepository> _logger;
     private readonly bool _useOptimizedMessageBatchWrites;
-    /// <summary>RVW-ERASE-CONVERSATIONS: the ambient owner a message is saved for (the Agent Framework providers and the
+    /// <summary>The ambient owner a message is saved for (the Agent Framework providers and the
     /// MCP store tool set it). Absent or empty, a save stamps no owner, as before.</summary>
     private readonly IMemoryOwnerContext? _ownerContext;
 
@@ -48,7 +48,7 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
     }
 
     /// <summary>
-    /// RVW-ERASE-CONVERSATIONS: with an owner known, every conversation the write touches is created for that owner or
+    /// With an owner known, every conversation the write touches is created for that owner or
     /// adopted when it has none, and one another owner holds is refused before any message is written (the same
     /// transaction, so a refusal leaves nothing). With no owner the write is unchanged.
     /// </summary>
@@ -122,7 +122,7 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
         $"None of the {batch.Count} messages was added: the id one of them would be stored under belongs to another conversation's message.");
 
     /// <summary>
-    /// REV4-6: an owner import writes its memories' sources as <c>imported-message-</c> markers, derived from the owner
+    /// An owner import writes its memories' sources as <c>imported-message-</c> markers, derived from the owner
     /// and the original id. A message written at one would become those memories' source, quoted to that owner by recall,
     /// so no message may take such an id.
     /// </summary>
@@ -412,7 +412,7 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
     }
 
     /// <summary>
-    /// HOP-RANK: a fulltext query that requires one of the names (<see cref="FulltextWords"/>, boosted to almost nothing, so a
+    /// A fulltext query that requires one of the names (<see cref="FulltextWords"/>, boosted to almost nothing, so a
     /// message's score is its rank words') and lets each rank word, quoted, add to the score. No name gives an empty query.
     /// </summary>
     internal static string FulltextRanked(IReadOnlyCollection<string> words, IReadOnlyCollection<string> rankWords)
@@ -425,7 +425,7 @@ internal sealed partial class Neo4jMessageRepository : IMessageRepository, IOwne
     }
 
     /// <summary>
-    /// EVIDENCE-EDITOR: a fulltext query for any of the words, each quoted as a phrase (Lucene's reserved characters
+    /// A fulltext query for any of the words, each quoted as a phrase (Lucene's reserved characters
     /// inside a quoted phrase are only the quote and the backslash, which are escaped), and each also as said
     /// possessively: the index's analyzer keeps an apostrophe between letters, so "Ana's" is a word of its own that "Ana"
     /// does not match. Words that are empty after trimming are left out; none gives an empty query.

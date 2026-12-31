@@ -19,7 +19,7 @@ internal sealed partial class MemoryContextAssembler
     };
 
     /// <summary>
-    /// SPEECH-RELATION-RECALL (<see cref="RecallOptions.MaxConnectionFacts"/>): the live facts of whoever a recalled fact
+    /// <see cref="RecallOptions.MaxConnectionFacts"/>: the live facts of whoever a recalled fact
     /// connects to the owner by a relation the question names, one hop, bounded. Off at 0, and then nothing is read.
     /// </summary>
     private async Task<IReadOnlyList<Fact>> ExpandConnectionsAsync(

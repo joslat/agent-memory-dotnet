@@ -19,7 +19,7 @@ internal static class ModuleScalarValues
     }
 
     /// <summary>
-    /// Whether a declared bound fits its numeric type (review 3): as <see cref="NumberFits"/>, except that an int bound may be
+    /// Whether a declared bound fits its numeric type: as <see cref="NumberFits"/>, except that an int bound may be
     /// written as an integral number (2.0), as the manifest's other integers and JSON Schema's integer read it. Record values stay
     /// strict.
     /// </summary>

@@ -234,7 +234,7 @@ internal sealed class EntityPersistence
     }
 
     /// <summary>
-    /// I-5: the name the user gave. This extraction's naming fact wins (the latest one in it); otherwise
+    /// The name the user gave. This extraction's naming fact wins (the latest one in it); otherwise
     /// the owner's latest live stored one; otherwise none, and nothing is rewritten.
     /// </summary>
     public Task<string?> FindUserNameAsync(

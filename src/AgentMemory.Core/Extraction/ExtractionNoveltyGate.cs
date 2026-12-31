@@ -76,7 +76,7 @@ internal static class ExtractionNoveltyGate
     /// <summary>
     /// <see langword="true"/> when this batch is worth an extraction call, with each rule switched on or
     /// off: <paramref name="skipUninformative"/> (E4: greetings, thanks, acknowledgement) and
-    /// <paramref name="skipPlainQuestions"/> (H-2: a question that cannot carry a new fact).
+    /// <paramref name="skipPlainQuestions"/>.
     /// </summary>
     internal static bool IsWorthExtracting(IReadOnlyList<Message> messages, bool skipUninformative, bool skipPlainQuestions)
     {

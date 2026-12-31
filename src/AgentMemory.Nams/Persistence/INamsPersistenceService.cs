@@ -1,8 +1,7 @@
 namespace AgentMemory.Nams.Persistence;
 
 /// <summary>
-/// Persists one agent turn's messages to NAMS in a single bulk write. See
-/// <c>strategy/NAMS/implementation/NAMS_Phase5_PostTurnPersistence_PlanningAndImplementationPlan.md</c> for the delivery
+/// Persists one agent turn's messages to NAMS in a single bulk write. The delivery
 /// guarantee this provides (best-effort, at-most-once from the client's perspective -- no confirmed NAMS
 /// idempotency exists to retry against).
 /// </summary>

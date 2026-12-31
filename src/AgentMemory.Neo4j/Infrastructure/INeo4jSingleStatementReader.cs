@@ -3,7 +3,7 @@ using Neo4j.Driver;
 namespace AgentMemory.Neo4j.Infrastructure;
 
 /// <summary>
-/// DRT-6 (C-01): a runner that can send a read of ONE statement without a transaction of its own (an auto-commit query:
+/// A runner that can send a read of ONE statement without a transaction of its own (an auto-commit query:
 /// 2 round trips instead of begin, the statement, commit and reset's 4), with a managed read's retries. Inside a write
 /// unit the read runs on the unit's transaction, as every read does. A separate interface, not a member of
 /// <see cref="INeo4jTransactionRunner"/>: a runner that does not implement it (a test double, a decorator) gets its own
@@ -17,7 +17,7 @@ public interface INeo4jSingleStatementReader
     Task<T> ReadSingleAsync<T>(Func<IAsyncQueryRunner, Task<T>> work, CancellationToken cancellationToken = default);
 }
 
-/// <summary>DRT-6: how a call site asks for a single-statement read.</summary>
+/// <summary>How a call site asks for a single-statement read.</summary>
 internal static class Neo4jSingleStatementReads
 {
     /// <summary>

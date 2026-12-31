@@ -10,12 +10,12 @@ public sealed record IdentityAdjudicationRequest
     /// <summary>Requested maximum output tokens for this single call.</summary>
     public required int MaxOutputTokens { get; init; }
     /// <summary>
-    /// LINK-SLICE: true when the call asks for a verdict on one held entity (JSON with verdict "same", "different" or
+    /// True when the call asks for a verdict on one held entity (JSON with verdict "same", "different" or
     /// "unsure", and a short why) instead of the quoted decision (decision, candidateId, evidence). Default false.
     /// </summary>
     public bool VerdictReply { get; init; }
     /// <summary>
-    /// PAST-REASON: the reasoning effort to ask the model for on this call, or null (default) to send none and leave the
+    /// The reasoning effort to ask the model for on this call, or null (default) to send none and leave the
     /// client's own default. Only a reasoning model accepts it.
     /// </summary>
     public Microsoft.Extensions.AI.ReasoningEffort? ReasoningEffort { get; init; }

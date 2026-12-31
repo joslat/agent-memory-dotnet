@@ -8,7 +8,7 @@ namespace AgentMemory.Core.Services;
 internal sealed partial class MemoryContextAssembler
 {
     /// <summary>
-    /// RECALL-NAMESAKE-LEAK (<see cref="RecallOptions.NamesakeFilter"/>): drops the recalled facts and messages that are about
+    /// <see cref="RecallOptions.NamesakeFilter"/>: drops the recalled facts and messages that are about
     /// a namesake of the one the question means (<see cref="NamesakeFilter"/>). One bounded read of who the items are about;
     /// nothing read when off, and nothing changed when the items name no two namesakes or the question picks out none.
     /// </summary>
@@ -51,7 +51,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// TRACE-2b: the namesake filter's records: one for the decision (the facts and turns it read, those kept) and one for each
+    /// The namesake filter's records: one for the decision (the facts and turns it read, those kept) and one for each
     /// item it dropped. Only called with a trace in hand.
     /// </summary>
     private static void TraceNamesakes(RecallTrace trace, IReadOnlyList<Fact> facts, IReadOnlyList<Message> messages,

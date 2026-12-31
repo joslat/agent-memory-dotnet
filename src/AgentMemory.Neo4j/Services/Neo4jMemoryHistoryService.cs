@@ -13,7 +13,7 @@ namespace AgentMemory.Neo4j.Services;
 /// plus read-audit/access fields into a normalized API/CLI surface.
 /// </summary>
 /// <remarks>
-/// DRT-5: it waits for this process's read-note queue first (<see cref="IMemoryAccessTracker.FlushAsync"/>), so an
+/// It waits for this process's read-note queue first (<see cref="IMemoryAccessTracker.FlushAsync"/>), so an
 /// item's history read right after a recall includes that recall, as it does when the note is written before recall
 /// returns. Only when something is pending; records still queued in another process are not waited for.
 /// </remarks>

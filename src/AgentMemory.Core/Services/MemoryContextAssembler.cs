@@ -306,7 +306,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     }
 
     /// <summary>
-    /// R9-REL-BY-ID (<see cref="RecallOptions.RelationshipsByBoundIdentity"/>): the entities the recalled facts are bound
+    /// <see cref="RecallOptions.RelationshipsByBoundIdentity"/>: the entities the recalled facts are bound
     /// to (an identity binding, or ABOUT), in fact order, and the names of the facts bound to none. A read that fails, or
     /// a store that cannot tell, leaves every fact's names, as without the option.
     /// </summary>
@@ -345,7 +345,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         return (facts.Where(f => Current(f, now)).ToArray(), scores.Where(s => Current(s.Fact, now)).ToArray());
     }
 
-    /// <summary>J-6 (b): <see cref="ValueHandOver"/>, with the scores filtered in lockstep (a score for a dropped fact would point at nothing).</summary>
+    /// <summary><see cref="ValueHandOver"/>, with the scores filtered in lockstep (a score for a dropped fact would point at nothing).</summary>
     private static (IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores) HandOver(
         IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, DateTimeOffset at)
     {
@@ -356,7 +356,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     }
 
     /// <summary>
-    /// PR260-N3, REV1-L10: <see cref="HandOver"/> again after event and person details, over the relevant facts and the
+    /// <see cref="HandOver"/> again after event and person details, over the relevant facts and the
     /// dated sections together, dropping only from the relevant facts (and their scores) what is no longer current.
     /// </summary>
     private static (IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores) HandOverWithDated(
@@ -373,7 +373,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         return ([.. facts.Where(f => current.Contains(f.FactId))], scores.Where(s => current.Contains(s.Fact.FactId)).ToArray());
     }
 
-    /// <summary>J-7: the names the recalled facts are about (subjects and objects), not "user", at most 40.</summary>
+    /// <summary>The names the recalled facts are about (subjects and objects), not "user", at most 40.</summary>
     internal static IReadOnlyList<string> NamesIn(IReadOnlyList<Fact> facts) =>
         [.. facts.SelectMany(fact => new[] { fact.Subject, fact.Object })
             .Where(name => !string.IsNullOrWhiteSpace(name) && name.Trim().Length > 1 &&
@@ -533,7 +533,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         return trace is null ? run : FinishTraceAsync(run, trace, asOf: false);
     }
 
-    /// <summary>TRACE-2b: the recall's closing records (what the question was read as, the facts that reached the context) once it has returned.</summary>
+    /// <summary>The recall's closing records (what the question was read as, the facts that reached the context) once it has returned.</summary>
     private static async Task<MemoryContext> FinishTraceAsync(Task<MemoryContext> run, RecallTrace trace, bool asOf)
     {
         var context = await run.ConfigureAwait(false);
@@ -2095,7 +2095,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     }
 
     /// <summary>
-    /// ENTITIES-AFTER-PICKS (<see cref="RecallOptions.FactSelectionDropsEntities"/>): the context without its entities block (own
+    /// <see cref="RecallOptions.FactSelectionDropsEntities"/>: the context without its entities block (own
     /// and shared entities share the section); its diagnostics stay, so a host still sees what the entity search found.
     /// </summary>
     private static MemoryContext WithoutEntities(MemoryContext context) =>
@@ -2681,7 +2681,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     }
 
     /// <summary>
-    /// E-1. Widens the fact set with facts filed under another name for the same thing.
+    /// Widens the fact set with facts filed under another name for the same thing.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -2698,7 +2698,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     /// </remarks>
     /// <summary>What is left of a latency budget after the sections that raced against it.</summary>
     /// <remarks>Null budget means unbudgeted, which stays unbudgeted — the pre-E-1 behaviour exactly.</remarks>
-    /// <summary>DRT-3: the AppContext switch that reads the profile block after the searches, as before.</summary>
+    /// <summary>The AppContext switch that reads the profile block after the searches, as before.</summary>
     private static bool ProfileBlockAfterSearches =>
         AppContext.TryGetSwitch("AgentMemory.Recall.ProfileBlockAfterSearches", out var after) && after;
 
@@ -2711,7 +2711,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     }
 
     /// <summary>
-    /// IBP-1b (<see cref="RecallOptions.FillFoldedEntityPlaces"/>): with the switch on, the entity search asks for more than the
+    /// <see cref="RecallOptions.FillFoldedEntityPlaces"/>: with the switch on, the entity search asks for more than the
     /// limit (twice it, at most 16 more) so that the entities folded into one line still leave the limit's worth of lines.
     /// </summary>
     internal static int EntitySearchLimit(RecallOptions options) =>
@@ -2720,7 +2720,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             : options.MaxEntities;
 
     /// <summary>
-    /// IBP-1b: the entities that would render as the same line folded into the first, most relevant one, then the limit's
+    /// The entities that would render as the same line folded into the first, most relevant one, then the limit's
     /// worth kept, so a freed place goes to the next entity. Off: the search result as it is (the formatter still folds).
     /// </summary>
     internal static (IReadOnlyList<Entity> Entities, IReadOnlyList<(Entity Entity, double Score)> Scores) FillFoldedEntityPlaces(

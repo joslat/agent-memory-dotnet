@@ -94,7 +94,7 @@ internal static class PreferenceQueries
     /// order key; when unset the query is byte-for-byte today's semantic-only ranking.
     /// </summary>
     /// <param name="ownerScan">
-    /// <c>OwnerFirstEntityAndPreferenceSearch</c> (G-14 for preferences): score this owner's own (and shared)
+    /// <c>OwnerFirstEntityAndPreferenceSearch</c>: score this owner's own (and shared)
     /// preferences directly instead of asking the global index; every clause after the head is the indexed query's.
     /// A preference carries no <c>owner_key</c>, so the shared half reads <c>owner_id IS NULL</c>. Requires
     /// <c>$ownerId</c>. False leaves the query byte-for-byte what it was.

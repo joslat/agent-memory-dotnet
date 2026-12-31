@@ -13,8 +13,7 @@ namespace AgentMemory.Extraction.Llm;
 /// across messages: a paraphrase is not a quote.
 /// </para>
 /// <para>
-/// Measured on the Bruna scenario's busier history (GLM-5.3-Flash, 7 Nov 2026): 166 of 166 writer quotes were found
-/// exactly, so requiring them costs a well-behaved writer nothing.
+/// In evaluation the writer's quotes were found exactly, so requiring them costs a well-behaved writer nothing.
 /// </para>
 /// </remarks>
 internal static class MemoryWriterQuotes

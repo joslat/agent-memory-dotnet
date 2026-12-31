@@ -9,7 +9,7 @@ namespace AgentMemory.Core.Services;
 internal sealed partial class MemoryContextAssembler
 {
     /// <summary>
-    /// KEYED-RECALL (<see cref="RecallRequest.AskedIdentity"/>): one recall's filter. Each fact's subject identities are read
+    /// <see cref="RecallRequest.AskedIdentity"/>: one recall's filter. Each fact's subject identities are read
     /// once (64 at a time) and kept; a fact leaves when every identity its subject is bound to holds keys that conflict
     /// with the asked keys by the policy's own veto (<see cref="IdentityPolicy.KeysConflict"/>).
     /// </summary>
@@ -70,7 +70,7 @@ internal sealed partial class MemoryContextAssembler
         }
     }
 
-    /// <summary>KEYED-RECALL: the filter for this recall, or null (no hint, no complete key, identity off, no decision store).</summary>
+    /// <summary>The filter for this recall, or null (no hint, no complete key, identity off, no decision store).</summary>
     private AskedIdentityFilter? AskedIdentityFor(RecallRequest request, MemoryScope? scope)
     {
         if (request.AskedIdentity is not { Keys.Count: > 0 } asked || _identityDecisions is null) return null;

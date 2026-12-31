@@ -10,11 +10,11 @@ using Microsoft.CodeAnalysis.Text;
 namespace AgentMemory.Packs.CodeMap.Roslyn;
 
 /// <summary>
-/// Reads a C# repository into the code map (coding packs CMP-2a) with the Roslyn compiler, without MSBuild or a build: one
+/// Reads a C# repository into the code map (coding packs) with the Roslyn compiler, without MSBuild or a build: one
 /// compilation per project (its own files, the projects it references, the runtime's reference assemblies), so in-repo types
 /// resolve exactly while external packages simply stay unresolved. Records projects, files, types and test methods, and links
 /// each test to the in-repo types it touches most, outside its own project, and to the requirements its own attributes or its
-/// class's name (CO-2b): <c>[Trait("Requirement", "REQ-12")]</c> (xUnit), <c>[Property("Requirement", "REQ-12")]</c> (NUnit),
+/// class's name: <c>[Trait("Requirement", "REQ-12")]</c> (xUnit), <c>[Property("Requirement", "REQ-12")]</c> (NUnit),
 /// <c>[TestProperty("Requirement", "REQ-12")]</c> (MSTest); the name is matched without case, and a value may list several ids.
 /// </summary>
 /// <remarks>Deterministic: the same files give the same records. Keys are SCIP symbols (<c>scip-dotnet nuget Assembly . Ns/Type#</c>)
@@ -192,7 +192,7 @@ public static class RoslynCodeMapReader
     private static readonly string[] TestClassSuffixes = ["Tests", "Test", "Should"];
 
     /// <summary>
-    /// CMP-2g: the type a test class is named after (<c>FooTests</c>, <c>FooTest</c>, <c>FooShould</c> to <c>Foo</c>), when
+    /// The type a test class is named after (<c>FooTests</c>, <c>FooTest</c>, <c>FooShould</c> to <c>Foo</c>), when
     /// exactly one type of that name is declared outside the test's own project; else null.
     /// </summary>
     private static string? NamedSubject(string testClass, string testProject, IReadOnlyDictionary<string, List<(string Scip, string Project)>> byName)
@@ -382,7 +382,7 @@ public static class RoslynCodeMapReader
     /// </summary>
     /// <remarks>
     /// A checkout that failed part-way (on Windows, a path past the 260-character limit) leaves Git's index empty while the
-    /// files are on disk; trusting Git then produced an empty map without a word (PACK-external, Humanizer). An empty answer
+    /// files are on disk; trusting Git then produced an empty map without a word. An empty answer
     /// from Git is therefore not taken as "no code".
     /// </remarks>
     public static IReadOnlyList<string> TrackedFiles(string root)

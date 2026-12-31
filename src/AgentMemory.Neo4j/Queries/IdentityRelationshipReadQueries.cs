@@ -63,7 +63,7 @@ internal static class IdentityRelationshipReadQueries
         LIMIT $limit
         """;
 
-    /// <summary>CHAIN-POOL. The owner's live relationships, with both names, newest first; never a shared one.</summary>
+    /// <summary>The owner's live relationships, with both names, newest first; never a shared one.</summary>
     internal static string GetLiveOfOwner() => Rows("r.valid_until IS NULL OR r.valid_until > datetime($now)",true,false) + """
         RETURN r, s.name AS sourceName, t.name AS targetName
         ORDER BY r.created_at DESC, r.id
@@ -71,7 +71,7 @@ internal static class IdentityRelationshipReadQueries
         """;
 
     /// <summary>
-    /// CHAIN-POOL: the owner's live connection observations, linked or not, newest first, each with its original record (the
+    /// The owner's live connection observations, linked or not, newest first, each with its original record (the
     /// names the writer gave): never another owner's, a shared one, an ended one or one held for a role.
     /// </summary>
     internal const string GetLiveObservationsOfOwner = """

@@ -233,7 +233,7 @@ public sealed record MemoryContext
     /// <remarks>
     /// <b>Null is the default and it is load-bearing.</b> Every render surface checks this for null
     /// and takes its exact pre-existing path when it is — which is what makes the off-state byte
-    /// identical to every prompt the sealed measurements were taken over. "Enabled but produced
+    /// identical to every prompt rendered without projection. "Enabled but produced
     /// nothing" is a non-null projection with empty collections; the two states are deliberately
     /// distinguishable.
     /// </remarks>
@@ -250,7 +250,7 @@ public sealed record MemoryContext
     public string? WorkingMemoryBlock { get; init; }
 
     /// <summary>
-    /// EVIDENCE-EDITOR (<see cref="Options.RecallOptions.ContestedEvidenceEditor"/>): the evidence lines written for this
+    /// <see cref="Options.RecallOptions.ContestedEvidenceEditor"/>: the evidence lines written for this
     /// question in place of the recalled lines they were written from (the profile, entities, facts, preferences,
     /// relationships and recalled turns are then empty). Empty unless the editor ran, so a recall without it renders
     /// exactly as before.

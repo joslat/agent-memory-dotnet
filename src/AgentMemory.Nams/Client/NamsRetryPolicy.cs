@@ -7,8 +7,8 @@ namespace AgentMemory.Nams.Client;
 /// Implements the engineering plan's Phase 2 retry matrix (dependency-free, mirroring the style of
 /// <c>AgentMemory.Enrichment/Http/RetryHttpMessageHandler.cs</c> rather than taking a Polly dependency).
 /// Idempotent operations (reads) retry transient failures with exponential backoff, honoring a <c>Retry-After</c>
-/// header on 429. Non-idempotent operations (writes) make a single attempt -- <c>strategy/NAMS/Neo4j_Questions.md</c>
-/// #12-15 (does NAMS support idempotency keys?) are unanswered, so retrying a write risks a duplicate.
+/// header on 429. Non-idempotent operations (writes) make a single attempt -- whether NAMS supports idempotency keys
+/// is unconfirmed, so retrying a write risks a duplicate.
 /// </summary>
 internal sealed class NamsRetryPolicy
 {

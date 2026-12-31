@@ -1,7 +1,7 @@
 namespace AgentMemory.Abstractions.Domain;
 
 /// <summary>
-/// PEOPLE-READ-FEWER: recall's first read of people. Every live person in scope with the names it is known by (its name,
+/// Recall's first read of people. Every live person in scope with the names it is known by (its name,
 /// its aliases and the names facts bound to it used), or nobody and <see cref="BoundReached"/> when the scope has the
 /// bound's number of people or more: a namesake may then lie past the bound, so a question names nobody.
 /// </summary>

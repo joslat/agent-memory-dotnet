@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// FACT-SELECT (<see cref="Abstractions.Options.RecallOptions.FactSelectionReader"/>): what the reader of a fact pool is
+/// <see cref="Abstractions.Options.RecallOptions.FactSelectionReader"/>: what the reader of a fact pool is
 /// asked, what it is shown, how its reply is read and which facts recall keeps. Pure; the one call is the assembler's
 /// (<c>MemoryContextAssembler.FactPool.cs</c>).
 /// </summary>
@@ -37,15 +37,15 @@ internal static class FactSelectionReader
         Answer with JSON only: {"use": [numbers], "other": [numbers]}
         """;
 
-    /// <summary>READER-COMPLETE: the sentence of <see cref="Instructions"/> that asks for few lines, as it stands there.</summary>
+    /// <summary>The sentence of <see cref="Instructions"/> that asks for few lines, as it stands there.</summary>
     internal static readonly string BrevitySentence = Between(Instructions, "Only a few lines fit", "written from. ");
 
-    /// <summary>READER-COMPLETE: the rule <see cref="CompleteInstructions"/> adds after the "use" bullet's last sentence.</summary>
+    /// <summary>The rule <see cref="CompleteInstructions"/> adds after the "use" bullet's last sentence.</summary>
     internal const string GatheringRule = " When the question asks for more than one thing, a count, a list, a history or what changed "
         + "over time, use every line that gives any part of it, also when that is many lines.";
 
     /// <summary>
-    /// READER-COMPLETE (<see cref="AgentMemory.Abstractions.Options.RecallOptions.FactSelectionComplete"/>): <see cref="Instructions"/> without
+    /// <see cref="AgentMemory.Abstractions.Options.RecallOptions.FactSelectionComplete"/>: <see cref="Instructions"/> without
     /// <see cref="BrevitySentence"/> and with <see cref="GatheringRule"/>; every other word is the same.
     /// </summary>
     internal static readonly string CompleteInstructions = Instructions.Replace(BrevitySentence, "", StringComparison.Ordinal)
@@ -59,7 +59,7 @@ internal static class FactSelectionReader
     }
 
     /// <summary>
-    /// The reader's data: the question and the numbered lines. REFERENT-LANE: with <paramref name="about"/>, also whom the
+    /// The reader's data: the question and the numbered lines. With <paramref name="about"/>, also whom the
     /// question's words refer to (<see cref="ReferentLane.About"/>); without, the data is exactly as before.
     /// </summary>
     internal static string Data(string question, IReadOnlyList<string> lines, IReadOnlyList<ReferentLane.Referent>? about = null)
@@ -103,8 +103,8 @@ internal static class FactSelectionReader
 
     /// <summary>
     /// The kept lines as indexes into the pool: the picks not named as another one, then (with <paramref name="pad"/>, the
-    /// default) the search's order without the named ones, at most <paramref name="keep"/>. PICKS-ONLY: without
-    /// <paramref name="pad"/>, the picks alone. REFERENT-LANE: with <paramref name="padCount"/>, only the first that many lines
+    /// default) the search's order without the named ones, at most <paramref name="keep"/>. Without
+    /// <paramref name="pad"/>, the picks alone. With <paramref name="padCount"/>, only the first that many lines
     /// (the search's pool, not the lines that follow it) fill the rest.
     /// </summary>
     internal static IReadOnlyList<int> Choose(int count, IReadOnlyList<int> use, IReadOnlySet<int> other, int keep, bool pad = true,

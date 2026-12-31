@@ -37,7 +37,7 @@ public sealed record ModuleTrial
     /// <summary>The targets; every one given must be met.</summary>
     public required ModuleTrialTargets Targets { get; init; }
     /// <summary>
-    /// How an upgrade is gated (PACK-upgrade-gate): with <see cref="ModuleTrialUpgrade.NoRegression"/>, a new version goes on
+    /// How an upgrade is gated: with <see cref="ModuleTrialUpgrade.NoRegression"/>, a new version goes on
     /// only if, on the same tasks, it does not do worse than the version that passed on this host before it.
     /// </summary>
     public ModuleTrialUpgrade? Upgrade { get; init; }
@@ -106,7 +106,7 @@ public sealed record ModuleTrialUpgrade
 }
 
 /// <summary>
-/// The least a trial must claim before this host counts it (<see cref="ModuleSetBuilder.RequireTrialFloor"/>; review 6, M8: a
+/// The least a trial must claim before this host counts it (<see cref="ModuleSetBuilder.RequireTrialFloor"/>): a
 /// pack chose its own targets, so <c>{"hitRate":0}</c> without a confidence always passed). A trial below the floor is left
 /// off whatever its decisions say.
 /// </summary>
@@ -135,7 +135,7 @@ public sealed record PackTrialFloor
 }
 
 /// <summary>
-/// What a host requires of trials, handed whole to every path that judges one (review 7, G6: the module set passed the floor
+/// What a host requires of trials, handed whole to every path that judges one (the module set passed the floor
 /// and the gate check did not, so <c>ampack gate</c> and <c>serve</c> showed and served packs the host keeps off). Built
 /// from the builder in one place; a new requirement added here reaches every path.
 /// </summary>
@@ -150,8 +150,8 @@ internal sealed record PackTrialPolicy(IReadOnlyList<string> Mandatory, IReadOnl
 
     /// <summary>
     /// Why this policy cannot hold, in order; empty when it can. The one check every door that applies the policy runs before
-    /// anything else (review 9, B-M1: only the module set ran it, so ampack gate and serve showed and served packs under a policy a
-    /// host refuses to start with, a floor that a pack declaring no trial walks past).
+    /// anything else (every door that applies the policy runs it, so no door serves packs under a policy a host refuses to start
+    /// with, such as a floor that a pack declaring no trial walks past).
     /// </summary>
     /// <param name="decisions">Whether the host's signed decisions are given.</param>
     internal IReadOnlyList<string> Problems(bool decisions)

@@ -8,7 +8,7 @@ namespace AgentMemory.Core.Extraction;
 internal static class WithinExtractionFactDeduplication
 {
     /// <summary>
-    /// I-6: one fact per statement within an extraction. Two facts are the same statement in other words
+    /// One fact per statement within an extraction. Two facts are the same statement in other words
     /// when they are at least <paramref name="threshold"/> similar AND <see cref="MayBeOneStatement"/>:
     /// similarity alone scores "has 2 kids" / "has 3 kids" and "is vegetarian" / "is not vegetarian" as
     /// near-identical. The kept phrasing is the user's over the assistant's, then the more confident, then
@@ -24,7 +24,7 @@ internal static class WithinExtractionFactDeduplication
                                      Resolution.SemanticMatchEntityMatcher.CosineSimilarity(kept.Embedding, fact.Embedding) >= threshold);
 
     /// <summary>
-    /// ILC-29: evidence-based identity's form of <see cref="Merge(IReadOnlyList{PreparedFact}, double)"/>: only exact copies
+    /// Evidence-based identity's form of <see cref="Merge(IReadOnlyList{PreparedFact}, double)"/>: only exact copies
     /// (the same canonical subject, predicate and object, and <see cref="MayBeOneStatement"/>) are one statement. A copy has
     /// the same words, so identity ties it to the same people (within one extraction a fact's bindings follow its words);
     /// other wording stays, because identity keeps each original phrasing. A writer that states one fact twice to close

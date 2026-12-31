@@ -1,7 +1,7 @@
 namespace AgentMemory.Abstractions.Options;
 
 /// <summary>
-/// The new-person review (NEW-PERSON-REVIEW in the identity register): at the end of a conversation session, each person the
+/// The new-person review: at the end of a conversation session, each person the
 /// session stored as someone new is put to a reader with that session's messages and the owner's people stored before it
 /// (their names and a few of their earlier facts). When the reader says it is one of them (called by another form of the name
 /// or by a description), the new entity joins that person through the entity merge every other path uses, and the answer is
@@ -38,15 +38,15 @@ public sealed record NewPersonReviewOptions
     public int MaxReviewsPerSession { get; set; } = 40;
 
     /// <summary>
-    /// Join only an answer the reader calls sure. Off by default: the mechanism test joined every "same" answer (32 right, 0
-    /// wrong in 105 decisions, 10 of the right ones unsure).
+    /// Join only an answer the reader calls sure. Off by default: in testing, joining every "same" answer was almost always right, but some
+    /// of the right answers were marked unsure.
     /// </summary>
     public bool SurePicksOnly { get; set; }
 
     /// <summary>
-    /// NPR-PENDING-END: people known only through a held mention (the observation of a Pending decision) are stored people the
-    /// reader is shown, and can be reviewed as new. Off by default: the review leaves them out as shadows, as it was measured
-    /// (on v24s they were 53 of 96 stored people, and the only right partner in 5 of 13 should-join cases).
+    /// People known only through a held mention (the observation of a Pending decision) are stored people the
+    /// reader is shown, and can be reviewed as new. Off by default: the review leaves them out as shadows, as it was evaluated
+    /// (they were a large share of the stored people and seldom the right partner).
     /// </summary>
     public bool IncludePendingIdentities { get; set; }
 

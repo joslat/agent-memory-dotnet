@@ -3,14 +3,13 @@ using AgentMemory.Abstractions.Domain;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// RELATION-ANCHOR (<see cref="Abstractions.Options.RecallOptions.FactSelectionRelationAnchor"/>): which of the owner's facts are
+/// <see cref="Abstractions.Options.RecallOptions.FactSelectionRelationAnchor"/>: which of the owner's facts are
 /// relation lines, the names the ends of a picked line hold, how many people hold a name, whether a stored entity is the one an
 /// end names, and how the reader's "about" is merged. Pure; the reads and the call are the assembler's
 /// (<c>MemoryContextAssembler.RelationAnchor.cs</c>).
 /// </summary>
 /// <remarks>
-/// Built from the pilot that passed its registered bars (architecture review 4, <c>rp_pilot.py</c>: <c>rel_lines</c>,
-/// <c>strict_evidence</c> and the ASK-SELECT 2 arm a). Words are compared as <see cref="ReferentLane"/> compares them.
+/// Words are compared as <see cref="ReferentLane"/> compares them.
 /// </remarks>
 internal static class RelationAnchor
 {
@@ -95,7 +94,7 @@ internal static class RelationAnchor
 
     /// <summary>
     /// Whether an entity known by <paramref name="surface"/> is the one an end named <paramref name="name"/> (folded) means: the
-    /// folded surface holds the name or the name holds it, as the pilot matched a binding's surface.
+    /// folded surface holds the name or the name holds it.
     /// </summary>
     internal static bool Means(string? surface, string name)
     {

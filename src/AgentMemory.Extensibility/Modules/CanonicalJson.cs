@@ -8,7 +8,7 @@ namespace AgentMemory.Extensibility.Modules;
 /// <summary>
 /// RFC 8785 (JSON Canonicalization Scheme): object members sorted by UTF-16 code units, no whitespace, strings escaped as
 /// ECMAScript's JSON.stringify escapes them, numbers as ECMAScript prints a double. Any language that implements the RFC gets
-/// the same bytes for the same JSON value (PACK-bind: the manifest digest an activation record binds to).
+/// the same bytes for the same JSON value.
 /// </summary>
 internal static class CanonicalJson
 {

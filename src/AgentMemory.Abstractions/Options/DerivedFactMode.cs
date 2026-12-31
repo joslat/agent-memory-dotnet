@@ -11,8 +11,8 @@
 /// <para>
 /// <b>Why the distinction has to exist at all.</b> With the accountant enabled and no way to
 /// separate its output, derived facts compete for the ordinary fact budget and displace the source
-/// values they were computed from. Measured on the arithmetic vertical: **30% → 14%**, with
-/// facts-per-question falling 35.4 → 27.6 as ~2,560 derived facts entered the same similarity pool.
+/// values they were computed from: on arithmetic questions, accuracy fell sharply as many derived facts entered the
+/// same similarity pool.
 /// A feature that writes answers into memory made the inputs harder to retrieve.
 /// </para>
 /// </remarks>
@@ -20,7 +20,7 @@ public enum DerivedFactMode
 {
     /// <summary>
     /// Derived facts compete in the ordinary pool. The pre-existing behaviour, and the one whose
-    /// cost was measured — kept as the default only so sealed measurements stay comparable.
+    /// cost is described above — kept as the default only so existing behaviour does not change.
     /// </summary>
     Include = 0,
 

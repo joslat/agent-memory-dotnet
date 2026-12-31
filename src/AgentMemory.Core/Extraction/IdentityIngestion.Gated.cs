@@ -8,13 +8,13 @@ using AgentMemory.Core.Resolution;
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>
-/// LINK-SLICE: the reader of gated candidates (<see cref="ExtractedEntityReference.Gated"/>). The writer's rules propose a
+/// The reader of gated candidates (<see cref="ExtractedEntityReference.Gated"/>). The writer's rules propose a
 /// link where today's guards refuse one; this asks one question of the identity adjudicator's model: does the name in the
 /// newest message mean the held entity, shown with only what the store has bound to it (its first sentence and its own
 /// facts) and beside the other things held under a similar name? Only "same" confirms, and only where the reference is a
 /// live candidate, the quote is in the turn, the type policy allows a contextual confirmation and the entity is the
 /// owner's own. Anything else leaves the candidate unconfirmed, and the extraction stage drops it as it drops any refused
-/// implied reference. Measured before code: strategy 10-decision-model/04-checkpoint-1.md sections 13 to 16.
+/// implied reference.
 /// </summary>
 internal sealed partial class IdentityIngestion
 {
@@ -151,7 +151,7 @@ internal sealed partial class IdentityIngestion
     }
 
     /// <summary>
-    /// SHARED-NAME-PLACE (trace, with the placement reader on): "gated_not_candidate" with what the planner decided, where
+    /// In the trace, with the placement reader on: "gated_not_candidate" with what the planner decided, where
     /// the reference stood (rejected, pending, a candidate only, absent) and the planner's reason code for it.
     /// </summary>
     private static string NotCandidateCode(IdentityPolicyResult result, IdentityResolutionPlan plan, string entityId)
@@ -176,7 +176,7 @@ internal sealed partial class IdentityIngestion
         + "Answer with JSON only: {\"pick\": \"<candidate id>\" | \"none\" | \"cannot tell\", \"confidence\": \"sure\" | \"unsure\"}";
 
     /// <summary>
-    /// SHARED-NAME-PLACE: the held candidate and the others of a comparable kind that share a name word with it or the said
+    /// The held candidate and the others of a comparable kind that share a name word with it or the said
     /// name (possessive names left out), at most five, oldest first so that no place in the list favours the held one.
     /// </summary>
     internal static IReadOnlyList<IdentityCandidate> SharedNameCandidates(string name, IdentityCandidate held, IReadOnlyList<IdentityCandidate> candidates,
@@ -193,7 +193,7 @@ internal sealed partial class IdentityIngestion
     }
 
     /// <summary>
-    /// SHARED-NAME-PLACE: the placement reader's data: the name as the message says it; each candidate numbered from 1, with
+    /// The placement reader's data: the name as the message says it; each candidate numbered from 1, with
     /// its stored name, type and the message it was first said in, nothing else; the turns just before; the message.
     /// </summary>
     internal static string PlaceReadData(string name, IReadOnlyList<IdentityCandidate> shared, ExtractionWindow window)
@@ -301,8 +301,7 @@ internal sealed partial class IdentityIngestion
     }
 
     /// <summary>
-    /// The reader's data: the name as the message says it; the held entity with its first source sentence and its own facts
-    /// (LINK-PROFILE: bound to it or about it, never facts whose text merely holds the name); the other candidates of a
+    /// The reader's data: the name as the message says it; the held entity with its first source sentence and its own facts; the other candidates of a
     /// comparable kind that share a name word, possessive names left out; the turns just before; the message.
     /// </summary>
     internal static string GatedReadData(string name, IdentityCandidate held, IReadOnlyList<IdentityCandidate> candidates, ExtractionWindow window)

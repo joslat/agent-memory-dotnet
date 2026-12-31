@@ -10,7 +10,7 @@ namespace AgentMemory.Extensibility.Ampack;
 public sealed record PackAdviceItem(string Rule, string Pack, string Text);
 
 /// <summary>
-/// PACK-composer: advice on a pack that verifies and loads, about what a host will do with it later rather than whether it
+/// Advice on a pack that verifies and loads, about what a host will do with it later rather than whether it
 /// is valid now (<c>ampack lint</c> checks validity). A pack with no trial is refused by a host that requires trials; a
 /// trial with no upgrade rule lets a later version do worse and still go on; links into another pack's types need that
 /// pack's consent; a pack about to stop being valid will be switched off. Each rule is one the format enforces somewhere.

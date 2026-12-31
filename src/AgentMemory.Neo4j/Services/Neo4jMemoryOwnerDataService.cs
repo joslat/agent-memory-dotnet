@@ -103,7 +103,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
     }
 
     /// <summary>
-    /// REV3-6: removes what a failed import created (its entities, facts, preferences, relationships and identity
+    /// Removes what a failed import created (its entities, facts, preferences, relationships and identity
     /// records, with their links), only the importing owner's. A fact the import merged into one the owner already had is
     /// not undone. If the removal fails too, the original failure is still the one reported, and its <c>Data</c> says so.
     /// </summary>
@@ -336,8 +336,8 @@ internal sealed class Neo4jMemoryOwnerDataService(
     }
 
     /// <summary>
-    /// PR260-F9/F10: what a file names beyond what the import creates. Only a shared entity in this store is linked to.
-    /// REV3-8: one that belongs to an owner is returned with the missing ones, and its links are left out and counted the
+    /// What a file names beyond what the import creates. Only a shared entity in this store is linked to.
+    /// One that belongs to an owner is returned with the missing ones, and its links are left out and counted the
     /// same way, so an import never tells whether another owner holds an id. An identity link's fact end, and each identity record a record or a link names, must be
     /// in the file. A fold target that is missing is not folded into: the mention comes back as its own entity.
     /// </summary>
@@ -527,7 +527,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
     }
 
     /// <summary>
-    /// PR260-F7: the confirmed decisions whose target, and contextual candidates, still match their fingerprints. Only
+    /// The confirmed decisions whose target, and contextual candidates, still match their fingerprints. Only
     /// these get their imported target's fingerprints, so a copy needs re-evaluation exactly where the source would.
     /// </summary>
     private static async Task<IReadOnlyList<string>> CurrentConfirmationsAsync(IAsyncQueryRunner runner,
@@ -565,7 +565,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
     }
 
     /// <summary>
-    /// PR260-F8: every source message id the exported memories and identity records name, and the destination's own marker
+    /// Every source message id the exported memories and identity records name, and the destination's own marker
     /// for it. The messages themselves are not exported.
     /// </summary>
     private static HashSet<string> SourceMessageIds(OwnerMemoryExport export, OwnerIdentityState? state)
@@ -607,7 +607,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
     }
 
     /// <summary>
-    /// REV1-H2: the importing owner's marker for every source message id that is not one of its own messages in this
+    /// The importing owner's marker for every source message id that is not one of its own messages in this
     /// store. Ids that are its own (a restore into the same owner) are left out, so they stay as they are.
     /// </summary>
     private async Task<Dictionary<string, string>> MarkersAsync(HashSet<string> sourceIds, string ownerId, CancellationToken cancellationToken)
@@ -624,7 +624,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
             .ToDictionary(id => id, id => OwnerIdentityPortability.NewMessageId(ownerId, id), StringComparer.Ordinal);
     }
 
-    /// <summary>REV2-10: whether any of these ids already exists as a message.</summary>
+    /// <summary>Whether any of these ids already exists as a message.</summary>
     private async Task<bool> AnyMessageAsync(IEnumerable<string> messageIds, CancellationToken cancellationToken)
     {
         foreach (var batch in messageIds.Chunk(1000))
@@ -635,7 +635,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
         return false;
     }
 
-    /// <summary>REV2-14: the destination owner's fact a write of this one would merge onto (the same keys, its open period).</summary>
+    /// <summary>The destination owner's fact a write of this one would merge onto (the same keys, its open period).</summary>
     private Task<string?> HeldFactAsync(Fact fact, string ownerId, CancellationToken cancellationToken) =>
         tx.ReadAsync(async runner =>
         {
@@ -649,7 +649,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
             return rows.Count == 0 ? null : rows[0]["id"].As<string>();
         }, cancellationToken);
 
-    /// <summary>REV1-M5: each imported retired entity's retirement, written as soon as the entities are.</summary>
+    /// <summary>Each imported retired entity's retirement, written as soon as the entities are.</summary>
     private async Task RestoreRetirementsAsync(OwnerIdentityState state, IReadOnlyDictionary<string, string> map, string ownerId,
         Dictionary<string, int> written, CancellationToken cancellationToken)
     {
@@ -681,7 +681,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
             : null;
 
     /// <summary>
-    /// R9-RECORD: an unresolved-mention record keeps only the candidates and the pointer the import brings or that are shared
+    /// An unresolved-mention record keeps only the candidates and the pointer the import brings or that are shared
     /// here (<paramref name="missing"/> holds the others, checked before anything was written); what is left off is counted.
     /// </summary>
     private static IReadOnlyDictionary<string, OwnerGraphValue> WithoutMissing(IReadOnlyDictionary<string, OwnerGraphValue> properties,
@@ -709,9 +709,9 @@ internal sealed class Neo4jMemoryOwnerDataService(
         new IdentityEvidenceSchemaExtension().DeclaredProperties;
 
     /// <summary>
-    /// ILC-30: the identity records for the new owner. A decision's id follows its new key, as the ingestion makes it;
+    /// The identity records for the new owner. A decision's id follows its new key, as the ingestion makes it;
     /// every other record gets a new id. Every reference is rewritten (records, entities, facts, keys, source messages and
-    /// the owner's scope, inside stored JSON too). PR260-F9: each record is the importing owner's whatever the file says,
+    /// the owner's scope, inside stored JSON too). Each record is the importing owner's whatever the file says,
     /// and carries only the properties its schema declares; each link's ends are checked again where it is made.
     /// </summary>
     private async Task ImportIdentityAsync(OwnerIdentityState state, OwnerMemoryExport export, string ownerId,
@@ -962,11 +962,11 @@ internal sealed class Neo4jMemoryOwnerDataService(
     }
 
     /// <summary>
-    /// PR260-F7: a confirmation that was current at export gets the fingerprint of its imported target, and a contextual
+    /// A confirmation that was current at export gets the fingerprint of its imported target, and a contextual
     /// one its imported candidates' fingerprints, computed the way a decision computes them.
     /// </summary>
     /// <remarks>
-    /// REV4-2: a target or candidate the import did not bring (a shared entity) is this store's own. It keeps the
+    /// A target or candidate the import did not bring (a shared entity) is this store's own. It keeps the
     /// confirmation current only if it is what the source confirmed: its fingerprint here must equal the exported one,
     /// which it always does in the same database. Otherwise the decision keeps its exported fingerprints and needs
     /// re-evaluation, as it would in the source after that entity changed.

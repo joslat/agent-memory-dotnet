@@ -5,7 +5,7 @@ namespace AgentMemory.Nams.Authentication;
 /// <summary>
 /// The only <see cref="INamsAccessTokenProvider"/> implementation registered in this phase -- wraps
 /// <see cref="NamsOptions.ApiKey"/> as a non-expiring token. JWT/Auth0 support is deferred (its refresh/expiry
-/// contract is unconfirmed -- see <c>strategy/NAMS/Neo4j_Questions.md</c> #30); the engineering plan itself says
+/// contract is unconfirmed); the engineering plan itself says
 /// to prefer the raw API key path when refresh semantics are unclear.
 /// </summary>
 internal sealed class StaticApiKeyNamsAccessTokenProvider : INamsAccessTokenProvider

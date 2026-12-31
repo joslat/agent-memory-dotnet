@@ -10,7 +10,7 @@ using Neo4j.Driver;
 namespace AgentMemory.Neo4j.Services;
 
 /// <summary>
-/// ILC-30: how identity records cross from one owner to another. Values keep their stored type; references are rewritten
+/// How identity records cross from one owner to another. Values keep their stored type; references are rewritten
 /// by exact value (record, entity and fact ids, observation keys, the owner's scope) and the owner only where a property
 /// names the owner, so a person who happens to share the owner's name is never renamed.
 /// </summary>
@@ -23,12 +23,12 @@ internal static class OwnerIdentityPortability
     /// <summary>
     /// The imported observation's key: the same 64-hex shape as a key the ingestion makes, reproducible within one import
     /// and different for each owner and each import, so two copies (two owners, or the same file imported twice) never
-    /// collide on (owner_scope, observation key) or on ids (PR260-F5).
+    /// collide on (owner_scope, observation key) or on ids.
     /// </summary>
     internal static string NewObservationKey(string newOwnerId, string importId, string oldKey) => Hash(newOwnerId, importId, oldKey);
 
     /// <summary>
-    /// The importing owner's own marker for a source message the export does not carry (PR260-F8): a copy's decisions,
+    /// The importing owner's own marker for a source message the export does not carry: a copy's decisions,
     /// facts and bindings keep pointing at one another, and never at the original owner's messages, which may live in the
     /// same store. One per owner, not per import: facts are matched by content, so two imports of one file into one owner
     /// share their facts, and both copies' decisions must still find their sources on them.
@@ -160,10 +160,10 @@ internal static class OwnerIdentityPortability
             return property is not null && JsonProperties.Contains(property) && text.Length > 1 && text[0] is '{' or '[' ? Json(text) : text;
         }
 
-        /// <summary>CP3-4: the properties that hold JSON as a string.</summary>
+        /// <summary>The properties that hold JSON as a string.</summary>
         private static readonly HashSet<string> JsonProperties = new(StringComparer.Ordinal) { "identity_record_json", "EvidenceJson" };
 
-        /// <summary>CP3-4: subtrees never rewritten: host data and free text.</summary>
+        /// <summary>Subtrees never rewritten: host data and free text.</summary>
         private static readonly HashSet<string> Untouched = new(StringComparer.Ordinal)
         {
             "Attributes", "attributes", "Values", "Quote", "Text", "payload", "lookup_key",

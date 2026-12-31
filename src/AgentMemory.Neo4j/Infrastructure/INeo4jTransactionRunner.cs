@@ -20,7 +20,7 @@ public interface INeo4jTransactionRunner
     /// <summary>
     /// Whether this flow is inside a write unit, whose one transaction every read joins and which runs one statement at a
     /// time; <see langword="null"/> when the runner cannot tell. Reads that could start together run one after another
-    /// unless this is <see langword="false"/> (DRT-1).
+    /// unless this is <see langword="false"/>.
     /// </summary>
     bool? InWriteUnit => null;
 }

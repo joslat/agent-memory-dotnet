@@ -95,7 +95,7 @@ public sealed record RecallRequest
     public RecallCompanions? Companions { get; init; }
 
     /// <summary>
-    /// KEYED-RECALL: the host-verified keys of the one the question is about (an employee number from the directory the
+    /// The host-verified keys of the one the question is about (an employee number from the directory the
     /// app already reads), or null (the default: recall is exactly as before). With identity resolution running, a fact
     /// whose subject is bound only to identities whose keys conflict with these, by the identity policy's own veto rule,
     /// leaves the recalled facts: the host has proved it is about someone else. Facts with no subject binding, bound to an
@@ -105,7 +105,7 @@ public sealed record RecallRequest
     public RecallIdentityHint? AskedIdentity { get; init; }
 }
 
-/// <summary>KEYED-RECALL (<see cref="RecallRequest.AskedIdentity"/>): whom a question is about, as the host knows it.</summary>
+/// <summary><see cref="RecallRequest.AskedIdentity"/>: whom a question is about, as the host knows it.</summary>
 public sealed record RecallIdentityHint
 {
     /// <summary>The entity type whose identity policy compares the keys; PERSON by default.</summary>

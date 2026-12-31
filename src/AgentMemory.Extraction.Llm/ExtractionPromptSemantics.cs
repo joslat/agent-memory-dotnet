@@ -27,9 +27,8 @@ internal static class ExtractionPromptSemantics
     /// </summary>
     /// <remarks>
     /// Empty for <see cref="AssistantContentMode.Ignore"/> so the resulting prompt is
-    /// <b>byte-for-byte</b> what it was before this setting existed. Prompt bytes are a measured
-    /// variable here — they are fingerprinted into every run and feed the frozen batch plan's token
-    /// accounting — so a default that shifted them would invalidate sealed bases silently.
+    /// <b>byte-for-byte</b> what it was before this setting existed. A default that shifted the prompt
+    /// would silently change the behaviour of every existing deployment.
     /// </remarks>
     /// <summary>
     /// Asks for the source turn's role on every fact and preference. Appended to — and only to — the
@@ -130,9 +129,8 @@ internal static class ExtractionPromptSemantics
     /// <remarks>
     /// <para>
     /// <b>The anchor sentence is not decoration.</b> Without it the model has no stated reference
-    /// for a relative expression and dates it from its own notion of now. Measured 2026-09-16 on
-    /// the prospective corpus: 41 extracted windows, <b>0 before today, 26 exactly today, 15 in the
-    /// future</b>, against conversations anchored in the past. Every window was therefore useless to
+    /// for a relative expression and dates it from its own notion of now. On
+    /// conversations anchored in the past, windows were all dated today or in the future. Every window was therefore useless to
     /// a point-in-time read, and firing -- whose query asks for validity opening around the
     /// question's instant -- could not match one.
     /// </para>
@@ -141,10 +139,8 @@ internal static class ExtractionPromptSemantics
     /// own ISO-8601 timestamp, unconditionally. The prompt simply never pointed at it.
     /// </para>
     /// <para>
-    /// <b>Safe to change.</b> Prompt bytes are fingerprinted into every measured run, but this
-    /// string appears only under <see cref="TemporalValidityMode.Extract"/> -- which no sealed
-    /// measurement has ever used, because nothing could set it until 2026-09-16. No recorded
-    /// number moves.
+    /// <b>Safe to change.</b> This
+    /// string appears only under <see cref="TemporalValidityMode.Extract"/>, so no other prompt changes.
     /// </para>
     /// </remarks>
     /// <summary>
@@ -163,7 +159,7 @@ internal static class ExtractionPromptSemantics
     /// than asking the model to judge whether two things are "the same": every alias case in the
     /// measured corpus states itself outright — <i>"The new flat is the place on Ferrow Row"</i> —
     /// and a model asked to infer identity from similarity would merge distinct referents, which is
-    /// the over-merge failure the E-1 Goodhart guard watches for. Naming the pattern keeps the
+    /// the over-merge failure to avoid. Naming the pattern keeps the
     /// evidence bar at "the conversation said so".
     /// </para>
     /// <para>
@@ -182,7 +178,7 @@ internal static class ExtractionPromptSemantics
         : string.Empty;
 
     /// <summary>
-    /// I-5: asks for the user's own name as a fact, so persistence can store what the user says about
+    /// Asks for the user's own name as a fact, so persistence can store what the user says about
     /// themselves under that name (<c>ExtractionOptions.ResolveUserToName</c>). Empty when off, so the
     /// prompt stays byte-for-byte what it was.
     /// </summary>
@@ -200,7 +196,7 @@ internal static class ExtractionPromptSemantics
     /// <para>
     /// <b>It only adds.</b> A first wording also told the model to "refer to the person speaking to the
     /// assistant as user"; on a book passage the model then reasoned "fictional text; no user memory" and
-    /// returned nothing, for 2 of 6 chunks in 3 of 3 runs (measured 2026-09-27). The instruction now says
+    /// returned nothing for some chunks. The instruction now says
     /// that everything else is extracted as before.
     /// </para>
     /// </remarks>
@@ -234,7 +230,7 @@ internal static class ExtractionPromptSemantics
           + "value exactly as it was said. Omit \"replaces\" everywhere else."
         : string.Empty;
 
-    /// <summary>J-14. The people an event was shared with, each as a fact of their own. Empty when off.</summary>
+    /// <summary>The people an event was shared with, each as a fact of their own. Empty when off.</summary>
     internal static string EventCompanionsInstruction(bool capture) => capture
         ? "\nWhen the user did something WITH other people (\"hiked in Sintra with Pedro\", \"had dinner with Ana and "
           + "Luis\"), also add, for EACH of them, a fact whose subject is \"user\", whose predicate is the activity followed "
@@ -277,9 +273,8 @@ internal static class ExtractionPromptSemantics
     /// <remarks>
     /// <para>
     /// Appended only when a window actually carries context, so a prompt without context is
-    /// <b>byte-for-byte</b> what it was before E2 existed. Prompt bytes are fingerprinted into every
-    /// measured run in this track; an instruction that appeared unconditionally would invalidate every
-    /// sealed base to say something about turns that were not supplied.
+    /// <b>byte-for-byte</b> what it was before E2 existed. An instruction that appeared unconditionally
+    /// would say something about turns that were not supplied.
     /// </para>
     /// <para>
     /// Authored here rather than per extractor for the usual reason: an instruction only some

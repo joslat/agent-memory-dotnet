@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace AgentMemory.Extensibility.Context;
 
-/// <summary>What a turn is about in the host's world: the file being edited or a symbol it names (coding packs CMP-1).</summary>
+/// <summary>What a turn is about in the host's world: the file being edited or a symbol it names (coding packs).</summary>
 /// <param name="Kind">A repository path or a symbol.</param>
 /// <param name="Value">A repository-relative path with forward slashes, or a symbol's SCIP identity or simple name.</param>
 /// <remarks>Anchors start a traversal walk; with none, traversal does nothing. They are what the host claims, never instructions:
@@ -21,7 +21,7 @@ public sealed record ContextAnchor(ContextAnchorKind Kind, string Value)
 
     /// <summary>
     /// A repository path anchor; ASCII white space trimmed, backslashes become forward slashes and a leading <c>./</c> is dropped.
-    /// Only ASCII white space, as the walk reads anchors (review 4: a trailing non-breaking space was trimmed here and kept by a
+    /// Only ASCII white space, as the walk reads anchors (a trailing non-breaking space was trimmed here and kept by a
     /// host that built the record itself).
     /// </summary>
     public static ContextAnchor Path(string path, string? source = null) =>
@@ -33,10 +33,10 @@ public sealed record ContextAnchor(ContextAnchorKind Kind, string Value)
 
     /// <summary>
     /// A value as the walk's intake normalizes it (pack format v1.2 §6.1), so a factory and the record's own constructor give the
-    /// walk the same anchor (review 5): a path ASCII-trimmed, backslashes as forward slashes, leading <c>./</c> and <c>/</c>
+    /// walk the same anchor: a path ASCII-trimmed, backslashes as forward slashes, leading <c>./</c> and <c>/</c>
     /// removed until nothing changes; a symbol ASCII-trimmed.
     /// </summary>
-    /// A value past the bound the intake drops is left as given (review 6, L1: the factories normalized it first).
+    /// A value past the bound the intake drops is left as given.
     internal static string Normalized(ContextAnchorKind kind, string value) =>
         PackText.Length(value) > 4 * MaximumLength ? value
         : kind == ContextAnchorKind.Path ? Traversal.AnchorMatcher.Normalized(value) : Traversal.AnchorMatcher.Trimmed(value);

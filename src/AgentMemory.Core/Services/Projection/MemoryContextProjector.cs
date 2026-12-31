@@ -10,7 +10,7 @@ namespace AgentMemory.Core.Services.Projection;
 /// <b>Returns null when nothing is enabled, and that null is the whole off-state guarantee.</b> A
 /// non-null-but-empty <see cref="ProjectedContext"/> would still flow into three render surfaces and
 /// make each of them take its projection-aware branch — the branch that must not execute for the
-/// sealed prompt bytes to stay sealed. Null short-circuits all three before any of that.
+/// prompt to stay unchanged. Null short-circuits all three before any of that.
 /// </para>
 /// <para>
 /// It also returns null when features ran and contributed nothing. That case is genuinely

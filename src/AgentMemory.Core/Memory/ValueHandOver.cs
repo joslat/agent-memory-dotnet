@@ -3,7 +3,7 @@ using AgentMemory.Abstractions.Domain;
 namespace AgentMemory.Core.Memory;
 
 /// <summary>
-/// J-6 (b, c). A plan that has begun takes over from the value it was planned to replace. "I'm moving to Oslo next
+/// A plan that has begun takes over from the value it was planned to replace. "I'm moving to Oslo next
 /// month" is stored as a plan (its start is ahead), so it replaces nothing when said; once that start has passed, the
 /// value it was planned to replace is no longer the current one. Applied where a recall's facts are chosen, at the
 /// recall's instant (now, or the as-of time), so nothing is rewritten: a plan that is later cancelled simply stops being
@@ -13,7 +13,7 @@ namespace AgentMemory.Core.Memory;
 /// Only single-valued relations (the ones supersession acts on: where someone lives, works, their age), per owner and
 /// subject. Among a group's values that have begun, the one that began last is current, and the others that began
 /// before it are dropped; values still ahead (plans) stay, shown with their start. Starts are compared at the precision
-/// they were said (J-6 c): "in August" is the whole of August, so it is not before "on 20 August"; two starts that
+/// they were said: "in August" is the whole of August, so it is not before "on 20 August"; two starts that
 /// overlap are ordered by when they were said.
 /// </remarks>
 internal static class ValueHandOver

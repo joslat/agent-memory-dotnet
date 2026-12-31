@@ -120,7 +120,7 @@ internal sealed class Neo4jMemoryStoreProvisioner : IMemoryStoreProvisioner
     }
 
     /// <summary>
-    /// REV5-3: the migration scripts, base and every active extension's, applied to the provisioned database as schema
+    /// The migration scripts, base and every active extension's, applied to the provisioned database as schema
     /// bootstrap applies them to the default one (each once, recorded in that database); <see cref="Neo4jOptions.ApplyMigrationsOnBootstrap"/>
     /// turns both off. A refused script is logged and provisioning completes, as at bootstrap; the next provisioning of
     /// that database in a new process tries it again.

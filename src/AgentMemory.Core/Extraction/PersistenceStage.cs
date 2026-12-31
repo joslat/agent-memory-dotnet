@@ -315,7 +315,7 @@ internal sealed class PersistenceStage : IPersistenceStage
     private sealed class ReplayBestEffortPersistenceException : Exception;
 
     /// <summary>
-    /// USER-RELATION-DROP: with no name for the owner (stated in this turn or stored), each relationship to the owner
+    /// With no name for the owner (stated in this turn or stored), each relationship to the owner
     /// becomes a fact ("Theo | brother of | user") instead of an edge that has nothing to anchor on. A triple the turn
     /// already states as a fact is not added twice. With a name, nothing changes: the edge anchors on the named person.
     /// </summary>

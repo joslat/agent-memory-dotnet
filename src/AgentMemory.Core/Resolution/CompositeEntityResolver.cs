@@ -367,7 +367,7 @@ internal sealed partial class CompositeEntityResolver : IEntityResolver, IExtrac
     }
 
     /// <summary>
-    /// 36.3 (D-3). An owner's mention may resolve to a <b>shared</b> (owner-less) entity by exact name or
+    /// 36.3. An owner's mention may resolve to a <b>shared</b> (owner-less) entity by exact name or
     /// alias only. Measured: a person's "Bill Evans" (the pianist) was merged by the partial-name matcher
     /// into a taught book's "Bill" (the lizard), and his relationship pointed at the lizard. A near match
     /// inside one person's memory is usually the same thing said twice; across the boundary into a shared

@@ -1,7 +1,7 @@
 namespace AgentMemory.Abstractions.Domain;
 
 /// <summary>
-/// RECALL-NAMESAKE-LEAK: one entity a recalled fact or message is about (a fact bound to it by identity or linked to it,
+/// One entity a recalled fact or message is about (a fact bound to it by identity or linked to it,
 /// a message mentioning it), with what the store knows it as. Data only, read for <see cref="Options.RecallOptions.NamesakeFilter"/>.
 /// </summary>
 public sealed record RecalledItemEntity
@@ -17,7 +17,7 @@ public sealed record RecalledItemEntity
     /// <summary>The text of a few of its source messages, where a relation may be said ("My dog Luna is a border collie").</summary>
     public IReadOnlyList<string> SourceTexts { get; init; } = Array.Empty<string>();
     /// <summary>
-    /// R9-JUDGE-IDENTITY: the others identity has not yet told apart from this entity (an open decision proposes one as
+    /// The others identity has not yet told apart from this entity (an open decision proposes one as
     /// possibly the same as the other), each as "Name (TYPE)", in name order, at most four.
     /// </summary>
     public IReadOnlyList<string> UndecidedWith { get; init; } = Array.Empty<string>();

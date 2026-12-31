@@ -7,7 +7,7 @@ using AgentMemory.Abstractions.Services;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// The copy-join pass (<c>IdentityResolutionOptions.CopyJoinPass</c>, MERGE-CEILING in the identity register): a stored entity of a
+/// The copy-join pass (<c>IdentityResolutionOptions.CopyJoinPass</c>): a stored entity of a
 /// joined type whose every name is one word joins the single stored entity of that type with a name of two or more words whose
 /// first word is one of its names, when no message is evidence for both. No model is asked. The join is
 /// <see cref="IEntityRepository.MergeEntitiesAsync"/> in the owner's own scope (mentions, facts, relationships, identity records
@@ -128,7 +128,7 @@ internal sealed class CopyJoinPass : ICopyJoinPass
         };
     }
 
-    /// <summary>TRACE-2a (Link): one copy's outcome, as codes and ids.</summary>
+    /// <summary>Link step: one copy's outcome, as codes and ids.</summary>
     private void Trace(string ownerId, string copyId, string decision, string code, IReadOnlyList<string> targets, string? survivor)
     {
         if (_trace is null) return;

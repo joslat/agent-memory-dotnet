@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace AgentMemory.Extensibility.Modules;
 
 /// <summary>
-/// How a module joins traversal context (coding packs CMP-1): which of its records the turn's anchors match, which of its links
+/// How a module joins traversal context (coding packs): which of its records the turn's anchors match, which of its links
 /// a walk may follow, and how many of the records reached it offers. A host that passes no anchors pays nothing for it.
 /// </summary>
 /// <remarks>

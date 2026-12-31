@@ -10,8 +10,7 @@ internal static class IdentityEvidenceQueries
         + "decision.owner_scope=CASE WHEN e.owner_id IS NULL THEN 'shared' ELSE 'owned:'+e.owner_id END AND resolved.id<>e.id } ";
 
     /// <summary>
-    /// The entities a mention names exactly: by name, by calendar key, or through a key or alias assertion. RVW-REST-IDENTITY
-    /// (the review's identity-4): one index-backed branch per way of naming, then the visibility and type checks on what
+    /// The entities a mention names exactly: by name, by calendar key, or through a key or alias assertion: one index-backed branch per way of naming, then the visibility and type checks on what
     /// they found. As a single WHERE (name OR key OR EXISTS) no index could serve it: the owner's entities came by the
     /// owner index, but with shared memory included every Entity in the store was scanned, on every mention. The
     /// 'namespace' assertion (surface = the entity's own name = the mention) is covered by the name branch.
@@ -41,12 +40,12 @@ internal static class IdentityEvidenceQueries
         """;
 
     /// <summary>
-    /// ER-OWNER-CROWDING: the whole store's index gives a pool of <c>$poolLimit</c> hits that is filtered to this scope only
+    /// The whole store's index gives a pool of <c>$poolLimit</c> hits that is filtered to this scope only
     /// afterwards, so on a store shared by many owners the other owners' entities can fill the pool and leave this owner's
     /// near-names out (tier 1's arms: fewer proposals with another arm's records in the store, none of them shared). Each
     /// route therefore also scores this scope's own entities directly, in the same query, when the pool came back full and
     /// fewer than <c>$limit</c> of its hits are visible: one owner's entities by <c>entity_owner_idx</c>, the shared ones by
-    /// <c>owner_key = '*'</c> (G-14's two seeks), so the read is bounded by this scope's data, never by the store's.
+    /// <c>owner_key = '*'</c>, so the read is bounded by this scope's data, never by the store's.
     /// Returns <c>pool</c> (the index's hit count), <c>pooled</c> (its visible hits) and <c>scanned</c> (the scope's own;
     /// empty unless the pool was full and short).
     /// </summary>
@@ -67,7 +66,7 @@ internal static class IdentityEvidenceQueries
 
     /// <summary>The vector twin of <see cref="LexicalIds"/>: the scope's own entities scored by cosine, as the index scores them.</summary>
     /// <remarks>
-    /// R9-EXACT-VECTOR-SCORES: with <paramref name="exactScore"/> the index's hits are scored by the exact cosine, as the
+    /// With <paramref name="exactScore"/> the index's hits are scored by the exact cosine, as the
     /// scan below scores them, instead of the index's quantized score (Neo4jOptions.ExactVectorScores); off, the query is
     /// byte-for-byte what it was.
     /// </remarks>
@@ -85,7 +84,7 @@ internal static class IdentityEvidenceQueries
         """;
 
     /// <summary>
-    /// OWNERFIRST-ID: <see cref="LexicalIds"/> without the store-wide index: the scope's own entities (the owner's, and the
+    /// <see cref="LexicalIds"/> without the store-wide index: the scope's own entities (the owner's, and the
     /// shared ones when the lookup includes them, never another owner's) scored by the scan alone, so the result follows
     /// that data only. Same columns (<c>pool</c> 0, <c>pooled</c> empty). The list is collected before the constant columns
     /// are added, so the query returns its one row even when nothing matches (an aggregate beside constant columns groups by
@@ -101,7 +100,7 @@ internal static class IdentityEvidenceQueries
         RETURN 0 AS pool, [] AS pooled, scanned
         """;
 
-    /// <summary>OWNERFIRST-ID: <see cref="VectorIds"/> without the store-wide index: the scope's own entities by exact cosine.</summary>
+    /// <summary><see cref="VectorIds"/> without the store-wide index: the scope's own entities by exact cosine.</summary>
     internal static string OwnScanVectorIds(bool shared) => $$"""
         MATCH (e:Entity) WHERE {{OwnScope(true, shared)}}
           AND e.embedding IS NOT NULL AND size(e.embedding) = size($embedding) AND {{Typed}}
@@ -111,7 +110,7 @@ internal static class IdentityEvidenceQueries
         """;
 
     /// <summary>
-    /// OWNERFIRST-ID: the scope's own entities, counted up to <c>$cap</c> (index seeks: the owner's by
+    /// The scope's own entities, counted up to <c>$cap</c> (index seeks: the owner's by
     /// <c>entity_owner_idx</c>, the shared ones by <c>owner_key = '*'</c>; bounded by the cap).
     /// </summary>
     internal static string CountOwnEntitiesCapped(bool shared) => $$"""
@@ -134,7 +133,7 @@ internal static class IdentityEvidenceQueries
 
     /// <summary>
     /// The scope's own entities, as an indexed predicate: <see cref="Visible"/> without its parameter tests, which no index
-    /// can serve. G-14: the shared half by <c>owner_key = '*'</c>, a seek, where <c>owner_id IS NULL</c> reads every entity.
+    /// can serve. The shared half by <c>owner_key = '*'</c>, a seek, where <c>owner_id IS NULL</c> reads every entity.
     /// </summary>
     internal static string OwnScope(bool owned, bool shared) =>
         owned && shared ? "(e.owner_id = $ownerId OR (e.owner_key = '*' AND e.owner_id IS NULL))"

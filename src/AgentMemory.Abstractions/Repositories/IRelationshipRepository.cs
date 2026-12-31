@@ -65,7 +65,7 @@ public interface IRelationshipRepository
         throw new NotSupportedException("This IRelationshipRepository implementation cannot read relationships for recall.");
 
     /// <summary>
-    /// J-7. As <see cref="GetLiveAmongAsync"/>, and also the relationships of the entities called one of
+    /// As <see cref="GetLiveAmongAsync"/>, and also the relationships of the entities called one of
     /// <paramref name="names"/> (by name or alias, case-insensitive): the people and things recalled facts name, so
     /// "Priya Nair is married to Daniel" reaches a question about her husband even when neither entity was recalled
     /// by itself. The default ignores the names.
@@ -80,7 +80,7 @@ public interface IRelationshipRepository
         GetLiveAmongAsync(entityIds, limit, now, scope, cancellationToken);
 
     /// <summary>
-    /// CHAIN-POOL. The live relationships of the owner <paramref name="scope"/> names, newest first, at most
+    /// The live relationships of the owner <paramref name="scope"/> names, newest first, at most
     /// <paramref name="limit"/>, with both entities' names; never another owner's or shared ones. A scope without an owner
     /// reads nothing. With identity on, a connection whose two people identity has not both linked (one naming a person
     /// met in an earlier conversation turn) is included too, with the names the writer gave and empty entity ids. The default implementation throws <see cref="NotSupportedException"/>, so existing implementations

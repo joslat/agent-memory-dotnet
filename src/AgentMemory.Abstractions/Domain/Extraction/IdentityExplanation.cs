@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace AgentMemory.Abstractions.Domain;
 
 /// <summary>
-/// ER-EXPLAIN, the review API's last part (after Senzing's "how" and "why not"): how an identity came together, and why two
+/// The review API's last part (after Senzing's "how" and "why not"): how an identity came together, and why two
 /// identities are kept apart, read from stored decisions (<see cref="Repositories.IIdentityDecisionRepository.ListForEntityAsync"/>
 /// gives an identity's). Each step and answer carries the deciding decision's <see cref="IdentityMatchKey"/>. Nothing is
 /// decided by it.

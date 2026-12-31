@@ -429,14 +429,14 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
 
     /// <summary>
     /// Whether a stored entity is an identity observation written from exactly this observation's source turns: one planned
-    /// earlier in the same extraction (CROSS-01 same-batch).
+    /// earlier in the same extraction.
     /// </summary>
     private static bool SameExtraction(Entity candidate, Entity observation) =>
         candidate.EntityId.StartsWith("identity-observation-", StringComparison.Ordinal) && candidate.OwnerId == observation.OwnerId &&
         candidate.SourceMessageIds.Count > 0 &&
         candidate.SourceMessageIds.ToHashSet(StringComparer.Ordinal).SetEquals(observation.SourceMessageIds);
 
-    /// <summary>Takes the shared scope when the ingestion's lease deferred it (RVW-IDENTITY-SHARED-LOCK); true when taken now.</summary>
+    /// <summary>Takes the shared scope when the ingestion's lease deferred it; true when taken now.</summary>
     private static Task<bool> HoldShared(IAsyncQueryRunner runner, CancellationToken cancellationToken) =>
         IdentityWriteScope.HoldAsync(runner, Scope(null), cancellationToken);
 
@@ -630,7 +630,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
                 name => candidate.Entity.Attributes.GetValueOrDefault(name), StringComparer.Ordinal)
         })));
 
-    /// <summary>IDENTITY-CONFIRMED-ALIAS: a confirmed decision's observation names, kept on its person (<see cref="IdentityDecisionQueries.KeepSeenNames"/>).</summary>
+    /// <summary>A confirmed decision's observation names, kept on its person (<see cref="IdentityDecisionQueries.KeepSeenNames"/>).</summary>
     internal static async Task KeepSeenNames(IAsyncQueryRunner runner, IdentityDecision decision, string? ownerId)
     {
         if (decision.Status != IdentityDecisionKind.Confirmed || decision.ConfirmedEntityId is not { } target || ownerId is null) return;
@@ -691,7 +691,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository(INeo4jTransactionR
     }
     private static string BindingId(string decisionId, IdentityFactBinding binding) => BindingId(decisionId, binding.FactId, binding.Role.ToString());
 
-    /// <summary>A binding's id follows its decision, fact and role; owner import derives it the same way (REV1-S1).</summary>
+    /// <summary>A binding's id follows its decision, fact and role; owner import derives it the same way.</summary>
     internal static string BindingId(string decisionId, string factId, string role) => Convert.ToHexString(SHA256.HashData(
         Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new[] { decisionId, factId, role }))));
     private static string Scope(string? ownerId) => ownerId is null ? "shared" : "owned:" + ownerId;

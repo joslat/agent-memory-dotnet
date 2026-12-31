@@ -374,8 +374,7 @@ internal sealed partial class LlmMultiSessionUnifiedMemoryExtractor : IMultiSess
     /// is, and a legitimate alias that fails it is simply captured later when it is stated again.
     /// </para>
     /// <para>
-    /// Unconditional: with no aliases emitted it filters nothing, and no measurement on record
-    /// contains a captured alias, so nothing sealed moves.
+    /// Unconditional: with no aliases emitted it filters nothing.
     /// </para>
     /// </remarks>
     private static IReadOnlyList<string> SupportedAliases(
@@ -603,7 +602,7 @@ internal sealed partial class LlmMultiSessionUnifiedMemoryExtractor : IMultiSess
     }
 
     /// <summary>
-    /// RVW-BATCH-OWNERS: a session tag written inside a message (or a caller-supplied role) is not a tag. Its opening
+    /// A session tag written inside a message (or a caller-supplied role) is not a tag. Its opening
     /// bracket becomes a look-alike, so the words still reach the model but cannot close the real session or open
     /// another one.
     /// </summary>

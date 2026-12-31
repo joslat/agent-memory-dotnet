@@ -5,7 +5,7 @@ namespace AgentMemory.Extensibility.Reading;
 
 /// <summary>
 /// When a record is true in the world, and when a host stops using it (feature 07, R-CORE-128): instants in UTC, each optional.
-/// The one definition of a record's own liveness; a carrier pack's validity is the other half (LIVE-PER-RECORD).
+/// The one definition of a record's own liveness; a carrier pack's validity is the other half.
 /// </summary>
 [Experimental("AMEXT001")]
 public sealed record ModuleRecordLife

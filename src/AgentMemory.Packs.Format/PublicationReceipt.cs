@@ -79,7 +79,7 @@ internal sealed record PublicationReceipt(string Id, string Version, string Pack
     /// Verifies a receipt for <paramref name="pack"/>, fetched from <paramref name="fetchedFrom"/> as <paramref name="archive"/>:
     /// a valid signature by a key the host trusts as publisher for the pack's id and binds to the pack's publisher WebID; the
     /// pack's digest; that URL and those bytes; an audience within the pack's; and this host inside it. Returns the key that
-    /// signed it too, so a fetch can re-check that key in the publisher's profile as it does the pack's (FED-review M1).
+    /// signed it too, so a fetch can re-check that key in the publisher's profile as it does the pack's.
     /// </summary>
     internal static (PublicationReceipt? Receipt, string? SignedBy, IReadOnlyList<string> Problems) Verify(ReadOnlySpan<byte> envelopeBytes, VerifiedPack pack,
         ReadOnlySpan<byte> archive, string fetchedFrom, TrustPolicy policy, DateTimeOffset now)

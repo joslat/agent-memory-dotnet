@@ -10,7 +10,7 @@ using YamlDotNet.RepresentationModel;
 namespace AgentMemory.Packs.Architecture;
 
 /// <summary>
-/// Reads a repository's architecture files into the architecture pack's records (CMP-5), deterministically: Backstage
+/// Reads a repository's architecture files into the architecture pack's records, deterministically: Backstage
 /// catalogs (systems, components, resources, APIs, groups and users, and the links between them), OpenAPI and AsyncAPI
 /// documents (an API and its operations, merged into the catalog's API when the catalog points at the document), CycloneDX
 /// and SPDX SBOMs (the packages a component ships), and Structurizr workspaces (C4 systems, containers and the relationships

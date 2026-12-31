@@ -14,7 +14,7 @@ public interface IReasoningTraceRepository
     /// <summary>
     /// Updates a reasoning trace. Returns <c>null</c> if no trace with the given id exists — e.g. it was
     /// concurrently deleted (a session clear / retention prune) between a read and this write — so callers
-    /// can surface a clean "not found" rather than an opaque sequence-empty exception (R6-E).
+    /// can surface a clean "not found" rather than an opaque sequence-empty exception.
     /// </summary>
     Task<ReasoningTrace?> UpdateAsync(ReasoningTrace trace, CancellationToken cancellationToken = default);
 

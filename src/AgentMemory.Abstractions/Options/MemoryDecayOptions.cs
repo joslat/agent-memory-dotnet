@@ -28,7 +28,7 @@ public sealed record MemoryDecayOptions
     /// score: <c>AccessBoostFactor × ln(1 + accessCount)</c>, capped by <see cref="MaxAccessBoost"/>.
     /// </summary>
     /// <remarks>
-    /// The boost was applied linearly and undamped until BUG-R7, which let the access count alone
+    /// The boost was applied linearly and undamped until a fix, which let the access count alone
     /// decide retention — one recall was enough to hold a memory above <see cref="MinRetentionScore"/>
     /// permanently, however stale. It is now damped, capped, and subject to the same time decay as
     /// confidence, so frequent access slows forgetting rather than preventing it.

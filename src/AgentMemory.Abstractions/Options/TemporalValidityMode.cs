@@ -12,9 +12,8 @@ namespace AgentMemory.Abstractions.Options;
 /// </para>
 /// <para>
 /// <b>Off by default, and the off-state costs nothing.</b> Under <see cref="Ignore"/> no instruction is
-/// appended, so the prompt is byte-for-byte what shipped before this existed. Prompt bytes are a
-/// measured variable — they are fingerprinted into every evaluation run and feed the frozen batch
-/// plan's token accounting — so a default that shifted them would invalidate sealed bases silently.
+/// appended, so the prompt is byte-for-byte what shipped before this existed. A default that shifted
+/// the prompt would silently change the behaviour of every existing deployment.
 /// </para>
 /// <para>
 /// <b>The risk that keeps it off.</b> Live recall filters on these columns, so a fabricated

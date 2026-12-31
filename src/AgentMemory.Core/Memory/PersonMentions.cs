@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace AgentMemory.Core.Memory;
 
 /// <summary>
-/// ILC-33: which confirmed people a question names. A name matches as whole words, case and accents aside. A name two
+/// Which confirmed people a question names. A name matches as whole words, case and accents aside. A name two
 /// people share names neither of them, so recall never guesses between homonyms; a name only one of them has (an alias)
 /// still names that one. An unconfirmed person (an open proposal) is never named, but its name still makes a namesake
 /// ambiguous. One-letter names and pronouns name nobody.
@@ -14,7 +14,7 @@ internal static class PersonMentions
 {
     /// <summary>
     /// People read per question. An owner with this many people or more names nobody (a namesake may lie past the bound),
-    /// so the reads stop there (REV4-1); an index reaches the people and each keeps its bound names (REV2-2b).
+    /// so the reads stop there; an index reaches the people and each keeps its bound names.
     /// </summary>
     internal const int MaxPeopleRead = 1000;
 
@@ -33,7 +33,7 @@ internal static class PersonMentions
     internal sealed record Person(string Id, IReadOnlyList<string> Surfaces, bool Confirmed = true);
 
     /// <summary>
-    /// REV1-L11: single-word names that are also everyday words. One counts only written as a name: capitalised and not
+    /// Single-word names that are also everyday words. One counts only written as a name: capitalised and not
     /// the first word of a sentence ("I met Will", not "Will it rain?").
     /// </summary>
     private static readonly HashSet<string> CommonWords = new(StringComparer.Ordinal)
@@ -48,7 +48,7 @@ internal static class PersonMentions
     };
 
     /// <summary>
-    /// REV3-2: the spellings of <paramref name="personId"/> that no other of these people has, by the same whole-word key
+    /// The spellings of <paramref name="personId"/> that no other of these people has, by the same whole-word key
     /// <see cref="Named"/> uses. A spelling two people share is neither's in the hand-over to current values.
     /// </summary>
     internal static IReadOnlyList<string> OwnSpellings(IReadOnlyList<Person> people, string personId)
@@ -66,7 +66,7 @@ internal static class PersonMentions
     }
 
     /// <summary>
-    /// CP3-2: words a question or request opens with, which stand before a name without being part of it ("Did García
+    /// Words a question or request opens with, which stand before a name without being part of it ("Did García
     /// call?"). Any other capitalised word right before a known name may be a longer name's first part, so the name is
     /// then nobody's: a missed expansion, never the wrong person. Accents are folded, as in the question's words.
     /// </summary>
@@ -94,11 +94,11 @@ internal static class PersonMentions
         "mr", "mrs", "ms", "miss", "dr", "prof", "sir", "dame", "sr", "sra", "srta", "don", "dona", "lic", "ing",
     };
 
-    /// <summary>REV2-2: how many spellings the light first read of people takes; a full page goes on to the full read.</summary>
+    /// <summary>How many spellings the light first read of people takes; a full page goes on to the full read.</summary>
     internal const int MaxSpellingsRead = 10_000;
 
     /// <summary>
-    /// REV2-2: whether any of these spellings is in the question at all, as whole words, case and accents aside. A
+    /// Whether any of these spellings is in the question at all, as whole words, case and accents aside. A
     /// necessary condition for <see cref="Named"/> to name anyone; when it is false recall reads nothing more.
     /// </summary>
     internal static bool Mentions(string question, IReadOnlyList<string> spellings)
@@ -112,7 +112,7 @@ internal static class PersonMentions
         return spellings.Any(surface => Key(surface) is { } key && keys.Contains(key));
     }
 
-    /// <summary>PEOPLE-READ-FEWER: candidates passed to the named read per question.</summary>
+    /// <summary>Candidates passed to the named read per question.</summary>
     internal const int MaxCandidates = 16;
 
     /// <summary>The ids of the people the question names, in the order it names them, at most <see cref="MaxNamed"/>.</summary>
@@ -123,7 +123,7 @@ internal static class PersonMentions
     }
 
     /// <summary>
-    /// PEOPLE-READ-FEWER: who the question could name before anyone's confirmation is known: each person who alone holds a
+    /// Who the question could name before anyone's confirmation is known: each person who alone holds a
     /// name it says (standing alone, written as a name), in the order it names them, at most <see cref="MaxCandidates"/>.
     /// The people it names are the first <see cref="MaxNamed"/> confirmed candidates, so the store checks the
     /// confirmation for these only. An unconfirmed person's name still makes a namesake ambiguous here.
@@ -181,24 +181,24 @@ internal static class PersonMentions
             .Take(limit).Select(named => named.Id).ToArray();
     }
 
-    /// <summary>R9-QUESTION-RESOLVE: role titles that may stand right before a name ("Auntie Ana", "Coach Ana").</summary>
+    /// <summary>Role titles that may stand right before a name ("Auntie Ana", "Coach Ana").</summary>
     internal static readonly HashSet<string> RoleTitles = new(StringComparer.Ordinal)
     {
         "auntie", "aunt", "uncle", "grandma", "grandpa", "granny", "nana", "cousin", "coach", "pastor", "father", "mother",
         "sister", "brother", "tia", "tio", "abuela", "abuelo",
     };
 
-    /// <summary>R9-QUESTION-RESOLVE: contested names read per question.</summary>
+    /// <summary>Contested names read per question.</summary>
     internal const int MaxContested = 3;
 
     /// <summary>
-    /// R9-QUESTION-RESOLVE: a name the question says that <see cref="Candidates(string, IReadOnlyList{Person})"/> names nobody by: its folded key, its
+    /// A name the question says that <see cref="Candidates(string, IReadOnlyList{Person})"/> names nobody by: its folded key, its
     /// holders (in id order), the role title right before it if that is why ("auntie"), and where the question says it.
     /// </summary>
     internal sealed record ContestedName(string Name, IReadOnlyList<string> HolderIds, string? Title, int Position);
 
     /// <summary>
-    /// R9-QUESTION-RESOLVE: the names the question says that today's rule leaves unresolved: one standing alone that two or
+    /// The names the question says that today's rule leaves unresolved: one standing alone that two or
     /// more people hold (an open proposal is a holder too), or one a role title alone borders ("Auntie Ana") with one or
     /// more holders. In the order the question says them, at most <see cref="MaxContested"/>. A name the rule resolves is
     /// never contested. Pure, and the same scan as <see cref="Candidates(string, IReadOnlyList{Person})"/>, whose result it does not change.

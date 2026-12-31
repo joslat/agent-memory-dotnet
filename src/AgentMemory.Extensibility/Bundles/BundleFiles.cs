@@ -11,7 +11,7 @@ public static class BundleFiles
     /// <summary>
     /// Every file under <paramref name="root"/> by its <c>/</c>-separated relative path. Links and reparse points are refused,
     /// as are more than 512 files or 16 MiB, before any file is read; each file is then read through the one bounded reader with
-    /// what is left of the 16 MiB, so a file that grows or is swapped after the listing is refused (review 7, D8).
+    /// what is left of the 16 MiB, so a file that grows or is swapped after the listing is refused.
     /// </summary>
     public static IReadOnlyDictionary<string, byte[]> ReadDirectory(string root)
     {

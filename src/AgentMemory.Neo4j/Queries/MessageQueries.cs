@@ -32,7 +32,7 @@ internal static class MessageQueries
         """;
 
     /// <summary>
-    /// EVIDENCE-EDITOR: the owner's sessions, other than the current one, where the owner said (a live user message the
+    /// The owner's sessions, other than the current one, where the owner said (a live user message the
     /// content fulltext index matches for <c>$query</c>: whole words, any of them) a name, the most recently spoken first.
     /// </summary>
     public const string OwnerSessionsSaying = """
@@ -46,7 +46,7 @@ internal static class MessageQueries
         """;
 
     /// <summary>
-    /// HOP-RANK: <see cref="OwnerSessionsSaying"/>'s sessions ranked by their best message's fulltext score (the query
+    /// <see cref="OwnerSessionsSaying"/>'s sessions ranked by their best message's fulltext score (the query
     /// requires a name and lets the rank words score; rounded so that a message's own name weight does not reorder messages
     /// that say no rank word), then the most recently spoken first.
     /// </summary>
@@ -61,7 +61,7 @@ internal static class MessageQueries
         """;
 
     /// <summary>
-    /// EPISODES-STATUS: the owner's messages from their other conversations, with the owned search's visibility and dispute
+    /// The owner's messages from their other conversations, with the owned search's visibility and dispute
     /// checks, highest scoring first; <c>corrected</c> when facts were recorded from the message and every one was closed
     /// (live: <c>invalidated_at</c> set; as of an instant: closed by then).
     /// </summary>
@@ -85,7 +85,7 @@ internal static class MessageQueries
         """;
 
     /// <summary>
-    /// STALE-SOURCE: <see cref="OwnerPastSearch"/>, each match also <c>partly</c> when at least one fact recorded from the
+    /// <see cref="OwnerPastSearch"/>, each match also <c>partly</c> when at least one fact recorded from the
     /// message was closed (live: <c>invalidated_at</c> set; as of an instant: closed by then).
     /// </summary>
     public const string OwnerPastSearchClosures = """
@@ -117,14 +117,14 @@ internal static class MessageQueries
     /// explicitly created first (e.g. from the MAF context/history providers); a thin conversation
     /// is created and later enriched by ConversationQueries.Upsert.
     /// The message node itself is also MERGE-d by id (ON CREATE SET only, first-write-wins) rather than
-    /// CREATE-d, so callers that supply a deterministic id (see IMemoryIngestion.AddMessageWithIdAsync)
+    /// So callers that supply a deterministic id (see IMemoryIngestion.AddMessageWithIdAsync)
     /// can safely persist "the same" message more than once -- a second call with the same id is a no-op
     /// for content and never creates a duplicate node or a duplicate HAS_MESSAGE edge. Safe because
     /// message_id has a uniqueness constraint (SchemaQueries), so MERGE uses the backing index. Every
     /// existing caller is unaffected: nothing before this ever supplied a repeated id (fresh GUID each
     /// call), so this is purely additive infrastructure.</summary>
     /// <summary>
-    /// RVW-ERASE-CONVERSATIONS: run first in a write that knows its owner. Creates each conversation for that owner, or
+    /// Run first in a write that knows its owner. Creates each conversation for that owner, or
     /// adopts one that has none, and returns every conversation's owner so the caller refuses one another owner holds
     /// before any message is written. The owner erase finds an owner's messages through <c>Conversation.user_id</c>,
     /// which only this ever stamps on the message paths.
@@ -139,7 +139,7 @@ internal static class MessageQueries
             RETURN conv.id AS id, conv.user_id AS owner";
 
     /// <remarks>
-    /// RVW-REST-HOSTS (the review's hosts-3): a caller-supplied id is only unique within what its caller sees (a client
+    /// A caller-supplied id is only unique within what its caller sees (a client
     /// numbering messages "1", "2"; another user's id, known or guessed). An id another conversation already holds is not
     /// this message: merged on it, the write linked the other conversation's message into this one, overwrote its vector
     /// and read it back as this turn's. Such a write takes the id qualified by its own conversation (<c>id@conversation</c>),
@@ -443,8 +443,7 @@ internal static class MessageQueries
     // ── DeleteAsync ────────────────────────────────────────────────────
 
     /// <summary>
-    /// Delete a message and all its relationships (DETACH DELETE), and the unresolved-mention records said in it (R9-RECORD:
-    /// a record keeps its message by id, which no relationship carries).
+    /// Delete a message and all its relationships (DETACH DELETE), and the unresolved-mention records said in it (a record keeps its message by id, which no relationship carries).
     /// </summary>
     public const string DeleteCascade = @"
             MATCH (m:Message {id: $id})

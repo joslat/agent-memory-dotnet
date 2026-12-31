@@ -18,7 +18,7 @@ namespace AgentMemory.Core.Services.Projection;
 /// <para>
 /// <b>Every method is an identity when there is no projection.</b> Null <see cref="ProjectedContext"/>
 /// or an unannotated id returns the input unchanged, so a call site can be unconditional and the
-/// off-state still produces byte-identical output — which the sealed fingerprints assert.
+/// off-state still produces byte-identical output — which the tests assert.
 /// </para>
 /// <para>
 /// Quotes and supersession notes are <b>recalled content</b>. They are rendered into the line, which

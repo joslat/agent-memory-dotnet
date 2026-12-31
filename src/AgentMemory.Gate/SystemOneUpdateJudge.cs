@@ -32,9 +32,8 @@ public sealed class SystemOneUpdateJudge : IMemoryUpdateJudge
          "both stay true: the stored memory is a past result or earlier event that remains history, or they are about different things");
 
     /// <summary>
-    /// The question for closings a store-aware writer named (<see cref="MemoryUpdateRequest.Named"/>): storage round 4's "v3",
-    /// word for word (strategy arena, round4_rejudge.py). On training it confirmed 180 of the writer's 199 right closings where
-    /// the question above confirmed 148.
+    /// The question for closings a store-aware writer named (<see cref="MemoryUpdateRequest.Named"/>): the question as
+    /// evaluated. On training data it confirmed more of the writer's right closings than the question above.
     /// </summary>
     internal static readonly (string True, string False) NamedCriteria =
         ("the stored memory no longer holds as stored: the new one changes its value (a new job, place, commute, count, time or "

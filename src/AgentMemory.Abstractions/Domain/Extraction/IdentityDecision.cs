@@ -59,7 +59,7 @@ public sealed record IdentityFactBinding
 }
 
 /// <summary>
-/// AREAS-P1-FILE: a fact filed under an identity decision of its own turn whose name it says, kept apart from the
+/// A fact filed under an identity decision of its own turn whose name it says, kept apart from the
 /// decision's bindings (<see cref="Options.IdentityResolutionOptions.FileFactsByNameWord"/>).
 /// </summary>
 public sealed record IdentityNameFiling

@@ -47,19 +47,18 @@ public sealed record ConsolidationOptions
     public int LongTraceStepThreshold { get; init; } = 20;
 
     /// <summary>
-    /// Close generic entities and their connections (dreaming, round 2's P4s): an entity of at most four words that is
+    /// Close generic entities and their connections : an entity of at most four words that is
     /// an object, or a thing without a name (lower-case, not a person), such as "school backpack" or "new phone", when a
     /// live fact or preference names it, so the fact carries what was said and the entity is clutter. An entity no live
     /// fact or preference names is spared, with its connections: it may be the only place the memory is held. Off by
-    /// default. Measured over stores written by the extractors (Dreaming rounds 1-2): with
-    /// <see cref="CloseUnsaidPreferences"/>, precision about 54% to 60% with nothing lost; over stores the store-aware
+    /// default. Over stores written by the extractors it closes clutter with some loss of precision; over stores the store-aware
     /// writer wrote it finds almost nothing to close.
     /// </summary>
     [Experimental("AMDREAM001")]
     public bool CloseGenericEntities { get; init; }
 
     /// <summary>
-    /// Close preferences the message they came from never said (dreaming, round 1's P3q): each live preference is shown
+    /// Close preferences the message they came from never said : each live preference is shown
     /// to the host's chat model with its source message and the two before it in the conversation; one read into what
     /// was said (a trait, a liking, a generalisation from one remark, someone else's preference) is closed, one partly
     /// said is kept. Needs an <see cref="IPreferenceSourceCheck"/> (registered by the LLM extraction package); one chat

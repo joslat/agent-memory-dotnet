@@ -2,7 +2,7 @@ namespace AgentMemory.AgentFramework;
 
 /// <summary>
 /// The one rule both Agent Framework providers use to turn a session's memory identity into the ids a turn reads and
-/// writes under (RVW-REST-HOSTS, the review's hosts-2 and hosts-4).
+/// writes under.
 /// </summary>
 internal static class MemoryIdentityResolution
 {

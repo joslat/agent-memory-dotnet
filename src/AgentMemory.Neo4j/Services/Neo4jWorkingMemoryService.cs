@@ -29,7 +29,7 @@ namespace AgentMemory.Neo4j.Services;
 /// </remarks>
 internal sealed class Neo4jWorkingMemoryService : IWorkingMemoryService
 {
-    /// <summary>IBP-1: how many entity rows the block reads per line it shows, so repeated names leave no gap.</summary>
+    /// <summary>How many entity rows the block reads per line it shows, so repeated names leave no gap.</summary>
     private const int EntityReadFactor = 3;
 
     private readonly INeo4jTransactionRunner _tx;
@@ -157,7 +157,7 @@ internal sealed class Neo4jWorkingMemoryService : IWorkingMemoryService
         return block.Block;
     }
 
-    /// <summary>DRT-1: reads together only outside a write unit, and only when the runner can say so.</summary>
+    /// <summary>Reads together only outside a write unit, and only when the runner can say so.</summary>
     private bool ReadTogether => _options.ReadTogether && _tx.InWriteUnit == false;
 
     private async Task<string?> StoredHashAsync(string ownerId, CancellationToken cancellationToken) =>

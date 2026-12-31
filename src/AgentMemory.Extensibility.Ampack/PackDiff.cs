@@ -33,7 +33,7 @@ public sealed record PackRecordChange(string Type, string Key, PackChange Change
 public sealed record PackFileChange(string Path, PackChange Change, long? Before, long? After);
 
 /// <summary>
-/// The difference between two packs (PACK-toolset, <c>ampack diff</c>): identity, every declared value (pack.json, ontology,
+/// The difference between two packs (<c>ampack diff</c>): identity, every declared value (pack.json, ontology,
 /// views, traversal, trial, tests, members, lock), every record by type and key, and every file. It reads both packs under the
 /// strict profile but trusts neither: verify them for that.
 /// </summary>
@@ -57,7 +57,7 @@ public sealed record PackDiff
 
     /// <summary>
     /// Compares two pack folders or <c>.ampack</c> files, read as they are: neither is verified, so neither may hold more than
-    /// verification would parse (a JSON file or a JSONL line at most 1 MiB, all of it at most 64 MiB; review 7, D2).
+    /// verification would parse.
     /// </summary>
     /// <exception cref="PackLoadException">A pack cannot be read under the strict profile, has no file list, or is larger
     /// than an unverified pack may be.</exception>

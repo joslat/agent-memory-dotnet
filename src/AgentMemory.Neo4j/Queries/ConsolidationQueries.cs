@@ -63,7 +63,7 @@ internal static class ConsolidationQueries
     /// Counts redundant entities (per owner+name+type group, all but one). Detection only. Only live
     /// (not already-invalidated) entities are grouped (<c>invalidated_at IS NULL</c>) — mirroring
     /// <see cref="CountDuplicatePreferences"/> — so the count reflects what a non-destructive collapse
-    /// would close and does not over-report tombstoned duplicates after decay (R6-B).
+    /// would close and does not over-report tombstoned duplicates after decay.
     /// </summary>
     public const string CountDuplicateEntities = @"
             MATCH (e:Entity)
@@ -114,9 +114,8 @@ internal static class ConsolidationQueries
 
     /// <summary>
     /// Live preferences, each with the first message it was stored from and up to two earlier messages of the same role
-    /// in that message's conversation (oldest first). Messages carry <c>timestamp</c> (RVW-REST-STORAGE, the review's
-    /// storage-4: this read <c>created_at</c>, which no message has, so the earlier turns were never shown and the
-    /// request was dated now).
+    /// in that message's conversation (oldest first). Messages carry <c>timestamp</c>, not <c>created_at</c>, so the read uses it
+    /// to show the earlier turns and to date the request.
     /// </summary>
     public const string LivePreferenceSources = @"
             MATCH (p:Preference)-[:EXTRACTED_FROM]->(m:Message)

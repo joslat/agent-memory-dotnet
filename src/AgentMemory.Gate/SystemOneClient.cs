@@ -26,7 +26,7 @@ internal sealed class SystemOneClient
     private readonly Dictionary<string, Health> _health = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// The bound on a judge's answer when the caller names none (RVW-REST-PACKS, the review's packs-2): the gate's own client
+    /// The bound on a judge's answer when the caller names none: the gate's own client
     /// read its judges' answers whole, with no bound, so one oversized answer per memory type and judge, asked in parallel,
     /// could take the host out of memory. An answer is a probability per question: a mebibyte holds far more than any.
     /// </summary>

@@ -24,7 +24,7 @@ public sealed record ModuleCompositionProfile
     public IReadOnlyList<ModuleProfileEntry> Modules { get; }
 
     /// <summary>
-    /// The same profile without <paramref name="moduleIds"/>: the modules a host's trial gate left off (review 1, M3), so a
+    /// The same profile without <paramref name="moduleIds"/>: the modules a host's trial gate left off, so a
     /// failed trial leaves that module off instead of stopping the host. The stores and the document's hash are unchanged.
     /// </summary>
     internal ModuleCompositionProfile Without(IReadOnlySet<string> moduleIds) =>

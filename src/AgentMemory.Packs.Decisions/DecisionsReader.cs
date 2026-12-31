@@ -63,11 +63,10 @@ public sealed partial class CodeIndex
 }
 
 /// <summary>
-/// Reads decisions from a project's Markdown (coding packs CMP-3) into the decisions pack's snapshot, deterministically: ADR and
+/// Reads decisions from a project's Markdown (coding packs) into the decisions pack's snapshot, deterministically: ADR and
 /// MADR files (one decision each, sections Status, Context, Decision, Consequences) and Squad's decision log (dated, D-numbered
 /// or directive entries; entries that only review something are skipped). What a decision applies to comes from the paths,
-/// file names and type names its text mentions that the code index holds. The requirements it addresses (CO-2b,
-/// <see cref="DecisionsPack.Addresses"/>) come from its <c>Addresses: REQ-2, REQ-3</c> line and the requirement ids
+/// file names and type names its text mentions that the code index holds. The requirements it addresses (<see cref="DecisionsPack.Addresses"/>) come from its <c>Addresses: REQ-2, REQ-3</c> line and the requirement ids
 /// (<c>REQ-12</c>) its decision drivers name; an id its other text mentions is not a claim it addresses it.
 /// </summary>
 [Experimental("AMEXT001")]
@@ -103,7 +102,7 @@ public static partial class DecisionsReader
     }
 
     /// <summary>
-    /// ADR supersession as links (CP-acceptance): "Supersedes ADR-2", or a link to the older file, in the newer decision, or
+    /// ADR supersession as links: "Supersedes ADR-2", or a link to the older file, in the newer decision, or
     /// "Superseded by …" in the older one, becomes a <c>DECISIONS_SUPERSEDES</c> link from the newer to the older; the older then
     /// reads as superseded and applies to nothing, whatever its own file still says. A reference to nothing this read holds is
     /// left alone.
@@ -243,7 +242,7 @@ public static partial class DecisionsReader
     internal const int MaximumAddressed = 16;
 
     /// <summary>
-    /// The requirements a decision says it addresses (CO-2b), in order: the ids on its <c>Addresses:</c> lines, then the
+    /// The requirements a decision says it addresses, in order: the ids on its <c>Addresses:</c> lines, then the
     /// requirement ids (<c>REQ-12</c>) its decision drivers section names. Mentions elsewhere are not claims.
     /// </summary>
     internal static IReadOnlyList<string> Addressed(string body)

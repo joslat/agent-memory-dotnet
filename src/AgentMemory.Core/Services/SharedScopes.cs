@@ -3,7 +3,7 @@ using AgentMemory.Abstractions.Options;
 namespace AgentMemory.Core.Services;
 
 /// <summary>
-/// G-15: the shared-only scope, defined once. Shared memory has no owner; an owner-scoped read with shared
+/// The shared-only scope, defined once. Shared memory has no owner; an owner-scoped read with shared
 /// included reads the owner's rows and the owner-less ones, so reading as an owner id no row can hold (a control
 /// character is never part of a user id) reads exactly the shared rows.
 /// </summary>

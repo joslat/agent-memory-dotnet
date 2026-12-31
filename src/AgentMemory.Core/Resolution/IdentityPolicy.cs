@@ -12,7 +12,7 @@ internal static class IdentityPolicy
     internal const string ContextRootedReview = "context_rooted_review";
 
     /// <summary>
-    /// ER-REFUSE-TO-ASK: review reason of a candidate nominated only because a writer's reference, turned away by the writer
+    /// Review reason of a candidate nominated only because a writer's reference, turned away by the writer
     /// contract for its name, named it.
     /// </summary>
     internal const string WriterOfferedReview = "writer_offered_review";
@@ -21,7 +21,7 @@ internal static class IdentityPolicy
     internal const string NamesakeReview = "namesake_holds_name";
 
     /// <summary>
-    /// ER-JOIN-EXACT: reason (and decision diagnostic) of a confirmation by
+    /// Reason (and decision diagnostic) of a confirmation by
     /// <see cref="EntityIdentityPolicy.JoinSoleExactNameCandidate"/>: the only candidate left for review has the mention's type
     /// and exact proper name.
     /// </summary>
@@ -253,7 +253,7 @@ internal static class IdentityPolicy
             string.Equals(Component(pair.Left, property), Component(pair.Right, property), StringComparison.Ordinal));
 
     /// <summary>
-    /// KEYED-CLOSE: true when two sets of host-verified keys prove different identities by the rule a join is vetoed on: a
+    /// True when two sets of host-verified keys prove different identities by the rule a join is vetoed on: a
     /// complete key of each side in one namespace, with an identity property that differs. Keys in other namespaces, or
     /// incomplete ones, prove nothing either way.
     /// </summary>
@@ -334,7 +334,7 @@ internal static class IdentityPolicy
     private static readonly HashSet<string> Negations = new(StringComparer.Ordinal) { "non", "not", "no", "anti", "ex", "former" };
 
     /// <summary>
-    /// ER-CANNOT-LINK (the entity study's R14): the reason two names are different things whatever a similarity score says,
+    /// The reason two names are different things whatever a similarity score says,
     /// or null. Each rule fires only when both names say it: both carry numbers (digits, or roman II to XVI) and neither's
     /// are among the other's ("invoice batch 6" and "invoice batch 1"; "Q3 report" and "Q3 2026 report" pass); both name a
     /// month and none in common; the words differ only by a negation ("non-smoking room"); or one is two letters or fewer,
@@ -378,7 +378,7 @@ internal static class IdentityPolicy
     private static readonly HashSet<string> SmallNameWords = new(["the", "a", "an", "of", "and"], StringComparer.Ordinal);
 
     /// <summary>
-    /// ER-JOIN-EXACT: whether the name has a capitalised word that is not "The", "A", "An", "Of" or "And" (the proper-word
+    /// Whether the name has a capitalised word that is not "The", "A", "An", "Of" or "And" (the proper-word
     /// test of the store-aware writer's fact ends, without its trims).
     /// </summary>
     internal static bool HasProperNameWord(string name) =>
@@ -388,7 +388,7 @@ internal static class IdentityPolicy
     internal const string NameWordReview = "name_word_review";
 
     /// <summary>
-    /// NAME-WORD-REVIEW: whether one name's words (letters and digits, case aside) are all among the other's, the names are
+    /// Whether one name's words (letters and digits, case aside) are all among the other's, the names are
     /// not the same, and the shorter holds a word of three letters or more ("Ana" in "Ana Lopez"; not "Al" in "Al Green",
     /// not "Ana" in "Anabel Cruz").
     /// </summary>

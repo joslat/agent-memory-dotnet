@@ -462,17 +462,17 @@ internal sealed partial class MemoryContextAssembler
             contributions);
     }
 
-    /// <summary>DRT-7: how many fan-out searches run at once.</summary>
+    /// <summary>How many fan-out searches run at once.</summary>
     internal const int FanOutSearchesAtOnce = 8;
 
     /// <summary>
-    /// DRT-7: the AppContext switch <c>AgentMemory.Recall.FanOutSearchesInTurn</c> runs the fan-out's searches one at a
+    /// The AppContext switch <c>AgentMemory.Recall.FanOutSearchesInTurn</c> runs the fan-out's searches one at a
     /// time, as before. Read per recall.
     /// </summary>
     private static bool FanOutSearchesInTurn =>
         AppContext.TryGetSwitch("AgentMemory.Recall.FanOutSearchesInTurn", out var inTurn) && inTurn;
 
-    /// <summary>DRT-7: one leg's searches, started together; each section's rows, kept for the merge in today's order.</summary>
+    /// <summary>One leg's searches, started together; each section's rows, kept for the merge in today's order.</summary>
     private sealed class LegSearches
     {
         public Task<IReadOnlyList<(Entity Entity, double Score)>>? Entities;

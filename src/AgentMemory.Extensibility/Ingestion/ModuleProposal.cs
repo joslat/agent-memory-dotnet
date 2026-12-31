@@ -104,7 +104,7 @@ public sealed record PackSource
     /// <summary>The 1-based line in the seed file.</summary>
     public required int Line { get; init; }
     /// <summary>
-    /// For a snapshot's record that arrived in a signed snapshot pack, that pack (PACK-bind): the record belongs to the
+    /// For a snapshot's record that arrived in a signed snapshot pack, that pack: the record belongs to the
     /// definition named by <see cref="Id"/>, but who signed it, and in which exact pack, stays with it. Null otherwise.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

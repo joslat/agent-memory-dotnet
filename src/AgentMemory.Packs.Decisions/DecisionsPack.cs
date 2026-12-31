@@ -6,7 +6,7 @@ using AgentMemory.Extensibility.Modules;
 namespace AgentMemory.Packs.Decisions;
 
 /// <summary>
-/// The decisions memory pack (coding packs CMP-3): what was decided in a project, why, its status, and the code it applies to.
+/// The decisions memory pack (coding packs): what was decided in a project, why, its status, and the code it applies to.
 /// Decisions come from the project's own files (ADR and MADR files, Squad's <c>.squad/decisions.md</c>) through a deterministic
 /// reader and a snapshot import; no model writes them. Each decision names the files and types it applies to, found from the
 /// paths and type names its text mentions, so traversal context brings it up when that code is in hand, and its search view
@@ -21,10 +21,10 @@ public sealed class DecisionsPack : IAgentMemoryModule
     public const string Type = "DecisionsDecision";
     /// <summary>The search view recall uses.</summary>
     public const string RelevantView = "relevant";
-    /// <summary>A decision replaces another (CP-acceptance: read from "Supersedes" and "Superseded by" in ADRs).</summary>
+    /// <summary>A decision replaces another.</summary>
     public const string Supersedes = "DECISIONS_SUPERSEDES";
     /// <summary>
-    /// A decision addresses a requirement (CO-2b): read from its "Addresses:" line or the requirement ids its decision drivers
+    /// A decision addresses a requirement: read from its "Addresses:" line or the requirement ids its decision drivers
     /// name, and stored on the decision, whose file says it.
     /// </summary>
     public const string Addresses = "DECISIONS_ADDRESSES";

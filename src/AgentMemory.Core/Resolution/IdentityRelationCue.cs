@@ -6,7 +6,7 @@ using AgentMemory.Core.Memory;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// IDENTITY-NAMESAKE-WRITER-MERGE (IKB-3). What a turn's own words say a named mention is to the speaker ("my niece
+/// What a turn's own words say a named mention is to the speaker ("my niece
 /// Valentina", "Valentina, my niece", "Valentina is my niece") and what a stored candidate is already known to be (its
 /// description, aliases and subtype: "the designer on Atlas"). A writer's reference is agreement only when these do not
 /// disagree: a relation the turn gives that the stored person is not known by, when the stored person is known by another,
@@ -78,13 +78,13 @@ internal static class IdentityRelationCue
     public static IReadOnlySet<string> InTurn(string text, IEnumerable<string> names) => Collect(text, names, describes: false);
 
     /// <summary>
-    /// RECALL-NAMESAKE-LEAK: what a text says a name is, whoever it belongs to: the speaker's relations of <see cref="InTurn"/>
+    /// What a text says a name is, whoever it belongs to: the speaker's relations of <see cref="InTurn"/>
     /// and also "X's REL NAME" ("my sister's cat Luna"), "REL [is] [also] called|named NAME" ("cat is also called Luna") and
     /// "NAME is|was the|a REL" ("Valentina Ríos is the designer on Atlas"). Read from an entity's own source messages.
     /// </summary>
     public static IReadOnlySet<string> InText(string text, IEnumerable<string> names) => Collect(text, names, describes: true);
 
-    /// <summary>RECALL-NAMESAKE-LEAK: the relations a question names for the speaker, with or without a name ("my dog", "our niece").</summary>
+    /// <summary>The relations a question names for the speaker, with or without a name ("my dog", "our niece").</summary>
     public static IReadOnlySet<string> InQuestion(string question)
     {
         var found = new HashSet<string>(StringComparer.Ordinal);
@@ -191,7 +191,7 @@ internal static class IdentityRelationCue
 
     /// <summary>
     /// <see cref="FromFacts"/>, and what the candidate's own source messages call it (<see cref="InText"/>: "Valentina Ríos is
-    /// the designer on Atlas" gives "designer"). IKB-TIER2-RERUN: the writer stored no fact from that sentence, so the facts
+    /// the designer on Atlas" gives "designer"). The writer stored no fact from that sentence, so the facts
     /// alone knew the designer as nothing and "my niece Valentina" had nothing to disagree with.
     /// </summary>
     public static IReadOnlyList<string> FromFactsAndSources(Entity entity, IEnumerable<(string? Subject, string? Predicate, string? Object)> facts,
@@ -223,7 +223,7 @@ internal static class IdentityRelationCue
         ["mother"] = "parent", ["father"] = "parent",
     };
 
-    /// <summary>R9-QUESTION-RESOLVE: the relation one listed word names ("auntie" gives "aunt"), or null.</summary>
+    /// <summary>The relation one listed word names ("auntie" gives "aunt"), or null.</summary>
     internal static string? Relation(string word) => Words.TryGetValue(word, out var relation) ? relation : null;
 
     internal static string[] RoleSpellings(string role) => Relation(role) is { } key
@@ -231,7 +231,7 @@ internal static class IdentityRelationCue
 
     internal static string[] PersonRoleSpellings() => [.. Words.Keys.Where(CanDescribeKnownPerson)];
 
-    /// <summary>R9-QUESTION-RESOLVE: whether what a holder is known as fits what the question says (one compatible pair).</summary>
+    /// <summary>Whether what a holder is known as fits what the question says (one compatible pair).</summary>
     internal static bool Fits(IReadOnlySet<string> asked, IReadOnlySet<string> known) =>
         asked.Any(said => known.Any(was => Compatible(said, was)));
 

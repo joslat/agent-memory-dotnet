@@ -5,7 +5,7 @@ using AgentMemory.Extensibility.Modules;
 namespace AgentMemory.Packs.CodeMap;
 
 /// <summary>
-/// The code map memory pack (coding packs CMP-2a): a repository's projects, files, types and tests at a commit, keyed by SCIP
+/// The code map memory pack (coding packs): a repository's projects, files, types and tests at a commit, keyed by SCIP
 /// symbols. It runs no model and writes nothing per turn: a reader (Roslyn for C#, SCIP for other languages) builds a
 /// <see cref="Extensibility.Packs.ModuleSnapshot"/> and the host imports it, which writes only what changed. Its manifest
 /// declares traversal, so the file or symbol in hand leads to the tests that exercise it, and other packs (decisions,
@@ -25,7 +25,7 @@ public sealed class CodeMapPack : IAgentMemoryModule
     /// <summary>A test method.</summary>
     public const string TestType = "CodemapTest";
     /// <summary>
-    /// A test validates a requirement (CO-2b; OSLC QM <c>validatesRequirement</c>): read from the requirement the test names in
+    /// A test validates a requirement (OSLC QM <c>validatesRequirement</c>): read from the requirement the test names in
     /// its own attributes, and stored on the test, whose source says it.
     /// </summary>
     public const string Validates = "CODEMAP_VALIDATES";

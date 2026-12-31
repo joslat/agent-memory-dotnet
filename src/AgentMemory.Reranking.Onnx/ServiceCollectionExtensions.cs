@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AgentMemory.Reranking.Onnx;
 
-/// <summary>Registers the local cross-encoder (AREAS-P3-RERANK).</summary>
+/// <summary>Registers the local cross-encoder.</summary>
 public static class ServiceCollectionExtensions
 {
     /// <summary>

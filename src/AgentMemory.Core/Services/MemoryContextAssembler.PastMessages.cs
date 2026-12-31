@@ -14,7 +14,7 @@ internal sealed partial class MemoryContextAssembler
         Task.FromResult<IReadOnlyList<(Message Message, double Score, bool Corrected)>>([]);
 
     /// <summary>
-    /// EPISODES-STATUS (<see cref="RecallOptions.PastConversationMessages"/>), first half: the search of the owner's messages
+    /// For <see cref="RecallOptions.PastConversationMessages"/>, first half: the search of the owner's messages
     /// from their other conversations, with each one's claim status, started beside recall's other searches. It reads only
     /// conversations the owner's writes stamped as theirs, in every isolation mode. Empty, with nothing read, when the option
     /// is off, the selection reader is off or missing, the recall has no owner or question, the short-term service cannot
@@ -63,7 +63,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// EPISODES-STATUS, second half: of the searched messages, those whose every recorded fact was closed are never shown;
+    /// Second half: of the searched messages, those whose every recorded fact was closed are never shown;
     /// one selection-reader call chooses from the rest for the question, at most <paramref name="kept"/>
     /// (<see cref="RecallOptions.PastMessagesKept"/>), in its order. Called once recall's other reader calls are done (the
     /// fact selection reader's included), so it never contends

@@ -9,18 +9,18 @@ using static AgentMemory.Extensibility.Modules.ModuleJson;
 namespace AgentMemory.Extensibility.Modules;
 
 /// <summary>
-/// A composite pack (KP-composite): a pack made of packs, such as "Coding" made of the code map, decisions and repository
+/// A composite pack: a pack made of packs, such as "Coding" made of the code map, decisions and repository
 /// experience. It names its members with version ranges, the priority each takes and whether it starts on; it holds no records,
 /// views or code of its own. Members stay whole modules: separately versioned, signed where they are bundles, and switchable.
-/// A member may itself be a composite (PACK-nest), at most <see cref="MaximumDepth"/> composites deep.
+/// A member may itself be a composite, at most <see cref="MaximumDepth"/> composites deep.
 /// </summary>
 /// <remarks>
-/// <b>A family is a hierarchy (CODING-hierarchy).</b> A member may say which other members it contains: decisions contain the
+/// <b>A family is a hierarchy.</b> A member may say which other members it contains: decisions contain the
 /// work done under them and the code they govern, work contains the code it changed. Containment is many-to-many (one work
 /// item serves two decisions), never a cycle, and it is what lets packs link across: a member may depend on, and so link to
 /// the types of, only the members it contains. The composite stays the unit a host installs; a walk that follows such a link
 /// moves down it or back up.
-/// <b>Storage follows evidence, layers carry meaning (CO-2, the owner's choice of 22 Nov 2026).</b> A link is stored by the
+/// <b>Storage follows evidence, layers carry meaning </b> A link is stored by the
 /// pack whose source says it, so containment points the way the evidence does, which need not be the way the meaning does: a
 /// test that names a requirement is stored by the code map, which contains intent. What the members mean to each other is the
 /// family's layer order, declared in code (<see cref="CompositeMembers.Layers"/>) until the pack format carries it.
@@ -33,7 +33,7 @@ public sealed record CompositeManifest
     /// <summary>Most members one composite names.</summary>
     public const int MaximumMembers = 16;
     /// <summary>
-    /// Most composites on any path from the outermost one down to a module (PACK-nest): a family of families of families of
+    /// Most composites on any path from the outermost one down to a module: a family of families of families of
     /// families, and no deeper, so a host can always show and switch the whole tree.
     /// </summary>
     public const int MaximumDepth = 4;
@@ -179,14 +179,14 @@ public sealed record CompositeMember
     /// <summary>Whether the member starts on; a host may switch any member either way.</summary>
     public bool Enabled { get; init; } = true;
     /// <summary>
-    /// The members this one contains in the family's hierarchy (CODING-hierarchy): it may depend on them and link to their
-    /// types; no other member of the composite. Empty for a member at the bottom. Since CO-2 it points the way the evidence does
+    /// The members this one contains in the family's hierarchy: it may depend on them and link to their
+    /// types; no other member of the composite. Empty for a member at the bottom. It points the way the evidence does
     /// (a member contains what its own sources link into); meaning is the family's layer order.
     /// </summary>
     public IReadOnlyList<string> Contains { get; init; } = [];
 }
 
-/// <summary>A composite's entry point: it adds its member modules (KP-composite). Lives in the composite's assembly with its manifest.</summary>
+/// <summary>A composite's entry point: it adds its member modules. Lives in the composite's assembly with its manifest.</summary>
 [Experimental("AMEXT001")]
 public interface IAgentMemoryComposite
 {
@@ -222,8 +222,8 @@ public sealed class CompositeOptions
 }
 
 /// <summary>
-/// How a composite adds its members (KP-composite): each must be named in its manifest, within the version range; a member
-/// switched off is skipped; every member added takes its priority. A member may be a composite itself (PACK-nest): its
+/// How a composite adds its members: each must be named in its manifest, within the version range; a member
+/// switched off is skipped; every member added takes its priority. A member may be a composite itself: its
 /// members take its slot's priority plus their own (at most 10,000), so they never come before the slot and keep their own
 /// order within it; switching the slot off switches off everything under it; a module that two composites of the family
 /// both name is composed once, from the first that adds it. At most <see cref="CompositeManifest.MaximumDepth"/> deep.
@@ -256,7 +256,7 @@ public sealed class CompositeMembers
     }
 
     /// <summary>
-    /// Adds a member that is itself a composite (PACK-nest), with a delegate that adds its members. The nested composite is
+    /// Adds a member that is itself a composite, with a delegate that adds its members. The nested composite is
     /// validated like any; it must be named here within the version range, and the family may not nest deeper than
     /// <see cref="CompositeManifest.MaximumDepth"/> or contain a composite inside itself. A host's switches and priorities
     /// for this composite apply to the slot; the nested composite's own members keep their declared choices.
@@ -290,12 +290,12 @@ public sealed class CompositeMembers
         return this;
     }
 
-    /// <summary>A code composite member from its assembly (PACK-nest): as <see cref="AddComposite(CompositeManifest, Action{CompositeMembers})"/>.</summary>
+    /// <summary>A code composite member from its assembly: as <see cref="AddComposite(CompositeManifest, Action{CompositeMembers})"/>.</summary>
     public CompositeMembers AddComposite<TComposite>() where TComposite : IAgentMemoryComposite, new() =>
         AddComposite(CompositeManifest.Load(typeof(TComposite).Assembly), members => new TComposite().AddMembers(members));
 
     /// <summary>
-    /// The family's layers, for meaning only (CO-2a, CO-2b): its members from the top (why, such as intent) to the bottom (what,
+    /// The family's layers, for meaning only: its members from the top (why, such as intent) to the bottom (what,
     /// such as code). A walk labels a hop between two of them <see cref="Context.TraversalMeaning.Why"/> when it leads to an
     /// earlier layer and <see cref="Context.TraversalMeaning.What"/> when it leads to a later one, whichever way the link is
     /// stored; which member may link to which stays with <see cref="CompositeMember.Contains"/>. Declared in code until the pack

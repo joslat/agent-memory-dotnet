@@ -92,7 +92,7 @@ public sealed record MemoryOptions
     /// <b>Multi-tenant hosts:</b> the cache is keyed by text alone and shared by every owner in the
     /// container. No vector or content crosses owners (a vector is a function of its text), but a hit is
     /// measurably faster than a miss, so one owner could in principle infer that some owner recently
-    /// embedded an exact text. Leave it off where that timing difference matters. Since 2.4 (owner decision, 22 Nov 2026)
+    /// embedded an exact text. Leave it off where that timing difference matters. Since 2.4
     /// the cache is on by default, except under strict multi-tenant isolation, where it stays off unless set.
     /// </para>
     /// </remarks>
@@ -121,38 +121,38 @@ public sealed record MemoryOptions
     /// <remarks>
     /// <para>
     /// Neo4j's vector index is global, so an owner filter is a POST-filter on a top-K drawn from every
-    /// tenant. Measured on a 50-owner corpus, a mean of <b>7 of 60</b> candidates reached the querying
+    /// tenant. On a multi-owner corpus only a small share of the candidates reached the querying
     /// owner. Today only a <i>totally empty</i> result triggers a rescue; a search returning 2 rows of
     /// a requested 10 is accepted as the answer.
     /// </para>
     /// <para>
-    /// That is sometimes right and sometimes badly wrong: question <c>5d3d2817</c> returned 2 facts
-    /// from a 710-fact graph with the answer present, and was answered incorrectly in both arms.
+    /// That is sometimes right and sometimes badly wrong: a search can return a few facts from a large graph
+    /// while the answer is present, and the question is then answered incorrectly.
     /// </para>
     /// <para>
     /// Off by default. It costs one extra query per short result — bounded by the owner's own rows,
-    /// not the corpus — and every recorded measurement was taken without it, so turning it on is a
+    /// not the corpus — so turning it on is a
     /// stated decision rather than an inherited one.
     /// </para>
     /// </remarks>
     public bool RescueShortOwnerResults { get; set; }
 
     /// <summary>
-    /// G-14, owner-first vector recall: an owner holding at most this many facts (with shared ones, when the
+    /// Owner-first vector recall: an owner holding at most this many facts (with shared ones, when the
     /// scope includes them) is searched by scoring its own facts directly instead of asking the global vector
     /// index and filtering afterwards. The index is shared by every owner, so other owners' near-identical
-    /// facts can crowd a small owner out entirely (measured: a 24-fact owner got 2 of its facts in the global
-    /// top 60, and a stored answer was reported as “nothing stored”); the exact scan cannot be crowded and costs
+    /// facts can crowd a small owner out entirely (a small owner can get only a couple of its facts in the global
+    /// top 60, and a stored answer is then reported as “nothing stored”); the exact scan cannot be crowded and costs
     /// about the same (1–2 ms at 24 facts, ≈15 ms at 306, ≈0.05 ms a fact). Larger owners keep the index.
     /// Default 500 (≈25 ms at worst); 0 turns it off.
     /// </summary>
     public int OwnerFirstVectorThreshold { get; set; } = 500;
 
     /// <summary>
-    /// G-14 for entities and preferences. In a store shared by several owners, entity and preference vector search ask
+    /// Owner-first scoring for entities and preferences. In a store shared by several owners, entity and preference vector search ask
     /// the shared index for a global top K and only then keep the owner's rows, so a neighbour owner that grows (many
     /// similar rows) crowds a small owner's own rows out of that top K: one owner's data volume changes another owner's
-    /// “most relevant” entities (measured: an untouched owner's writer requests changed when its neighbour grew 4x).
+    /// “most relevant” entities (an untouched owner's writer requests can change when its neighbour grows).
     /// Facts avoid this with <see cref="OwnerFirstVectorThreshold"/>. When true, owner-scoped entity and preference vector
     /// searches follow the same owner-first plan and the same threshold: an owner holding at most that many rows (with
     /// the shared ones, when the scope includes them) is scored exactly, a larger one keeps the index (its own rows
@@ -162,11 +162,11 @@ public sealed record MemoryOptions
     public bool OwnerFirstEntityAndPreferenceSearch { get; set; }
 
     /// <summary>
-    /// G-14 for identity candidates (OWNERFIRST-ID). An owner-only identity candidate lookup reads a pool from the store's
+    /// Owner-first scoring for identity candidates. An owner-only identity candidate lookup reads a pool from the store's
     /// shared name and vector indexes and keeps the owner's hits afterwards; it scores the owner's own entities only when
     /// that pool comes back full and short, and the full-text scores depend on the whole index's term counts. So one
-    /// owner's growth changes which candidates another owner's mention gets, and their order (measured: an untouched
-    /// owner's identity reads changed when its neighbour grew 4x, with no other owner's entity shown). When true, an
+    /// owner's growth changes which candidates another owner's mention gets, and their order (an untouched
+    /// owner's identity reads can change when its neighbour grows, with no other owner's entity shown). When true, an
     /// owner's lookup whose scope (the owner's entities, with the shared ones when the lookup includes them, as it does by
     /// default) holds at most <see cref="OwnerFirstVectorThreshold"/> entities scores that scope's entities directly, on
     /// both routes, by the scan's own scores; a larger scope, and a lookup with no owner, keeps the index. Needs
@@ -176,18 +176,18 @@ public sealed record MemoryOptions
 
     /// <summary>
     /// How many <b>shared</b> (owner-less) entities, facts and preferences an owner's recall may take, as a
-    /// budget of their own. Default 3 (37.1: in simulated conversations the separate budget kept every answer, on every
+    /// budget of their own. Default 3 (in simulated conversations the separate budget kept every answer, on every
     /// model tested); null keeps one budget for both, as before. A store without shared memory of a kind is not
     /// searched for it (37.1b), so the budget costs nothing where nothing is shared.
     /// </summary>
     /// <remarks>
     /// <para>
     /// With one budget, a large shared corpus (a book, a product catalogue, a policy manual) competes with
-    /// the person's own memories for the same top k, and wins by numbers: measured on four embedding models,
-    /// shared items took 7 to 8 of 10 fact slots on questions about the person and pushed out answers the
+    /// the person's own memories for the same top k, and wins by numbers: on several embedding models,
+    /// shared items took most of the fact slots on questions about the person and pushed out answers the
     /// person had given ("What do I do for a living?"). A similarity floor cannot fix that: the shared items
     /// are not irrelevant by score, only not about the person. Separate budgets can: the owner's own top k
-    /// plus the shared top n cut shared items per question from 7.6 to 3.0, every answer kept or better, on
+    /// plus the shared top n cut the shared items per question sharply, every answer kept or better, on
     /// every model tested.
     /// </para>
     /// <para>
@@ -226,9 +226,8 @@ public sealed record MemoryOptions
     /// <see cref="ExtractionOptions.LinkFactsToEntities"/>.</b> The path walks
     /// <c>[:RELATED_TO|ABOUT*..4]</c>. This note previously read "pipeline-built stores contain none",
     /// which was true for as long as no ingestion path called
-    /// <c>CreateAboutRelationshipAsync</c> — verified at 26,887 of 26,887 facts unlinked. That
-    /// changed on 2026-09-15: with <c>LinkFactsToEntities</c> on, extraction writes the edge (measured
-    /// 739 edges over 874 facts, 79% linked). With it off, the store still contains none and this
+    /// <c>CreateAboutRelationshipAsync</c>. That
+    /// changed: with <c>LinkFactsToEntities</c> on, extraction writes the edge. With it off, the store still contains none and this
     /// re-ranker traverses <c>RELATED_TO</c> alone, weaker than its own query describes.
     /// </para>
     /// <para>
@@ -286,7 +285,7 @@ public sealed record MemoryOptions
 
     /// <summary>
     /// Routes access tracking through a root-owned background queue instead of the recall path (30.12).
-    /// On by default from 2.4 (DRT-5b, the owner's decision D-10); <c>false</c> gives the waited-for write, unchanged.
+    /// On by default from 2.4; <c>false</c> gives the waited-for write, unchanged.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -302,7 +301,7 @@ public sealed record MemoryOptions
     /// and a blocking one puts the latency straight back. Drops are counted and logged.
     /// </para>
     /// <para>
-    /// DRT-5: each note carries the time of its read, and the queue writes everything waiting (up to 64 recalls) in one
+    /// Each note carries the time of its read, and the queue writes everything waiting (up to 64 recalls) in one
     /// transaction per store, so it keeps up with a busy service. The notes land a few milliseconds after recall returns;
     /// the history service and the decay job wait for them first. A host that ends or freezes between requests (a
     /// serverless function, a command-line tool) calls <see cref="Services.IMemoryAccessTracker.FlushAsync"/> before it
@@ -336,7 +335,7 @@ public sealed record MemoryOptions
     /// </para>
     /// <para>
     /// <b>0 (off) by default, and it is the off switch in Cypher too</b>: at α = 0 the upsert's
-    /// confidence assignment is byte-for-byte what it was, so no sealed measurement moves. A sensible
+    /// confidence assignment is byte-for-byte what it was. A sensible
     /// starting value is 0.02–0.05 — large enough to separate a well-attested fact over a
     /// conversation, small enough that a single restatement does not overwhelm what extraction judged.
     /// </para>
@@ -408,8 +407,8 @@ public sealed record MemoryOptions
     /// similarity was computed inside the index.
     /// </para>
     /// <para>
-    /// A measured prototype showed <b>−91% on the entity transaction and −21% on the whole turn</b>
-    /// with every quality guard flat.
+    /// A prototype cut the entity transaction by about nine tenths and the whole turn by about a fifth,
+    /// with quality unchanged.
     /// </para>
     /// <para>
     /// <b>Opt-in, and that is a correctness decision rather than caution.</b> Recalled memories come
@@ -436,14 +435,14 @@ public sealed record MemoryOptions
     /// candidates across the whole corpus to find rows that do not exist.
     /// </para>
     /// <para>
-    /// <b>Measured before enabling, because shortening the ladder is a trade rather than a free win.</b>
+    /// <b>Check before enabling, because shortening the ladder is a trade rather than a free win.</b>
     /// A <i>starved</i> owner — many rows, crowded out of the global top-K by noisier neighbours — is
     /// genuinely recovered by escalation, so a blanket removal loses real answers. The large-owner arm
     /// showed the two populations are cleanly separable: the empty owner returns nothing at every
     /// rung, while the starved owner's rows are found. This option skips the ladder only for the first.
     /// </para>
     /// <para>
-    /// <b>Off by default, and MEASURED to be the right default (2026-08-14).</b> Flipping it on and
+    /// <b>Off by default, and measured to be the right default.</b> Flipping it on and
     /// re-running the hermetic profile moved <c>PERF-R-01</c> from <b>13 queries to 16</b> — worse,
     /// not better. The probe is an <i>additional</i> query per category, and it only pays for itself
     /// when the owner turns out to be empty. On a turn where the owner does hold rows, all it buys is
@@ -507,7 +506,7 @@ public sealed record MemoryOptions
     /// </para>
     /// <para>
     /// <b>Checked, not asserted.</b> The preset as a whole was run against the library defaults on scripted conversations
-    /// with answer and graph checks, held-out ones included: 100 of 101 checks against 86 (PLAN 40.9).
+    /// with answer and graph checks, held-out ones included, and passed nearly all of them where the library defaults passed far fewer.
     /// The contents are frozen for a major version: a later minor release does not change what this preset means.
     /// </para>
     /// <para>
@@ -541,8 +540,8 @@ public sealed record MemoryOptions
     }
 
     /// <summary>
-    /// The Recommended preset: the Conversational preset with what the storage and retrieval research measured
-    /// as better, switched on together. Register it with <c>services.AddAgentMemoryCore(MemoryOptions.CreateRecommended())</c>,
+    /// The Recommended preset: the Conversational preset with what internal storage and retrieval evaluations found
+    /// to be better, switched on together. Register it with <c>services.AddAgentMemoryCore(MemoryOptions.CreateRecommended())</c>,
     /// and pair it with <c>LlmExtractionOptions.ApplyRecommended()</c> (the store-aware writer) and, with a judge endpoint
     /// configured, <c>MemoryGateOptions.ApplyRecommended()</c> (the update judge and the retrieval memory router).
     /// </summary>
@@ -553,23 +552,23 @@ public sealed record MemoryOptions
     /// <see cref="ExtractionOptions.BitemporalChanges"/>: a change ends the old value's valid time and keeps it believed,
     /// so a question about the past keeps the value that was true then; and <see cref="MemoryProjectionOptions.ResolveSupersessions"/>:
     /// a recalled fact shows what it replaced, "(since D; previously X)", so a question about an earlier value finds it
-    /// (LongMemEval knowledge-update one turn at a time: 63 of 78 without, 72 and 71 with; on HaluMem a note that only
-    /// restated the value cost 3 points on updates until such notes were left out). The store-aware writer was measured
+    /// (on knowledge-update questions it answered more correctly than without; a note that only
+    /// restated the value cost accuracy on updates, so such notes are left out). The store-aware writer was evaluated
     /// with exactly this memory configuration.
     /// </para>
     /// <para>
     /// <b>The halves in other packages.</b> <c>LlmExtractionOptions.ApplyRecommended()</c> writes each turn with the
-    /// store-aware writer: on two fresh twelve-session worlds, 90.8% and 87.8% of what it stored was right
-    /// against the extractors' 42.3% and 39.1%. Its closings apply only when the update judge confirms them, which
-    /// <c>MemoryGateOptions.ApplyRecommended()</c> turns on together with the retrieval memory router ( every
-    /// needed memory reached the prompt on 96.1% and 96.5% of turns, against 67.6% and 76.8% for the similarity floor).
+    /// store-aware writer: on internal evaluation conversations much more of what it stored was right
+    /// than with the extractors. Its closings apply only when the update judge confirms them, which
+    /// <c>MemoryGateOptions.ApplyRecommended()</c> turns on together with the retrieval memory router (on internal evaluation conversations far more needed
+    /// memories reached the prompt than with the similarity floor).
     /// Retrieval judging needs a configured endpoint; without one, recall uses the similarity floor.
     /// The Recommended extraction preset enables the host chat model to judge writer-named closings when no
     /// external judge answers. A negative external verdict is not retried through that fallback.
     /// </para>
     /// <para>
     /// <b>Not with held question turns.</b> The writer takes a window with exactly one user message, the turn it was
-    /// measured on, and answers a question turn by writing nothing. <c>AgentFrameworkOptions.DeferQuestionTurns</c> (in the
+    /// evaluated on, and answers a question turn by writing nothing. <c>AgentFrameworkOptions.DeferQuestionTurns</c> (in the
     /// Conversational preset's Agent Framework half) releases a held question together with the next turn, a window the
     /// extractors then write instead. Use <c>AgentFrameworkOptions.ApplyRecommended()</c> to disable that deferral,
     /// including when migrating an existing Conversational configuration.
@@ -597,37 +596,34 @@ public sealed record MemoryOptions
     }
 
     /// <summary>
-    /// The evidence-selection preset: the memory and recall half of the configuration the sealed who's-who reads measured
-    /// (v18s and v19s; the scenario tool's identity-writer arm asking <c>S60PEWKLAE</c>). It is
+    /// The evidence-selection preset: the memory and recall half of the configuration evaluated on internal identity
+    /// conversations. It is
     /// <see cref="CreateRecommended"/> with four read-only context turns for the extractors
-    /// (<see cref="ExtractionOptions.ExtractionContextTurns"/>) and the measured selection
+    /// (<see cref="ExtractionOptions.ExtractionContextTurns"/>) and the evaluated selection
     /// (<see cref="RecallOptions.WithMeasuredSelection"/>: the fact-selection reader, the namesake line judge, past
     /// messages and the relation anchor, with no person or event details added after the reader has chosen and no entities
-    /// block once its reply was read; the reads before 24 Dec 2026 had both details on, those before 27 Dec 2026 the
-    /// referent lane, and those before 28 Dec 2026 the entities block).
+    /// block once its reply was read).
     /// </summary>
     /// <remarks>
     /// <para>
     /// Opt-in: <see cref="CreateRecommended"/> and the defaults do not change. Pair it with
     /// <c>LlmExtractionOptions.ApplyEvidenceSelection()</c> (the writer half) and
-    /// <c>IdentityResolutionOptions.ApplyEvidenceSelection()</c> (the identity half); the measured reads used all three,
+    /// <c>IdentityResolutionOptions.ApplyEvidenceSelection()</c> (the identity half); the evaluated configuration used all three,
     /// with identity adjudication registered. It needs no passage reranker: with the selection reader on, the reader
-    /// chooses from the search's own pool in place of a scorer, and a registered reranker is not consulted (dry replays of
-    /// three sealed stores with none registered gave the same prompts, 576 of 576).
+    /// chooses from the search's own pool in place of a scorer, and a registered reranker is not consulted.
     /// </para>
     /// <para>
     /// Cost: recall makes model calls (the selection reader, the past-message reader, the relation anchor and the line
-    /// judge), and the median prompt measured about 750 tokens. Every option stays individually settable afterwards.
+    /// judge), and the median prompt is about 750 tokens. Every option stays individually settable afterwards.
     /// </para>
     /// <para>
-    /// Limits, measured in English conversations only (strategy review 11, section 2.4). The relation anchor, the referent
+    /// Limits: evaluated in English conversations only. The relation anchor, the referent
     /// lane and the namesake line judge find a name by its capital letter. In a script without letter case (Chinese,
     /// Japanese, Korean, Thai, Arabic, Hebrew, Devanagari) they find none: the anchor and the line judge ask nothing, and
     /// the lane is asked but adds nothing. In German every noun is capitalised, so common nouns are taken for names and
     /// a German question word that opens a question counts as a name word. Cyrillic and Greek names are found. The
     /// referent lane is shown at most <see cref="RecallOptions.MaxReferentLaneOwnerLines"/> of the owner's lines, the
-    /// oldest first: an owner with more never shows the lane their newest lines (on the measured stores of the newer
-    /// sets the main owner had 320 to 350 such lines). <c>NameHelperLanguageLimitsTests</c> states each limit.
+    /// oldest first: an owner with more never shows the lane their newest lines. <c>NameHelperLanguageLimitsTests</c> states each limit.
     /// </para>
     /// <para>
     /// Its readers start together (<see cref="RecallOptions.ReadersTogether"/>), so the identity adjudicator must take three

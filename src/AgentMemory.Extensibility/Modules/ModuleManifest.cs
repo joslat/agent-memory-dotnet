@@ -44,7 +44,7 @@ public sealed record ModuleManifest
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? WhenToUse { get; init; }
-    /// <summary>How the module joins traversal context: anchor properties, traversable links, offered records (CMP-1). Optional.</summary>
+    /// <summary>How the module joins traversal context: anchor properties, traversable links, offered records. Optional.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ModuleTraversal? Traversal { get; init; }
     /// <summary>

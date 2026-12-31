@@ -58,7 +58,7 @@ public sealed record ContextRequest
     public Task<IReadOnlyList<string>>? CoreCandidates { get; init; }
 
     /// <summary>
-    /// What the turn is about in the host's world: files being edited, symbols named (coding packs CMP-1). Traversal context
+    /// What the turn is about in the host's world: files being edited, symbols named (coding packs). Traversal context
     /// starts here; empty means no traversal. At most <see cref="ContextAnchor.MaximumPerRequest"/> are used.
     /// </summary>
     public IReadOnlyList<ContextAnchor> Anchors { get; init; } = [];

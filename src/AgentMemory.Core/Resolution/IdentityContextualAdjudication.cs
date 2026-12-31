@@ -33,7 +33,7 @@ internal sealed class IdentityAdjudicationBudget
 
     private int _gatedReads;
 
-    /// <summary>LINK-SLICE: the gated candidates' reader calls, counted apart from the adjudication budget.</summary>
+    /// <summary>The gated candidates' reader calls, counted apart from the adjudication budget.</summary>
     public bool TryConsumeGatedRead(int maximum)
     {
         while (true)
@@ -193,7 +193,7 @@ internal sealed class IdentityContextualAdjudication(
     }
 
     /// <summary>
-    /// ILC-09: adds each candidate's own source text, read within the decision's owner scope, to the offered context.
+    /// Adds each candidate's own source text, read within the decision's owner scope, to the offered context.
     /// Current-turn provenance is untouched; whatever is missing or beyond the byte budget is reported, never truncated
     /// or invented.
     /// </summary>
@@ -248,7 +248,7 @@ internal sealed class IdentityContextualAdjudication(
 
     /// <summary>
     /// Whether a candidate's review reason is a nomination with no name to review, which a quoted "different" withdraws:
-    /// context-rooted, or offered by a writer's reference the contract turned away (ER-REFUSE-TO-ASK).
+    /// context-rooted, or offered by a writer's reference the contract turned away.
     /// </summary>
     private static bool WithdrawnWhenDifferent(string reason) =>
         reason is IdentityPolicy.ContextRootedReview or IdentityPolicy.WriterOfferedReview;

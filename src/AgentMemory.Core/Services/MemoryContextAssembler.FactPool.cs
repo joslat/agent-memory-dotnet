@@ -14,48 +14,48 @@ internal sealed partial class MemoryContextAssembler
     /// <summary>What the fact selection reader reads and adds beside the fact search (the referent lane, the relation anchor).</summary>
     internal sealed class FactSelectionOutcome
     {
-        /// <summary>REFERENT-LANE: the owner's lines about the owner, read beside the fact search; null when off.</summary>
+        /// <summary>The owner's lines about the owner, read beside the fact search; null when off.</summary>
         public Task<OwnerLines>? OwnerLines { get; init; }
 
-        /// <summary>REFERENT-LANE: how many of the referent's facts may follow the pool (the option's value); 0 when off.</summary>
+        /// <summary>How many of the referent's facts may follow the pool (the option's value); 0 when off.</summary>
         public int LaneSize { get; init; }
 
-        /// <summary>READERS-TOGETHER (<see cref="RecallOptions.ReadersTogether"/>): the lane's and the anchor's calls start at once.</summary>
+        /// <summary><see cref="RecallOptions.ReadersTogether"/>: the lane's and the anchor's calls start at once.</summary>
         public bool Together { get; init; }
 
-        /// <summary>REFERENT-LANE, RELATION-ANCHOR: the recall's scope, for the referent's names and facts.</summary>
+        /// <summary>The recall's scope, for the referent's names and facts.</summary>
         public MemoryScope? Scope { get; init; }
 
-        /// <summary>REFERENT-LANE, RELATION-ANCHOR: the embedding the fact search used, which the referent's facts are ranked by.</summary>
+        /// <summary>The embedding the fact search used, which the referent's facts are ranked by.</summary>
         public float[]? QueryEmbedding { get; set; }
 
         /// <summary>
-        /// REFERENT-LANE, RELATION-ANCHOR: the facts the first read added after the pool (the lane's, then the relation anchor's);
+        /// The facts the first read added after the pool (the lane's, then the relation anchor's);
         /// empty when it added none.
         /// </summary>
         public IReadOnlyList<Fact> Lane { get; set; } = [];
 
         /// <summary>
-        /// PROFILE-GATE (<see cref="RecallOptions.FactSelectionProfileMinPicks"/>): how many of the reader's own picks a readable
+        /// <see cref="RecallOptions.FactSelectionProfileMinPicks"/>: how many of the reader's own picks a readable
         /// reply put in the context; null until a reply is read, so a failed or unreadable read keeps the profile.
         /// </summary>
         public int? PicksKept { get; set; }
 
-        /// <summary>RELATION-ANCHOR: whether <see cref="RecallOptions.FactSelectionRelationAnchor"/> is on for this recall.</summary>
+        /// <summary>Whether <see cref="RecallOptions.FactSelectionRelationAnchor"/> is on for this recall.</summary>
         public bool RelationAnchor { get; init; }
 
-        /// <summary>RELATION-EDGES: whether <see cref="RecallOptions.FactSelectionRelationEdges"/> is on beside the anchor.</summary>
+        /// <summary>Whether <see cref="RecallOptions.FactSelectionRelationEdges"/> is on beside the anchor.</summary>
         public bool RelationEdges { get; init; }
 
-        /// <summary>RELATION-ANCHOR: the owner's relation lines, read beside the fact search; null when off.</summary>
+        /// <summary>The owner's relation lines, read beside the fact search; null when off.</summary>
         public Task<RelationLines>? RelationLines { get; set; }
 
-        /// <summary>TRACE-2b: the recall's identity trace, for the lane and the anchor; null when no sink is registered.</summary>
+        /// <summary>The recall's identity trace, for the lane and the anchor; null when no sink is registered.</summary>
         public RecallTrace? Trace { get; init; }
     }
 
     /// <summary>
-    /// TRACE-2b: the Select record of a pool the search's own top was kept from. Only called with a trace in hand: the ids
+    /// The Select record of a pool the search's own top was kept from. Only called with a trace in hand: the ids
     /// and codes are built here, after that test.
     /// </summary>
     private static void TraceSelect(RecallTrace trace, string component, string decision, IReadOnlyList<Fact> input,
@@ -63,7 +63,7 @@ internal sealed partial class MemoryContextAssembler
         trace.Emit(IdentityTraceStage.Select, component, decision, inputIds: RecallTrace.Ids(input), outputIds: RecallTrace.Ids(output),
             reasonCodes: reasons, started: started);
 
-    /// <summary>TRACE-2b: the selection reader is on but no adjudicator is registered: the search's own facts are kept, nothing is read.</summary>
+    /// <summary>The selection reader is on but no adjudicator is registered: the search's own facts are kept, nothing is read.</summary>
     private static void TraceNoReader(RecallTrace trace, IReadOnlyList<Fact> facts) =>
         TraceSelect(trace, "FactSelectionReader", "no_reader", facts, facts, 0, "no_reader", "fell_back_to_search_top");
 
@@ -73,10 +73,10 @@ internal sealed partial class MemoryContextAssembler
     internal static void ResetNoScorerWarning() => Interlocked.Exchange(ref s_warnedNoScorer, 0);
 
     /// <summary>
-    /// AREAS-P3-RERANK (<see cref="RecallOptions.FactRerankPool"/>): how many facts the fact search asks for. The pool size
+    /// <see cref="RecallOptions.FactRerankPool"/>: how many facts the fact search asks for. The pool size
     /// only when it is set, a passage scorer is registered, the pool is above <see cref="RecallOptions.MaxFacts"/> and
     /// predicate expansion is off; otherwise <see cref="RecallOptions.MaxFacts"/>, so the search is the one it always was.
-    /// Opt-in: the sealed run of 12 December 2026 (strategy 18-areas/08) missed the bar for a default. A pool set above
+    /// Opt-in. A pool set above
     /// <see cref="RecallOptions.MaxFacts"/> with no scorer registered logs one warning a process.
     /// </summary>
     private int FactSearchLimit(int maxFacts, int? pool, bool expandByPredicate, bool select = false)
@@ -105,7 +105,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// AREAS-P3-RERANK: the passage scorer reads each pooled fact with the question, as "subject predicate object" (the text
+    /// The passage scorer reads each pooled fact with the question, as "subject predicate object" (the text
     /// the measured replay scored), and recall keeps <paramref name="keep"/> of them, best first; ties keep the search's
     /// order. The scored list follows in lockstep. A question with no text, a spent latency budget or a scorer that fails or
     /// answers with the wrong count keeps the search's own top <paramref name="keep"/>. 36.3: when shared memory has its own
@@ -191,19 +191,19 @@ internal sealed partial class MemoryContextAssembler
         }
     }
 
-    /// <summary>READERS-TOGETHER: the facts the relation anchor must not add again, the pool and the lane's, once the lane is read.</summary>
+    /// <summary>The facts the relation anchor must not add again, the pool and the lane's, once the lane is read.</summary>
     private static async Task<IReadOnlyList<Fact>> HeldAfterLaneAsync(IReadOnlyList<Fact> pool, Task<LaneLines?> laneRead) =>
         await laneRead.ConfigureAwait(false) is { } lane ? [.. pool, .. lane.Facts] : pool;
 
     /// <summary>
-    /// FACT-SELECT (<see cref="RecallOptions.FactSelectionReader"/>): one reader call chooses from the pool; its picks come
+    /// <see cref="RecallOptions.FactSelectionReader"/>: one reader call chooses from the pool; its picks come
     /// first, then the search's order, without the lines it names as about another one (<see cref="FactSelectionReader"/>).
     /// A reply it cannot read keeps the search's own top <paramref name="keep"/>. A failed call throws to the caller, which
-    /// keeps the search's top as it does for a failing scorer. PICKS-ONLY (<paramref name="picksOnly"/>,
-    /// <see cref="RecallOptions.FactSelectionPicksOnly"/>): the picks alone, with no fill from the search's order. REFERENT-LANE
+    /// keeps the search's top as it does for a failing scorer. Picks only (<paramref name="picksOnly"/>,
+    /// <see cref="RecallOptions.FactSelectionPicksOnly"/>): the picks alone, with no fill from the search's order. Referent lane
     /// (<see cref="RecallOptions.FactSelectionReferentLane"/>, the first read only): the referent's facts the pool lacks follow
     /// the pool's facts, the reader is told whom the question refers to, and it chooses among both; the fill stays the pool's.
-    /// RELATION-ANCHOR (<see cref="RecallOptions.FactSelectionRelationAnchor"/>, the first read): the referents' strict facts
+    /// <see cref="RecallOptions.FactSelectionRelationAnchor"/> (the first read): the referents' strict facts
     /// follow the pool's and the lane's, and the reader is told the relation anchor's referents, then the lane's; the fill stays
     /// the pool's.
     /// <paramref name="cancellationToken"/> is the caller's: <paramref name="token"/> may also end with the latency budget.
@@ -306,7 +306,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// HISTORY-NOTES: <paramref name="lines"/> (one per fact of <paramref name="facts"/>, in the same order) with each fact's
+    /// <paramref name="lines"/> (one per fact of <paramref name="facts"/>, in the same order) with each fact's
     /// supersession note appended, as <see cref="Projection.SupersessionProjectionFeature"/> will render it in the prompt, and
     /// how many lines got one. Only when that feature is registered and on for <paramref name="projection"/>: otherwise the
     /// prompt shows no note, and neither does the reader. A failed read leaves the lines bare (the reader still runs).

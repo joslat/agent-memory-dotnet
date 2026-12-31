@@ -32,7 +32,7 @@ public enum CodeMapSymbolKind
 }
 
 /// <summary>
-/// Collects what a reader finds in a repository and builds the code map's <see cref="ModuleSnapshot"/> (CMP-2a). Paths are
+/// Collects what a reader finds in a repository and builds the code map's <see cref="ModuleSnapshot"/>. Paths are
 /// repository-relative with forward slashes; symbols are SCIP identities. Links to things the map does not hold are dropped,
 /// so a reader can report every reference it sees.
 /// </summary>
@@ -47,7 +47,7 @@ public sealed class CodeMapBuilder
     public const int MaximumTestedSymbols = 12;
     /// <summary>Most symbols one symbol links to as using them: the ones its members mention most.</summary>
     public const int MaximumUsedSymbols = 16;
-    /// <summary>Most requirements one test links to as validating them (CO-2b), in the order its attributes name them.</summary>
+    /// <summary>Most requirements one test links to as validating them, in the order its attributes name them.</summary>
     public const int MaximumValidated = 16;
 
     private readonly SortedDictionary<string, (string Name, SortedSet<string> References)> _projects = new(StringComparer.Ordinal);
@@ -91,7 +91,7 @@ public sealed class CodeMapBuilder
     }
 
     /// <summary>
-    /// The symbols a symbol's members use, most used first (CMP-2c): a change to one reaches the tests of the code that uses it.
+    /// The symbols a symbol's members use, most used first: a change to one reaches the tests of the code that uses it.
     /// </summary>
     public void AddUses(string scip, IEnumerable<string> used) =>
         _uses[scip] = [.. used.Distinct(StringComparer.Ordinal).Where(s => s != scip)];
@@ -101,7 +101,7 @@ public sealed class CodeMapBuilder
         _tests[scip] = new Test(name, Path(file), line, framework, [.. tested.Distinct(StringComparer.Ordinal).Where(s => s != scip)]);
 
     /// <summary>
-    /// The requirements a test says it validates (CO-2b), by id, as its own attributes name them: each becomes a
+    /// The requirements a test says it validates, by id, as its own attributes name them: each becomes a
     /// <see cref="CodeMapPack.Validates"/> link into the intent pack's requirements, which the store leaves out, and counts, when
     /// the intent pack holds no requirement of that id. Ignored for a test not added.
     /// </summary>

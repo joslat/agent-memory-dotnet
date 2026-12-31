@@ -166,7 +166,7 @@ internal sealed class SchemaBootstrapper : ISchemaBootstrapper
     }
 
     /// <summary>
-    /// 36.9 (G-17). Gives every entity written before <c>owner_key</c> existed its key, in batches, so the shared
+    /// 36.9. Gives every entity written before <c>owner_key</c> existed its key, in batches, so the shared
     /// half of entity resolution (<c>owner_key = '*'</c>) finds the shared entities of an existing store. Idempotent:
     /// it selects on <c>owner_key IS NULL</c>. Returns how many entities it updated.
     /// </summary>
@@ -192,7 +192,7 @@ internal sealed class SchemaBootstrapper : ISchemaBootstrapper
     }
 
     /// <summary>
-    /// J-6. Gives every fact written before periods existed its <c>period_key</c> (open, or closed when a newer value
+    /// Gives every fact written before periods existed its <c>period_key</c> (open, or closed when a newer value
     /// superseded it), in batches, so the fact writes (which MERGE on the open period) find the existing live fact
     /// instead of writing a second one. Idempotent. Returns how many facts it updated.
     /// </summary>
@@ -218,7 +218,7 @@ internal sealed class SchemaBootstrapper : ISchemaBootstrapper
     }
 
     /// <summary>
-    /// G-16. Creates the owner-filtered vector indexes, after checking the server can hold them: a vector index with
+    /// Creates the owner-filtered vector indexes, after checking the server can hold them: a vector index with
     /// filter properties is a Neo4j 2026.x feature, and a 5.x server would reject the statement with a syntax error
     /// that says nothing about the option that asked for it.
     /// </summary>
@@ -511,7 +511,7 @@ internal sealed class SchemaBootstrapper : ISchemaBootstrapper
     }
 
     /// <summary>
-    /// DRT-2: the names of the constraints and indexes the store has, in one read. Null when the store cannot list them
+    /// The names of the constraints and indexes the store has, in one read. Null when the store cannot list them
     /// (a listing refused, an older server): bootstrap then sends every statement, as it always did.
     /// </summary>
     private async Task<HashSet<string>?> ExistingSchemaObjectsAsync(CancellationToken cancellationToken)

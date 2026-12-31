@@ -3,7 +3,7 @@ using Neo4j.Driver;
 namespace AgentMemory.Neo4j.Infrastructure;
 
 /// <summary>
-/// REV5-3: a transaction runner bound to one named database, so the migration runner can apply the schema scripts to a
+/// A transaction runner bound to one named database, so the migration runner can apply the schema scripts to a
 /// database the store provisions per application, as schema bootstrap applies them to the default one.
 /// </summary>
 internal sealed class DatabaseTransactionRunner(INeo4jSessionFactory sessions, string database, TimeSpan? timeout = null)

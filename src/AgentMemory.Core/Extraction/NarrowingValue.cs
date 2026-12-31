@@ -5,7 +5,7 @@ using AgentMemory.Core.Memory;
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>
-/// SUPERSEDE-NARROWER (found tracing Pablo's people scenario on 2.3.1, 22 Nov 2026): "Acme Logistics go-live | takes place at
+/// "Acme Logistics go-live | takes place at
 /// | a war room at Acme during the go-live week" was judged to replace "... | takes place at | Acme's office in Córdoba", and
 /// Córdoba was lost. The judges' criteria let a value that "states the same thing more precisely" replace the stored one,
 /// but this one only narrows it: it keeps a name the stored value has (Acme), drops another (Córdoba) and adds none. Such a

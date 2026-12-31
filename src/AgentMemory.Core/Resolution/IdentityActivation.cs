@@ -50,7 +50,7 @@ internal sealed class IdentityActivation : IMemoryTierSource
     public int ContextTurns(int configured) => Active ? Math.Max(configured, _options.Value.ContextTurns) : configured;
 
     /// <summary>
-    /// KEYED-RECALL: the policy an entity type's verified keys are compared under while identity runs, the one ingestion
+    /// The policy an entity type's verified keys are compared under while identity runs, the one ingestion
     /// vetoes a join by; null when identity does not run or its options are invalid (nothing is then filtered by keys).
     /// </summary>
     internal EntityIdentityPolicy? KeyPolicyFor(string type)
@@ -85,7 +85,7 @@ internal sealed class IdentityActivation : IMemoryTierSource
     internal const string EveryMentionNew = "each mention is stored as a new one, for review";
 
     /// <summary>
-    /// IBP-7: switched on explicitly (<see cref="IdentityResolutionOptions.Enabled"/> true), identity may have nothing that
+    /// Switched on explicitly (<see cref="IdentityResolutionOptions.Enabled"/> true), identity may have nothing that
     /// confirms a repeat: no type a writer's reference or the adjudicator may confirm and no identity keys, or such types but
     /// neither the store-aware writer nor an adjudicator to confirm them. Three mentions of a person are then three people
     /// (the battery's rules arm). Automatic mode always has the writer and the measured policies.

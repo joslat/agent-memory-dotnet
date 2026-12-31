@@ -1,6 +1,6 @@
 namespace AgentMemory.Reranking.Onnx;
 
-/// <summary>Where the exported cross-encoder is and how it reads (AREAS-P3-RERANK).</summary>
+/// <summary>Where the exported cross-encoder is and how it reads.</summary>
 public sealed class OnnxPassageScorerOptions
 {
     /// <summary>

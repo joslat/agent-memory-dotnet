@@ -21,7 +21,7 @@ internal sealed record ExtractionStageResult
     public IReadOnlyList<IdentityRelationshipObservation> IdentityRelationships { get; init; } = Array.Empty<IdentityRelationshipObservation>();
 
     /// <summary>
-    /// R9-RECORD: the turn's unresolved-mention records, written after its facts are bound; empty unless the writer listed the
+    /// The turn's unresolved-mention records, written after its facts are bound; empty unless the writer listed the
     /// turn's names (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>, opt-in).
     /// </summary>
     public IReadOnlyList<UnresolvedMention> UnresolvedMentions { get; init; } = Array.Empty<UnresolvedMention>();

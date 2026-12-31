@@ -5,7 +5,7 @@ namespace AgentMemory.Extensibility.Ampack;
 
 /// <summary>
 /// What "these packs, held together" means, the one rule every door that holds packs together runs before anything else
-/// (review 7, W4: <c>ampack serve</c> and <c>test</c> unioned two snapshots of one module that a host replaces one by the other,
+/// (<c>ampack serve</c> and <c>test</c> unioned two snapshots of one module that a host replaces one by the other,
 /// merged two versions of one pack into one module, and crashed on two definitions with one id): a host holds one version of a
 /// pack, once, and one live snapshot of a module, a later one replacing the earlier whole.
 /// </summary>
@@ -14,8 +14,8 @@ internal static class PackMountPlan
 {
     /// <summary>
     /// The packs as a host holds them, in the order given. A pack given twice is refused, as a host adding a module twice is
-    /// refused (round 11: copies reached by several routes were merged here, by a rule no host has, review 8 W3 and review 9 C-H1;
-    /// a refusal is as independent of the order as the merge was).
+    /// refused (copies reached by several routes are not merged here by a rule no host has;
+    /// a refusal is independent of the order).
     /// </summary>
     /// <exception cref="PackLoadException">A pack given twice, two versions or contents of one pack, or two snapshots of one module.</exception>
     internal static List<LoadedPack> Of(IEnumerable<LoadedPack> packs)

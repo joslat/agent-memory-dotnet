@@ -14,8 +14,8 @@ namespace AgentMemory.Abstractions.Services;
 /// 629 rows where 105 were asked for, kept 45 duplicates, wrote something on half of the turns that should store nothing,
 /// and closed none of the 31 memories the person replaced (storage accuracy 42%). A writer shown the owner's most relevant
 /// stored memories that proposes only what is new (add), what changes a stored memory (replace, naming it) or what was
-/// wrong (correct, naming it), quoting the words it rests on, or nothing, reached 90.8% on the same world and setup in the
-/// research harness, with precision 96.8% and no wrong closure.
+/// wrong (correct, naming it), quoting the words it rests on, or nothing, reached much higher storage accuracy on the same internal evaluation setup,
+/// with high precision and no wrong closure.
 /// </para>
 /// <para>
 /// Used only when registered and <see cref="IsEnabled"/>: the extraction stage then asks the writer instead of the
@@ -48,9 +48,8 @@ public sealed record MemoryWriteRequest(ExtractionWindow Window, MemoryScope? Sc
 /// <summary>
 /// An update judge asked only when the registered <see cref="IMemoryUpdateJudge"/> is missing, switched off, or fails (an
 /// outside judge that is down, or left out after repeated failures), and only for the closings a store-aware writer names:
-/// the write path's second tier. Measured (strategy PLAN 41.26 (c), world 6, three store runs each): the host's chat model
-/// asked the gate's question confirmed the writer's closings as JEV did (stale values 0.33 a store against 0.33, complete
-/// recall 76.4% against 75.0%, precision 97.7% against 97.9%); with no judge at all, 16 replaced values a store stayed live.
+/// the write path's second tier. On internal evaluation conversations the host's chat model
+/// asked the gate's question confirmed the writer's closings about as well as an outside judge; with no judge at all, replaced values stayed live.
 /// </summary>
 public interface IMemoryUpdateJudgeFallback : IMemoryUpdateJudge
 {

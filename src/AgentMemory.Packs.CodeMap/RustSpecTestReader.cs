@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace AgentMemory.Packs.CodeMap;
 
 /// <summary>
-/// The requirements a Rust test says it validates (CO-2f, test bed (a)), read from its source text: an attribute line
+/// The requirements a Rust test says it validates (test bed (a)), read from its source text: an attribute line
 /// <c>#[spec_test(REQ_CF_001)]</c> before the test function names requirement REQ-CF-001 (an identifier stands for the id,
 /// "_" for "-"). The code map reads Rust through SCIP, which carries no attributes, so this small text reader sits beside it;
 /// each test found feeds <see cref="CodeMapBuilder.AddValidates"/>. Only a line that starts with the attribute counts, so one

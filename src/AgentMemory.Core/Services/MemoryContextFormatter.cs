@@ -243,13 +243,13 @@ internal static class MemoryContextFormatter
     // CategoryMessages<T> helper for the same three categories, instead of three near-identical
     // hand-written loops that could silently drift apart.
     /// <summary>
-    /// IBP-1: each entity line once. Entities that would render alike (one thing stored as several entities) are shown
+    /// Each entity line once. Entities that would render alike (one thing stored as several entities) are shown
     /// once, the first, most relevant, kept; namesakes that differ in type or description keep their own lines.
     /// </summary>
     internal static IReadOnlyList<Entity> OncePerLine(IReadOnlyList<Entity> entities) =>
         entities.Count < 2 ? entities : entities.DistinctBy(EntityLine, StringComparer.OrdinalIgnoreCase).ToList();
 
-    /// <summary>The line an entity renders as; two entities with the same line read as one (IBP-1, IBP-1b).</summary>
+    /// <summary>The line an entity renders as; two entities with the same line read as one.</summary>
     internal static string EntityLine(Entity e) => DescribeEntity(e);
 
     private static string DescribeEntity(Entity e) =>

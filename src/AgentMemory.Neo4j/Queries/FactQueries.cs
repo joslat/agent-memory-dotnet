@@ -65,7 +65,7 @@ internal static class FactQueries
             RETURN count(f) AS updated";
 
     /// <summary>
-    /// J-6. Gives every fact written before periods existed its <c>period_key</c>, in batches: the open period ('') for
+    /// Gives every fact written before periods existed its <c>period_key</c>, in batches: the open period ('') for
     /// a fact nothing replaced, its own id for one a newer value superseded (a closed period). Idempotent: it selects
     /// on <c>period_key IS NULL</c>. Runs at bootstrap, before any write, like the canonical-key backfill, because a
     /// MERGE on the open period would not find an unkeyed live fact and would write a duplicate of it.
@@ -311,7 +311,7 @@ internal static class FactQueries
     }
 
     /// <summary>
-    /// REFERENT-LANE: the owner's live facts whose subject or object contains one of <c>$names</c> (lower-cased by the caller),
+    /// The owner's live facts whose subject or object contains one of <c>$names</c> (lower-cased by the caller),
     /// leaving out <c>$excludeIds</c>, without their embeddings. <paramref name="byEmbedding"/>: the closest to <c>$embedding</c>
     /// first (one without an embedding last); else oldest first, as <see cref="FindMentioning"/> orders them. Never another
     /// owner's or a shared fact; live as the connection hop reads facts (not closed, not merged, not ended at <c>$now</c>).
@@ -336,7 +336,7 @@ internal static class FactQueries
             RETURN f {.*, embedding: NULL} AS f";
 
     /// <summary>
-    /// RELATION-ANCHOR: <see cref="FindOwnerMentioning"/> without the name filter: the owner's live facts, leaving out
+    /// <see cref="FindOwnerMentioning"/> without the name filter: the owner's live facts, leaving out
     /// <c>$excludeIds</c>, without their embeddings; <paramref name="byEmbedding"/>: the closest to <c>$embedding</c> first (one
     /// without an embedding last); else oldest first.
     /// </summary>
@@ -462,15 +462,15 @@ internal static class FactQueries
     /// Vector similarity search on fact embeddings, with an optional owner/shared filter (R1).
     /// Over-fetches <paramref name="topK"/> candidates then LIMITs to <c>$limit</c> after filtering,
     /// which <b>reduces but does not remove</b> starvation by higher-scoring foreign rows. This comment
-    /// previously claimed the owner filter "is never starved"; that claim was measured and is false —
-    /// on a 50-owner corpus the querying owner received a mean of 7 of 60 candidates, and one question
+    /// previously claimed the owner filter "is never starved"; that claim is false —
+    /// on a multi-owner corpus the querying owner received only a small share of the candidates, and one question
     /// received none at all. See <c>OwnerVectorOverFetch</c>, which escalates once when a scoped search
     /// returns empty. When
     /// <paramref name="recencyRerank"/> is set (D1) the clamped ACT-R retention score is blended into the
     /// order key (<c>$tmpWeight</c>); when unset the query is byte-for-byte today's semantic-only ranking.
     /// </summary>
     /// <param name="ownerScan">
-    /// G-14: score this owner's own (and shared) facts directly instead of asking the global index, for an owner
+    /// Score this owner's own (and shared) facts directly instead of asking the global index, for an owner
     /// small enough that the exact scan costs about what the index does (measured: a 24-fact owner got 2 of its
     /// facts from the global top 60 in 2–3 ms, the scan gave the true top 10 in 1–2 ms). Every clause after
     /// the head is the indexed query's, so the two paths cannot drift. Requires <c>$ownerKeys</c>.
@@ -510,7 +510,7 @@ internal static class FactQueries
             recencyRerank, omitEmbedding);
 
     /// <summary>
-    /// G-14: how many facts an owner holds, counted only up to <c>$cap</c>: deciding “small enough to scan” must
+    /// How many facts an owner holds, counted only up to <c>$cap</c>: deciding “small enough to scan” must
     /// not itself cost a scan of a large owner. One seek on <c>owner_id</c> (derived facts included).
     /// </summary>
     public const string CountOwnerFactsCapped = @"
@@ -519,7 +519,7 @@ internal static class FactQueries
             RETURN count(f) AS n";
 
     /// <summary>
-    /// G-14: how many shared facts exist, counted only up to <c>$cap</c>, apart from any owner's: one large shared
+    /// How many shared facts exist, counted only up to <c>$cap</c>, apart from any owner's: one large shared
     /// corpus must not turn owner-first off for every owner (their own rows are still scanned; shared ones then
     /// come from the index). One seek on <c>owner_key</c>.
     /// </summary>
@@ -617,7 +617,7 @@ internal static class FactQueries
     /// the owner's own facts — never another owner's, and never shared/global ones. Null ⇒ unscoped.
     /// </summary>
     /// <summary>
-    /// P231-A F2: deletes the identity bindings of the fact bound to <paramref name="fact"/> that no other fact uses, before the
+    /// Deletes the identity bindings of the fact bound to <paramref name="fact"/> that no other fact uses, before the
     /// fact itself is deleted. A unit subquery: the row count is unchanged. With identity off there are none.
     /// </summary>
     internal static string DeleteOwnBindings(string fact) =>
@@ -929,7 +929,7 @@ internal static class FactQueries
     // ── Identity expansion (E-1) ───────────────────────────────────────
 
     /// <summary>
-    /// E-1. Facts reachable from the seed facts through an entity that carries a <b>declared alias</b>.
+    /// Facts reachable from the seed facts through an entity that carries a <b>declared alias</b>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -967,7 +967,7 @@ internal static class FactQueries
             RETURN DISTINCT f LIMIT $limit";
 
     /// <summary>
-    /// E-1, bitemporally. The point-in-time twin of <see cref="GetFactsSharingAliasedEntities"/>.
+    /// Bitemporally. The point-in-time twin of <see cref="GetFactsSharingAliasedEntities"/>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -1157,7 +1157,7 @@ internal static class FactQueries
     /// </remarks>
     /// <summary>
     /// The object of the owner's most recently stated live fact whose subject and predicate keys are in
-    /// the given sets (I-5: the name the user gave). Keyed, so a stored "User" or "is_named" still matches.
+    /// the given sets. Keyed, so a stored "User" or "is_named" still matches.
     /// </summary>
     public const string FindLatestObject = @"
             MATCH (f:Fact)

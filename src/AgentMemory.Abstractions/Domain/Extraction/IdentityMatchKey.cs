@@ -1,7 +1,7 @@
 namespace AgentMemory.Abstractions.Domain;
 
 /// <summary>
-/// ER-EXPLAIN (after Senzing's match keys and AWS Entity Resolution's rule numbers): one short, stable line of what decided
+/// One short, stable line of what decided
 /// an identity decision and what held it back, computed from what the decision stores (<see cref="IdentityDecision.Status"/>,
 /// <see cref="IdentityDecision.LatestReview"/> and <see cref="IdentityDecision.Diagnostics"/>). It explains a decision in a
 /// review and lets decisions be counted by rule; nothing is decided by it.
@@ -9,7 +9,7 @@ namespace AgentMemory.Abstractions.Domain;
 /// <remarks>
 /// The grammar, kept stable: <c>same by RULE</c>, where RULE is <c>review</c>, <c>verified-key</c>,
 /// <c>gated-reader</c>, <c>exact-name</c>, <c>writer-reference</c>, <c>writer-reference-implied</c>, <c>adjudicator</c>,
-/// <c>in-batch</c> or <c>rule</c> (R9-FIX-DOCS: <c>gated-reader</c> is the Coverage profile's reader of gated candidates,
+/// <c>in-batch</c> or <c>rule</c> (<c>gated-reader</c> is the Coverage profile's reader of gated candidates,
 /// diagnostic <c>gated_same</c>; <c>exact-name</c> the sole candidate with the exact proper name, diagnostic
 /// <c>exact_name_sole_candidate</c>; both read "rule" before);
 /// <c>possibly-same: HELD[, HELD]</c>, where each HELD is <c>ambiguous-name</c>, <c>uncertain</c>,

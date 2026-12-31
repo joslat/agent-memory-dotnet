@@ -3,7 +3,7 @@ using AgentMemory.Abstractions.Domain;
 namespace AgentMemory.Abstractions.Services;
 
 /// <summary>
-/// TRACE-2a: receives one <see cref="Domain.IdentityTraceRecord"/> per write-time identity decision. Opt-in: with no sink registered
+/// Receives one <see cref="Domain.IdentityTraceRecord"/> per write-time identity decision. Opt-in: with no sink registered
 /// the library does no trace work, allocates nothing for it beyond a null check, and changes no query, prompt or stored datum.
 /// A sink must be thread-safe, must not throw (the library swallows what it does throw), and must not block.
 /// </summary>

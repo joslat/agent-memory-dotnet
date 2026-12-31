@@ -39,7 +39,7 @@ internal static class SourceQuoteMetadata
 
     /// <summary>
     /// <paramref name="metadata"/> with the quote's offsets added. Without offsets of its own, any an earlier message left
-    /// are dropped (RVW-REST-WRITER, the review's writer-5): the write replaces the record's source messages, so they would
+    /// are dropped: the write replaces the record's source messages, so they would
     /// point into the wrong one. The same instance when there is nothing to add or drop.
     /// </summary>
     internal static IReadOnlyDictionary<string, object> With(IReadOnlyDictionary<string, object> metadata, int? start, int? end)

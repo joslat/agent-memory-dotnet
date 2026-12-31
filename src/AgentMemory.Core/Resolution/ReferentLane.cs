@@ -6,14 +6,13 @@ using AgentMemory.Abstractions.Domain;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// REFERENT-LANE (<see cref="Abstractions.Options.RecallOptions.FactSelectionReferentLane"/>): which of the owner's facts are
+/// <see cref="Abstractions.Options.RecallOptions.FactSelectionReferentLane"/>: which of the owner's facts are
 /// about the owner, what the anchor call is asked and shown, how its reply is read, which names the one it picks is known by,
 /// whether the question already says one of them, and what the fact selection reader is told about them. Pure; the reads and
 /// the call are the assembler's (<c>MemoryContextAssembler.ReferentLane.cs</c>).
 /// </summary>
 /// <remarks>
-/// Built from the pilot that passed its registered bars (strategy iteration 415, <c>lane_pilot.py</c> with the helpers of
-/// <c>ask_anchor_pilot.py</c>): the same owner lines, the same anchor instructions, the same names, the same gate and the
+/// Built from an offline pilot: the same owner lines, the same anchor instructions, the same names, the same gate and the
 /// same "about". Words are compared folded (lower case, without accents, every run of other characters one space).
 /// </remarks>
 internal static class ReferentLane
@@ -27,7 +26,7 @@ internal static class ReferentLane
     /// <summary>At most this many characters of the question's words are repeated to the reader.</summary>
     internal const int MaxSaid = 80;
 
-    /// <summary>The anchor call's instructions, as the pilot sent them.</summary>
+    /// <summary>The anchor call's instructions</summary>
     internal const string AnchorInstructions =
         "You find whom ONE question refers to. You get a question the user asks their assistant and numbered lines: "
         + "facts the user stated about people and things in their life. For each person or thing the question refers to, "
@@ -36,8 +35,8 @@ internal static class ReferentLane
         + "Pick only; write no names. Answer with JSON only: {\"refs\": [{\"said\": \"<the question's words>\", \"is\": [n], \"maybe\": [n]}]}";
 
     /// <summary>
-    /// RELATION-ANCHOR (<see cref="Abstractions.Options.RecallOptions.FactSelectionRelationAnchor"/>): the relation anchor call's
-    /// instructions, as the pilot sent them (<c>ANCHOR_SYS2</c>): <see cref="AnchorInstructions"/> with one sentence before
+    /// <see cref="Abstractions.Options.RecallOptions.FactSelectionRelationAnchor"/>: the relation anchor call's
+    /// instructions: <see cref="AnchorInstructions"/> with one sentence before
     /// "Refer to nobody the question does not mean.".
     /// </summary>
     internal const string RelationAnchorInstructions =
@@ -48,14 +47,14 @@ internal static class ReferentLane
         + "person, give the lines of every step. Refer to nobody the question does not mean. "
         + "Pick only; write no names. Answer with JSON only: {\"refs\": [{\"said\": \"<the question's words>\", \"is\": [n], \"maybe\": [n]}]}";
 
-    /// <summary>What the fact selection reader is told about the data's "about", as the pilot told it.</summary>
+    /// <summary>What the fact selection reader is told about the data's "about".</summary>
     internal const string About =
         "The data may hold \"about\": whom the question's words refer to, as the user's own facts settle it. Use it to "
         + "recognise lines about that one, and leave out lines about anyone else of the same name.";
 
     private const string AnswerLine = "Answer with JSON only";
 
-    /// <summary>A word of a fact's end, as the pilot split them (letters, digits, apostrophes and hyphens).</summary>
+    /// <summary>A word of a fact's end (letters, digits, apostrophes and hyphens).</summary>
     internal static readonly Regex Token = new(@"[\w'\u2019-]+", RegexOptions.CultureInvariant);
     private static readonly Regex Spaces = new(@"\s+", RegexOptions.CultureInvariant);
     private static readonly Regex NonWord = new(@"[^\p{L}\p{M}\p{Nd}_]+", RegexOptions.CultureInvariant);

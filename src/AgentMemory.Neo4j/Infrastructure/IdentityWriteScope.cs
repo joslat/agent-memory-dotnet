@@ -12,7 +12,7 @@ internal static class IdentityWriteScope
     /// <param name="scopes">The scope locks held now.</param>
     /// <param name="deferred">
     /// Scopes the lease may take later in the same transaction, when a step first reads or writes their rows
-    /// (<see cref="HoldAsync"/>): RVW-IDENTITY-SHARED-LOCK, an owner ingestion takes the shared scope only when one of its
+    /// (<see cref="HoldAsync"/>): an owner ingestion takes the shared scope only when one of its
     /// decisions involves a shared entity, so owners whose ingestions touch none no longer wait on each other.
     /// </param>
     public static IDisposable Enter(INeo4jTransactionRunner runner, IReadOnlyList<string> scopes,

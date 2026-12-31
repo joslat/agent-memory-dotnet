@@ -38,7 +38,7 @@ internal static partial class PackPaths
 
     /// <summary>
     /// What names a timestamp token: <c>&lt;envelope&gt;.tsr</c> beside its envelope in <c>META/signatures/</c>, reserved for
-    /// trusted time (v1.2 §2.1, review 1 M15, format 1.3). A reader that does not judge time accepts it, bounded, and ignores it.
+    /// trusted time. A reader that does not judge time accepts it, bounded, and ignores it.
     /// </summary>
     internal const string TimestampSuffix = ".tsr";
 
@@ -47,13 +47,13 @@ internal static partial class PackPaths
 
     /// <summary>
     /// Whether a file is a signature envelope: in the signature folder and not a timestamp token. "Signed" means an envelope;
-    /// <see cref="IsSignature"/> only says a file sits outside the files list (review 7, F5: one predicate named both).
+    /// <see cref="IsSignature"/> only says a file sits outside the files list.
     /// </summary>
     internal static bool IsEnvelope(string path) => IsSignature(path) && !IsTimestamp(path);
 
     /// <summary>
     /// The signature folder's own rules, which need no trust (§2.1 rule 7): at most 16 envelopes, and each timestamp token
-    /// beside an envelope and at most 64 KiB. Checked with the content, so lint and build see them as verify does (review 7, F3).
+    /// beside an envelope and at most 64 KiB. Checked with the content, so lint and build see them as verify does.
     /// </summary>
     internal static IEnumerable<string> SignatureFolderProblems(IReadOnlyDictionary<string, byte[]> files)
     {

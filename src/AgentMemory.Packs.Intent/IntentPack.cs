@@ -6,7 +6,7 @@ using AgentMemory.Extensibility.Modules;
 namespace AgentMemory.Packs.Intent;
 
 /// <summary>
-/// The product intent memory pack (coding packs CMP-6): what the product is meant to do, at the top of the coding family's
+/// The product intent memory pack (coding packs): what the product is meant to do, at the top of the coding family's
 /// hierarchy. Requirements in EARS form, the Gherkin scenarios that pin them down (a scenario tagged with a requirement's id
 /// verifies it), OpenSLO service level objectives, and ideas not yet requirements; read from the repository's own files
 /// through a deterministic reader; no model writes them. A requirement's status is what its document says (proposed by
@@ -32,8 +32,8 @@ public sealed class IntentPack : IAgentMemoryModule
     /// <summary>Scenario is tagged with a requirement's id.</summary>
     public const string Verifies = "INTENT_VERIFIES";
     /// <summary>
-    /// A requirement decomposes its parent (CO-2b; OSLC RM <c>decomposes</c>): stored on the child, which names its parent, so a
-    /// parent that changes leaves its children's links pointing at its older version (a suspect link, CO-2c).
+    /// A requirement decomposes its parent (OSLC RM <c>decomposes</c>): stored on the child, which names its parent, so a
+    /// parent that changes leaves its children's links pointing at its older version (a suspect link).
     /// </summary>
     public const string Decomposes = "INTENT_DECOMPOSES";
 

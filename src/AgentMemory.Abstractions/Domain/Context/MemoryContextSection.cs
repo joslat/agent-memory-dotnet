@@ -27,7 +27,7 @@ public sealed record MemoryContextSection<T>
     /// nothing recorded which one applied: the section was never searched, the owner genuinely holds
     /// nothing, or candidates existed and every one fell below <c>MinSimilarityScore</c> — or, on an
     /// owner-scoped vector search, survived the index's global top-K only to be filtered away. A
-    /// measured example: one benchmark question retrieved <b>2 facts from a 710-fact graph</b> with the
+    /// example: a question can retrieve only a couple of facts from a large graph with the
     /// answer demonstrably present, and no artifact could say which of those it was.
     /// </remarks>
     public MemoryContextSectionDiagnostics? Diagnostics { get; init; }

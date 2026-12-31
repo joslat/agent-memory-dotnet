@@ -11,7 +11,7 @@ namespace AgentMemory.Core.Resolution;
 /// <summary>
 /// The held-record pass (design 41, <c>IdentityResolutionOptions.HeldRecordPass</c>): at a session's end, each
 /// unresolved-mention record the session left held is put to a decider (a reader of the whole session and the candidates'
-/// first mentions), and a pick is linked through the HELD-FOLLOW path: an identity decision proposing the pick, with the record's
+/// first mentions), and a pick is linked by following the held record: an identity decision proposing the pick, with the record's
 /// facts bound, confirmed by the review every later link takes. The record stays as its proof. Records are decided one at a
 /// time in message order; a run that was already made for a record is never repeated.
 /// </summary>
@@ -48,7 +48,7 @@ internal sealed class HeldRecordPass : IHeldRecordPass
         _clock = clock ?? TimeProvider.System;
     }
 
-    /// <summary>TRACE-2a (Link): one decision of this pass, as codes and ids. The decider's reason is free text and is not recorded.</summary>
+    /// <summary>Link step: one decision of this pass, as codes and ids. The decider's reason is free text and is not recorded.</summary>
     private void Trace(string ownerId, UnresolvedMention record, string decision, IReadOnlyList<string> codes,
         IReadOnlyList<IdentityTraceCandidate> candidates, string? chosen, IReadOnlyList<string> outputs) =>
         _trace?.Record(new IdentityTraceRecord
@@ -212,7 +212,7 @@ internal sealed class HeldRecordPass : IHeldRecordPass
     }
 
     /// <summary>
-    /// The HELD-FOLLOW path: save a pending decision proposing the pick (the record's message as its source, its said name and type
+    /// Following a held record: save a pending decision proposing the pick (the record's message as its source, its said name and type
     /// as the observation, its facts bound by role), then confirm it by review. A veto from either is a refusal; the record stays.
     /// </summary>
     private async Task<bool> LinkAsync(UnresolvedMention record, string pick, HeldRecordMessage home, HeldRecordDecision decision,

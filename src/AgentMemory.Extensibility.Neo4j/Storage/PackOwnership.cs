@@ -13,7 +13,7 @@ namespace AgentMemory.Extensibility.Neo4j.Storage;
 
 /// <summary>
 /// A pack id's records read from what the store itself holds of it, without the pack's manifest: the labels its id owns in the
-/// SDK namespace ledger and the records it wrote under them (PACK-REMOVE-MISSING-ARCHIVE).
+/// SDK namespace ledger and the records it wrote under them.
 /// </summary>
 [Experimental("AMEXT001")]
 internal static class PackOwnership

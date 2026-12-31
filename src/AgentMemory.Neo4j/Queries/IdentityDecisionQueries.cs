@@ -198,7 +198,7 @@ internal static class IdentityDecisionQueries
         """;
 
     /// <summary>
-    /// IDENTITY-CONFIRMED-ALIAS: a decision confirmed as a person keeps the names its observation was seen under (its name
+    /// A decision confirmed as a person keeps the names its observation was seen under (its name
     /// and the short forms the writer's reference gave it) among that person's kept names (identity_surfaces), as Bind keeps
     /// a bound fact's: only on a target the decision's owner owns, starting, when none are kept yet, from the person's own
     /// bindings. Review withdraws names that lose their last support. A confirmed observation may have no entity, so without this a

@@ -20,7 +20,7 @@ public sealed record LoadedFamily
     public required CompositeManifest Manifest { get; init; }
     /// <summary>The member packs, in the composite's order; a member that is itself a composite is in <see cref="Families"/>.</summary>
     public required IReadOnlyList<LoadedPack> Members { get; init; }
-    /// <summary>The composites it contains (PACK-nest), each with its own members, in the composite's order.</summary>
+    /// <summary>The composites it contains, each with its own members, in the composite's order.</summary>
     public IReadOnlyList<LoadedFamily> Families { get; init; } = [];
     /// <summary>When the composite stops being valid here; every member's validity is capped by it, at any depth.</summary>
     public DateTimeOffset? ValidUntil { get; init; }
@@ -59,7 +59,7 @@ public sealed record LoadedSet
 /// <summary>
 /// Compound and hierarchical packs (pack format v1.2 §5): a composite pack with its members, or a pack set that carries a
 /// whole family in one archive. A member must be exactly the digest the composite's lock pins; a missing, extra or swapped
-/// member refuses the family. A member may be a composite itself (PACK-nest): containment is a directed acyclic graph at
+/// member refuses the family. A member may be a composite itself: containment is a directed acyclic graph at
 /// most four composites deep, and the outermost lock pins the whole tree, since each nested composite's digest covers its
 /// own lock. Two locks that pin different content for one id refuse the family; two composites may share a member only as
 /// the same content.
@@ -143,11 +143,10 @@ public static partial class PackFamilies
     /// The packs a host holds from these sets and packs, composed with no switches of its own: worked out by running the host's own
     /// composition (<see cref="AddFamily"/> for each family, <see cref="PackLoader.AddPack"/> for each pack on its own) and reading
     /// back what it registered, each from the route that registered it and with the validity it registered, so every door that holds
-    /// packs holds exactly what a host holds and refuses what a host refuses (round 11, R11-1 to R11-3). It is the one decider of
-    /// whether packs can be held together (round 12, R12-1, R12-2, R12-4: the mount plan refused what was only carried twice, the
-    /// store installed what a host refuses, and a copy's certificates came from another route). Snapshot packs are no modules; they
+    /// packs holds exactly what a host holds and refuses what a host refuses. It is the one decider of
+    /// whether packs can be held together, so the mount plan, the store and a copy's certificates all agree with the host. Snapshot packs are no modules; they
     /// come after, as given, held by the host's snapshot rules here too: one live snapshot of a module, and a snapshot only beside
-    /// its composed definition (round 13, R13-1: those rules were applied after this, so install agreed with it and serve did not).
+    /// its composed definition.
     /// </summary>
     /// <exception cref="PackLoadException">A host composing them would refuse; the problem is the host's own, a module added twice said plainly.</exception>
     public static IReadOnlyList<LoadedPack> HostComposes(IEnumerable<LoadedSet> sets, IEnumerable<LoadedPack> packs)
@@ -286,7 +285,7 @@ public static partial class PackFamilies
         PackVerifier.Authenticated(content, trust.Policy, DateTimeOffset.UtcNow, ledger?.Ledger).Manifest?.Kind == "composite";
 
     /// <summary>
-    /// The families the composites form (PACK-nest): every lock agrees with every other on each id it pins, no composite
+    /// The families the composites form: every lock agrees with every other on each id it pins, no composite
     /// contains itself at any depth, and from each outermost composite (one no other pins) the tree is assembled at most four
     /// deep, each member exactly the content its lock pins. <paramref name="reached"/> is every id some family holds.
     /// </summary>

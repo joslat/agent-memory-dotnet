@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace AgentMemory.Extensibility.Modules;
 
 /// <summary>
-/// A host's grant (PACK-consent): <see cref="Module"/> may link into, and walk into, the records of <see cref="Into"/>
+/// A host's grant: <see cref="Module"/> may link into, and walk into, the records of <see cref="Into"/>
 /// although <see cref="Into"/> does not list it in <see cref="ModuleManifest.ContainableBy"/>. The publisher's consent is
 /// the rule; this is the host overriding it for its own store, by name, and the set fingerprint names every grant.
 /// </summary>

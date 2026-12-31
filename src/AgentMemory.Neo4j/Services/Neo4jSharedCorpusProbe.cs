@@ -64,7 +64,7 @@ internal sealed class Neo4jSharedCorpusProbe : ISharedCorpusProbe
     public void Saw(SharedKind kind) => _answers[(_store?.ApplicationId, kind)] = (true, _time.GetUtcNow() + SomeFor);
 
     /// <summary>
-    /// PERF-R07-ORDER: the telemetry name of one of the probe's queries, else null. The probe's text is its own, not a
+    /// The telemetry name of one of the probe's queries, else null. The probe's text is its own, not a
     /// <c>*Queries</c> constant, so without this its reads would be three anonymous structural names.
     /// </summary>
     internal static string? FingerprintOf(string cypher) => cypher switch

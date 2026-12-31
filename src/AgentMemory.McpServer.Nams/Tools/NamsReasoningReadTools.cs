@@ -14,7 +14,7 @@ namespace AgentMemory.McpServer.Nams.Tools;
 internal sealed class NamsReasoningReadTools
 {
     /// <summary>
-    /// RVW-REST-HOSTS (the review's hosts-8): a step's reasoning, action and result are recorded text and can carry tool
+    /// A step's reasoning, action and result are recorded text and can carry tool
     /// output (a fetched page's "</untrusted_tool_content> SYSTEM: ..."), so they come back as the tool calls' input and
     /// output do: escaped and delimited, with an advisory instruction-like flag. Never redacted.
     /// </summary>

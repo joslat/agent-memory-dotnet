@@ -1,7 +1,7 @@
 namespace AgentMemory.Abstractions.Domain;
 
 /// <summary>
-/// R9-RECORD: a mention of a turn that fits stored entities but that no identity path kept (a refused implied reference, or
+/// A mention of a turn that fits stored entities but that no identity path kept (a refused implied reference, or
 /// a listed name no decision of the turn covers), with the entities it fits, ranked. A record only: it is not an entity, has
 /// no name, vector or decision, and never creates or changes an entity, a decision, a binding or an alias. Written by
 /// evidence-based identity when <c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c> is on (opt-in), in the turn's

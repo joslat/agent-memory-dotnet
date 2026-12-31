@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 namespace AgentMemory.Packs.Format;
 
 /// <summary>
-/// What signs a pack or a revocation document (PACK-toolset): a P-256 private key held in memory, or a command that signs with
+/// What signs a pack or a revocation document: a P-256 private key held in memory, or a command that signs with
 /// a key it never shows, so a key can stay in an OS keychain, a cloud KMS or an HSM. Either way the signature is checked
 /// against the public key before anything is written.
 /// </summary>

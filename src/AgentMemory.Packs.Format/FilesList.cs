@@ -38,7 +38,7 @@ internal sealed partial record FilesList(string Id, string Version, IReadOnlyLis
 
     /// <summary>
     /// Parses canonical list bytes, or returns why they are not a valid list; more than <see cref="PackVerifier.MaximumFilesListBytes"/>
-    /// is refused here, whoever calls (review 6, H1: the bound lived only in the verifier, and other callers parsed past it).
+    /// is refused here, whoever calls.
     /// </summary>
     internal static (FilesList? List, string? Problem) Parse(ReadOnlySpan<byte> bytes)
     {

@@ -73,7 +73,7 @@ internal static class RecalledTurns
     /// unchanged.
     /// </summary>
     /// <param name="memoryBeforeQuestion">
-    /// G-13: move the memory before the question whatever its role (it is at the system role by default), not
+    /// Move the memory before the question whatever its role (it is at the system role by default), not
     /// only when one of its messages is at the user role.
     /// </param>
     internal static AIContext Place(AIContext context, string sourceId, bool memoryBeforeQuestion = false)

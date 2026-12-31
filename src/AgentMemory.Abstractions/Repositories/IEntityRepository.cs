@@ -96,7 +96,7 @@ public interface IEntityRepository
     }
 
     /// <summary>
-    /// IDENTITY-CONFIRMED-ALIAS: the owner's live people that evidence-based identity has seen under this name, besides
+    /// The owner's live people that evidence-based identity has seen under this name, besides
     /// their own name and aliases: a short form a confirmed reference gave them ("Vale" for Valentina Ríos), or a name a
     /// bound fact used. Case-insensitive, at most <paramref name="limit"/>, owned only. Several are returned as they are:
     /// the caller decides between namesakes. A name no identity has seen finds none; the default, for a store without
@@ -110,7 +110,7 @@ public interface IEntityRepository
         Task.FromResult<IReadOnlyList<Entity>>(Array.Empty<Entity>());
 
     /// <summary>
-    /// R9-RECORD: the owner's live entities a said name fits, best first, at most <paramref name="limit"/> (1 to 16), without
+    /// The owner's live entities a said name fits, best first, at most <paramref name="limit"/> (1 to 16), without
     /// their vectors. Tiers: <paramref name="pointerId"/> itself when it is a live entity of the owner (0); the exact name (1);
     /// an alias or a name identity saw the entity under (2); a shared name word of <paramref name="nameWords"/> (3); a person
     /// with a name word that starts with the said words, three characters or more (4). Ties fall to content (mentions, name,

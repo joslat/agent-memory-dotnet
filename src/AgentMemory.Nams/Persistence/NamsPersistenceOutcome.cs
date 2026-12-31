@@ -4,7 +4,7 @@ namespace AgentMemory.Nams.Persistence;
 /// Deliberately three-way, not a boolean success/failure -- the engineering plan §7 Phase 5 requires
 /// distinguishing a definitive rejection from a genuinely ambiguous outcome: "the integration must report
 /// <c>UnknownWriteOutcome</c>, not blindly retry" after a network/timeout failure, since without confirmed
-/// NAMS-side idempotency (<c>strategy/NAMS/Neo4j_Questions.md</c> #15) there is no way to know whether the
+/// NAMS-side idempotency there is no way to know whether the
 /// server processed the write before the response was lost.
 /// </summary>
 public enum NamsPersistenceOutcome

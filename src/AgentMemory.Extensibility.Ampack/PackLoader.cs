@@ -20,7 +20,7 @@ public sealed class PackTrust
     /// <exception cref="InvalidDataException">The policy is malformed, or a key id is not the hash of its key.</exception>
     public static PackTrust Parse(byte[] json) => new(TrustPolicy.Parse(json ?? throw new ArgumentNullException(nameof(json))));
 
-    /// <summary>Reads a trust policy file: at most 4 MiB, never through a link (review 6, M2: read whole and through links).</summary>
+    /// <summary>Reads a trust policy file: at most 4 MiB, never through a link.</summary>
     /// <exception cref="InvalidDataException">The policy is malformed, larger than 4 MiB, a link or a folder.</exception>
     public static PackTrust Load(string path) => Parse(PackReader.ReadFile(path, TrustPolicy.MaximumBytes, "The trust policy"));
 
@@ -28,7 +28,7 @@ public sealed class PackTrust
     public static PackTrust None { get; } = new(new TrustPolicy());
 
     /// <summary>
-    /// This trust with a signed revocation document applied (pack format v1.2 §8, PACK-harden): signed by a key this policy
+    /// This trust with a signed revocation document applied (pack format v1.2 §8): signed by a key this policy
     /// names as <c>revoker</c>, its revoked digests and keys are added, and its expiry becomes the policy's, after which
     /// nothing verifies until a fresh document is applied.
     /// </summary>
@@ -230,7 +230,7 @@ public static class PackLoader
     public const string Extension = ".ampack";
 
     /// <summary>
-    /// An archive's id, version and kind, read only once its signatures hold (review 6, H1: an unsigned pack.json of any size was
+    /// An archive's id, version and kind, read only once its signatures hold (an unsigned pack.json of any size was
     /// parsed to choose the loader): to choose how to load it (<see cref="Load(byte[], PackTrust, PackInstallLedger?, bool)"/>,
     /// <see cref="PackFamilies.LoadSet(byte[], PackTrust, PackInstallLedger?)"/> or <see cref="PackFamilies.LoadComposite"/>).
     /// The chosen path verifies everything else, the ledger included.
@@ -413,7 +413,7 @@ public static class PackLoader
         [.. PackProfiles.Used(pack.Files.Keys, pack.Manifest).Where(p => !p.Implemented).Select(p => PackProfiles.Refusal(p, pack.Manifest))];
 
     /// <summary>
-    /// The erasures a host holds for a pack (RVW-REST-EXTENSIBILITY, the review's extensibility-5): a knowledge or snapshot pack's,
+    /// The erasures a host holds for a pack: a knowledge or snapshot pack's,
     /// which name the records it carried. A definition pack carries none: a record under its id with no carrier is one the host
     /// built, and its publisher's erasure hid it from every view and walk, against ModuleErasure.Names' own rule.
     /// </summary>
@@ -472,7 +472,7 @@ public static class PackLoader
     /// The records of a snapshot pack as a snapshot of <paramref name="definition"/>, for the snapshot import (v1.2 §3): the
     /// pack must require that definition in a range that holds the host's version of it, and every record is checked against
     /// the definition's ontology. Nothing is written here. Every record keeps this pack as its carrier: id, version, digest and
-    /// signers (PACK-bind), so a snapshot signed by one key for another publisher's definition says so on each record.
+    /// signers, so a snapshot signed by one key for another publisher's definition says so on each record.
     /// </summary>
     /// <param name="pack">A loaded snapshot pack.</param>
     /// <param name="definition">The definition its records belong to: a loaded definition pack's manifest, or the host's own.</param>

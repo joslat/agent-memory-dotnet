@@ -182,8 +182,7 @@ internal static partial class SolidPacks
 
     /// <summary>
     /// What one publication changed, so that a failure of any kind puts each resource back exactly as it was: a resource that
-    /// was not there is removed with its rules; one that was gets its earlier bytes and its earlier rules back (FED-review round
-    /// 3: a failed re-publication must leave the live placement as it was, and a catalog put back keeps its rules).
+    /// was not there is removed with its rules; one that was gets its earlier bytes and its earlier rules back (a failed re-publication must leave the live placement as it was, and a catalog put back keeps its rules).
     /// </summary>
     private sealed class Journal(SolidSession owner)
     {
@@ -237,8 +236,7 @@ internal static partial class SolidPacks
 
         /// <summary>
         /// Puts everything back, newest first; returns what could not be put back. A resource that was not there is removed;
-        /// one that was gets its rules back first, then its bytes, each on its own, and only what changed (FED-review round 4:
-        /// a failed byte restore skipped the rules, and an unchanged archive was sent again).
+        /// one that was gets its rules back first, then its bytes, each on its own, and only what changed (a failed byte restore must not skip the rules, and an unchanged archive is not sent again).
         /// </summary>
         internal async Task<List<string>> UndoAsync()
         {
@@ -409,7 +407,7 @@ internal static partial class SolidPacks
     /// The access rules (ACP) of one resource: an access control resource whose controls apply a policy allowing the owner
     /// read, write and control, one allowing the readers (or the public agent) to read, and policies denying everyone else
     /// those modes. ACP adds whatever ancestors' member controls allow and only a deny takes it away, so without them a
-    /// Pod-wide share above the pack container would reach the pack (FED-review round 2 M-A).
+    /// Pod-wide share above the pack container would reach the pack.
     /// </summary>
     internal static string AccessControlResource(string resource, string owner, IReadOnlyList<string>? readers)
     {
@@ -442,7 +440,7 @@ internal static partial class SolidPacks
 
     /// <summary>
     /// The owner-only rules of a pack container, in either model, for the container and (as its default) for whatever in it
-    /// has no rules of its own: its listing would otherwise expose every digest and every reader's catalog name (FED-review M4).
+    /// has no rules of its own: its listing would otherwise expose every digest and every reader's catalog name.
     /// In ACP the container denies everyone else its listing, and its members everyone else writing; reading a member stays
     /// with the member's own rules, since a deny on members would also refuse their readers.
     /// </summary>
@@ -528,7 +526,7 @@ internal static partial class SolidPacks
 
     /// <summary>
     /// A type index exactly as this tool writes it: typed <c>solid:TypeIndex</c> and <c>solid:ListedDocument</c> and nothing
-    /// else, with at most its own catalog registration (FED-review round 4: an index typed otherwise is someone else's).
+    /// else, with at most its own catalog registration.
     /// </summary>
     internal static bool IsOwnTypeIndex(IReadOnlyList<RdfTriple>? triples, string index)
     {
@@ -647,7 +645,7 @@ internal static partial class SolidPacks
 
     /// <summary>
     /// A URL in the WebID grammar without a fragment, with no encoded or literal dot segments, that a URI library leaves exactly
-    /// as it is: what a catalog may point at (FED-review H3: <c>%2e%2e</c> and the like resolve elsewhere than they read).
+    /// as it is: what a catalog may point at (<c>%2e%2e</c> and the like resolve elsewhere than they read).
     /// </summary>
     internal static bool IsCanonical(string url) =>
         WebId.IsValid(url) && !url.Contains('#', StringComparison.Ordinal) && !DotSegment().IsMatch(url)
@@ -684,7 +682,7 @@ internal static partial class SolidPacks
 }
 
 /// <summary>
-/// Where a reader's credentials may go for one publisher (FED-review round 2 M-B): its WebID document's origin, and a storage
+/// Where a reader's credentials may go for one publisher: its WebID document's origin, and a storage
 /// its profile names on another origin only when that storage's root says it is a storage and names the WebID as its owner
 /// (the Solid Protocol's <c>Link rel="type"</c> <c>pim:Storage</c> and <c>rel="solid:owner"</c>). A profile alone could name
 /// any host; this way it reaches only hosts that agree. Each storage is asked once, anonymously.
@@ -742,7 +740,7 @@ internal static class Catalog
         triples.Any(t => t.Subject.IsIri(url) && t.Predicate == Vocabulary.Dct + "publisher" && t.Object.IsIri(publisher));
 
     /// <summary>
-    /// A catalog cut to what every reader reads (review 1, L12): readers keep the first <see cref="SolidPacks.MaximumEntries"/>
+    /// A catalog cut to what every reader reads: readers keep the first <see cref="SolidPacks.MaximumEntries"/>
     /// entries, so a longer catalog would hide packs without a word. The oldest versions of packs listed more than once go
     /// first; a catalog of that many distinct packs is refused rather than cut.
     /// </summary>

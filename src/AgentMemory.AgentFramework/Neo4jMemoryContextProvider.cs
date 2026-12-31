@@ -933,14 +933,14 @@ public partial class Neo4jMemoryContextProvider : AIContextProvider
     }
 
     /// <summary>
-    /// DRT-8: the AppContext switch <c>AgentMemory.Store.OneCallPerMessage</c> stores each message with its own call, as
+    /// The AppContext switch <c>AgentMemory.Store.OneCallPerMessage</c> stores each message with its own call, as
     /// before. Read per turn.
     /// </summary>
     internal static bool OneCallPerMessage =>
         AppContext.TryGetSwitch("AgentMemory.Store.OneCallPerMessage", out var one) && one;
 
     /// <summary>
-    /// DRT-8 (C-06): the turn's messages, the user's then the reply's, stored with one
+    /// The turn's messages, the user's then the reply's, stored with one
     /// <see cref="IMemoryIngestion.AddMessagesAsync"/>: one embedder request for all of them and one write. Today's ids
     /// (the provider's own, else a new one) and today's rule of which messages are kept; times rise by a millisecond per
     /// message from one clock reading, so the order holds when read back (the batch write needs its input in time order).

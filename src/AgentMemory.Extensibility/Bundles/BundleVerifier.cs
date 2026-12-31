@@ -22,7 +22,7 @@ public enum BundleSigner
 /// <remarks>
 /// This is the module-bundle path of 1.x, kept for compatibility. It has no key scopes by pack id, no install ledger and no
 /// validity dates: a pack meant to travel between organisations is an <c>.ampack</c>, loaded with <c>PackLoader</c> under a
-/// trust policy, and its records import with <c>PackImport.ImportAsync</c> (review 1, M9).
+/// trust policy, and its records import with <c>PackImport.ImportAsync</c>.
 /// </remarks>
 [Experimental("AMEXT001")]
 public sealed class BundleTrust

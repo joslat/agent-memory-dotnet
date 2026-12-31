@@ -3,7 +3,7 @@ using Microsoft.Extensions.AI;
 namespace AgentMemory.Inference;
 
 /// <summary>
-/// Sends the configured reasoning effort with every request that does not choose its own (ILC-32). The effort travels as
+/// Sends the configured reasoning effort with every request that does not choose its own. The effort travels as
 /// <see cref="ChatOptions.Reasoning"/>, which the provider's client maps to its own parameter (OpenAI protocol:
 /// <c>reasoning_effort</c>); a caller's options are copied, never changed.
 /// </summary>

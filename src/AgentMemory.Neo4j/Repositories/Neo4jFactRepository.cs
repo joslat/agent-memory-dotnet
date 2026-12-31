@@ -41,7 +41,7 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
     private readonly MemoryRankingOptions _ranking;
     private readonly MemoryDecayOptions _decay;
     private readonly IMemoryRankingContext? _rankingContext;
-    /// <summary>G-14: owners up to this many facts are scanned exactly instead of asking the global index.</summary>
+    /// <summary>Owners up to this many facts are scanned exactly instead of asking the global index.</summary>
     private readonly int _ownerFirstThreshold;
     private readonly OwnerRowCounts? _ownerRowCounts;
     private readonly ISharedCorpusProbe? _sharedCorpus;
@@ -464,7 +464,7 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>G-14: how a scoped vector search runs.</summary>
+    /// <summary>How a scoped vector search runs.</summary>
     private enum OwnerFirstPlan
     {
         /// <summary>The global index, filtered afterwards (a large owner, or owner-first off).</summary>
@@ -476,7 +476,7 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
     }
 
     /// <summary>
-    /// G-14: the owner is scanned when it holds at most the threshold of facts; shared rows ride along in the scan
+    /// The owner is scanned when it holds at most the threshold of facts; shared rows ride along in the scan
     /// only while the shared corpus is small too (otherwise they come from the index and the two are merged).
     /// Counts are capped at threshold + 1 and cached briefly (<see cref="OwnerRowCounts"/>).
     /// </summary>

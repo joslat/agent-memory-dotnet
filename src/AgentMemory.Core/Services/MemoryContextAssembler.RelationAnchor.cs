@@ -12,15 +12,15 @@ namespace AgentMemory.Core.Services;
 internal sealed partial class MemoryContextAssembler
 {
     /// <summary>
-    /// RELATION-ANCHOR: the owner's relation lines, the closest to the question first, and the words that mean the owner; with
-    /// RELATION-EDGES, the connection lines after them and, by line id, the entities a connection's linked ends are.
+    /// The owner's relation lines, the closest to the question first, and the words that mean the owner; with
+    /// The connection lines after them and, by line id, the entities a connection's linked ends are.
     /// </summary>
     internal sealed record RelationLines(IReadOnlyList<Fact> Lines, ReferentLane.Owner Owner)
     {
-        /// <summary>RELATION-EDGES: the entities of each connection line's linked ends, by the line's id; empty when off.</summary>
+        /// <summary>The entities of each connection line's linked ends, by the line's id; empty when off.</summary>
         public IReadOnlyDictionary<string, IReadOnlyList<RecalledItemEntity>> EdgeEnds { get; init; } = NoEdgeEnds;
 
-        /// <summary>RELATION-EDGES: the ids of the connection lines; empty when off.</summary>
+        /// <summary>The ids of the connection lines; empty when off.</summary>
         public IReadOnlySet<string> EdgeIds { get; init; } = NoEdgeIds;
     }
 
@@ -29,19 +29,19 @@ internal sealed partial class MemoryContextAssembler
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<RecalledItemEntity>> NoEdgeEnds =
         new Dictionary<string, IReadOnlyList<RecalledItemEntity>>(StringComparer.Ordinal);
 
-    /// <summary>RELATION-ANCHOR: the referents' strict facts the reader's pool and the lane lack, and whom the question refers to.</summary>
+    /// <summary>The referents' strict facts the reader's pool and the lane lack, and whom the question refers to.</summary>
     internal sealed record AnchoredLines(IReadOnlyList<Fact> Facts, IReadOnlyList<ReferentLane.Referent> About);
 
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> NoSpellings =
         new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
     /// <summary>
-    /// RELATION-ANCHOR (<see cref="RecallOptions.FactSelectionRelationAnchor"/>), first half, started beside the fact search: the
+    /// For <see cref="RecallOptions.FactSelectionRelationAnchor"/>, first half, started beside the fact search: the
     /// owner's live relation lines (<see cref="RelationAnchor.IsRelation"/>), the closest to <paramref name="embedding"/> first
     /// (the store's order, oldest first, without one), each text once, at most <see cref="RecallOptions.MaxReferentLaneOwnerLines"/>.
     /// Two reads: the facts that say "user", which hold the owner's naming fact and the owner's forms, and one ranking of every
     /// live fact of the owner with no name filter, which holds all the person-to-person lines. The ranked read comes first; the
-    /// "user" facts it does not hold follow it in their order. With <paramref name="edges"/> (RELATION-EDGES), the owner's live
+    /// "user" facts it does not hold follow it in their order. With <paramref name="edges"/>, the owner's live
     /// connections follow them (<see cref="ReadEdgeLinesAsync"/>).
     /// </summary>
     private async Task<RelationLines> ReadRelationLinesAsync(MemoryScope scope, DateTimeOffset now, float[]? embedding,
@@ -68,7 +68,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// RELATION-EDGES (<see cref="RecallOptions.FactSelectionRelationEdges"/>): the owner's live connections, newest first, as
+    /// <see cref="RecallOptions.FactSelectionRelationEdges"/>: the owner's live connections, newest first, as
     /// relation lines ("A r b", the relation's words in lower case), those that are relation lines
     /// (<see cref="RelationAnchor.IsRelation"/>) and say what no line of <paramref name="lines"/> says, each text once, at most
     /// <see cref="RecallOptions.MaxRelationEdgeLines"/>; and the entities each one's linked ends are, by its id. None when the
@@ -114,7 +114,7 @@ internal sealed partial class MemoryContextAssembler
         return (edgeLines, ends);
     }
 
-    /// <summary>RELATION-EDGES: a connection as a relation line, its relation's words in lower case ("SISTER_OF" reads "sister of").</summary>
+    /// <summary>A connection as a relation line, its relation's words in lower case ("SISTER_OF" reads "sister of").</summary>
     internal static Fact EdgeLine(RecalledRelationship edge, string? ownerId) => new()
     {
         FactId = edge.Relationship.RelationshipId,
@@ -129,11 +129,11 @@ internal sealed partial class MemoryContextAssembler
     };
 
     /// <summary>
-    /// RELATION-ANCHOR, second half, in the fact selection reader's first read: one pick-only call through the reader's judge
+    /// Second half, in the fact selection reader's first read: one pick-only call through the reader's judge
     /// chooses the relation lines that say whom the question refers to, told to give the lines of every step; with no gate,
     /// each reference with picked lines is told to the reader as the referent lane tells it, and the picked lines' strict facts
     /// (<see cref="ReadStrictEvidenceAsync"/>) that <paramref name="held"/> lacks follow it; <paramref name="held"/> is awaited
-    /// only after the call (READERS-TOGETHER: the lane may still be running when the anchor is asked). Null, and the reader reads its pool
+    /// only after the call. Null, and the reader reads its pool
     /// as without the option, when nothing was read, the reply names nobody, a read or the call fails, a store cannot read
     /// facts by name, or <paramref name="token"/> ends with the latency budget.
     /// </summary>
@@ -217,7 +217,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// RELATION-ANCHOR: the strict facts of each picked line, in the anchor's reference order and each reference's line order.
+    /// The strict facts of each picked line, in the anchor's reference order and each reference's line order.
     /// A line's facts are the live facts of the owner bound to the stored person its referent end names (the entities the store
     /// says the line is about, known by a name that end's name holds or that holds it), and the facts naming that end's name or
     /// its first word when at most one stored person holds it. Of these, the <see cref="RelationAnchor.MaxEvidencePerLine"/>
@@ -294,12 +294,12 @@ internal sealed partial class MemoryContextAssembler
         return added;
     }
 
-    /// <summary>RELATION-ANCHOR: what a stored entity is known as: its name, its aliases and the names its bound facts used.</summary>
+    /// <summary>What a stored entity is known as: its name, its aliases and the names its bound facts used.</summary>
     private static IEnumerable<string> KnownAs(RecalledItemEntity entity) =>
         entity.Entity.Aliases.Prepend(entity.Entity.Name).Concat(entity.KeptNames).Where(s => !string.IsNullOrWhiteSpace(s));
 
     /// <summary>
-    /// RELATION-ANCHOR: the entities the store says each picked line is about (an identity binding, or ABOUT where no binding
+    /// The entities the store says each picked line is about (an identity binding, or ABOUT where no binding
     /// to that entity exists), by fact id; none when the store cannot tell or the read fails.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<RecalledItemEntity>>> BoundEntitiesAsync(IReadOnlyList<Fact> picked,
@@ -324,7 +324,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// RELATION-ANCHOR: the live facts bound to each person, newest first, at most <see cref="RelationAnchor.MaxBoundFacts"/> a
+    /// The live facts bound to each person, newest first, at most <see cref="RelationAnchor.MaxBoundFacts"/> a
     /// person, without <paramref name="held"/>; what was read before a store that cannot read them, or a failing read, stops.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<Fact>>> BoundFactsAsync(IReadOnlyList<string> personIds,
@@ -350,7 +350,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// RELATION-ANCHOR: how many stored people hold each form (<see cref="RelationAnchor.Holders"/>); null, so no name is taken
+    /// How many stored people hold each form (<see cref="RelationAnchor.Holders"/>); null, so no name is taken
     /// for one person's alone, when the people cannot be read, the read stops at its bound, or a person has more names than read.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, int>?> FormHoldersAsync(MemoryScope scope, CancellationToken token)

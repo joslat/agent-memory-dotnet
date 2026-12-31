@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace AgentMemory.Abstractions.Options;
 
 /// <summary>
-/// Controls evidence-based identity. Its defaults are the configuration measured in the identity benchmarks (2026-11):
+/// Controls evidence-based identity. Its defaults are the configuration evaluated on internal identity conversations:
 /// 4 candidates, 2 second opinions of 1,024 tokens within 45 seconds and 4 context turns; automatic mode adds the
 /// conversational policies. Off means no new queries, decisions or model calls.
 /// </summary>
@@ -48,24 +48,23 @@ public sealed class IdentityResolutionOptions
     /// <summary>
     /// Rules keyed by entity type. A type without a rule uses conservative review-only defaults, except in automatic mode
     /// (<see cref="Enabled"/> null), which uses <see cref="ApplyConversationalPolicies"/> for EVENT, PERSON and
-    /// ORGANIZATION where the backend supports its context-turn lookup, as measured. A rule set here always wins.
+    /// ORGANIZATION where the backend supports its context-turn lookup. A rule set here always wins.
     /// </summary>
     public IDictionary<string, EntityIdentityPolicy> Policies { get; set; } =
         new Dictionary<string, EntityIdentityPolicy>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// IBP-2, first step; opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) also lets checked
+    /// Opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) also lets checked
     /// contextual evidence, a checked writer reference or the adjudicator's quoted verdict, confirm a place (LOCATION) or a
     /// thing (OBJECT). No context-rooted review is added for them, and the store-aware writer's references to a stored place
-    /// or thing are still left out. Vetoes, host keys and ambiguity rules still apply. Off by default: on for a day, it was
-    /// turned off again after two wrong merges began on places and things the adjudicator confirmed (who's-who v5, 28 Nov
-    /// 2026); places and things need a namesake guard first.
+    /// or thing are still left out. Vetoes, host keys and ambiguity rules still apply. Off by default: in internal evaluation it caused
+    /// wrong merges of places and things the adjudicator confirmed, so places and things need a namesake guard first.
     /// </summary>
     [Experimental("AMIDEXP001")]
     public bool ConfirmPlacesAndThings { get; set; }
 
     /// <summary>
-    /// ER-REFUSE-TO-ASK; opt-in. The store-aware writer may say a mention is a stored entity it was shown, and its contract
+    /// Opt-in. The store-aware writer may say a mention is a stored entity it was shown, and its contract
     /// turns that reference away when the mention's text does not use the stored name. The mention then reached identity
     /// with no link to that entity, and since the names differ the name lookup seldom found it: a new identity, a split.
     /// When set, identity adds that stored entity to the mention's candidates, held for review, so the identity
@@ -77,22 +76,21 @@ public sealed class IdentityResolutionOptions
     public bool OfferRefusedWriterReferences { get; set; }
 
     /// <summary>
-    /// ER-JOIN-EXACT; opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) sets
+    /// Opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) sets
     /// <see cref="EntityIdentityPolicy.JoinSoleExactNameCandidate"/> for things (OBJECT): a mention whose only candidate, once
-    /// every lookup is in, has its type and its exact name, a proper name, joins that candidate with no model call. Replayed
-    /// on the stored benchmark runs of four conversations, the rule joined things 140 times right and never wrong; on two
-    /// paid runs of the sealed benchmark it joined 12 things there that were left pending before, none wrong. Places
-    /// (LOCATION; 126 right, 2 wrong in the replay) and events (EVENT; a wrong join on the paid runs) are left out; a host
+    /// every lookup is in, has its type and its exact name, a proper name, joins that candidate with no model call. On internal evaluation
+    /// conversations the rule joined things correctly. Places (LOCATION) and events (EVENT) are left out because
+    /// wrong joins were seen there; a host
     /// may still set the policy for any type itself. Off by default.
     /// </summary>
     public bool JoinExactNameThings { get; set; }
 
     /// <summary>
-    /// NAME-WORD-REVIEW; opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) sets
+    /// Opt-in. When set, <see cref="ApplyConversationalPolicies"/> (and automatic mode) sets
     /// <see cref="EntityIdentityPolicy.ReviewNameWordContainment"/> for people and organisations (PERSON, ORGANIZATION): a
     /// stored candidate whose name holds every word of the mention's name, or whose every word the mention's name holds
-    /// ("Ana" and "Ana Lopez"), is held for review instead of being dropped for a low spelling score. On a 430-entity
-    /// conversation store, 74 of 75 identities split across two entities shared a name word with the earlier one and none
+    /// ("Ana" and "Ana Lopez"), is held for review instead of being dropped for a low spelling score. In internal evaluation conversations,
+    /// almost all identities split across two entities shared a name word with the earlier one and none
     /// had the same name. Review only: the contextual adjudicator decides, vetoes and cannot-link rules still apply, and
     /// more review can mean more adjudication calls (bounded by <see cref="MaxAdjudicationsPerIngestion"/>). Off by default.
     /// </summary>
@@ -100,9 +98,8 @@ public sealed class IdentityResolutionOptions
     public bool ReviewNameWordContainment { get; set; }
 
     /// <summary>
-    /// LINK-FACT-ENDS; opt-in. A store-aware writer is shown a bounded set of stored entities, so a fact naming a stored
-    /// person it was not shown reaches the store as text, with no identity decision on that name (on the strategy's
-    /// measurements, a third of the named, held, unlinked mentions). When set, the extraction stage looks up each fact end
+    /// Opt-in. A store-aware writer is shown a bounded set of stored entities, so a fact naming a stored
+    /// person it was not shown reaches the store as text, with no identity decision on that name. When set, the extraction stage looks up each fact end
     /// that the message says whole, that is a proper name, not the user and no mention of the turn: when exactly one live
     /// person, organisation or place of the owner holds that exact name, the end becomes an implied, gated mention of it,
     /// which the gated reader decides (only its "same" confirms; anything else drops the mention, never a new identity).
@@ -112,9 +109,8 @@ public sealed class IdentityResolutionOptions
     public bool DecideStoredFactEnds { get; set; }
 
     /// <summary>
-    /// FACT-END-BIND; opt-in. Most mentions a store leaves unlinked sit in a turn whose fact names a person the store already
-    /// holds while no identity decision covers that turn (strategy 20-rearchitecture/REGISTER.md, 23 Dec: 89 of 129 and 131 of
-    /// 161 on two sealed reads). When set, each fact end of the turn that is not the user and that no mention of the turn holds
+    /// Opt-in. Most mentions a store leaves unlinked sit in a turn whose fact names a person the store already
+    /// holds while no identity decision covers that turn. When set, each fact end of the turn that is not the user and that no mention of the turn holds
     /// is read by its words (a possessive's owner and a common noun's place left out: "Lucia's brother" names the brother) and
     /// matched against the owner's live people, organisations and places: when exactly one holds a name (or alias) whose every
     /// word is in the end, and the store has not seen that name disputed (an owned unresolved-mention record the reader
@@ -130,7 +126,7 @@ public sealed class IdentityResolutionOptions
     public bool BindStoredFactEnds { get; set; }
 
     /// <summary>
-    /// READ-RECORDS; opt-in, with <c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>. A name the scan finds in the
+    /// Opt-in, with <c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>. A name the scan finds in the
     /// message, that fits live stored entities of the owner and that no decision of the turn covers, is kept today as an
     /// unresolved-mention record and decided by nobody. When set, each such scanned record becomes an implied, gated
     /// mention of its first candidate, which the gated reader decides: only its "same", under the type's policy, confirms
@@ -141,7 +137,7 @@ public sealed class IdentityResolutionOptions
     public bool ReadUnresolvedMentions { get; set; }
 
     /// <summary>
-    /// SHARED-NAME-PLACE; opt-in. Where the gated reader decides a name (a writer's gated reference, or a scanned record with
+    /// Opt-in. Where the gated reader decides a name (a writer's gated reference, or a scanned record with
     /// <see cref="ReadUnresolvedMentions"/>) and the store holds two or more things of a comparable kind under it, the reader
     /// chooses among all of them, each shown only by the message it was first said in, instead of judging the held one
     /// alone, and may answer "cannot tell". Only a sure pick confirms, under the same checks (a live candidate, the owner's
@@ -161,48 +157,47 @@ public sealed class IdentityResolutionOptions
     public bool RetainDistinctPersonMentions { get; set; }
 
     /// <summary>
-    /// AREAS-P1-FILE; opt-in, for the store only. Today a fact is placed with an identity only where its subject or object
+    /// Opt-in, for the store only. Today a fact is placed with an identity only where its subject or object
     /// is the decided name (a binding). When set, each fact of a turn is also filed under the turn's identity decision whose
     /// name it says: a word of three letters or more of the decision's name (without a possessive's owner or the place it is
     /// in) that the fact's words hold and no other identity decided in that turn holds. Filings are kept apart from
     /// bindings, on the fact (<c>identity_name_filings</c>, the deciding decision ids): no decision, binding, entity, alias
     /// or relationship changes, and nothing recall, the writer or the reader reads today returns them. They leave with their
-    /// fact; the owner export does not carry them yet, so an imported copy starts without filings. Measured on seven stored runs: facts placed with an identity 59.0% to
-    /// 75.1%, 3 of 1,453 filings the answer key contradicts, the needed facts reachable from the asked identity 34.3% to
-    /// 42.9% (paired). Off by default.
+    /// fact; the owner export does not carry them yet, so an imported copy starts without filings. On internal evaluation conversations it placed more facts with an
+    /// identity and made more of the needed facts reachable from the asked identity, with very few wrong filings. Off by default.
     /// </summary>
     public bool FileFactsByNameWord { get; set; }
 
     /// <summary>
-    /// The held-record pass (design 41): at a session's end, decides the unresolved-mention records the session left held and
+    /// The held-record pass: at a session's end, decides the unresolved-mention records the session left held and
     /// links a pick. Off by default (<see cref="HeldRecordPassOptions.Enabled"/>): the service is not registered and nothing
     /// is read, asked or written. Needs <c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c> for records to exist.
     /// </summary>
     public HeldRecordPassOptions HeldRecordPass { get; set; } = new();
 
     /// <summary>
-    /// The copy-join pass (MERGE-CEILING): at a session's end, joins each stored one-word copy ("Ana") to the single stored full
+    /// The copy-join pass: at a session's end, joins each stored one-word copy ("Ana") to the single stored full
     /// name of its type that starts with the word ("Ana Lopez"), when the two were never said in one message. Off by default
     /// (<see cref="CopyJoinPassOptions.Enabled"/>): the service is not registered and nothing is read or written.
     /// </summary>
     public CopyJoinPassOptions CopyJoinPass { get; set; } = new();
 
     /// <summary>
-    /// The new-person review (NEW-PERSON-REVIEW): at a session's end, each person the session stored as new is put to a reader
+    /// The new-person review: at a session's end, each person the session stored as new is put to a reader
     /// with the session and the owner's earlier people, and joins the one the reader recognises. Off by default
     /// (<see cref="NewPersonReviewOptions.Enabled"/>): the service is not registered and nothing is read, asked or written.
     /// </summary>
     public NewPersonReviewOptions NewPersonReview { get; set; } = new();
 
     /// <summary>
-    /// The whole decision record (design 44, phase 1): a held identity record keeps the candidates weighed for it and its source
+    /// The whole decision record: a held identity record keeps the candidates weighed for it and its source
     /// messages on the graph, and the held-record pass writes every answer it gives it. Off by default
     /// (<see cref="WholeRecordOptions.Enabled"/>): nothing new is written.
     /// </summary>
     public WholeRecordOptions WholeRecord { get; set; } = new();
 
     /// <summary>
-    /// The measured conversational policy set (Identity Lifecycle Benchmark, 2026-11): EVENT, PERSON and ORGANIZATION may
+    /// The conversational policy set evaluated on internal identity conversations: EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other
     /// type, places and calendar values included, stays review-only, unless <see cref="ConfirmPlacesAndThings"/> opens places
@@ -239,8 +234,7 @@ public sealed class IdentityResolutionOptions
     }
 
     /// <summary>
-    /// The measured identity Coverage profile (R9-PROFILE-COVERAGE; the scenario tool's <c>--identity-profile coverage</c>
-    /// runs exactly this): <see cref="ApplyCoverageLimits"/>, <see cref="OfferRefusedWriterReferences"/> and
+    /// The identity Coverage profile evaluated on internal identity conversations: <see cref="ApplyCoverageLimits"/>, <see cref="OfferRefusedWriterReferences"/> and
     /// <see cref="JoinExactNameThings"/> on, then <see cref="ApplyConversationalPolicies"/>. Opt-in: nothing else changes,
     /// and <see cref="ConfirmPlacesAndThings"/> stays as set. Pair it with <c>LlmExtractionOptions.ApplyIdentityCoverage()</c>
     /// (the writer half). Idempotent. Apply explicit overrides after it. Returns this instance.
@@ -254,11 +248,10 @@ public sealed class IdentityResolutionOptions
     }
 
     /// <summary>
-    /// The identity half of the evidence-selection preset (<c>MemoryOptions.CreateEvidenceSelection()</c>; the sealed
-    /// who's-who reads measured it): <see cref="ApplyCoverageProfile"/>, then the gated reader reading unresolved-mention
+    /// The identity half of the evidence-selection preset (<c>MemoryOptions.CreateEvidenceSelection()</c>): <see cref="ApplyCoverageProfile"/>, then the gated reader reading unresolved-mention
     /// records (<see cref="ReadUnresolvedMentions"/>). Opt-in; register identity adjudication with it. Idempotent. Returns
     /// this instance. Name-word filing (<see cref="FileFactsByNameWord"/>) is not part of it and is left as set: no read
-    /// uses a filing, and with it off dry replays of three sealed stores gave the same prompts (576 of 576).
+    /// uses a filing, so leaving it off does not change the prompts.
     /// </summary>
     public IdentityResolutionOptions ApplyEvidenceSelection()
     {
@@ -268,7 +261,7 @@ public sealed class IdentityResolutionOptions
     }
 
     /// <summary>
-    /// The identity switch and limits of the measured Coverage profile, without its option switches or policies:
+    /// The identity switch and limits of the Coverage profile, without its option switches or policies:
     /// <see cref="Enabled"/> true, <see cref="MaxCandidates"/> 4, <see cref="MaxAdjudicationsPerIngestion"/> 2,
     /// <see cref="AdjudicatorMaxOutputTokens"/> 1,024 and <see cref="AdjudicationTimeout"/> 45 seconds. Idempotent.
     /// Returns this instance.
@@ -325,7 +318,7 @@ public sealed record EntityIdentityPolicy
     /// </summary>
     public bool ReviewContextRootedCandidates { get; init; }
     /// <summary>
-    /// ER-JOIN-EXACT. A mention left for review whose only candidate, once every lookup is in, has this type and the
+    /// A mention left for review whose only candidate, once every lookup is in, has this type and the
     /// mention's exact name (whitespace and case aside), and whose name has a capitalised word other than "The", "A", "An",
     /// "Of" or "And", is that candidate: confirmed with the reason <c>exact_name_sole_candidate</c>, with no model call. Two
     /// candidates of that name, a rival found by any lookup, a compatible but different type, incomplete evidence or a
@@ -334,7 +327,7 @@ public sealed record EntityIdentityPolicy
     /// </summary>
     public bool JoinSoleExactNameCandidate { get; init; }
     /// <summary>
-    /// NAME-WORD-REVIEW. A same-type candidate whose name holds every word of the mention's name, or whose every word the
+    /// A same-type candidate whose name holds every word of the mention's name, or whose every word the
     /// mention's name holds (words of letters and digits, case aside, not the same name, the shorter holding a word of three
     /// letters or more: "Ana" and "Ana Lopez", not "Al" and "Al Green", not "Ana" and "Anabel"), is held for review with the
     /// reason <c>name_word_review</c> even when its spelling and meaning scores are under the review thresholds. Review only,

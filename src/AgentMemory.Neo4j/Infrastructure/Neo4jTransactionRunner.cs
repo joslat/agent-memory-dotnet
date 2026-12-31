@@ -72,7 +72,7 @@ internal sealed class Neo4jTransactionRunner : INeo4jTransactionRunner, INeo4jAt
         ReadAsync(work, _transactionConfig, cancellationToken);
 
     /// <inheritdoc/>
-    /// <remarks>The server enforces it per transaction (review 7, W3: the walk's budget never reached a statement in progress).</remarks>
+    /// <remarks>The server enforces it per transaction.</remarks>
     public Task<T> ReadAsync<T>(Func<IAsyncQueryRunner, Task<T>> work, TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         if (timeout <= TimeSpan.Zero) throw new OperationCanceledException("No time is left for this read.", cancellationToken);
@@ -122,7 +122,7 @@ internal sealed class Neo4jTransactionRunner : INeo4jTransactionRunner, INeo4jAt
             : ReadSingleCoreAsync(work, cancellationToken);
 
     /// <summary>
-    /// DRT-6: the work on an auto-commit query, a fresh session per attempt (the driver's own one-shot retry off), and a
+    /// The work on an auto-commit query, a fresh session per attempt (the driver's own one-shot retry off), and a
     /// retriable failure tried again as the driver's managed read does it: waits of 1 s, doubling, with a fifth either
     /// way, while the next try would start within the retry time. The session is closed before the wait. Tagged as a
     /// managed read is (db.attempts, db.retries, a db.attempt event per retry), plus db.single_statement.
@@ -203,7 +203,7 @@ internal sealed class Neo4jTransactionRunner : INeo4jTransactionRunner, INeo4jAt
         TimeSpan.FromMilliseconds(delay.TotalMilliseconds * (0.8 + Random.Shared.NextDouble() * 0.4));
 
     /// <summary>
-    /// DRT-6: a session's auto-commit query as the work's query runner, with the configured server-side deadline. The
+    /// A session's auto-commit query as the work's query runner, with the configured server-side deadline. The
     /// session belongs to <see cref="ReadSingleCoreAsync{T}"/>, which disposes it: disposing this runner does nothing.
     /// </summary>
     private sealed class AutoCommitQueryRunner(IAsyncSession session, Action<TransactionConfigBuilder>? config) : IAsyncQueryRunner

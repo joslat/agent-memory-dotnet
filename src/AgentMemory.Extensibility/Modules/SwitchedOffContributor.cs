@@ -6,7 +6,7 @@ using AgentMemory.Extensibility.Context;
 namespace AgentMemory.Extensibility.Modules;
 
 /// <summary>
-/// The contributor slot of a module the trial gate switched off (review 2). The host registered one slot per contributor of
+/// The contributor slot of a module the trial gate switched off. The host registered one slot per contributor of
 /// every module it added, before the gate decided; this keeps the slot, contributes nothing, and is dropped by the context
 /// compiler, so the slots after it stay on their own modules' contributors.
 /// </summary>

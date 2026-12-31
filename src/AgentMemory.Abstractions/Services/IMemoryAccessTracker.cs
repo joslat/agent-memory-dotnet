@@ -25,7 +25,7 @@ public interface IMemoryAccessTracker
     void Track(IReadOnlyList<(string NodeId, MemoryNodeKind Kind)> nodes);
 
     /// <summary>
-    /// DRT-5b: <see cref="Track(IReadOnlyList{ValueTuple{string, MemoryNodeKind}})"/> with the time of the read, the recall's
+    /// <see cref="Track(IReadOnlyList{ValueTuple{string, MemoryNodeKind}})"/> with the time of the read, the recall's
     /// <c>MemoryContext.AssembledAtUtc</c>, so the stored read time is the context's whichever way it is written. The default
     /// ignores the time, for a tracker that stamps its own.
     /// </summary>
@@ -33,7 +33,7 @@ public interface IMemoryAccessTracker
 
     /// <summary>
     /// Waits until everything tracked before the call has been written, or given up on (a failed write is logged, a
-    /// batch dropped by a full queue is counted). DRT-5: for a host that must see the read records right after a
+    /// batch dropped by a full queue is counted). For a host that must see the read records right after a
     /// recall, or that ends or freezes between requests (a function, a command-line tool, a test). Never on the recall
     /// path. The default does nothing, for a tracker that writes as it tracks.
     /// </summary>

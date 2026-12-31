@@ -14,19 +14,19 @@ internal sealed record IdentityConfiguration
     public int MaxAdjudicationsPerIngestion { get; private init; }
     public int AdjudicatorMaxOutputTokens { get; private init; }
     public TimeSpan AdjudicationTimeout { get; private init; }
-    /// <summary>ER-REFUSE-TO-ASK: <see cref="IdentityResolutionOptions.OfferRefusedWriterReferences"/>.</summary>
+    /// <summary><see cref="IdentityResolutionOptions.OfferRefusedWriterReferences"/>.</summary>
     public bool OfferRefusedWriterReferences { get; private init; }
-    /// <summary>LINK-FACT-ENDS: <see cref="IdentityResolutionOptions.DecideStoredFactEnds"/>.</summary>
+    /// <summary><see cref="IdentityResolutionOptions.DecideStoredFactEnds"/>.</summary>
     public bool DecideStoredFactEnds { get; private init; }
 
-    /// <summary>FACT-END-BIND: <see cref="IdentityResolutionOptions.BindStoredFactEnds"/>.</summary>
+    /// <summary><see cref="IdentityResolutionOptions.BindStoredFactEnds"/>.</summary>
     public bool BindStoredFactEnds { get; private init; }
-    /// <summary>READ-RECORDS: <see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>.</summary>
+    /// <summary><see cref="IdentityResolutionOptions.ReadUnresolvedMentions"/>.</summary>
     public bool ReadUnresolvedMentions { get; private init; }
-    /// <summary>SHARED-NAME-PLACE: <see cref="IdentityResolutionOptions.PlaceSharedNames"/>.</summary>
+    /// <summary><see cref="IdentityResolutionOptions.PlaceSharedNames"/>.</summary>
     public bool PlaceSharedNames { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
-    /// <summary>AREAS-P1-FILE: <see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
+    /// <summary><see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
     public bool FileFactsByNameWord { get; private init; }
     /// <summary>The held-record pass (design 41): a snapshot of <see cref="IdentityResolutionOptions.HeldRecordPass"/>; off unless switched on.</summary>
     public HeldRecordPassOptions HeldRecordPass { get; private init; } = new();
@@ -47,9 +47,9 @@ internal sealed record IdentityConfiguration
     public EntityIdentityPolicy PolicyFor(string type) => Policies.TryGetValue(type, out var policy) ? policy : DefaultPolicy;
 
     public bool HasIdentityProperties => Policies.Values.Any(policy => policy.IdentityProperties.Count > 0);
-    /// <summary>IBP-7: whether any type may be confirmed by checked context (a writer's reference or the adjudicator's "same").</summary>
+    /// <summary>Whether any type may be confirmed by checked context (a writer's reference or the adjudicator's "same").</summary>
     public bool AllowsContextualConfirmation => Policies.Values.Any(policy => policy.AllowContextualConfirmation);
-    /// <summary>IBP-7: whether any type has a name that is unique within a verified namespace.</summary>
+    /// <summary>Whether any type has a name that is unique within a verified namespace.</summary>
     public bool HasUniqueNameNamespace => Policies.Values.Any(policy => policy.UniqueNameNamespace is not null);
     public bool RequiresCaseInsensitiveIdentityNames => Policies.Values.Any(policy => policy.IdentityNameComparison == StringComparison.OrdinalIgnoreCase);
     public bool RequiresContextRootedLookup => Policies.Values.Any(policy => policy.ReviewContextRootedCandidates);

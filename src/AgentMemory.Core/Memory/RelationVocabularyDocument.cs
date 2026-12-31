@@ -60,7 +60,7 @@ internal sealed class RelationVocabularyEntry
     /// about each relation's meaning, it will be argued with, and it belongs where a reviewer reads
     /// the relation. <c>cardinalityWhy</c> carries the argument. Not part of the vocabulary
     /// fingerprint — that hashes canonical names against surface forms, which decide what is stored
-    /// and retrieved — so annotating it leaves every sealed base comparable.
+    /// and retrieved — so annotating it changes nothing that is stored or retrieved.
     /// </para>
     /// </remarks>
     [JsonPropertyName("cardinality")]

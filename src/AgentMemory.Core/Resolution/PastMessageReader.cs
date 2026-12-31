@@ -3,7 +3,7 @@ using AgentMemory.Abstractions.Domain;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// EPISODES-STATUS (<see cref="Abstractions.Options.RecallOptions.PastConversationMessages"/>): what the reader of the owner's
+/// <see cref="Abstractions.Options.RecallOptions.PastConversationMessages"/>: what the reader of the owner's
 /// past messages is asked and how each message is shown. Its data and reply are those of <see cref="FactSelectionReader"/>;
 /// only the instructions differ, so the fact reader's call is unchanged. Pure; the one call is the assembler's.
 /// </summary>

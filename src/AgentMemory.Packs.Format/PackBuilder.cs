@@ -4,7 +4,7 @@ namespace AgentMemory.Packs.Format;
 /// <summary>
 /// Builds a pack from its authoring folder: writes the canonical <c>META/files.json</c>, signs it, and packs the result
 /// into a strict <c>.ampack</c>. Building twice from the same files gives the same list, the same digest, and (with the
-/// same toolchain) the same archive bytes. It is the one writer (review 7, F2 and F3): every rule a writer holds is held
+/// same toolchain) the same archive bytes. It is the one writer: every rule a writer holds is held
 /// here, by <c>Sign</c> for every signature and by <see cref="Pack"/> for every archive, so no writer path can skip one.
 /// </summary>
 internal static class PackBuilder
@@ -48,7 +48,7 @@ internal static class PackBuilder
 
     /// <summary>
     /// Adds (or replaces) this signer's signature in <paramref name="role"/>: a key in memory, a keychain, a KMS. Every pack
-    /// signature passes here (build, sign, countersign, set), so the writer's rules hold for each (review 7, F2: the minor rule
+    /// signature passes here (build, sign, countersign, set), so the writer's rules hold for each (the minor rule
     /// held in build only, and countersign put an assurer's signature on a later minor it could not read).
     /// </summary>
     internal static string Sign(Dictionary<string, byte[]> files, PackSigner signer, string role, DateTimeOffset signedAt)
@@ -74,7 +74,7 @@ internal static class PackBuilder
     }
 
     /// <summary>
-    /// The <c>.ampack</c> bytes, read back before they are returned (review 7, F3: the writers wrote archives both verifiers
+    /// The <c>.ampack</c> bytes, read back before they are returned (the writers wrote archives both verifiers
     /// refuse, past the compression ratio, the file count or the token rules): under the reader's own limits and every check
     /// that needs no trust, the paths, the signed list, exactly the listed files, the signature folder and the attestations.
     /// What no reader would accept is never written.

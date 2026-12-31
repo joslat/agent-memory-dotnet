@@ -11,9 +11,9 @@ using AgentMemory.Packs.Work;
 namespace AgentMemory.Packs.Coding;
 
 /// <summary>
-/// The Coding composite pack (KP-composite): product intent, decisions, repository experience, the code map and work in one
-/// call, with their priorities (decisions first). Which member may link to which follows the evidence (CO-2, the owner's choice
-/// of 22 Nov 2026): a link is stored by the pack whose source says it, so decisions, work and the code map contain (may link
+/// The Coding composite pack: product intent, decisions, repository experience, the code map and work in one
+/// call, with their priorities (decisions first). Which member may link to which follows the evidence:
+/// a link is stored by the pack whose source says it, so decisions, work and the code map contain (may link
 /// into) intent, work contains the code it changed, repository experience is about the code. What the members mean to each
 /// other is the family's layer order, from why to what (<see cref="Layers"/>): a walk labels each hop between layers by it.
 /// Architecture is a member that starts off until it has links of its own (slice 2). Compose it with
@@ -28,7 +28,7 @@ public sealed class CodingPack : IAgentMemoryComposite
     public const string Id = "io.agentmemory.packs.coding";
 
     /// <summary>
-    /// The family's layers, for meaning only, from why to what (CO-2 design, layers 1 to 5): intent, decisions, architecture and
+    /// The family's layers, for meaning only, from why to what (layers 1 to 5): intent, decisions, architecture and
     /// APIs, work, code. Repository experience has no layer: a hop into or out of it is neither why nor what.
     /// </summary>
     public static IReadOnlyList<string> Layers { get; } = [IntentPack.Id, DecisionsPack.Id, ArchitecturePack.Id, WorkPack.Id, CodeMapPack.Id];

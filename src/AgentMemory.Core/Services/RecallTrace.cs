@@ -6,7 +6,7 @@ using AgentMemory.Abstractions.Services;
 namespace AgentMemory.Core.Services;
 
 /// <summary>
-/// TRACE-2b: the question-time identity trace of ONE assembled recall. Created only when an <see cref="IIdentityTraceSink"/> is
+/// The question-time identity trace of ONE assembled recall. Created only when an <see cref="IIdentityTraceSink"/> is
 /// registered (<see cref="Begin"/> returns null otherwise, and every capture point tests that null before it builds anything),
 /// so with no sink there is no record, no hash, no id and no extra work. Every record it emits carries the recall's id and the
 /// question's hash, so a view can group a recall's records and join them to its question without any text; a record holds ids,

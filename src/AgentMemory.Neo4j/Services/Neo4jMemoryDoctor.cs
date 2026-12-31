@@ -18,7 +18,7 @@ internal interface IMemoryDoctorStore
     Task<TimeSpan> TimeOneReadAsync(CancellationToken cancellationToken);
     /// <summary>The server's name, version and edition.</summary>
     Task<string> ServerAsync(CancellationToken cancellationToken);
-    /// <summary>Entities whose creation time is stored as text (owner decision D-13).</summary>
+    /// <summary>Entities whose creation time is stored as text.</summary>
     Task<long> TextCreationTimesAsync(string? ownerId, CancellationToken cancellationToken);
     /// <summary>Identity decisions that hold open proposals in the whole store.</summary>
     Task<long> OpenProposalsInStoreAsync(CancellationToken cancellationToken);

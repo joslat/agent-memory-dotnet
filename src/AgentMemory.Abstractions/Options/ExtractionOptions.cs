@@ -158,11 +158,10 @@ public sealed class ExtractionOptions
     /// every line, across every vertical.
     /// </para>
     /// <para>
-    /// <b>Why it matters, measured.</b> Three shapes across three verticals need the same operation —
-    /// resolve a referent to an entity — and their scores fall as the surface forms diverge:
-    /// semantic <c>co-reference</c> 11/15, episodic <c>participant-attribution</c> 4/15, conjunction
-    /// <c>alias-then-count</c> <b>0/15</b>. The last is immune to more evidence: three arms at 4.7x
-    /// the facts moved it by one question. <b>You cannot count across an identity the store never
+    /// <b>Why it matters.</b> Several kinds of question need the same operation —
+    /// resolve a referent to an entity — and their scores fall as the surface forms diverge: co-reference, participant
+    /// attribution, and counting across an alias. The last is immune to more evidence.
+    /// <b>You cannot count across an identity the store never
     /// recorded.</b>
     /// </para>
     /// <para>
@@ -186,7 +185,7 @@ public sealed class ExtractionOptions
     public bool CanonicalFactSubjects { get; set; }
 
     /// <summary>
-    /// I-5 (default true since 2026-09-27): what the user says about themselves is stored under their name. The
+    /// Default true: what the user says about themselves is stored under their name. The
     /// extractor calls the speaker "user", so "user | works_at | Northwind" and "Dana | works_at |
     /// Northwind" were two facts about one person, and the profile listed both. On, a fact whose subject
     /// or object is "user" (or "I", "me") is stored under the name the user gave: from a
@@ -250,14 +249,13 @@ public sealed class ExtractionOptions
     /// contentful — each is a complete answer to a question.
     /// </para>
     /// <para>
-    /// Off by default: it changes what gets extracted, and prompt-and-transcript bytes are
-    /// fingerprinted into every measured run.
+    /// Off by default: it changes what gets extracted.
     /// </para>
     /// </remarks>
     public bool SkipUninformativeTurns { get; set; }
 
     /// <summary>
-    /// Skips the extraction call for a turn that is only a plain question (H-2): every sentence ends in a
+    /// Skips the extraction call for a turn that is only a plain question: every sentence ends in a
     /// question mark and nothing in it could be a new fact — no digits, no time words (“next week”, “in
     /// October”) and no names (capitalised words other than the first and “I”). “Where does my brother
     /// live?” is skipped; “What does Dana do?” and “Can you help with my trip next week?” are still extracted.
@@ -313,9 +311,8 @@ public sealed class ExtractionOptions
 
     /// <summary>
     /// The probability at which a registered <see cref="Services.IMemoryUpdateJudge"/>'s "the new memory replaces this one"
-    /// closes the stored memory. 0.65 by default, chosen by cross-validation on training turns for a question that keeps
-    /// past results and earlier events as history: with a write gate before it, it closed 13 of 21 replaced memories on two
-    /// unseen sets, one of them wrongly, and kept every labelled write.
+    /// closes the stored memory. 0.65 by default, chosen by cross-validation for a question that keeps
+    /// past results and earlier events as history.
     /// </summary>
     /// <remarks>Read only when an update judge is registered and enabled; otherwise nothing changes.</remarks>
 
@@ -329,16 +326,15 @@ public sealed class ExtractionOptions
     /// <summary>
     /// The probability at which the update judge's yes closes a stored memory a store-aware writer named as replaced
     /// (<see cref="Services.IMemoryWriter"/>). 0.60 by default, with the named question
-    /// (<see cref="Services.MemoryUpdateRequest.Named"/>): storage round 4's selected form, read on a fresh world at 87.8%
-    /// storage accuracy with 1.0 wrong closures a run. Through the library on that world (one run) it closed 22 of 30 replaced
-    /// memories where the old question at 0.65 closed 16, at the cost of 2 wrong closures and 2 points of precision; raise it
+    /// (<see cref="Services.MemoryUpdateRequest.Named"/>): on internal evaluation conversations it closed more replaced
+    /// memories than the older question at 0.65, at the cost of a few more wrong closures; raise it
     /// toward 0.65 to trade closings for fewer wrong ones. <see cref="UpdateJudgeThreshold"/> stays the bar for pairs found by
     /// similarity.
     /// </summary>
     public double NamedClosingThreshold { get; set; } = 0.60;
 
     /// <summary>
-    /// KEYED-CLOSE (strategy REGISTER, 31 Dec 2026): with identity resolution on, a store-aware writer's named close of a fact
+    /// With identity resolution on, a store-aware writer's named close of a fact
     /// is refused when the stored fact's subject and the new fact's subject are bound to different identities whose
     /// host-verified keys (<see cref="Services.IIdentityContextProvider"/>) conflict by the identity policy's own rule. Both
     /// facts stay live and the update judge is not asked: the host has proved they are about different people (two Emil
@@ -353,8 +349,8 @@ public sealed class ExtractionOptions
     /// default, the extractors write that turn as they would without a writer, so a model that is down, slow or answers
     /// without JSON costs the turn its writer, never its memory. The step down is logged as a warning, tagged on the
     /// extraction span (<c>memory.write.fallback</c>) and reported on the stage's result; the turn is then persisted as an
-    /// extractor turn. False: the turn stores nothing and its outcomes say why (the behaviour before 2026-10-08; a
-    /// measurement that must see every writer failure uses it).
+    /// extractor turn. False: the turn stores nothing and its outcomes say why (a
+    /// test that must see every writer failure uses it).
     /// </summary>
     public bool FallBackToExtractorsWhenWriterFails { get; set; } = true;
 

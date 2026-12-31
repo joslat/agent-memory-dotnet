@@ -10,8 +10,7 @@ namespace AgentMemory.Extraction.Llm;
 
 /// <summary>
 /// The preference source check (AMDREAM001, <see cref="ConsolidationOptions.CloseUnsaidPreferences"/>) on the host's chat
-/// model: Dreaming round 1's P3q, its question word for word as the router arena measured it (<c>dream_passes.SAID3_SYSTEM</c>,
-/// the person's name given as "the person"). A preference the message says, or says in part, is kept; only one nothing in
+/// model: the question as evaluated (the person's name given as "the person"). A preference the message says, or says in part, is kept; only one nothing in
 /// the message says is returned. An answer without JSON, or a preference it leaves out, closes nothing.
 /// </summary>
 internal sealed class ChatModelPreferenceSourceCheck : IPreferenceSourceCheck

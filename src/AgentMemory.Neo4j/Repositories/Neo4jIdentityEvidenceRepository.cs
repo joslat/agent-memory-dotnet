@@ -33,11 +33,11 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
             ? ownerFirst.OwnerFirstVectorThreshold : 0;
     }
 
-    /// <summary>OWNERFIRST-ID: the owner-first entity count bound, or 0 when the switch is off.</summary>
+    /// <summary>The owner-first entity count bound, or 0 when the switch is off.</summary>
     private readonly int _ownerFirstThreshold;
 
     /// <summary>
-    /// OWNERFIRST-ID: an owner's lookup scores the scope's own entities directly (the owner's, with the shared ones when the
+    /// An owner's lookup scores the scope's own entities directly (the owner's, with the shared ones when the
     /// lookup includes them) when the switch is on and the scope holds at most the threshold's entities (counted up to
     /// threshold + 1). A lookup with no owner keeps the index.
     /// </summary>
@@ -49,7 +49,7 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
     { BoundedReads = IsEnabled, VerifiedKeyLookup = IsEnabled, CalendarValueLookup = IsEnabled, ContextRootedLookup = IsEnabled,
       WriterOfferedLookup = IsEnabled };
 
-    /// <summary>ER-REFUSE-TO-ASK: the most offered entity ids one approximate read looks up.</summary>
+    /// <summary>The most offered entity ids one approximate read looks up.</summary>
     internal const int MaxOfferedIds = 4;
 
     public Task AssertKeyAsync(string entityId, VerifiedIdentityKey key, IReadOnlyList<string> identityProperties,
@@ -383,7 +383,7 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
     }
 
     /// <summary>
-    /// ER-OWNER-CROWDING: a route's candidates, best first. The scope's own scan (non-empty only when the store's index came
+    /// A route's candidates, best first. The scope's own scan (non-empty only when the store's index came
     /// back full and short of visible hits) leads, and the index's visible hits it missed follow, up to the limit.
     /// </summary>
     internal static IReadOnlyList<(string Id, double Score)> RouteHits(IRecord record, int limit)

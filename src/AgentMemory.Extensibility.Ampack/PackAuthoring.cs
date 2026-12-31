@@ -28,7 +28,7 @@ public static class PackAuthoring
         return new PackSigningKey(key.KeyId, key.PrivateKeyPem, key.PublicKeyPem);
     }
 
-    /// <summary>An existing module bundle (<c>manifest.json</c>, seed files, icon) as v1.2 pack files (PACK-migrate).</summary>
+    /// <summary>An existing module bundle (<c>manifest.json</c>, seed files, icon) as v1.2 pack files.</summary>
     public static IReadOnlyDictionary<string, byte[]> FromModuleBundle(IReadOnlyDictionary<string, byte[]> bundle)
     {
         ArgumentNullException.ThrowIfNull(bundle);
@@ -57,7 +57,7 @@ public static class PackAuthoring
     }
 
     /// <summary>
-    /// Builds a pack from its source folder, as <c>ampack build</c> does (PACK-composer): the folder read under the strict
+    /// Builds a pack from its source folder, as <c>ampack build</c> does: the folder read under the strict
     /// path rules, the file list written, signed in <paramref name="role"/>; the <c>.ampack</c> bytes.
     /// </summary>
     /// <exception cref="PackLoadException">The folder cannot be read, or its files do not form a valid pack.</exception>
@@ -71,7 +71,7 @@ public static class PackAuthoring
     }
 
     /// <summary>
-    /// Adds a signature in <paramref name="role"/> to a built pack without changing its content (PACK-composer): a curator's
+    /// Adds a signature in <paramref name="role"/> to a built pack without changing its content: a curator's
     /// or an assurer's countersignature beside the publisher's. The digest stays the same; a host counts the new signature
     /// only if its policy trusts the key for that role and namespace.
     /// </summary>
@@ -80,7 +80,7 @@ public static class PackAuthoring
     /// <param name="role">The role it countersigns in.</param>
     /// <param name="trust">
     /// The host's trust: the pack is verified under it first, whole (a set with every member), apart from requiring the role this
-    /// signature adds (review 8, F4: this signed packs nobody verified, as <c>ampack countersign</c> did before review 7, L7).
+    /// signature adds.
     /// </param>
     /// <exception cref="PackLoadException">The archive is not a pack under the strict profile, or does not verify under the trust.</exception>
     public static byte[] Countersign(byte[] archive, string privateKeyPem, string role, PackTrust trust)
@@ -186,7 +186,7 @@ public static class PackAuthoring
     /// <param name="source">The composite's source files, such as <see cref="FromModuleBundle"/> made from a composite manifest.</param>
     /// <param name="members">The member <c>.ampack</c> files, built and signed.</param>
     /// <param name="privateKeyPem">The key that signs the composite.</param>
-    /// <param name="trust">The host's trust, under which each member is verified whole before it is pinned (review 8, F4).</param>
+    /// <param name="trust">The host's trust, under which each member is verified whole before it is pinned.</param>
     /// <param name="role">The role it signs in.</param>
     /// <exception cref="PackLoadException">A member does not verify under the trust, or two share an id.</exception>
     public static byte[] BuildComposite(IReadOnlyDictionary<string, byte[]> source, IEnumerable<byte[]> members, string privateKeyPem, PackTrust trust,
@@ -216,7 +216,7 @@ public static class PackAuthoring
     /// <param name="version">The set's version.</param>
     /// <param name="members">The member <c>.ampack</c> files, built and signed.</param>
     /// <param name="privateKeyPem">The key that signs the set.</param>
-    /// <param name="trust">The host's trust, under which each member is verified whole before it is carried (review 8, F4).</param>
+    /// <param name="trust">The host's trust, under which each member is verified whole before it is carried.</param>
     /// <param name="role">The role it signs in.</param>
     /// <exception cref="PackLoadException">A member does not verify under the trust, two share an id, or there is none.</exception>
     public static byte[] BuildSet(string id, string version, IEnumerable<byte[]> members, string privateKeyPem, PackTrust trust, string role = "publisher")

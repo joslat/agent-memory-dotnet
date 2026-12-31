@@ -50,12 +50,12 @@ internal sealed class MemoryAccessTrackingChannel : IMemoryAccessTracker, IAsync
     /// application store it was recalled from (so the write lands there, not in whichever store was
     /// active when this singleton was built).
     /// </summary>
-    /// <remarks>DRT-5: it also carries its place in the queue and the time of the read, taken when it was tracked.</remarks>
+    /// <remarks>It also carries its place in the queue and the time of the read, taken when it was tracked.</remarks>
     private sealed record TrackedBatch(
         IReadOnlyList<(string NodeId, MemoryNodeKind Kind)> Nodes, ActivityContext Origin, string? ApplicationId,
         long Sequence, DateTimeOffset ReadAtUtc);
 
-    /// <summary>DRT-5: at most this many recalls are written in one transaction, so one write stays bounded.</summary>
+    /// <summary>At most this many recalls are written in one transaction, so one write stays bounded.</summary>
     internal const int MaxBatchesPerWrite = 64;
 
     private readonly TimeProvider _clock;
@@ -108,7 +108,7 @@ internal sealed class MemoryAccessTrackingChannel : IMemoryAccessTracker, IAsync
     public (long Enqueued, long Dropped, long Written, long Failed) Counters =>
         (Interlocked.Read(ref _enqueued), Interlocked.Read(ref _dropped), Interlocked.Read(ref _written), Interlocked.Read(ref _failed));
 
-    /// <summary>DRT-5: a background write's span links to at most this many of the recalls it carries.</summary>
+    /// <summary>A background write's span links to at most this many of the recalls it carries.</summary>
     private const int MaxSpanLinks = 32;
 
     /// <inheritdoc/>
@@ -295,7 +295,7 @@ internal sealed class MemoryAccessTrackingChannel : IMemoryAccessTracker, IAsync
     }
 
     /// <summary>
-    /// DRT-5: the AppContext switch <c>AgentMemory.AccessTracking.OneWritePerRecall</c> writes each recall in its own
+    /// The AppContext switch <c>AgentMemory.AccessTracking.OneWritePerRecall</c> writes each recall in its own
     /// transaction, with the time of the write, as before. Read per write.
     /// </summary>
     internal static bool OneWritePerRecall =>

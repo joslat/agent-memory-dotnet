@@ -14,11 +14,11 @@ internal sealed partial class MemoryContextAssembler
     private bool PersonDetailsOn(RecallOptions options) => _identity?.PersonDetails(options.PersonDetails) ?? options.PersonDetails == true;
 
     /// <summary>
-    /// ILC-33: the facts bound to the confirmed people the question names, by a unique name only. PEOPLE-READ-FEWER: two
+    /// The facts bound to the confirmed people the question names, by a unique name only. Two
     /// bounded reads. The owner's people with their names (none when there are 1,000 or more: a namesake may lie past the
     /// bound, so nobody is named); then, only when the question could name one of them, who of those candidates is
     /// confirmed and their facts, in one read. Also returns each named person's spellings, so the hand-over to current
-    /// values treats them as one subject (REV2-5).
+    /// values treats them as one subject.
     /// </summary>
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyDictionary<string, string> Subjects,
         QuestionResolution? Resolved, RelatedRequest? Route)> ExpandPersonDetailsAsync(
@@ -98,7 +98,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// R9-QUESTION-RESOLVE: what the question means by each contested name it says, from one read of the holders; and the
+    /// What the question means by each contested name it says, from one read of the holders; and the
     /// facts of a chosen person today's rule did not name, from one more read. A read that fails, or a store that cannot
     /// tell, resolves nobody (code <c>question_resolve_skipped</c>) and changes nothing else.
     /// </summary>
@@ -145,7 +145,7 @@ internal sealed partial class MemoryContextAssembler
 }
 
 /// <summary>
-/// R9-QUESTION-RESOLVE: what recall resolved for one question: each contested name's resolution, the chosen people (with
+/// What recall resolved for one question: each contested name's resolution, the chosen people (with
 /// what they are known as, for the judge), and the facts added for them.
 /// </summary>
 internal sealed record QuestionResolution(

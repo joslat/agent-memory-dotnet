@@ -54,7 +54,7 @@ public sealed record ExtractionRequest
     public bool DeferIfOnlyAsking { get; init; }
 
     /// <summary>
-    /// Stores what this request teaches as <b>shared</b> knowledge, recalled by everyone (G-15): a book, a
+    /// Stores what this request teaches as <b>shared</b> knowledge, recalled by everyone: a book, a
     /// manual, a policy — general knowledge rather than anything about one person. The memories get no owner,
     /// so every owner's recall (with shared included, the default) finds them and nobody's profile lists them.
     /// </summary>

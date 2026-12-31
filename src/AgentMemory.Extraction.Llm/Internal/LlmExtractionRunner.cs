@@ -523,7 +523,7 @@ internal sealed class LlmExtractionRunner
     /// </summary>
     /// <param name="raw">The model's reply.</param>
     /// <param name="firstContainer">Take the container that opens first, object or array, instead of preferring an object
-    /// anywhere: a reply that is a bare list then keeps every element (RVW-REST-WRITER, writer-1).</param>
+    /// anywhere: a reply that is a bare list then keeps every element.</param>
     internal static string? ExtractJson(string? raw, bool firstContainer = false)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;

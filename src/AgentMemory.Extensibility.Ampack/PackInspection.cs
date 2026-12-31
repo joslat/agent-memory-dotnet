@@ -14,7 +14,7 @@ public sealed record PackCheck(string Name, bool Passed, IReadOnlyList<string> L
 public sealed record PackPart(string Id, string Version, string? Kind, string Digest);
 
 /// <summary>
-/// Everything a pack composer shows about one <c>.ampack</c> (PACK-composer): its identity as its file list states it, every
+/// Everything a pack composer shows about one <c>.ampack</c>: its identity as its file list states it, every
 /// verification step against the host's trust, its declared fields, its members or pins, and, when it verifies, the pack
 /// or pack set as a host loads it, mounted in memory to ask and walk. Built from the same code a host runs, so what the
 /// composer shows is what a host would do.

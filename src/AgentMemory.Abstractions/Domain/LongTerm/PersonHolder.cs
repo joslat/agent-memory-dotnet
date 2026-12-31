@@ -1,7 +1,7 @@
 namespace AgentMemory.Abstractions.Domain;
 
 /// <summary>
-/// R9-QUESTION-RESOLVE: one of the people holding a name a question says, with the evidence recall weighs to tell which one
+/// One of the people holding a name a question says, with the evidence recall weighs to tell which one
 /// the question means: whether facts are bound to it through a decided identity, what its own facts and source messages
 /// say it is, and the other holders an open decision has not yet told apart from it. Data only, read for
 /// <see cref="Options.RecallOptions.ResolveContestedNames"/>.

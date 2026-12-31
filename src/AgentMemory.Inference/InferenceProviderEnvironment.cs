@@ -655,7 +655,7 @@ public static class InferenceProviderEnvironment
     private static string Plural(int count, string one, string many) => count == 1 ? one : many;
 
     /// <summary>
-    /// ILC-32. An explicit <c>AI_REASONING_EFFORT</c> wins (<c>default</c> sends none); a misspelling fails closed. Unset,
+    /// An explicit <c>AI_REASONING_EFFORT</c> wins (<c>default</c> sends none); a misspelling fails closed. Unset,
     /// only Bitdeer's default model, GLM-5.3-Flash, gets low, as it was measured: some providers reject the parameter on
     /// models that do not reason, so no other model gets an effort nobody asked for.
     /// </summary>

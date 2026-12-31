@@ -74,7 +74,7 @@ internal static class DecayQueries
     public static string PrunePreferences(bool hasOwnerFilter, bool nonDestructive = false) => BuildPrune("p", "Preference", hasOwnerFilter, nonDestructive);
 
     /// <summary>
-    /// P231-A F3: a stored time as a datetime. Identity's observation write stored created_at as text before this fix, so a
+    /// A stored time as a datetime. Identity's observation write stored created_at as text before this fix, so a
     /// store written then holds both; text is parsed, a datetime used as it is.
     /// </summary>
     private static string Instant(string value) => "(CASE WHEN " + value + " IS :: STRING THEN datetime(" + value + ") ELSE " + value + " END)";

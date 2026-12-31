@@ -8,12 +8,11 @@ using AgentMemory.Core.Resolution;
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>
-/// LINK-FACT-ENDS (<see cref="Abstractions.Options.IdentityResolutionOptions.DecideStoredFactEnds"/>, opt-in): a store-aware
+/// <see cref="Abstractions.Options.IdentityResolutionOptions.DecideStoredFactEnds"/> (opt-in): a store-aware
 /// writer is shown a bounded set of stored entities, so a fact naming a stored person it was not shown got no identity
 /// decision on that name. Graphiti looks every fact end up in its whole store; this looks up each fact end the message says
 /// whole, held whole by exactly one live person, organisation or place of the owner, and proposes it as a gated implied
-/// mention (<see cref="ExtractedEntityReference.FactEnd"/>), which the gated reader decides like any other. Measured before
-/// code on stored runs: strategy 09-identity-win/09-fact-ends.md and 13-graphiti-rethink.md (round 7, lever 1).
+/// mention (<see cref="ExtractedEntityReference.FactEnd"/>), which the gated reader decides like any other.
 /// </summary>
 internal sealed partial class IdentityIngestion
 {
@@ -75,12 +74,11 @@ internal sealed partial class IdentityIngestion
     private static readonly HashSet<string> DisputeCodes = new(StringComparer.Ordinal) { "gated_different", "gated_unsure" };
 
     /// <summary>
-    /// FACT-END-BIND (<see cref="Abstractions.Options.IdentityResolutionOptions.BindStoredFactEnds"/>): the turn's fact ends
+    /// <see cref="Abstractions.Options.IdentityResolutionOptions.BindStoredFactEnds"/>: the turn's fact ends
     /// that are the stored name (or an alias) of exactly one live person, organisation or place of the owner, not disputed,
     /// as implied, non-gated mentions of it under the end's own words, so the turn's facts bind to its decision. A rival is
     /// any live entity of those kinds whose name words are all in the end, read as the identity scorer reads a mention
-    /// (<see cref="NameFilings.MentionWords"/>: no possessive's owner, no common noun's place). Strategy 20-rearchitecture,
-    /// REGISTER 23 Dec (free ceiling on four sealed reads: LINK-NET k2 +0.072 to +0.094, wrong links +0 to +4).
+    /// (<see cref="NameFilings.MentionWords"/>: no possessive's owner, no common noun's place).
     /// </summary>
     private async Task<IReadOnlyList<ExtractedEntity>> BoundFactEndsAsync(IReadOnlyList<ExtractedFact> facts,
         IReadOnlyList<ExtractedEntity> mentions, string message, string owner, MemoryScope scope, CancellationToken cancellationToken)
@@ -153,7 +151,7 @@ internal sealed partial class IdentityIngestion
         words.Count > 0 && entity.Aliases.Prepend(entity.Name).Any(held => NameFilings.MentionWords(held) is { Count: > 0 } name && name.IsSubsetOf(words));
 
     /// <summary>
-    /// The replay's guard (strategy 09-fact-ends.md, "kept where the name is not inside another identity's longer name"): a
+    /// The replay's guard: a
     /// fact end whose words are all inside another candidate's longer name of a comparable kind is the namesake shape no
     /// reader is shown apart.
     /// </summary>

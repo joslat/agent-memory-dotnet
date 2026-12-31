@@ -80,7 +80,7 @@ internal static class MergeStrategyFactory
         };
 
     /// <summary>
-    /// ER-UNION-KEY: an entity's key is its name and its type, without case or surrounding spaces. The name alone folded a
+    /// An entity's key is its name and its type, without case or surrounding spaces. The name alone folded a
     /// person and a place of one name from two extractors into one entity; Neo4j's merge keys on name and type.
     /// </summary>
     private static string EntityKey(ExtractedEntity e) =>

@@ -56,13 +56,13 @@ internal sealed partial class IdentityIngestion
 
     internal IdentityAdjudicationBudget CreateAdjudicationBudget() => new(_configuration.MaxAdjudicationsPerIngestion);
 
-    /// <summary>KEYED-CLOSE: the decision store a writer's named close reads facts' subject identities from (none when off).</summary>
+    /// <summary>The decision store a writer's named close reads facts' subject identities from (none when off).</summary>
     internal IIdentityDecisionRepository? Decisions => _configuration.Enabled ? _repository : null;
 
-    /// <summary>KEYED-CLOSE: the policy an entity type's verified keys are compared under.</summary>
+    /// <summary>The policy an entity type's verified keys are compared under.</summary>
     internal EntityIdentityPolicy PolicyFor(string type) => _configuration.PolicyFor(type);
 
-    /// <summary>KEYED-CLOSE: whether any type names identity properties; without them no two host keys can conflict.</summary>
+    /// <summary>Whether any type names identity properties; without them no two host keys can conflict.</summary>
     internal bool HasIdentityProperties => _configuration.HasIdentityProperties;
 
     public async Task<IdentityDecisionWrite> PlanAsync(ExtractedEntity mention, ExtractionWindow window,
@@ -205,7 +205,7 @@ internal sealed partial class IdentityIngestion
             InputIds = factIds, OutputIds = entityIds, TimestampUtc = _clock.GetUtcNow(),
         });
 
-    /// <summary>TRACE-2a (Identify): a reference the writer implied that the identity checks refused: no decision is kept for it.</summary>
+    /// <summary>Identify step: a reference the writer implied that the identity checks refused: no decision is kept for it.</summary>
     internal void TraceRefusedReference(IdentityDecisionWrite plan, string? owner, IReadOnlyList<string> sourceIds, string code) =>
         IdentityTrace.Emit(_trace, new IdentityTraceRecord
         {

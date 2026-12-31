@@ -16,7 +16,7 @@ internal sealed partial record PackManifest
     internal const string Format = "agentmemory.pack/1.2";
 
     /// <summary>
-    /// The minor this reader implements (v1.2 §2.1, review 1 M18): it reads a 1.2 pack strictly and a later 1.x pack as far as it
+    /// The minor this reader implements: it reads a 1.2 pack strictly and a later 1.x pack as far as it
     /// knows it, ignoring fields it does not know unless the pack names them in <c>critical</c>. Earlier minors were drafts.
     /// </summary>
     internal const int Minor = 2;
@@ -29,7 +29,7 @@ internal sealed partial record PackManifest
     internal static readonly IReadOnlySet<string> CodeTiers = PackRegistry.CodeTiers;
 
     /// <summary>
-    /// Every field <c>pack.json</c> may hold (v1.1 §5 rule 1, PACK-strict): any other refuses the pack, so a field a newer
+    /// Every field <c>pack.json</c> may hold (v1.1 §5 rule 1): any other refuses the pack, so a field a newer
     /// writer adds is never silently ignored. What the format does not define goes in <c>extensions</c>.
     /// </summary>
     internal static readonly IReadOnlySet<string> Fields = PackRegistry.ManifestFields;
@@ -54,7 +54,7 @@ internal sealed partial record PackManifest
     internal IReadOnlyDictionary<string, string> Strings { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
     /// <summary>The names of the extensions pack.json carries, <c>critical</c> aside.</summary>
     internal IReadOnlySet<string> ExtensionNames { get; init; } = new HashSet<string>(StringComparer.Ordinal);
-    /// <summary>The top-level fields pack.json holds, by name: what a kind's own rules read (review 7, F11).</summary>
+    /// <summary>The top-level fields pack.json holds, by name: what a kind's own rules read.</summary>
     internal IReadOnlySet<string> Present { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     /// <summary>After this instant a host switches the pack off (v1.2 §11).</summary>
     internal DateTimeOffset? ValidUntil { get; init; }
@@ -89,8 +89,7 @@ internal sealed partial record PackManifest
 
     /// <summary>
     /// Whether <paramref name="prefix"/> is a pack id prefix: one or more id segments (lowercase, as an id's), optionally ending
-    /// with a dot; at most 64 characters. A prefix outside it could never cover an id, so it is refused, never ignored
-    /// (review 1, H3 and L17); the host's trial and certificate namespaces use the same rule.
+    /// with a dot; at most 64 characters. A prefix outside it could never cover an id, so it is refused, never ignored; the host's trial and certificate namespaces use the same rule.
     /// </summary>
     internal static bool IsValidPrefix(string prefix) => PackIds.PackNamespace.IsValidPrefix(prefix);
 
@@ -99,7 +98,7 @@ internal sealed partial record PackManifest
 
     // More than a listed JSON file may hold is refused here, whoever calls (review 6, H1).
     /// <summary>
-    /// How many times this thread has asked to parse a pack.json (review 9, D7: a guard inferred "nothing was parsed before the
+    /// How many times this thread has asked to parse a pack.json (a guard inferred "nothing was parsed before the
     /// signatures" from what a refusal said; this lets it count).
     /// </summary>
     [ThreadStatic] internal static int ParsedOnThisThread;

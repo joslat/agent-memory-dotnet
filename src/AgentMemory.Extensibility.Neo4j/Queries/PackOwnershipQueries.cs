@@ -6,8 +6,7 @@ namespace AgentMemory.Extensibility.Neo4j.Queries;
 
 /// <summary>
 /// What a store holds of a pack id, read without the pack's manifest: the schema names the id owns in the SDK namespace ledger,
-/// its own schema steps, and the records it wrote (PACK-REMOVE-MISSING-ARCHIVE); and their transfer to a new id
-/// (PACK-NAME-TAKEOVER).
+/// its own schema steps, and the records it wrote; and their transfer to a new id.
 /// </summary>
 [Experimental("AMEXT001")]
 internal static class PackOwnershipQueries

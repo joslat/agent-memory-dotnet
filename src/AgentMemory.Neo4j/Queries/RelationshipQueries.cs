@@ -96,7 +96,7 @@ internal static class RelationshipQueries
 
     /// <summary>
     /// Live relationships touching any of the given entities, or any entity called one of <c>$names</c> (lower case; by
-    /// name or alias: J-7, the people recalled facts name), with both names, most confident first. <c>$names</c> empty:
+    /// name or alias: the people recalled facts name), with both names, most confident first. <c>$names</c> empty:
     /// by id only.
     /// </summary>
     public static string GetLiveAmong(bool hasOwnerFilter, bool includeShared) => $@"
@@ -121,7 +121,7 @@ internal static class RelationshipQueries
             LIMIT $limit";
 
     /// <summary>
-    /// CHAIN-POOL. The owner's live relationships (both ends live), with both names, newest first. The owner's own only:
+    /// The owner's live relationships (both ends live), with both names, newest first. The owner's own only:
     /// never a shared one.
     /// </summary>
     public static string GetLiveOfOwner() => $@"

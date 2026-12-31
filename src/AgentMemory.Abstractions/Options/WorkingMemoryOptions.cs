@@ -20,7 +20,7 @@ namespace AgentMemory.Abstractions.Options;
 public sealed class WorkingMemoryOptions
 {
     /// <summary>
-    /// DRT-1. A rebuild starts its reads together (the facts, preferences, entities and recent topics it composes from,
+    /// A rebuild starts its reads together (the facts, preferences, entities and recent topics it composes from,
     /// the next validity boundary and the stored hash), so it waits about one transaction instead of six: they read
     /// independent things. Inside a write unit, whose one transaction runs one statement at a time, they run in order
     /// as before, and so with a store runner that cannot say. <see langword="false"/> is the previous path exactly, for
@@ -29,10 +29,9 @@ public sealed class WorkingMemoryOptions
     public bool ReadTogether { get; set; } = true;
 
     /// <summary>
-    /// On by default (since 2026-09-26). When false the block is never compiled, never stored, never
-    /// rendered. Measured: a new session asked "what do you know about me?" answered with the user's name,
-    /// job, employer, manager, family, neighbour and preferences with the block (3 of 3 runs) and "a pretty
-    /// thin file" without it (2 of 2), at the same answer time: a generic question's embedding matches few
+    /// On by default. When false the block is never compiled, never stored, never
+    /// rendered. With the block, a new session asked "what do you know about me?" can answer with the user's name,
+    /// job, employer, family and preferences, at the same answer time; without it, a generic question's embedding matches few
     /// stored facts, so similarity recall alone cannot answer it.
     /// </summary>
     public bool Enabled { get; set; } = true;

@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace AgentMemory.Extensibility.Neo4j.Queries;
 
 /// <summary>
-/// Traversal context reads (CMP-1). Labels, properties and relationship types come from validated manifests only, never from a
+/// Traversal context reads. Labels, properties and relationship types come from validated manifests only, never from a
 /// request; values are parameters. Live records only, in the scope the host's isolation policy resolved.
 /// </summary>
 [Experimental("AMEXT001")]
@@ -24,7 +24,7 @@ internal static class ModuleTraversalQueries
     private static string Slashed(string value) => "replace(" + Lower(value) + @", '\\', '/')";
 
     /// <summary>
-    /// Every live record in scope whose anchor property could match (review 2, 3): a superset of the walk's own matches, never
+    /// Every live record in scope whose anchor property could match: a superset of the walk's own matches, never
     /// cut before matching. Both sides are lowered here, so two values the walk folds to the same text always meet, whatever
     /// else Cypher folds. Exact: the value holds an anchor as the walk normalizes it (<c>$values</c>); prefix: it holds one of an
     /// anchor's folders (<c>$folders</c>); glob: that, or it holds a wildcard; name: it holds an anchor's simple name
@@ -89,11 +89,11 @@ internal static class ModuleTraversalQueries
     /// sources in scope link to it, counted up to <c>$scan</c>.
     /// </summary>
     /// <remarks>
-    /// <b>Every target of a source within the link limit is ranked</b> (review 2): a record past <c>$maxLinks</c> is left out
-    /// in the same statement (<see cref="OutLinks"/>, review 4: a statement of its own before), so the cost stays bounded, and the
+    /// <b>Every target of a source within the link limit is ranked</b>: a record past <c>$maxLinks</c> is left out
+    /// in the same statement, so the cost stays bounded, and the
     /// targets ranked are all of them. Every row carries the starting record's key and link count; one past the limit returns
     /// that row alone, with no record.
-    /// <b>Link states (CO-2c), in the same statement:</b> a target reached through a link to an older version of it is
+    /// <b>Link states, in the same statement:</b> a target reached through a link to an older version of it is
     /// <c>changed</c> (suspect); the links whose target's key has no live version are counted in <c>dangling</c>, on a row of
     /// their own with no record, only when there are some (<see cref="Dangling"/>).
     /// </remarks>
@@ -136,13 +136,13 @@ internal static class ModuleTraversalQueries
     /// <c>$scan</c>, as the in-memory store counts a record's links to the records it holds (pack format v1.2 §6.1).
     /// </summary>
     /// <remarks>
-    /// Review 4, H1: counting the record's own links did not agree with the in-memory store across modules. A work item still
+    /// Counting the record's own links did not agree with the in-memory store across modules. A work item still
     /// links to a code-map file a later import removed; memory, which holds only what is mounted, does not count it. A version
     /// links each key once, so the links to live keys are the distinct keys: one <c>COUNT</c>, no subquery, and a link to a live
     /// version needs no key lookup; only a link to a closed version asks whether its key still has a current version. (Review 3
     /// first made this exact with a subquery per neighbour resolving every target's live version and de-duplicating: the walk's
     /// p95 rose from 34 to 54 ms on this repository's code map.)
-    /// A source whose links reach only closed versions of the target's key is <c>changed</c> (suspect, CO-2c): the target changed
+    /// A source whose links reach only closed versions of the target's key is <c>changed</c> (suspect): the target changed
     /// after the source linked to it. An incoming hop starts from a live record, so it has no dangling links.
     /// </remarks>
     internal static string In(string source, string relation, string target) =>
@@ -161,17 +161,17 @@ internal static class ModuleTraversalQueries
     /// <summary>
     /// Per starting record, the reached records ranked by how many of the question's <c>$words</c> their text (the <c>$text</c>
     /// properties, ASCII-folded with <c>$fold</c>) holds, then the lowest degree, then key and version id; the caller takes the
-    /// first <c>$fanOut</c> in the format's order (review 3: the cut inside Cypher depended on the store's string order, and its
+    /// first <c>$fanOut</c> in the format's order (the cut inside Cypher depended on the store's string order, and its
     /// folding counted words the walk did not).
     /// </summary>
     /// <remarks>
-    /// What is returned is a superset of what the cut keeps, and small (review 3, performance: every tie with its properties was
+    /// What is returned is a superset of what the cut keeps, and small (every tie with its properties was
     /// returned, hundreds of rows for a hub of alike tests): the first <c>$fanOut</c> in this order, which is the format's order
     /// (Cypher compares strings by code point, as the format does since feature 02), and every tied record when one of those
     /// keys is at or above U+D800 (<c>$wide</c>: kept from when the format ordered by UTF-16 unit; a superset, so harmless). Records
-    /// are ranked by reference, and each comes back narrow, its id, key, degree and hits (review 8, W2: every tied record came back
+    /// are ranked by reference, and each comes back narrow, its id, key, degree and hits (every tied record came back
     /// whole when one tied key was wide); the caller cuts, then reads whole only the records it keeps (<see cref="ByIds"/>).
-    /// Without question words nothing is folded. Each row carries its link's state (<c>changed</c>, CO-2c), which ranks nothing.
+    /// Without question words nothing is folded. Each row carries its link's state (<c>changed</c>), which ranks nothing.
     /// </remarks>
     private static string Ranked(string node) =>
         "WITH fid, " + node + ", degree, changed, CASE WHEN size($words) = 0 THEN '' ELSE "

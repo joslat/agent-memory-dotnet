@@ -22,7 +22,7 @@ public sealed record ModuleResolution
     public string? ManifestFingerprint { get; }
 
     /// <summary>
-    /// The host's consent grants for this resolution (PACK-consent): links and walks into a module that does not list the
+    /// The host's consent grants for this resolution: links and walks into a module that does not list the
     /// linking module in its containableBy are allowed only for these pairs. Empty by default.
     /// </summary>
     public IReadOnlyList<ModuleConsentGrant> ConsentGrants { get; init; } = [];

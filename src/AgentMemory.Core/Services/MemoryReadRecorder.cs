@@ -2,13 +2,13 @@ using AgentMemory.Abstractions.Domain;
 
 namespace AgentMemory.Core.Services;
 
-/// <summary>One recall's worth of read items, with the time of the read (DRT-5).</summary>
+/// <summary>One recall's worth of read items, with the time of the read.</summary>
 /// <param name="Nodes">The items the recall returned.</param>
 /// <param name="ReadAtUtc">When the recall handed them to the queue, not when they are written.</param>
 internal readonly record struct MemoryRead(IReadOnlyList<(string NodeId, MemoryNodeKind Kind)> Nodes, DateTimeOffset ReadAtUtc);
 
 /// <summary>
-/// DRT-5 (decision D, steps 1 and 2): a decay service that can write the read notes of many recalls in one transaction,
+/// A decay service that can write the read notes of many recalls in one transaction,
 /// each with its own read time. The access-tracking queue uses it when the registered decay service has it, and
 /// otherwise writes each recall with <see cref="Abstractions.Services.IMemoryDecayService.UpdateAccessTimestampsAsync"/>,
 /// as before.

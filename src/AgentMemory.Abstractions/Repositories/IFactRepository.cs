@@ -200,7 +200,7 @@ public interface IFactRepository
         Task.FromResult<IReadOnlyList<Fact>>([]);
 
     /// <summary>
-    /// J-6. As <see cref="FindSupersededCandidatesAsync(string, string, string, string, MemoryScope?, CancellationToken)"/>,
+    /// As <see cref="FindSupersededCandidatesAsync(string, string, string, string, MemoryScope?, CancellationToken)"/>,
     /// judging "holds now" at <paramref name="now"/>: the caller's clock, so the write side (which decides whether the
     /// winner holds) and this read (which decides whether a candidate does) agree. The default ignores
     /// <paramref name="now"/> and reads with the store's own notion of now.
@@ -281,7 +281,7 @@ public interface IFactRepository
     }
 
     /// <summary>
-    /// REFERENT-LANE (<c>RecallOptions.FactSelectionReferentLane</c>): the live facts of the owner <paramref name="scope"/>
+    /// <c>RecallOptions.FactSelectionReferentLane</c>: the live facts of the owner <paramref name="scope"/>
     /// names (never another owner's or a shared one) whose subject or object contains one of <paramref name="names"/>
     /// (lower case; compared ignoring case), leaving out <paramref name="excludeFactIds"/>, at most <paramref name="limit"/>
     /// (0..1000). With <paramref name="queryEmbedding"/>, the closest to it first (a fact without an embedding last); without
@@ -302,7 +302,7 @@ public interface IFactRepository
         throw new NotSupportedException("This IFactRepository implementation cannot read an owner's facts by name.");
 
     /// <summary>
-    /// RELATION-ANCHOR (<c>RecallOptions.FactSelectionRelationAnchor</c>): the live facts of the owner <paramref name="scope"/>
+    /// <c>RecallOptions.FactSelectionRelationAnchor</c>: the live facts of the owner <paramref name="scope"/>
     /// names (never another owner's or a shared one), leaving out <paramref name="excludeFactIds"/>, at most
     /// <paramref name="limit"/> (0..1000), with no name filter. With <paramref name="queryEmbedding"/>, the closest to it first
     /// (a fact without an embedding last); without one, oldest first, as <see cref="FindMentioningAsync"/> orders them. Live:
@@ -568,7 +568,7 @@ public interface IFactRepository
         Task.FromResult(ProspectiveDueResult.Empty);
 
     /// <summary>
-    /// E-1. Facts reachable from <paramref name="seedFactIds"/> through an entity carrying a declared
+    /// Facts reachable from <paramref name="seedFactIds"/> through an entity carrying a declared
     /// alias — the facts filed under a different name for the same thing.
     /// </summary>
     /// <remarks>
@@ -590,7 +590,7 @@ public interface IFactRepository
         Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
 
     /// <summary>
-    /// E-1, bitemporally. The point-in-time twin: facts reached through a declared alias that were
+    /// Bitemporally. The point-in-time twin: facts reached through a declared alias that were
     /// both BELIEVED and TRUE at the given instants.
     /// </summary>
     /// <remarks>
@@ -736,7 +736,7 @@ public interface IFactRepository
         throw new NotSupportedException("This backend does not support decision-bound event details.");
 
     /// <summary>
-    /// ILC-33: the PERSON identities in scope and the names each is known by (its name, aliases and the names facts bound
+    /// The PERSON identities in scope and the names each is known by (its name, aliases and the names facts bound
     /// to it used), at most <paramref name="limit"/> (0..1000). An open proposal's observation comes back unconfirmed.
     /// Implementations without this capability reject explicit use; callers never call it while off.
     /// </summary>
@@ -758,7 +758,7 @@ public interface IFactRepository
         throw new NotSupportedException("This backend does not support decision-bound person details.");
 
     /// <summary>
-    /// PEOPLE-READ-FEWER: recall's first read of people. Every live PERSON in scope with the names it is known by (as
+    /// Recall's first read of people. Every live PERSON in scope with the names it is known by (as
     /// <see cref="GetPersonIdentitiesAsync"/> lists them, without deciding who is confirmed), or nobody and
     /// <see cref="PersonNamesPage.BoundReached"/> when the scope has <paramref name="limit"/> (0..1000) people or more.
     /// The default reads <see cref="GetPersonIdentitiesAsync"/>, so a backend with only that read answers the same.
@@ -775,7 +775,7 @@ public interface IFactRepository
     }
 
     /// <summary>
-    /// PEOPLE-READ-FEWER: who a question names and their facts, in one read. Of <paramref name="candidateIds"/> (the
+    /// Who a question names and their facts, in one read. Of <paramref name="candidateIds"/> (the
     /// people who alone hold a name the question says, in its order, at most 16), the first three confirmed people, and
     /// their facts as <see cref="GetPersonDetailsAsync"/> reads them. The default reads
     /// <see cref="GetPersonIdentitiesAsync"/> and <see cref="GetPersonDetailsAsync"/>, so a backend with only those
@@ -799,7 +799,7 @@ public interface IFactRepository
     }
 
     /// <summary>
-    /// RECALL-NAMESAKE-LEAK: the live entities in scope that these facts are about (bound by identity or linked) and these
+    /// The live entities in scope that these facts are about (bound by identity or linked) and these
     /// messages mention, with what each is known as. At most 64 items and 32 entities. A backend that cannot tell returns
     /// none, and recall then filters nothing.
     /// </summary>
@@ -811,7 +811,7 @@ public interface IFactRepository
         Task.FromResult<IReadOnlyList<RecalledItemEntity>>(Array.Empty<RecalledItemEntity>());
 
     /// <summary>
-    /// R9-QUESTION-RESOLVE: the live people among <paramref name="holderIds"/> (at most 12) in scope, each with whether it is
+    /// The live people among <paramref name="holderIds"/> (at most 12) in scope, each with whether it is
     /// confirmed, what it is known as and whom an open decision pairs it with among them; in name order. None when the
     /// backend cannot tell, and recall then resolves nobody.
     /// </summary>
@@ -822,7 +822,7 @@ public interface IFactRepository
         Task.FromResult<IReadOnlyList<PersonHolder>>(Array.Empty<PersonHolder>());
 
     /// <summary>
-    /// ILC-33: live facts bound to up to 3 confirmed person identities through current decision-owned fact bindings,
+    /// Live facts bound to up to 3 confirmed person identities through current decision-owned fact bindings,
     /// newest first and taken in turn from each person; never a pending proposal or name similarity. At most 512 excluded
     /// IDs and 64 returned facts. Scope follows <see cref="GetEventDetailsAsync"/>.
     /// </summary>

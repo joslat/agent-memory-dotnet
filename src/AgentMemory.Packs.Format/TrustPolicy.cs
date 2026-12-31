@@ -44,7 +44,7 @@ internal sealed partial record TrustPolicy
 
     /// <summary>
     /// Whether a claimed time is past the allowance ahead of now: the one rule the readers apply to signing and issue times and
-    /// the writer applies before it signs (round 10, A-M2: a future SOURCE_DATE_EPOCH wrote a pack every reader refuses).
+    /// the writer applies before it signs (a future SOURCE_DATE_EPOCH would otherwise write a pack every reader refuses).
     /// </summary>
     internal static bool InTheFuture(DateTimeOffset claimed, DateTimeOffset now) => claimed > now + ClockAllowance;
     /// <summary>The WebIDs this host acts as (<c>host.webIds</c>): a federated pack loads only if its audience names one, or is public.</summary>
@@ -73,7 +73,7 @@ internal sealed partial record TrustPolicy
         return null;
     }
 
-    /// <summary>The largest trust policy read, here and by every caller (pack format v1.2, appendix; review 6, M2).</summary>
+    /// <summary>The largest trust policy read, here and by every caller.</summary>
     internal const int MaximumBytes = 4 << 20;
 
     /// <summary>
@@ -215,7 +215,7 @@ internal sealed partial record TrustPolicy
     private static readonly byte[] P256SpkiPrefix = Convert.FromHexString("3059301306072A8648CE3D020106082A8648CE3D030107034200");
 
     /// <summary>
-    /// Whether <paramref name="pem"/> holds a P-256 key in the one form both verifiers read alike (review 3): the 91-byte
+    /// Whether <paramref name="pem"/> holds a P-256 key in the one form both verifiers read alike: the 91-byte
     /// SubjectPublicKeyInfo of an uncompressed point (04, X, Y), in canonical base64 (no stray bits in the last quantum). A
     /// compressed or hybrid point, or base64 with stray bits, decoded differently in the two verifiers.
     /// </summary>

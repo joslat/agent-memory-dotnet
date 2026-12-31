@@ -178,7 +178,7 @@ internal sealed class MigrationRunner : IMigrationRunner
         await _txRunner.WriteAsync(async tx => { await tx.RunAsync(SchemaQueries.MigrationVersionConstraint).ConfigureAwait(false); }, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>DRT-2: every applied migration's version, in one read; null when the read fails.</summary>
+    /// <summary>Every applied migration's version, in one read; null when the read fails.</summary>
     private async Task<HashSet<string>?> AppliedVersionsAsync(CancellationToken cancellationToken)
     {
         try

@@ -13,7 +13,7 @@ namespace AgentMemory.Extensibility.Packs;
 [Experimental("AMEXT001")]
 public sealed record ProposerDocument(string Path, string Text);
 
-/// <summary>How the proposer reads (CMP-9).</summary>
+/// <summary>How the proposer reads.</summary>
 [Experimental("AMEXT001")]
 public sealed record ProposerOptions
 {
@@ -37,13 +37,13 @@ public sealed record ProposerOptions
 
     /// <summary>
     /// The reasoning effort asked of the model; low by default, since a reasoning model otherwise spends most of its output
-    /// thinking (GLM-5.3-Flash, measured on extraction: 55–60%) and may run out before the JSON.
+    /// thinking (for example GLM-5.3-Flash) and may run out before the JSON.
     /// </summary>
     public ReasoningEffort? Reasoning { get; init; } = ReasoningEffort.Low;
 
     /// <summary>
     /// What counts as a record of these types and what never does, in the pack's own words; appended to the instructions. A
-    /// model without it reads every description of current behaviour as a requirement (CMP-9, first run on this repository).
+    /// model without it reads every description of current behaviour as a requirement.
     /// </summary>
     public string? Guidance { get; init; }
 
@@ -75,7 +75,7 @@ public sealed record ProposerRun
 }
 
 /// <summary>
-/// The onboarding proposer (CMP-9): a model reads a project's documents and proposes records of a module's types, each citing
+/// The onboarding proposer: a model reads a project's documents and proposes records of a module's types, each citing
 /// the lines it read. A proposal is kept only when its type and properties are the module's own and every quote is found in
 /// the lines it cites; anything else is dropped with its reason. What is kept is pending: a person decides (see
 /// <see cref="ModuleReview"/>). The proposer never writes to a store.

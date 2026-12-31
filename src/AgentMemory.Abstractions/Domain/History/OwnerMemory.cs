@@ -75,7 +75,7 @@ public sealed record OwnerMemoryExport
     public bool IdentityStateOmitted { get; init; }
 
     /// <summary>
-    /// ILC-30: the owner's identity state, so a moved or restored store behaves as the original: decisions with their
+    /// The owner's identity state, so a moved or restored store behaves as the original: decisions with their
     /// evidence and quotes, review history, open proposals, fact bindings, host assertions and relationship observations,
     /// and the retired entities they point at. Messages stay out: decisions keep their quotes, and on import every source
     /// message id becomes an imported marker of the destination's own, so the original owner's messages are never the
@@ -86,7 +86,7 @@ public sealed record OwnerMemoryExport
 }
 
 /// <summary>
-/// ILC-30: an owner's identity records and links as stored, each property with its type, so an import can recreate them
+/// An owner's identity records and links as stored, each property with its type, so an import can recreate them
 /// for another owner with every reference rewritten.
 /// </summary>
 public sealed record OwnerIdentityState

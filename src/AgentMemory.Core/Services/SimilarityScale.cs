@@ -8,7 +8,7 @@ namespace AgentMemory.Core.Services;
 /// A <b>store score</b> is what a vector search returns and what its <c>minScore</c> is compared with:
 /// Neo4j's cosine vector index and <c>vector.similarity.cosine</c> both return <c>(1 + cos) / 2</c>, a
 /// number in [0, 1]. <c>RecallOptions.MinSimilarityScore</c> = 0.7 is therefore a cosine of 0.40, and
-/// 0.55 a cosine of 0.10, which admits almost everything (measured, H-8c).
+/// 0.55 a cosine of 0.10, which admits almost everything.
 /// </para>
 /// <para>
 /// A <b>cosine</b> is what the in-process matchers compute (<c>SemanticMatchThreshold</c>,

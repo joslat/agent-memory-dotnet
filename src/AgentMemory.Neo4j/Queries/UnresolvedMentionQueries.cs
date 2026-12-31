@@ -1,15 +1,15 @@
 namespace AgentMemory.Neo4j.Queries;
 
 /// <summary>
-/// R9-RECORD: the unresolved-mention records (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>, opt-in), owned by
+/// The unresolved-mention records (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>, opt-in), owned by
 /// the identity-evidence extension (migration 0006). A record is no entity: name lookups and candidate reads never see it.
 /// </summary>
 internal static class UnresolvedMentionQueries
 {
     /// <summary>
-    /// FACT-END-BIND: the owner's records of refused references with one of the given refusal codes whose candidates hold
+    /// The owner's records of refused references with one of the given refusal codes whose candidates hold
     /// one of the given entity ids: one row per said name, refusal code and candidate list (the first record's id), at most
-    /// 256, by id. Read through the owner-scope index. WIRING-AUDIT W5: a name refused again in later sessions repeats the
+    /// 256, by id. Read through the owner-scope index. A name refused again in later sessions repeats the
     /// same record content, and 64 rows by id could cut another holder's dispute.
     /// </summary>
     internal const string RefusedNames = """

@@ -12,7 +12,7 @@ namespace AgentMemory.Packs.Work;
 [Experimental("AMEXT001")]
 public sealed record WorkCommit(string Sha, string Subject, IReadOnlyList<string> Files);
 
-/// <summary>A release as the work pack reads it (CMP-8): its tag, when, its commit, and the commits it shipped since the one before.</summary>
+/// <summary>A release as the work pack reads it: its tag, when, its commit, and the commits it shipped since the one before.</summary>
 [Experimental("AMEXT001")]
 public sealed record WorkRelease(string Name, string? Date, string Commit, IReadOnlyList<string> Shipped);
 
@@ -22,11 +22,11 @@ public enum WorkCommitIds
 {
     /// <summary>Before its first colon: "CMP-2a, CMP-3: ...". The default.</summary>
     BeforeColon = 0,
-    /// <summary>Anywhere, as a whole token: "... (CMP-2a)" as well (CO-2d; this repository's later commits name rows so).</summary>
+    /// <summary>Anywhere, as a whole token: "... (CMP-2a)" as well.</summary>
     Anywhere = 1,
 }
 
-/// <summary>What a ledger read takes besides the ledger and the commits (CO-2b); every member is optional.</summary>
+/// <summary>What a ledger read takes besides the ledger and the commits; every member is optional.</summary>
 [Experimental("AMEXT001")]
 public sealed record WorkLedgerOptions
 {
@@ -35,7 +35,7 @@ public sealed record WorkLedgerOptions
     /// <summary>The releases, from git tags.</summary>
     public IReadOnlyList<WorkRelease>? Releases { get; init; }
     /// <summary>
-    /// The ids of the requirements an item may implement (CO-2b, <see cref="WorkPack.Implements"/>): the intent pack's, or, for a
+    /// The ids of the requirements an item may implement (<see cref="WorkPack.Implements"/>): the intent pack's, or, for a
     /// ledger read as intent, the ledger's own row ids. Null: no item implements anything.
     /// </summary>
     public IReadOnlySet<string>? Requirements { get; init; }
@@ -44,7 +44,7 @@ public sealed record WorkLedgerOptions
 }
 
 /// <summary>
-/// Reads a task ledger and a repository's commits into a work snapshot (CODING-hierarchy). Every ledger task is one work item;
+/// Reads a task ledger and a repository's commits into a work snapshot. Every ledger task is one work item;
 /// a commit belongs to the items its subject names before the first colon ("CMP-2a, CMP-3: ...", or anywhere with
 /// <see cref="WorkCommitIds.Anywhere"/>), and each item links to the
 /// source files its commits changed, most often changed first, at most <see cref="MaximumFiles"/>.
@@ -53,7 +53,7 @@ public sealed record WorkLedgerOptions
 /// The ledger is a JSON object whose <c>tasks</c> hold <c>id</c>, <c>task</c>, <c>status</c> and optionally <c>phase</c>,
 /// <c>notes</c>, <c>remaining</c>, <c>actual</c>, <c>estimate</c>, <c>checkpoint</c>, <c>wave</c> and <c>step</c>; its
 /// <c>waves</c> (<c>order</c>, <c>phase</c>) become waves with how many items each holds and how many are done, and its
-/// <c>dependencies</c> (<c>before</c>, <c>after</c>) become blocked-by links between items both named (CMP-8). Releases, read
+/// <c>dependencies</c> (<c>before</c>, <c>after</c>) become blocked-by links between items both named. Releases, read
 /// from git tags, link each item to the first release that shipped one of its commits. The code map's import writes the files;
 /// a link to a file the code map does not hold is left out by the store and counted.
 /// </remarks>
@@ -65,11 +65,11 @@ public static partial class WorkLedgerReader
     /// <summary>How much of an item's notes it keeps as its summary.</summary>
     public const int SummaryLength = 1200;
 
-    /// <summary>Most requirements one work item links to as implementing them (CO-2b).</summary>
+    /// <summary>Most requirements one work item links to as implementing them.</summary>
     public const int MaximumImplemented = 16;
 
     /// <summary>
-    /// Builds the snapshot with <paramref name="options"/> (CO-2b): which requirements an item may implement, and where a commit
+    /// Builds the snapshot with <paramref name="options"/>: which requirements an item may implement, and where a commit
     /// names its ids. Null options read as the plain overload does. An item implements, among
     /// <see cref="WorkLedgerOptions.Requirements"/>: its own id (a ledger read as intent), the ids its title names, and those its
     /// <c>implements</c> field lists (a string or an array of strings); its notes name related rows as context, not claims.
@@ -225,7 +225,7 @@ public static partial class WorkLedgerReader
             .Where(ids.Contains).Distinct(StringComparer.Ordinal)];
     }
 
-    /// <summary>The ledger ids a commit subject names anywhere as a whole token (CO-2d): "... (PACK-REMOVE, D-06)".</summary>
+    /// <summary>The ledger ids a commit subject names anywhere as a whole token: "...".</summary>
     internal static IReadOnlyList<string> IdsAnywhere(string subject, IReadOnlySet<string> ids) =>
         [.. Tokens(subject).Where(ids.Contains).Distinct(StringComparer.Ordinal)];
 

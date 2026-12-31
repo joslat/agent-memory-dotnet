@@ -15,7 +15,7 @@ internal sealed partial class MemoryContextAssembler
     private int _evidenceEditorMissingWarned;
 
     /// <summary>
-    /// EVIDENCE-EDITOR (<see cref="RecallOptions.ContestedEvidenceEditor"/>): on a question that names a contested person,
+    /// <see cref="RecallOptions.ContestedEvidenceEditor"/>: on a question that names a contested person,
     /// the identity reader writes the evidence for the question from every recalled line, the sessions they come from and
     /// the sessions that say a person, place or group the question names (<see cref="ContestedEvidenceEditor"/>), and its
     /// lines become the recalled context. Reads: the people's names, the refused same-name records of the people the question
@@ -146,7 +146,7 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// EDITOR-HOP: the stored names the recalled facts say and the question does not (<paramref name="said"/>), folded: the
+    /// The stored names the recalled facts say and the question does not (<paramref name="said"/>), folded: the
     /// facts' capitalised words, most said first, that a person holds (no read) or that a stored entity is named by (a name
     /// lookup, at most <see cref="ContestedEvidenceEditor.MaxHopLookups"/>), at most <see
     /// cref="ContestedEvidenceEditor.MaxHopNames"/>.
@@ -173,8 +173,8 @@ internal sealed partial class MemoryContextAssembler
     }
 
     /// <summary>
-    /// EVIDENCE-EDITOR: the sessions shown, in the order they were spoken: first those the lines' source messages were said
-    /// in, then the owner's sessions that say one of <paramref name="said"/> (most recent first), then (EDITOR-HOP) at most
+    /// The sessions shown, in the order they were spoken: first those the lines' source messages were said
+    /// in, then the owner's sessions that say one of <paramref name="said"/> (most recent first), then at most
     /// <see cref="ContestedEvidenceEditor.MaxHopSessions"/> more that say one of <paramref name="hop"/> (most recent first),
     /// until <see cref="ContestedEvidenceEditor.MaxSessions"/> sessions or <see cref="ContestedEvidenceEditor.MaxSessionChars"/>
     /// characters of the owner's own messages. None without a message store.

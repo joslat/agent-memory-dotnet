@@ -88,12 +88,12 @@ internal sealed partial class MemoryExtractionPipeline : IMemoryExtractionPipeli
         }
     }
 
-    /// <summary>G-15: the owner id of the shared-only scope (<see cref="SharedScopes"/>).</summary>
+    /// <summary>The owner id of the shared-only scope (<see cref="SharedScopes"/>).</summary>
     internal const string SharedResolutionOwner = SharedScopes.SentinelOwner;
 
     /// <summary>
     /// Where a request reads its resolution candidates and whom its memories belong to. A tenant request: its
-    /// owner, through the isolation policy. A shared one (G-15): shared rows only, and no owner, written on
+    /// owner, through the isolation policy. A shared one: shared rows only, and no owner, written on
     /// the administrative path strict isolation permits for it.
     /// </summary>
     private (MemoryScope? Scope, string? OwnerId) ResolveTarget(ExtractionRequest request, string operation)

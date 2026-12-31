@@ -85,7 +85,7 @@ public sealed class AgentFrameworkOptions
     public bool IncludePendingTurns { get; set; }
 
     /// <summary>
-    /// Places the recalled memory just before the user's latest message instead of after it (G-13). MAF
+    /// Places the recalled memory just before the user's latest message instead of after it. MAF
     /// appends a context provider's messages after the request, so the model reads the question and then
     /// the memory; Llama 3 models (measured: llama3.2 3B and llama3.1 8B) read a system message in last
     /// place as the end of the turn and answer with nothing. With this on they answer from the memory.

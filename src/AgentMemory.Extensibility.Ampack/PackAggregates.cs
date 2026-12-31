@@ -16,7 +16,7 @@ public static class PackAggregates
 {
     /// <summary>
     /// Builds and signs the aggregate of <paramref name="decision"/> for <paramref name="pack"/>: exact counts. The host shares it
-    /// only with the operator's consent. No noise is offered (review 11-13, H7): with exact verdicts beside the counts, counts that
+    /// only with the operator's consent. No noise is offered: with exact verdicts beside the counts, counts that
     /// move by more than one per task and repeated releases, a discrete-Laplace epsilon did not give the privacy it named.
     /// </summary>
     /// <exception cref="ArgumentException">The decision is not for this pack, or checks a target an aggregate cannot carry.</exception>

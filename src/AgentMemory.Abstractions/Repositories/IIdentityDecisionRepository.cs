@@ -46,14 +46,14 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This identity backend cannot retain relationship observations and endpoint support.");
 
     /// <summary>
-    /// R9-RECORD: whether this backend keeps unresolved-mention records
+    /// Whether this backend keeps unresolved-mention records
     /// (<c>LlmExtractionOptions.MemoryWriterUnresolvedMentions</c>). A backend that does not keeps none, and ingestion reads
     /// nothing for them.
     /// </summary>
     bool SupportsUnresolvedMentions => false;
 
     /// <summary>
-    /// R9-RECORD: writes a turn's unresolved-mention records, each by its id (a retry writes the same records), with a link
+    /// Writes a turn's unresolved-mention records, each by its id (a retry writes the same records), with a link
     /// from each of its <see cref="UnresolvedMention.FactIds"/> of the owner. Inside the turn's scoped ingestion. Every
     /// record must be <paramref name="ownerId"/>'s; a record of the same id that belongs to another owner is left as it is.
     /// Returns how many were written. Records never change an entity, a decision or a binding.
@@ -68,7 +68,7 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This identity backend does not keep unresolved-mention records.");
 
     /// <summary>
-    /// FACT-END-BIND (<see cref="Options.IdentityResolutionOptions.BindStoredFactEnds"/>): the owner's unresolved-mention records
+    /// <see cref="Options.IdentityResolutionOptions.BindStoredFactEnds"/>: the owner's unresolved-mention records
     /// of refused references (<see cref="UnresolvedMention.RefusedOrigin"/>) whose refusal code is <c>gated_different</c> or
     /// <c>gated_unsure</c> and whose candidates hold one of <paramref name="candidateIds"/> (at most 32): evidence that the
     /// store has met someone the reader would not take for that entity. One record per said name, refusal code and candidate
@@ -80,7 +80,7 @@ public interface IIdentityDecisionRepository
         CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<UnresolvedMention>?>(null);
 
     /// <summary>
-    /// AREAS-P1-FILE (<see cref="Options.IdentityResolutionOptions.FileFactsByNameWord"/>): files each fact under the
+    /// <see cref="Options.IdentityResolutionOptions.FileFactsByNameWord"/>: files each fact under the
     /// decision whose name it says, apart from the bindings, inside the turn's scoped ingestion. Only the owner's facts;
     /// a filing already kept is kept once. Returns how many facts were written. Filings never change an entity, a decision
     /// or a binding. A backend that keeps no filings writes none.
@@ -155,7 +155,7 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This identity backend cannot list an owner's live identities with their evidence.");
 
     /// <summary>
-    /// The new-person review with pending people included (NPR-PENDING-END): as <see cref="ListLiveIdentitiesWithEvidenceAsync"/>,
+    /// The new-person review with pending people included: as <see cref="ListLiveIdentitiesWithEvidenceAsync"/>,
     /// but a Pending decision's observation is an identity, as <see cref="ListLiveIdentitiesIncludingPendingAsync"/> lists it.
     /// </summary>
     Task<IReadOnlyList<LiveIdentity>> ListLiveIdentitiesWithEvidenceIncludingPendingAsync(string ownerId, IReadOnlyCollection<string> types,
@@ -257,7 +257,7 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This backend does not list identity proposals for review.");
 
     /// <summary>
-    /// IBP-10: how many of the owner's decisions still hold open proposals, the size of <see cref="ListPendingAsync"/>'s
+    /// How many of the owner's decisions still hold open proposals, the size of <see cref="ListPendingAsync"/>'s
     /// queue, so a growing queue is seen without paging through it. A null owner counts shared decisions only. Backends
     /// without a queue reject it.
     /// </summary>
@@ -265,7 +265,7 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This backend does not count identity proposals for review.");
 
     /// <summary>
-    /// ER-EXPLAIN: the decisions whose stored record names an entity (its own observation's, those confirmed into it, those
+    /// The decisions whose stored record names an entity (its own observation's, those confirmed into it, those
     /// proposing it, and those that were offered it as a candidate), oldest first, at most <paramref name="limit"/> (1 to
     /// 256), in the exact owner scope; a null owner reads shared decisions only. What <see cref="IdentityExplanation"/>
     /// reads: <c>HowResolved(id, decisions)</c>, and <c>WhySeparate(a, b, ...)</c> over both entities' lists. A review-time
@@ -280,7 +280,7 @@ public interface IIdentityDecisionRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// KEYED-CLOSE: for each of <paramref name="factIds"/> (at most 64) in the exact owner scope, the live identities its
+    /// For each of <paramref name="factIds"/> (at most 64) in the exact owner scope, the live identities its
     /// subject is bound to by a current binding, each with the host-verified keys asserted on it. A fact with no current
     /// subject binding is absent. What a writer's named close reads before closing one person's fact for another's
     /// statement (<c>ExtractionOptions.HostKeyedClosings</c>). Backends without it reject it, and the close goes on as before.
@@ -290,7 +290,7 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This backend does not read the identities facts are bound to.");
 }
 
-/// <summary>An identity a fact's subject is bound to, with the host-verified keys asserted on it (KEYED-CLOSE).</summary>
+/// <summary>An identity a fact's subject is bound to, with the host-verified keys asserted on it.</summary>
 public sealed record SubjectIdentity(string EntityId, string Type, IReadOnlyList<VerifiedIdentityKey> Keys);
 
 /// <summary>One entity as the new-person review reads it: an earlier review's answer, and the facts it is the subject of.</summary>

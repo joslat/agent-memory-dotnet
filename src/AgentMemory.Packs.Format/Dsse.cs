@@ -122,7 +122,7 @@ internal static class Dsse
     }
 
     /// <summary>
-    /// An envelope's half that needs no trust (review 8, F1: it lived only inside <see cref="Verify"/>, so the writers' read-back
+    /// An envelope's half that needs no trust (it lived only inside <see cref="Verify"/>, so the writers' read-back
     /// and lint passed an envelope every reader refuses): why the file refuses the pack, or null when it is a DSSE envelope of
     /// a pack role's statement signing this list for this pack.
     /// </summary>

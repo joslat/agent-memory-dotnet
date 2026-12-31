@@ -358,7 +358,7 @@ internal sealed class SolidSession : IDisposable
 
     /// <summary>
     /// https only, or http to a loopback host when the options allow it; no user information; a host name on the Web, never an
-    /// IP address or this machine (FED-review rounds 2-3: an address taken from a Web document reaches whatever network this
+    /// IP address or this machine (an address taken from a Web document reaches whatever network this
     /// machine is on), except loopback when the options allow a local server. A name that resolves to a private address is
     /// not caught here; TLS to that name still has to hold.
     /// </summary>

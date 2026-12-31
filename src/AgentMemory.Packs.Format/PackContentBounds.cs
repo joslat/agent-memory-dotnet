@@ -2,7 +2,7 @@
 namespace AgentMemory.Packs.Format;
 
 /// <summary>
-/// What a reader holds before it parses content whose signatures it did not check (§1 principle 3, review 7 D2): a tool that
+/// What a reader holds before it parses content whose signatures it did not check: a tool that
 /// reads a pack as it is (<c>ampack diff</c> and <c>scan</c> without a policy) parses nothing larger than verification would,
 /// a listed JSON file and a JSONL line at most 1 MiB each, and all of its JSON and JSONL together at most 64 MiB. Verified
 /// content passed the first two already; its total is the publisher's, whom the host trusts.

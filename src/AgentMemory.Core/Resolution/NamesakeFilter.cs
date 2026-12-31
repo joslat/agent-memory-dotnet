@@ -5,7 +5,7 @@ using AgentMemory.Core.Memory;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// RECALL-NAMESAKE-LEAK (<see cref="Abstractions.Options.RecallOptions.NamesakeFilter"/>): keeps a namesake's facts and messages
+/// <see cref="Abstractions.Options.RecallOptions.NamesakeFilter"/>: keeps a namesake's facts and messages
 /// out of recall. The recalled items' entities are grouped by a shared name word; in a group, the one the question means is
 /// the single member known by a relation it names ("my dog") or the single member with a spelling it uses ("Vale"). A
 /// member known as something else ("a cat") is a namesake, and an item about it and about no kept member is dropped. A

@@ -1,14 +1,14 @@
 namespace AgentMemory.Neo4j.Queries;
 
 /// <summary>
-/// ILC-33: identity-aware recall for people. Only confirmed identities are followed: an open proposal (a decision that
+/// Identity-aware recall for people. Only confirmed identities are followed: an open proposal (a decision that
 /// still has POSSIBLE_SAME_AS candidates) is listed unconfirmed, so its name makes a namesake ambiguous, and its facts are
 /// never read. No name similarity authorises a join.
 /// </summary>
 internal static class PersonDetailQueries
 {
     /// <summary>
-    /// RECALL-NAMESAKE-LEAK: who each recalled fact (bound by identity, or linked by ABOUT) and message (MENTIONS) is about,
+    /// Who each recalled fact (bound by identity, or linked by ABOUT) and message (MENTIONS) is about,
     /// live and in scope, with each entity's facts that say what it is and, for the caller's own entities only, up to four
     /// of its source messages. One statement.
     /// </summary>
@@ -157,7 +157,7 @@ internal static class PersonDetailQueries
         """;
 
     /// <summary>
-    /// REV5-4: the people both reads see, defined once, so the light read never stops at a different person than the
+    /// The people both reads see, defined once, so the light read never stops at a different person than the
     /// full read would: every live person in scope, without the observation of a decision confirmed as another person.
     /// </summary>
     private const string LivePeople = """
@@ -189,7 +189,7 @@ internal static class PersonDetailQueries
         """;
 
     /// <summary>
-    /// REV2-2b: the names a person's bound facts used. An owned person keeps them (identity_surfaces, written as facts are
+    /// The names a person's bound facts used. An owned person keeps them (identity_surfaces, written as facts are
     /// bound); a shared person's are read through its bindings, by owner, so no owner's spelling sits on a shared node, and
     /// so is an owned person whose names were never kept (bound before 2.3.1 and not bound since), so no namesake is ever
     /// missed.
@@ -207,7 +207,7 @@ internal static class PersonDetailQueries
 
     /// <summary>
     /// Every live person in scope, the names they are known by and whether facts are bound to them through a decided
-    /// identity (confirmed), bounded. A person with no bound facts is listed too, unconfirmed (PR260-F4): an entity-only
+    /// identity (confirmed), bounded. A person with no bound facts is listed too, unconfirmed: an entity-only
     /// open proposal or an entity written outside identity still makes its name ambiguous. The observation of a decision
     /// confirmed as another person is not a person of its own.
     /// </summary>
@@ -242,7 +242,7 @@ internal static class PersonDetailQueries
         """;
 
     /// <summary>
-    /// R9-QUESTION-RESOLVE: the holders of a contested name the question says, each with whether it is confirmed, its own
+    /// The holders of a contested name the question says, each with whether it is confirmed, its own
     /// live facts (bound or ABOUT, newest first, at most 16) and up to four of its source messages, from which recall reads
     /// what it is known as, and the other holders an open decision pairs it with. In name order; the id only between two
     /// holders of one name written in one turn, and no pick depends on the order.
@@ -288,14 +288,14 @@ internal static class PersonDetailQueries
     /// <summary>Person <c>p</c>'s spellings: its name, its aliases and the names its bound facts used (<c>bound</c>).</summary>
     private const string Spellings = "[spelling IN [p.name] + coalesce(p.aliases, []) + bound WHERE spelling IS NOT NULL]";
 
-    /// <summary><c>spellings</c> with those that differ only in case dropped, the first kept (REV1-L12).</summary>
+    /// <summary><c>spellings</c> with those that differ only in case dropped, the first kept.</summary>
     private const string DistinctNames = """
         [i IN range(0, size(spellings) - 1)
             WHERE NOT toLower(toString(spellings[i])) IN [j IN range(0, i - 1) | toLower(toString(spellings[j]))] | spellings[i]]
         """;
 
     /// <summary>
-    /// PEOPLE-READ-FEWER: recall's first read of people. Every live person in scope with its names, as
+    /// Recall's first read of people. Every live person in scope with its names, as
     /// <see cref="Identities"/> lists them but without the confirmation, ordered by id; or, when the scope has
     /// <c>$limit</c> people or more, nobody and <c>reached</c>. The people are counted before any per-person work, so a
     /// large owner's read is the people index's seek and nothing else.
@@ -314,7 +314,7 @@ internal static class PersonDetailQueries
         """;
 
     /// <summary>
-    /// REV2-2: the first, light read: every spelling a live person in scope is known by (its name, its aliases, and the
+    /// The first, light read: every spelling a live person in scope is known by (its name, its aliases, and the
     /// names facts bound to a person used), distinct, at most <c>$limit</c>. No decision checks; recall reads
     /// <see cref="Identities"/> only when one of these is in the question, or when this page comes back full.
     /// </summary>
@@ -368,7 +368,7 @@ internal static class PersonDetailQueries
         """;
 
     /// <summary>
-    /// PEOPLE-READ-FEWER: who a question names and their facts, in one read. Of <c>$candidateIds</c> (in the question's
+    /// Who a question names and their facts, in one read. Of <c>$candidateIds</c> (in the question's
     /// order), the first three people confirmed as <see cref="Identities"/> decides it, checked for these candidates only,
     /// as <c>named</c>; then their facts as <see cref="Read"/> reads them, as <c>facts</c>. One row, even when nobody is
     /// named.

@@ -5,7 +5,7 @@ using AgentMemory.Extensibility.Modules;
 namespace AgentMemory.Extensibility.Reading;
 
 /// <summary>
-/// The host-level read capability traversal context walks with (coding packs CMP-1). Unlike <see cref="IModuleReader"/> it is not
+/// The host-level read capability traversal context walks with (coding packs). Unlike <see cref="IModuleReader"/> it is not
 /// bound to one calling module: the host grants it to the walk, which reads only what manifests declare traversable, live
 /// records only, within the scope the host's isolation policy resolves.
 /// </summary>
@@ -15,8 +15,8 @@ public interface IModuleTraversalReader
     /// <summary>
     /// The live records of one type whose anchor property matches the anchors by the walk's rules (pack format v1.2 §6.1,
     /// <see cref="ModuleAnchorQuery.Quality"/>), best match first and then in the format's order (key, then id, ordinal), at
-    /// most the limit: never cut before matching (review 2: the first 512 records holding the property were returned, so
-    /// matches past them never seeded), and never more than the walk can keep (review 6, M2: a short anchor returned up to
+    /// most the limit: never cut before matching (the first 512 records holding the property were returned, so
+    /// matches past them never seeded), and never more than the walk can keep (a short anchor returned up to
     /// 250,000 full records, which the walk then matched one by one). A store may scan a superset; it returns only matches.
     /// </summary>
     Task<ModuleReadResult> MatchAsync(ModuleAnchorQuery query, ModuleReadContext context, CancellationToken cancellationToken = default);
@@ -45,8 +45,7 @@ public sealed record ModuleAnchorQuery
     /// <summary>Most records returned, the best matches.</summary>
     public int Limit { get; init; } = 512;
     /// <summary>
-    /// The time the walk has left for this read, or null for none: a store that can stop a statement on its server stops it then
-    /// (review 7, W3: the budget reached a store only as a token, which a statement in progress never looks at).
+    /// The time the walk has left for this read, or null for none: a store that can stop a statement on its server stops it then.
     /// </summary>
     public TimeSpan? Budget { get; init; }
 
@@ -58,7 +57,7 @@ public sealed record ModuleAnchorQuery
 
     /// <summary>
     /// How well a stored value matches the anchors by the walk's rules, in millionths, 0 for not at all: the one measure every
-    /// store ranks its matches by, so that each returns the same best ones (review 6, M2); an integer, so equal is equal in every
+    /// store ranks its matches by, so that each returns the same best ones; an integer, so equal is equal in every
     /// store (feature 02).
     /// </summary>
     public static long Quality(ModuleAnchorMatch match, string? value, IEnumerable<string> anchors) =>
@@ -66,7 +65,7 @@ public sealed record ModuleAnchorQuery
 
     /// <summary>
     /// <see cref="Quality(ModuleAnchorMatch, string?, IEnumerable{string})"/> for this query's match and non-blank values, with the
-    /// anchors worked out once for every value a store matches (review 7, W1: each record normalized every anchor again). Each
+    /// anchors worked out once for every value a store matches. Each
     /// value's match is bounded in work, the same in every store, so a store checks its time budget on every record.
     /// </summary>
     public Func<string?, long> Matcher()
@@ -105,7 +104,7 @@ public sealed record ModuleExpandQuery
     public int FanOut { get; init; } = 8;
     /// <summary>Most question words one expansion ranks by.</summary>
     public const int MaximumWords = 16;
-    /// <summary>The longest question word a walk ranks by; a store counts the same words (review 2).</summary>
+    /// <summary>The longest question word a walk ranks by; a store counts the same words.</summary>
     public const int MaximumWordLength = 40;
 
     /// <summary>A question word as a store compares it: trimmed of ASCII white space, A-Z folded to a-z, nothing else (§6.1).</summary>
@@ -114,21 +113,20 @@ public sealed record ModuleExpandQuery
     public const int MaximumScan = 1024;
 
     /// <summary>
-    /// Most links of one relation a record may have and still be expanded through it (red-team M3, review 2): every neighbour of
+    /// Most links of one relation a record may have and still be expanded through it: every neighbour of
     /// a record within it is ranked, in the format's order, so two stores choose the same; a record past it is not expanded,
     /// and the store says so. Counted as distinct live records in scope at the other end: for an outgoing hop, what the
-    /// starting record's own links lead to; for an incoming one, the records that link to any version of it (review 3, 4).
+    /// starting record's own links lead to; for an incoming one, the records that link to any version of it.
     /// </summary>
     public const int MaximumLinks = 16_384;
     /// <summary>
-    /// The question's words, lower case (CMP-4). When a starting record leads to more than the fan-out, the reader keeps first the
+    /// The question's words, lower case. When a starting record leads to more than the fan-out, the reader keeps first the
     /// records whose text (<see cref="Modules.ModuleType.TextProperties"/>) holds most of them, then the most specific: those
     /// fewest records share the link with. Empty keeps the most specific first.
     /// </summary>
     public IReadOnlyList<string> Words { get; init; } = [];
     /// <summary>
-    /// The time the walk has left for this read, or null for none: a store that can stop a statement on its server stops it then
-    /// (review 7, W3: the budget reached a store only as a token, which a statement in progress never looks at).
+    /// The time the walk has left for this read, or null for none: a store that can stop a statement on its server stops it then.
     /// </summary>
     public TimeSpan? Budget { get; init; }
 }
@@ -145,14 +143,14 @@ public sealed record ModuleTraversalStep
     public IReadOnlyList<string> Errors { get; init; } = [];
     /// <summary>
     /// How many links of the starting records lead to a record whose key has no live version any more (closed after the link
-    /// was made, CO-2c): such a hop reaches nothing, so it is not among <see cref="Edges"/>, and it is counted here. Only an
+    /// was made): such a hop reaches nothing, so it is not among <see cref="Edges"/>, and it is counted here. Only an
     /// outgoing hop can have one; an incoming hop starts from live records. 0 from a store that holds one version per key.
     /// </summary>
     public int DanglingLinks { get; init; }
 }
 
 /// <summary>
-/// The state of the link a hop followed (CO-2c), derived from the record versions a store keeps, never stored. A link stays on
+/// The state of the link a hop followed, derived from the record versions a store keeps, never stored. A link stays on
 /// the source version that asserted it and points at the target version it was made against.
 /// </summary>
 [Experimental("AMEXT001")]
@@ -182,7 +180,7 @@ public sealed record ModuleTraversalEdge
     /// </summary>
     public int Degree { get; init; } = 1;
     /// <summary>
-    /// The state of the link this hop followed (CO-2c): <see cref="ModuleLinkState.Suspect"/> when it points at an older version
+    /// The state of the link this hop followed: <see cref="ModuleLinkState.Suspect"/> when it points at an older version
     /// of its target (for an outgoing hop, of the reached record; for an incoming hop, of the starting record). Read in the
     /// same statement as the hop; it changes no ranking.
     /// </summary>

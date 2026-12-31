@@ -12,7 +12,7 @@ internal sealed partial class MemoryContextAssembler
     private int _lineJudgeMissingWarned;
 
     /// <summary>
-    /// RECALL-LINE-JUDGE (<see cref="RecallOptions.NamesakeLineJudge"/>): on the context as it will reach the prompt, the
+    /// <see cref="RecallOptions.NamesakeLineJudge"/>: on the context as it will reach the prompt, the
     /// identity reader lists the recalled lines about a different person or thing that only shares a name with the one the
     /// question asks about, and those lines leave (<see cref="NamesakeLineJudge"/>). One read of the lines' source messages
     /// and one call; none when no adjudicator is registered, the question names no one, no recalled line says a name in
@@ -92,14 +92,14 @@ internal sealed partial class MemoryContextAssembler
         }
     }
 
-    /// <summary>TRACE-2b: a judged line's id: its fact, entity, preference, relationship or message id; a profile line by its place in the block.</summary>
+    /// <summary>A judged line's id: its fact, entity, preference, relationship or message id; a profile line by its place in the block.</summary>
     private static string LineId(NamesakeLineJudge.Line line) =>
         line.Kind == NamesakeLineJudge.LineKind.Profile ? "profile:" + line.Key : line.Key;
 
     private static string[] LineIds(IReadOnlyList<NamesakeLineJudge.Line> lines) => [.. lines.Select(LineId)];
 
     /// <summary>
-    /// TRACE-2b: the line judge's records: one for the judgement (the lines shown, the lines kept) and one for each line it
+    /// The line judge's records: one for the judgement (the lines shown, the lines kept) and one for each line it
     /// dropped, with its reason code. Only called with a trace in hand.
     /// </summary>
     private static void TraceLineJudge(RecallTrace trace, IReadOnlyList<NamesakeLineJudge.Line> lines, IReadOnlySet<int> different,
@@ -117,13 +117,13 @@ internal sealed partial class MemoryContextAssembler
         }
     }
 
-    /// <summary>R9-QUESTION-RESOLVE: "Ana Ruiz (PERSON), known as: sister".</summary>
+    /// <summary>"Ana Ruiz (PERSON), known as: sister".</summary>
     private static string Describe(PersonHolder holder) => holder.KnownAs.Count == 0
         ? $"{holder.Entity.Name} ({holder.Entity.Type})"
         : $"{holder.Entity.Name} ({holder.Entity.Type}), known as: {string.Join("; ", holder.KnownAs.Take(2))}";
 
     /// <summary>
-    /// R9-QUESTION-RESOLVE: whom identity places the judged fact and turn lines with; null when there
+    /// Whom identity places the judged fact and turn lines with; null when there
     /// are none, and when the read fails (the judge then reads the lines' text only).
     /// </summary>
     private async Task<IReadOnlyList<RecalledItemEntity>?> LineLinksAsync(

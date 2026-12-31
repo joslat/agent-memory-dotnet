@@ -8,11 +8,10 @@ namespace AgentMemory.Neo4j.Repositories;
 /// chosen its top-K. The candidates are therefore drawn from every tenant's data and narrowed
 /// afterwards, which means a tenant's recall depends on how its neighbours rank.
 /// <para>
-/// <b>Measured, 2026-08-10</b>, against a sealed 50-question base: 26,236 facts across 50 owners with
-/// the historical over-fetch of <c>max(limit*5, limit+50)</c> = 60 at <c>MaxFacts = 10</c>. Probing
-/// with each owner's own message, the owner's own facts inside that global top-60 came to a
-/// <b>mean of 7, minimum 1</b> — 88% of the budget consumed by other tenants — and one real question
-/// retrieved <b>zero</b> from a graph holding 504 of its own facts, all live, all embedded, all
+/// <b>Measured</b> on a multi-owner store with the historical over-fetch of <c>max(limit*5, limit+50)</c> = 60
+/// at <c>MaxFacts = 10</c>: probing with each owner's own message, the owner's own facts inside that global top-60
+/// were a small fraction of the budget, most of it consumed by other tenants, and a real question
+/// retrieved <b>zero</b> from a graph holding hundreds of its own facts, all live, all embedded, all
 /// scoring above the similarity floor. The old comment claimed an owner "is never starved by
 /// higher-scoring foreign rows"; that is not what the data shows.
 /// </para>

@@ -8,7 +8,7 @@ using AgentMemory.Core.Services;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// RECALL-LINE-JUDGE (<see cref="Abstractions.Options.RecallOptions.NamesakeLineJudge"/>): which recalled lines a reader
+/// <see cref="Abstractions.Options.RecallOptions.NamesakeLineJudge"/>: which recalled lines a reader
 /// is asked about, what it is shown, how its answer is read, and what is left out. Pure; the one call and the one read of
 /// source messages are the assembler's (<c>MemoryContextAssembler.LineJudge.cs</c>).
 /// </summary>
@@ -23,7 +23,7 @@ internal static class NamesakeLineJudge
     /// <summary>At most this many lines are shown to the reader, in prompt order.</summary>
     internal const int MaxLines = 40;
 
-    /// <summary>R9-JUDGE-TURNS: at most this many recalled turns are shown, after the lines and beside them.</summary>
+    /// <summary>At most this many recalled turns are shown, after the lines and beside them.</summary>
     internal const int MaxTurnLines = 12;
 
     /// <summary>The reply's output cap: the reader reasons first, and a small cap returns an empty answer.</summary>
@@ -63,7 +63,7 @@ internal static class NamesakeLineJudge
         Answer with JSON only: {"different": [numbers of the lines about a different one], "unsure": [numbers you cannot tell]}
         """;
 
-    /// <summary>R9-QUESTION-RESOLVE: what the instructions add when recall resolved whom the question asks about.</summary>
+    /// <summary>What the instructions add when recall resolved whom the question asks about.</summary>
     internal const string ResolvedSentence =
         "The data may also say whom the question asks about (\"asked\"), as the memory system resolved it, and mark a line"
         + " \"store\": \"the one asked\" or \"a different person\". Count a line marked \"a different person\" as different"
@@ -78,11 +78,11 @@ internal static class NamesakeLineJudge
         return Instructions.Replace("Answer with JSON only:", ResolvedSentence + nl + "Answer with JSON only:", StringComparison.Ordinal);
     }
 
-    /// <summary>R9-QUESTION-RESOLVE: one name the question says and whom recall resolved it to.</summary>
+    /// <summary>One name the question says and whom recall resolved it to.</summary>
     internal sealed record Asked(string Name, string Is);
 
     /// <summary>
-    /// R9-QUESTION-RESOLVE: each line's mark (1-based): "the one asked" for the chosen person's entity line and a line bound
+    /// Each line's mark (1-based): "the one asked" for the chosen person's entity line and a line bound
     /// or linked to them; "a different person" for a line about only holders the question's relation rules out.
     /// </summary>
     internal static IReadOnlyDictionary<int, string> Marks(IReadOnlyList<Line> lines, IReadOnlyList<RecalledItemEntity> links,
@@ -164,7 +164,7 @@ internal static class NamesakeLineJudge
 
     internal static string EntityText(Entity e) => $"{e.Name} ({e.Type})";
 
-    /// <summary>AREAS-P2-JUDGE-PREFS: a preference as the reader is shown it, "[category] text".</summary>
+    /// <summary>A preference as the reader is shown it, "[category] text".</summary>
     internal static string PreferenceText(Preference p) => $"[{p.Category}] {p.PreferenceText}";
 
     /// <summary>The profile block's lines that are items (the section headers are not).</summary>
@@ -177,8 +177,7 @@ internal static class NamesakeLineJudge
     /// <summary>
     /// The recalled lines that say a name word in play, in the order the prompt shows them, at most <see cref="MaxLines"/>:
     /// the profile block's lines, the entities, every fact section (each fact once), with <paramref name="preferences"/>
-    /// (AREAS-P2-JUDGE-PREFS) the recalled preferences, then the relationships. With <paramref name="turns"/>
-    /// (R9-JUDGE-TURNS), then the recalled turns that say one, each as the sentences that say it, at most
+    /// the recalled preferences, then the relationships. With <paramref name="turns"/>, then the recalled turns that say one, each as the sentences that say it, at most
     /// <see cref="MaxTurnLines"/>.
     /// </summary>
     internal static IReadOnlyList<Line> Lines(MemoryContext context, IReadOnlySet<string> words, bool turns = false,

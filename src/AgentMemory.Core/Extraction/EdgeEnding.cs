@@ -47,7 +47,7 @@ internal sealed class EdgeEnding
     }
 
     /// <summary>
-    /// 38.6 (the Conversational sample, 2026-10-01). A correction closed "Lena | is training for | half marathon", and the
+    /// A correction closed "Lena | is training for | half marathon", and the
     /// edge extracted from the same words ("Lena —is training for→ half marathon") stayed live: recall rendered it, and the
     /// agent answered from it. The fact and its edge are one statement kept in two places, so they end together: the live
     /// edge from the fact's subject, of the fact's relation, to an entity the fact names. Unless a fact still live (or the
@@ -86,7 +86,7 @@ internal sealed class EdgeEnding
     }
 
     /// <summary>
-    /// 38.6 (the Conversational sample, 2026-10-01). "I'm training for the half marathon in April" was stored as the plan
+    /// "I'm training for the half marathon in April" was stored as the plan
     /// and, from the same words, as "half marathon | takes place in | 2027-04". The correction closed the plan; the date
     /// stayed, and the agent answered "with the half marathon in April as a milestone along the way". A withdrawn statement
     /// takes its own date with it: a live fact about the event it named, from the same message, whose value is only a date.

@@ -75,7 +75,7 @@ internal static class ModuleRecordQueries
         + (name ? "(n.name=$target OR $target IN coalesce(n.aliases,[]))" : key ? "n.key=$target AND n.invalidated_at IS NULL" : "n.id=$target")
         + " AND (n.owner_id IS NULL OR ($owner IS NOT NULL AND n.owner_id=$owner)) RETURN properties(n) AS row LIMIT 65";
     /// <summary>
-    /// Links live records by key identity (CMP-2c): a snapshot's link to a record written later in the same import, added to the
+    /// Links live records by key identity: a snapshot's link to a record written later in the same import, added to the
     /// version that import wrote. Returns how many of <c>$links</c> it linked.
     /// </summary>
     internal static string LinkLive(string source, string relation, string target) =>

@@ -3,7 +3,7 @@ using AgentMemory.Abstractions.Domain;
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>
-/// USER-RELATION-DROP: a relationship between the owner ("user", "I", "me") and someone else, as the fact recall's
+/// A relationship between the owner ("user", "I", "me") and someone else, as the fact recall's
 /// connections follow when there is no named person of the owner's to anchor an edge on.
 /// </summary>
 internal static class UserRelationFacts

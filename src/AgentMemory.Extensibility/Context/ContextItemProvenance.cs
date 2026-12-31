@@ -37,13 +37,13 @@ public sealed record ContextItemProvenance
     public required DateTimeOffset CreatedAtUtc { get; init; }
     /// <summary>Exclusive stored transaction-time end, when present.</summary>
     public DateTimeOffset? InvalidatedAtUtc { get; init; }
-    /// <summary>How traversal context reached the record, from the turn's anchor (CMP-1); null for an item a view found.</summary>
+    /// <summary>How traversal context reached the record, from the turn's anchor; null for an item a view found.</summary>
     public string? Via { get; init; }
     /// <summary>The first relation of that path, <c>NAME:out</c> or <c>NAME:in</c> (feature 11): the part of the pack that offered it.</summary>
     public string? ViaRelation { get; init; }
     /// <summary>
     /// Whether the hop that reached the record led to an earlier layer of its family (<see cref="TraversalMeaning.Why"/>: nearer
-    /// intent) or a later one (<see cref="TraversalMeaning.What"/>: nearer code), by the layer order the family declares (CO-2b);
+    /// intent) or a later one (<see cref="TraversalMeaning.What"/>: nearer code), by the layer order the family declares;
     /// null within one layer, for an anchor's own record, for an item a view found, or without a layer order. Data beside the
     /// reason: <see cref="Via"/> does not change.
     /// </summary>
@@ -59,7 +59,7 @@ public sealed record ContextItemProvenance
 }
 
 /// <summary>
-/// Which way a walk's hop went through a family's layers (CO-2b), for meaning only: the layer order says what a pack's records
+/// Which way a walk's hop went through a family's layers, for meaning only: the layer order says what a pack's records
 /// mean to the others' (intent, then decisions, architecture, work and code), never which may link to which.
 /// </summary>
 [Experimental("AMEXT001")]

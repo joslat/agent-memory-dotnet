@@ -551,7 +551,7 @@ internal sealed partial class LongTermMemoryService : ILongTermMemoryService, IS
 
     /// <inheritdoc/>
     /// <remarks>
-    /// E-1. A straight forward to the repository with the owner scope resolved as every other read
+    /// A straight forward to the repository with the owner scope resolved as every other read
     /// here is. Relaxing the scope would be the one thing this must never do: an alias is a join, and
     /// a join that crosses the owner boundary makes one tenant's facts answer another's question.
     /// </remarks>

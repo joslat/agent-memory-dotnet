@@ -19,10 +19,8 @@ namespace AgentMemory.Extraction.Llm;
 /// <summary>
 /// The store-aware writer : one model call per turn that sees the owner's most relevant stored memories and
 /// proposes only what is new (add), what changes a stored memory (replace, naming it) or what was wrong (correct, naming
-/// it), or nothing. Storage round 3's selected form "F", ported from the research harness (round3.py, storage_round2.py):
-/// with later confirmation, temporal and aspiration rules. Historical form-F measurements on a fresh 12-session world: storage accuracy
-/// 90.8%, precision 96.8%, recall 87.1%, no wrong closure in nine runs (the library's extractors 42.3% on the same setup);
-/// through the library, on that world's first three sessions, 93.2% against the harness's 91.6-97.2% on the same turns.
+/// it), or nothing. It follows the research harness, with later confirmation, temporal and aspiration rules. On internal
+/// evaluation conversations it stored far more correct memories than the library's extractors on the same setup.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -30,7 +28,7 @@ namespace AgentMemory.Extraction.Llm;
 /// is enabled and asked, so registering it costs a host that never turns it on nothing.
 /// </para>
 /// <para>
-/// Where the port differs from the harness, knowingly: the stored memories it shows are the library's (a fact as
+/// The stored memories it shows are the library's (a fact as
 /// "subject | predicate | object", validity as [valid from/until], ids numbered per prompt: F1, P1, E1, R1); the
 /// connections it shows are those of the people the turn names (connections are not searched by meaning: they carry no
 /// vector); and today is the clock's date in UTC.
@@ -159,13 +157,11 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
 
     /// <summary>
     /// One call; an answer without JSON is asked again with twice the room, and once more at that room, then fails loudly
-    /// (the harness's rule): a turn whose model gives no JSON stores nothing and is recorded as failed, never read as
-    /// "nothing to keep". The third try (2026-10-10): over 3,634 turns of the Dreaming jar's store runs the first answer held
-    /// no JSON 104 times and the second 10, each a model that reasoned through its whole room and answered nothing (12,000
-    /// output tokens over the two): a runaway the next call rarely repeats, so one more call saves most of the lost turns.
-    /// The identity writer's schema-constrained first call is retried without the schema, at the same room (ILC-31): at the
-    /// same room and reasoning effort GLM-5.3-Flash answered nothing to about 1 in 30 schema calls and never to the default
-    /// writer's (six recorded runs each), so the schema, not the room, is what fails; and a constrained runaway that filled
+    /// a turn whose model gives no JSON stores nothing and is recorded as failed, never read as
+    /// "nothing to keep". The third try: a model can reason through its whole room and answer nothing, a runaway the next call rarely repeats, so one more call saves most of the lost turns.
+    /// The identity writer's schema-constrained first call is retried without the schema, at the same room: at the
+    /// same room and reasoning effort a model can answer nothing to a schema call and not to the default
+    /// writer's, so the schema, not the room, is what fails; and a constrained runaway that filled
     /// its room is not cured by more. The contract still checks whatever comes back, and its correction call keeps the schema.
     /// </summary>
     private async Task<(IReadOnlyList<MemoryWriterOps.Op> Ops, IReadOnlyList<MemoryWriterOps.DroppedOp> Dropped, string Reply)> AskAsync(
@@ -199,7 +195,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
     }
 
     /// <summary>
-    /// TRACE-2a (Store): one record per operation the writer answered (add, replace, correct, confirm, with the stored id it names)
+    /// Store step: one record per operation the writer answered (add, replace, correct, confirm, with the stored id it names)
     /// and per operation dropped (its drop reason). The operation's text is not recorded: ids and codes only.
     /// </summary>
     private static void TraceStore(IIdentityTraceSink trace, string? owner, string messageId, IReadOnlyList<MemoryWriterOps.Op> ops,
@@ -282,7 +278,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
     }
 
     /// <summary>
-    /// The event-identity contract (ILC-07): checks the reply, asks one targeted correction when something failed, and
+    /// The event-identity contract: checks the reply, asks one targeted correction when something failed, and
     /// returns what is still wrong as ingestion outcomes. A correction that cannot be read or reached fixes nothing; it
     /// never costs the turn the operations that were already valid. Never a third call.
     /// </summary>
@@ -326,7 +322,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
     }
 
     /// <summary>
-    /// IDENTITY-PERSON-REF-GUARD: what the stored people a reply refers to, or names by a short form, are known as, read as
+    /// What the stored people a reply refers to, or names by a short form, are known as, read as
     /// identity's relation guard reads a candidate (<see cref="AgentMemory.Core.Resolution.IdentityRelationCue"/>): their
     /// description, subtype and aliases, the shown facts that say what they are, and the message they were first said in.
     /// One message read for each such person; none when the reply names no stored person.
@@ -386,7 +382,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
     }
 
     /// <summary>
-    /// The stored memories the writer sees, as the harness chose them (storage_round2.World.candidates): the people and
+    /// The stored memories the writer sees: the people and
     /// things the turn names; the live memories that mention them (connections first, then facts, then preferences, oldest
     /// first: the store's order); then the most similar by meaning (<see cref="LlmExtractionOptions.MemoryWriterCandidates"/>,
     /// taken before the ones already listed are removed); then the live connections of the people found by meaning; then the
@@ -545,7 +541,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
     }
 
     /// <summary>
-    /// IDENTITY-WRITER-COVERAGE: stored entities shown under the same name and type carry the words each was first said
+    /// Stored entities shown under the same name and type carry the words each was first said
     /// in, so the writer can tell them apart. One message read for each such entity, none when every name shown is unique.
     /// </summary>
     private async Task<IReadOnlyList<MemoryWriterOps.Stored>> WithFirstSaidAsync(IReadOnlyList<MemoryWriterOps.Stored> shown,
@@ -572,7 +568,7 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
     }
 }
 
-/// <summary>The writer's prompt: storage round 3's form F plus the documented retention and transition rules.</summary>
+/// <summary>The writer's prompt: the base form plus the documented retention and transition rules.</summary>
 internal static class MemoryWriterPrompt
 {
     private const string Rules =
@@ -791,7 +787,7 @@ internal static class MemoryWriterPrompt
     internal static bool IsUser(string? role) => string.Equals(role, "user", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>The writer's operations: read from the model's JSON as the harness cleaned them, then made into memory items.</summary>
+/// <summary>The writer's operations: read from the model's JSON, cleaned, then made into memory items.</summary>
 internal static class MemoryWriterOps
 {
     /// <summary>One operation: add, replace, correct or confirm; its kind, text and (for all but add) the stored id it names.</summary>
@@ -816,7 +812,7 @@ internal static class MemoryWriterOps
         public string? Ref { get; init; }
 
         /// <summary>
-        /// ER-REFUSE-TO-ASK: the label of a <see cref="Ref"/> the contract turned away because the entity's text does not use
+        /// The label of a <see cref="Ref"/> the contract turned away because the entity's text does not use
         /// the stored name (<see cref="DropReason.ReferenceNameMismatch"/>), kept only to be offered to identity, never as a
         /// reference (<see cref="ExtractedEntityReference.Offered"/>). Null for every other operation.
         /// </summary>
@@ -865,24 +861,24 @@ internal static class MemoryWriterOps
         /// <summary>A connection with an end that holds no word ("Ana -[LIKES]-> ..."): it names nothing.</summary>
         ConnectionEndEmpty,
 
-        /// <summary>An add, replace or correct with no quote of the message, when quotes are required (WRITER-QUOTES-REQUIRED).</summary>
+        /// <summary>An add, replace or correct with no quote of the message, when quotes are required.</summary>
         QuoteMissing,
 
         /// <summary>
-        /// A connection not stated as "A -[RELATION]-> B" and not a fact either (RVW-REST-WRITER, writer-4): it cannot be
+        /// A connection not stated as "A -[RELATION]-> B" and not a fact either: it cannot be
         /// stored as one. A fact-shaped one ("Ana | sister of | user") is kept as the fact it states.
         /// </summary>
         RelationshipFormatInvalid,
 
         /// <summary>
         /// An entity add without "ref" named and typed exactly as a shown stored entity that is not an event
-        /// (IDENTITY-WRITER-COVERAGE): the same thing needs its ref, a different one a name that tells it apart. Asked
+        /// : the same thing needs its ref, a different one a name that tells it apart. Asked
         /// once; when neither comes, the entity is kept as written.
         /// </summary>
         StoredNameRepeated,
 
         /// <summary>
-        /// IDENTITY-PERSON-REF-GUARD: a person reference whose message, or the latest earlier turn naming the person, gives
+        /// A person reference whose message, or the latest earlier turn naming the person, gives
         /// a relation the stored person is not known by while they are known by another ("my niece Valentina" against the
         /// stored designer). Refused before anything is stored: the entity, and every fact, preference and connection of the
         /// reply that named the stored person, keep the message's own name. Reported, never sent for a correction.
@@ -890,7 +886,7 @@ internal static class MemoryWriterOps
         ReferenceRelationConflict,
 
         /// <summary>
-        /// IDENTITY-PERSON-REF-GUARD: a new person, without "ref", named by a short form of a shown stored person's name or by
+        /// A new person, without "ref", named by a short form of a shown stored person's name or by
         /// a name the stored person is already also called ("Vale" with "Valentina Ríos" shown). Asked once: the same person
         /// takes the ref; someone else keeps the name without one.
         /// </summary>
@@ -910,16 +906,15 @@ internal static class MemoryWriterOps
         public string Label { get; init; } = "";
 
         /// <summary>
-        /// IDENTITY-NICKNAME-SPLIT: the other names a stored entity is called by (its aliases), shown after its text as
+        /// The other names a stored entity is called by (its aliases), shown after its text as
         /// ", also called ..."; display only, never parsed. Set in event-identity mode only: the default writer is shown
         /// what it was measured with.
         /// </summary>
         public string? AlsoCalled { get; init; }
 
         /// <summary>
-        /// IDENTITY-WRITER-COVERAGE: the words a stored entity was first said in, shown after its text as ", first said in
-        /// ..." only when another shown entity has the same name and type, so the writer can tell them apart (ikb-cover-1
-        /// statement 22: two "Café Tortoni (LOCATION)" lines, and a third was added). Event-identity mode only.
+        /// The words a stored entity was first said in, shown after its text as ", first said in
+        /// ..." only when another shown entity has the same name and type, so the writer can tell them apart. Event-identity mode only.
         /// </summary>
         public string? FirstSaid { get; init; }
 
@@ -927,7 +922,7 @@ internal static class MemoryWriterOps
         public string? SourceMessageId { get; init; }
 
         /// <summary>
-        /// IDENTITY-PERSON-REF-GUARD: the stored entity itself (its description, subtype and aliases), read for what it is
+        /// The stored entity itself (its description, subtype and aliases), read for what it is
         /// known as when a reply refers to it; data, never shown.
         /// </summary>
         public Entity? Entity { get; init; }
@@ -953,7 +948,7 @@ internal static class MemoryWriterOps
         internal static Stored Of(RecalledRelationship r) =>
             new(r.Relationship.RelationshipId, 'R', $"{r.SourceName} -[{r.Relationship.RelationshipType}]-> {r.TargetName}");
 
-        /// <summary>Labels in the order shown, numbered per kind as the harness's ids were (F1, F2, ... P1, ...).</summary>
+        /// <summary>Labels in the order shown, numbered per kind (F1, F2, ... P1, ...).</summary>
         internal static IReadOnlyList<Stored> Number(IReadOnlyList<Stored> items)
         {
             var counts = new Dictionary<char, int>();
@@ -973,7 +968,7 @@ internal static class MemoryWriterOps
     private static readonly string[] ItemKinds = ["fact", "preference", "entity", "relationship"];
 
     /// <summary>
-    /// The operations in a reply, or false when it holds no JSON object. As the harness (ask_json, then keep and clean): any
+    /// The operations in a reply, or false when it holds no JSON object. Any
     /// JSON object is an answer, and its "ops" list, when there is one, holds the operations; the first
     /// <paramref name="max"/> entries are read, and those that are not an add, replace or correct with a text, or a confirm with
     /// an id, are dropped.
@@ -981,7 +976,7 @@ internal static class MemoryWriterOps
     internal static bool TryParse(string? reply, int max, out IReadOnlyList<Op> ops) => TryParse(reply, max, out ops, out _);
 
     /// <summary>
-    /// RVW-REST-WRITER (the review's writer-1): the entries of an answer, or null for a reply that is not one. The answer is
+    /// The entries of an answer, or null for a reply that is not one. The answer is
     /// {"ops": [...]}; a model also answers with a bare list, "Ops" or "operations", or one op object, and those are read as
     /// what they are. "{}" is an empty answer. Any other shape is not an answer (null), so the writer asks again and can
     /// fall back; before, it read as a successful empty answer and the turn was lost with no retry, log or outcome.
@@ -1059,7 +1054,7 @@ internal static class MemoryWriterOps
     private static readonly Regex Connection = new(@"^\s*(?<s>.+?)\s*-\[\s*(?<r>[^\]]+?)\s*\]->\s*(?<t>.+?)\s*$", RegexOptions.Compiled);
 
     /// <summary>
-    /// RVW-REST-WRITER (the review's writer-6): the replace and correct operations whose id names no memory of their kind
+    /// The replace and correct operations whose id names no memory of their kind
     /// shown in this call (an id the writer was not shown, a stored id instead of its label, or a memory of another kind).
     /// Each is written as a plain addition and the memory it meant stays live; this names them so the writer can say so.
     /// </summary>
@@ -1089,8 +1084,8 @@ internal static class MemoryWriterOps
     /// <summary>
     /// The memory items: a fact from "subject | predicate | object", a preference from its sentence, an entity from
     /// "Name (TYPE)", a connection from "A -[RELATION]-> B". A replace or correct names the stored memory it closes: a stored
-    /// fact or connection for a fact (a wedding ends the engagement, 2026-10-10: world 9 kept "Owen -[ENGAGED_TO]-> Simone"
-    /// live after the wedding in all three stores, the writer having no way to end it), a stored preference for a
+    /// fact or connection for a fact (a wedding ends the engagement: "Owen -[ENGAGED_TO]-> Simone"
+    /// would otherwise stay live after the wedding), a stored preference for a
     /// preference, a stored connection for a connection; a connection-shaped replacement of a fact remains a fact so its
     /// target is preserved without requiring separately persisted entity endpoints. Anything else is simply added.
     /// </summary>
@@ -1264,8 +1259,8 @@ internal static class MemoryWriterOps
         @"(?:(?:every(?:body|one)|we|they|people|friends)\s+(?:all\s+)?calls?\s+(?:him|her|them|it)|(?:also\s+)?known\s+as|nicknamed|goes\s+by)\s+";
 
     /// <summary>
-    /// ER-SAME-TURN-ALIAS (who's-who v4, statement 27, 9 of 12 stored runs): "Our captain is Ebenezer, but everybody calls him
-    /// Ebo" was written as two people, and the captain split from his first turn on. Two entity adds of one type without a
+    /// "Our captain is Ebenezer, but everybody calls him
+    /// Ebo" can be written as two people, and the captain then splits from his first turn on. Two entity adds of one type without a
     /// reference, where the turn gives the second name directly to the first, are one entity. A cue separated from
     /// the first name by a denial, a description or another name cannot establish that connection.
     /// </summary>
@@ -1318,9 +1313,9 @@ internal static class MemoryWriterOps
     }
 
     /// <summary>
-    /// IDENTITY-RELATION-GROUNDING (event-identity mode): with evidence-based identity a connection reaches the graph only
+    /// In event-identity mode: with evidence-based identity a connection reaches the graph only
     /// when both its ends are mentions of the turn, and the writer is told a stored person needs no new mention, so every
-    /// connection to someone met before stayed an unresolved claim (whos-who-v2's third run: 17 of the writer's 21). An end
+    /// connection to someone met before stayed an unresolved claim. An end
     /// that names exactly one stored entity shown to the writer, and no entity of this reply, is that entity, referred to
     /// in the connection's own quoted words: the reference the writer may give itself, which identity re-checks the same
     /// way. Two stored entities of the name, or an end the quote does not name, refer to nobody.
@@ -1341,8 +1336,8 @@ internal static class MemoryWriterOps
     }
 
     /// <summary>
-    /// ER-BIND-REMENTIONS (event-identity mode): the writer is told a stored entity "needs no new entity: its facts use the
-    /// stored name", so on the sealed v4 116 to 129 of the key's 217 mentions were facts naming a stored person as text, with
+    /// In event-identity mode: the writer is told a stored entity "needs no new entity: its facts use the
+    /// stored name", so many facts name a stored person as text, with
     /// no identity decision and no binding. A fact's subject or object that is exactly one shown stored entity's name, under
     /// the guards of <see cref="ConnectionEnds"/>, is that entity, referred to in the fact's own quoted words and marked
     /// <see cref="ExtractedEntityReference.Implied"/>: identity keeps it only when its checks confirm it, and then binds the
@@ -1360,10 +1355,10 @@ internal static class MemoryWriterOps
     }
 
     /// <summary>
-    /// LINK-SLICE, the stored-name candidates: a shown stored person, organisation or place whose exact name the message says
+    /// The stored-name candidates: a shown stored person, organisation or place whose exact name the message says
     /// whole, which no other shown entity is called, and which the reply neither mentions nor holds in a mention's name, is
     /// a gated candidate (<see cref="ExtractedEntityReference.Gated"/>): the writer stored nothing about it this turn, so the
-    /// reference is identity's reader's to confirm. On the stored runs such names were the largest refused group (02 §2).
+    /// reference is identity's reader's to confirm.
     /// </summary>
     private static IEnumerable<ExtractedEntity> StoredNameCandidates(IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned,
         string message)
@@ -1396,12 +1391,12 @@ internal static class MemoryWriterOps
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)) is { Success: true } m ? m.Value : null;
 
     /// <summary>
-    /// ER-FULL-NAME (the narrowed ER-SHORT-FORM): the writer is told a stored person needs no new entity, so a turn that says a
+    /// The writer is told a stored person needs no new entity, so a turn that says a
     /// shown person's full name and stores nothing about them left no mention. A shown person whose exact name has two or more
     /// name words and is said whole in the message, where no other shown entity has that name and the reply does not mention
     /// them, is an implied reference to that person, in the name's own words; identity keeps it only when its checks confirm
-    /// it. Replayed as built on every stored benchmark run before code: 530 right and 0 wrong over 222 owner-runs, where pure
-    /// short forms were wrong in up to six links of ten.
+    /// it. In internal evaluation replays it produced right links and no wrong ones, where pure
+    /// short forms were often wrong.
     /// </summary>
     private static IEnumerable<ExtractedEntity> FullNameMentions(IReadOnlyList<Stored> stored, IReadOnlyList<ExtractedEntity> mentioned, string message)
     {
@@ -1437,7 +1432,7 @@ internal static class MemoryWriterOps
     private static readonly Regex RunWord = new(@"\S+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
 
     /// <summary>
-    /// R9-RECORD, the free scan (<see cref="LlmExtractionOptions.MemoryWriterUnresolvedMentions"/>): the maximal capitalised
+    /// The free scan (<see cref="LlmExtractionOptions.MemoryWriterUnresolvedMentions"/>): the maximal capitalised
     /// runs of the last message, as <see cref="MemoryWriterPrompt.Names"/> finds them (a closing possessive's "'s" left out),
     /// and the names and aliases of the shown stored entities the message says whole, with their type. The owner's name words
     /// are left out of both: a run is cut where one stands. Each is listed with where the message says it, in that order, at
@@ -1606,7 +1601,7 @@ internal static class MemoryWriterOps
     }
 
     /// <summary>
-    /// ER-IMPLIED-NEW-NAMESAKE: whether a turn introduces <paramref name="word"/> as someone new: an indefinite
+    /// Whether a turn introduces <paramref name="word"/> as someone new: an indefinite
     /// introduction in apposition ("a new intern, Akosua"), a naming ("a girl called Grace", "a boy named Tomás"),
     /// "another Tomás" or "a second Tomás", or "new" before a role ("our new goalkeeper Tomás"). "My son Tomás has a new
     /// bike" and "a present to Tomás" introduce nobody.
@@ -1705,7 +1700,7 @@ internal static class MemoryWriterOps
         !word.Contains('\u2019') && !word.Contains('-') && !NameParticles.Contains(word) && !Connectors.Contains(word);
 
     /// <summary>
-    /// ILC-34: one end of a connection. <c>Said</c> is the end without trailing punctuation, for a fact; <c>Entity</c> the
+    /// One end of a connection. <c>Said</c> is the end without trailing punctuation, for a fact; <c>Entity</c> the
     /// entity it names: a known name (matched with or without its trailing punctuation, "Acme Inc." too), the known name an
     /// end starts with when a connector and more words follow it ("Valentina" in "Valentina on system design", never
     /// "Simone" in "Simone Gagné" or "Tesla" in "Tesla stock"), or the end itself, as written, when it reads as a name. An

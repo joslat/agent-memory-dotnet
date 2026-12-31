@@ -11,7 +11,7 @@ using AgentMemory.Abstractions.Services;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// The new-person review (<c>IdentityResolutionOptions.NewPersonReview</c>, NEW-PERSON-REVIEW in the identity register): at a
+/// The new-person review (<c>IdentityResolutionOptions.NewPersonReview</c>): at a
 /// session's end, each live identity of a reviewed type first evidenced in the session is put to a reader with the session's
 /// messages and the owner's identities first evidenced before it (names, and a few facts said before the session). A "same"
 /// answer naming a person shown joins the new entity to that person through <see cref="IEntityRepository.MergeEntitiesAsync"/>

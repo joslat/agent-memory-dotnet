@@ -403,7 +403,7 @@ internal sealed class MemoryService : IMemoryService
     }
 
     /// <summary>
-    /// IKB-TIER2-CONFIRM (22 Nov 2026): the temporal route turns a live request into an as-of one, and the as-of assembler
+    /// The temporal route turns a live request into an as-of one, and the as-of assembler
     /// refuses <see cref="RecallOptions.EventDetails"/> and <see cref="RecallOptions.PersonDetails"/> (they expand identity
     /// as it is now and have no as-of form). Every tier 2 run lost its whole context to that on "which Córdoba am I flying
     /// to in May?". A request the route made as-of drops the two and says so on the span; a caller who asks for as-of with

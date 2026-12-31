@@ -3,7 +3,7 @@ using AgentMemory.Abstractions.Services;
 namespace AgentMemory.Core.Stubs;
 
 /// <summary>
-/// DETERMINISTIC-IDS (opt-in): an <see cref="IIdGenerator"/> whose ids sort, in ordinal string order, in the order they
+/// Opt-in: an <see cref="IIdGenerator"/> whose ids sort, in ordinal string order, in the order they
 /// were made. Like <see cref="GuidIdGenerator"/>'s, each id is 32 lowercase hexadecimal characters (so it also reads as a
 /// GUID in the "N" format): the wall-clock millisecond (12 digits, never going back), a counter within that millisecond
 /// (12 digits) and a number drawn once for the generator (8 digits), which keeps two processes' ids apart.
@@ -13,8 +13,7 @@ namespace AgentMemory.Core.Stubs;
 /// Store queries end their ties on the id: the items one turn writes share one <c>created_at</c>, and an ordering such as
 /// <c>ORDER BY r.created_at DESC, r.id LIMIT $limit</c> then cuts the tie by id. With random ids a store rebuilt from the
 /// same conversation and the same model replies keeps a different subset there, so the writer is shown other stored items
-/// and the two stores drift apart (iteration REPLAY-DETERMINISM: a replay of a recorded sealed read first differed at its
-/// 932nd writer call, every call before it replayed). With these ids the tie resolves in write order, the same on every
+/// and the two stores drift apart (a replay of a recorded run differs from the first writer call that sees a different subset). With these ids the tie resolves in write order, the same on every
 /// rebuild, so equal input builds an equal store and a recorded run replays exactly (with
 /// <c>Neo4jOptions.ExactVectorScores</c>, which removes the vector index's approximate scores).
 /// </para>

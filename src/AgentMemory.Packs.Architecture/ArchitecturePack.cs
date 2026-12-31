@@ -6,7 +6,7 @@ using AgentMemory.Extensibility.Modules;
 namespace AgentMemory.Packs.Architecture;
 
 /// <summary>
-/// The architecture memory pack (coding packs CMP-5): a project's systems, the components that make them up, the APIs they
+/// The architecture memory pack (coding packs): a project's systems, the components that make them up, the APIs they
 /// provide and consume with their operations, the packages they depend on and who owns each, read from the project's own
 /// files (Backstage catalogs, OpenAPI and AsyncAPI documents, CycloneDX and SPDX SBOMs, Structurizr workspaces) through a
 /// deterministic reader and a snapshot import; no model writes them. A walk starts from the work in hand: an API's document,

@@ -9,7 +9,7 @@ using AgentMemory.Packs.CodeMap;
 namespace AgentMemory.Packs.Work;
 
 /// <summary>
-/// Reads GitHub issues and milestones into a work snapshot (CMP-8), offline, from what <c>gh</c> exports:
+/// Reads GitHub issues and milestones into a work snapshot, offline, from what <c>gh</c> exports:
 /// <c>gh issue list --state all --json number,title,state,milestone,labels,body,url --limit 1000</c> and
 /// <c>gh api "repos/{owner}/{repo}/milestones?state=all"</c>. Each issue is a work item <c>#123</c> (Done when closed), in
 /// the wave of its milestone; a commit whose subject names <c>#123</c> anywhere counts for it, and links it to the files the

@@ -234,7 +234,7 @@ internal sealed partial class Neo4jIdentityDecisionRepository
     }
 
     /// <summary>
-    /// RVW-REVIEW-STRANDS: resolving an observation to another entity hides the observation from identity lookups. Other
+    /// Resolving an observation to another entity hides the observation from identity lookups. Other
     /// decisions confirmed into it would keep their facts on a hidden entity, so the review is refused, naming them, before
     /// anything is written: the host reviews (or revokes) those first.
     /// </summary>

@@ -63,7 +63,7 @@ internal sealed class SupersessionProjectionFeature(IFactRepository? facts) : IP
     }
 
     /// <summary>
-    /// HISTORY-NOTES (<see cref="RecallOptions.FactSelectionHistoryNotes"/>): the note each fact of <paramref name="pool"/> would
+    /// <see cref="RecallOptions.FactSelectionHistoryNotes"/>: the note each fact of <paramref name="pool"/> would
     /// get from <see cref="ApplyAsync"/>, by fact id, from one batched read of the predecessors; facts with no note are absent.
     /// Without a repository nothing is read and the map is empty.
     /// </summary>

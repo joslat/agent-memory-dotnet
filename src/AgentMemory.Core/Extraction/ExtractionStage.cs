@@ -740,7 +740,7 @@ internal sealed class ExtractionStage : IExtractionStage
     private const int MaxValidationSourceKeyLength = 120;
 
     /// <summary>
-    /// RVW-REST-WRITER (writer-2): an extractor built on <see cref="ExtractorBase{T}"/> is run without its own containment, so
+    /// An extractor built on <see cref="ExtractorBase{T}"/> is run without its own containment, so
     /// a failure reaches <see cref="ExtractSafeAsync"/> (a Failed outcome; FailFast stops) instead of reading as an empty
     /// success. Any other extractor runs as it always did.
     /// </summary>
@@ -795,8 +795,7 @@ internal sealed class ExtractionStage : IExtractionStage
 
     /// <summary>
     /// Evidence-based identity compares complete calendar values ("2026-12-12" is "12 December 2026"); the numeric-only
-    /// name filter would drop the ISO spelling of an explicitly temporal entity before that comparison (ILCS DATE-01..03,
-    /// native). Only with identity enabled; off, validation is unchanged.
+    /// name filter would drop the ISO spelling of an explicitly temporal entity before that comparison. Only with identity enabled; off, validation is unchanged.
     /// </summary>
     private bool KeepsCalendarValue(ExtractedEntity extracted) => _identity?.Enabled == true &&
         CalendarValues.IsExplicitTemporalType(extracted.Type) &&

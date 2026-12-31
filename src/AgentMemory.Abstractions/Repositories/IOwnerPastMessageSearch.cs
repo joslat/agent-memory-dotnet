@@ -22,7 +22,7 @@ public interface IOwnerPastMessageSearch
         DateTimeOffset? asOfUtc, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// STALE-SOURCE (<see cref="Options.RecallOptions.PastMessagesWithheldWhenPartlyCorrected"/>): the same search, each match
+    /// <see cref="Options.RecallOptions.PastMessagesWithheldWhenPartlyCorrected"/>: the same search, each match
     /// also saying whether at least one fact recorded from the message is closed (<c>PartlyCorrected</c>; by
     /// <paramref name="asOfUtc"/> when given). Such a message still states what a later message corrected. The default
     /// answers from <see cref="SearchOwnerPastMessagesAsync"/>, with <c>PartlyCorrected</c> exactly <c>Corrected</c>, so a
@@ -35,7 +35,7 @@ public interface IOwnerPastMessageSearch
             .ConfigureAwait(false)).Select(m => (m.Message, m.Score, m.Corrected, m.Corrected)).ToArray();
 
     /// <summary>
-    /// EVIDENCE-EDITOR: the ids of the owner's sessions, other than <paramref name="currentSessionId"/>, with a live message
+    /// The ids of the owner's sessions, other than <paramref name="currentSessionId"/>, with a live message
     /// that says one of <paramref name="words"/> as a whole word (case-insensitive), the most recently spoken first, at
     /// most <paramref name="limit"/>. The default, for a backend that cannot search message text, finds none.
     /// </summary>
@@ -44,7 +44,7 @@ public interface IOwnerPastMessageSearch
         Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
 
     /// <summary>
-    /// HOP-RANK: the sessions <see cref="FindOwnerSessionsSayingAsync"/> finds, ranked by how well a message of the session
+    /// The sessions <see cref="FindOwnerSessionsSayingAsync"/> finds, ranked by how well a message of the session
     /// that says one of <paramref name="words"/> also says <paramref name="rankWords"/> (a session counts by its best such
     /// message; sessions whose messages say none of them, the most recently spoken first), at most <paramref name="limit"/>.
     /// With no rank word, and by default for a backend that cannot rank message text, the most recently spoken first.

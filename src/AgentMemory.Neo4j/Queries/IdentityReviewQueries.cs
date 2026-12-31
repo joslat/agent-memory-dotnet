@@ -32,7 +32,7 @@ internal static class IdentityReviewQueries
         """;
 
     /// <summary>
-    /// RVW-REVIEW-STRANDS: the other decisions confirmed into this decision's observation, by a fact binding or by the
+    /// The other decisions confirmed into this decision's observation, by a fact binding or by the
     /// decision itself. A review that resolves the observation elsewhere hides it from identity lookups, so those would
     /// lose their facts with no signal.
     /// </summary>

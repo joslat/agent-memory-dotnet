@@ -98,7 +98,7 @@ internal static class EntityQueries
     /// order key; when unset the query is byte-for-byte today's semantic-only ranking.
     /// </summary>
     /// <param name="ownerScan">
-    /// <c>OwnerFirstEntityAndPreferenceSearch</c> (G-14 for entities): score this owner's own (and shared) entities
+    /// <c>OwnerFirstEntityAndPreferenceSearch</c>: score this owner's own (and shared) entities
     /// directly instead of asking the global index; every clause after the head is the indexed query's. Requires
     /// <c>$ownerId</c>. False leaves the query byte-for-byte what it was.
     /// </param>
@@ -172,7 +172,7 @@ internal static class EntityQueries
     /// coalesced because a projected missing property is a null value, not a missing key.
     /// </summary>
     /// <summary>
-    /// The owner's live entity by name or alias (I-7): not merged away, not invalidated; case-insensitive
+    /// The owner's live entity by name or alias: not merged away, not invalidated; case-insensitive
     /// on the stored name and aliases; an exact name first, then the most mentioned, then the id. The first two rows,
     /// each with its rank (<c>tier</c>: 0 for an exact name, 1 for an alias): two at the same rank are ambiguous and the
     /// repository resolves neither (#251).
@@ -187,7 +187,7 @@ internal static class EntityQueries
             LIMIT 2";
 
     /// <summary>
-    /// IDENTITY-CONFIRMED-ALIAS: the owner's live entities identity has seen under a name besides their own name and aliases
+    /// The owner's live entities identity has seen under a name besides their own name and aliases
     /// (identity_surfaces: the names bound facts used, and the short forms confirmed references gave), case-insensitive.
     /// Not the observation of a decision confirmed as another entity (as the people reads leave it out). Owned only: no
     /// owner's spelling is kept on a shared node.
@@ -205,10 +205,10 @@ internal static class EntityQueries
             LIMIT $limit";
 
     /// <summary>
-    /// R9-RECORD: the owner's live entities a said name fits, best first. Tier 0 the pointer itself (a refused reference's
+    /// The owner's live entities a said name fits, best first. Tier 0 the pointer itself (a refused reference's
     /// entity), 1 the exact name, 2 an alias or a name identity saw it under, 3 a shared name word, 4 a person whose name
     /// word starts with the said words (three characters or more). Ties fall to content; the id decides only between entities
-    /// of identical content (R9-DETERMINISTIC-ORDER). Owned only: an unresolved-mention record never names another owner's.
+    /// of identical content. Owned only: an unresolved-mention record never names another owner's.
     /// </summary>
     public const string FindFitting = @"
             MATCH (e:Entity {owner_id: $ownerId})

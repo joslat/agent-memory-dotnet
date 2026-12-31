@@ -64,7 +64,7 @@ public sealed record ModuleType
 
     /// <summary>
     /// The string properties a reader of this type sees: those its render template names, or all of them without a template.
-    /// Traversal matches a question's words against them (CMP-4).
+    /// Traversal matches a question's words against them.
     /// </summary>
     public IReadOnlyList<string> TextProperties() => ModuleRenderTemplate.TextProperties(this);
 }

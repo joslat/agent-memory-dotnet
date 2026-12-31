@@ -1,7 +1,7 @@
 namespace AgentMemory.McpServer.Tools;
 
 /// <summary>
-/// RVW-REST-HOSTS (the review's hosts-6): the add tools stored whatever confidence the caller sent. A model told to (or
+/// The add tools stored whatever confidence the caller sent. A model told to (or
 /// injected into) sending confidence = 1000000 put its fact first in every ranking ordered by confidence, and decay never
 /// brought it under the threshold. The host's own default is validated to 0..1; a per-call value now is too.
 /// </summary>

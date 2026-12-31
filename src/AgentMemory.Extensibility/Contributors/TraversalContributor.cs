@@ -9,7 +9,7 @@ using AgentMemory.Extensibility.Modules;
 namespace AgentMemory.Extensibility.Contributors;
 
 /// <summary>
-/// A module's share of traversal context (coding packs CMP-1): the records of this module that the turn's walk reached, best
+/// A module's share of traversal context (coding packs): the records of this module that the turn's walk reached, best
 /// first, each with the path that reached it as its reason. Added for every module whose manifest declares
 /// <see cref="ModuleManifest.Traversal"/>; the walk itself runs once per request and is shared by all of them.
 /// </summary>

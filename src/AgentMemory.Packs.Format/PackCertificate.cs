@@ -10,7 +10,7 @@ namespace AgentMemory.Packs.Format;
 
 /// <summary>
 /// What one arm of an evaluation measured: counts, the p95 time in microseconds, the most items it could offer one task, and
-/// each task's offered and right items: the evidence a host derives the verdict from again (review 5, root RB).
+/// each task's offered and right items: the evidence a host derives the verdict from again.
 /// </summary>
 internal sealed record CertificateArm(int Tasks, int Hits, int Offered, int Correct, long P95Micros, int MaximumOffered, int Spacing, IReadOnlyList<CertificateTask> PerTask);
 
@@ -45,7 +45,7 @@ internal sealed partial record PackCertificate(string Id, string Version, string
     internal static readonly IReadOnlySet<string> Baselines = PackRegistry.Baselines;
     /// <summary>
     /// The targets a certificate states: a trial's declared ones. No regression is a host's comparison with the version that
-    /// passed on that host, which a certificate carries no arm for, so a certificate never states it (review 7, G3: one issued
+    /// passed on that host, which a certificate carries no arm for, so a certificate never states it (one issued
     /// from an upgrade trial carried those checks and could never be admitted).
     /// </summary>
     internal static readonly IReadOnlySet<string> Targets = PackRegistry.Targets.Except(PackRegistry.HostOnlyTargets).Concat(PackRegistry.CostFields.Keys).ToHashSet(StringComparer.Ordinal);
@@ -115,8 +115,8 @@ internal sealed partial record PackCertificate(string Id, string Version, string
     /// Verifies a certificate for <paramref name="pack"/>: a valid signature by a key the host trusts as <c>evaluator</c> for
     /// the pack's id, valid at the evaluation time; the pack's digest, id and version; and, when the AEF run it names travels
     /// in the pack, that run's files hash to the run hash it names (AEF 1.0 SEAL-1 to SEAL-4); and, for one the pack carries
-    /// under <paramref name="stem"/>, that the stem is a key that signed it and its evaluation time (§16; review 6, M3: only the
-    /// grammar was checked, so a copy could travel under any name). Returns the key that signed it.
+    /// under <paramref name="stem"/>, that the stem is a key that signed it and its evaluation time (§16: checking only the
+    /// grammar would let a copy travel under any name). Returns the key that signed it.
     /// </summary>
     internal static (PackCertificate? Certificate, string? SignedBy, IReadOnlyList<string> Problems) Verify(ReadOnlySpan<byte> envelopeBytes, VerifiedPack pack,
         TrustPolicy policy, DateTimeOffset now, IReadOnlyDictionary<string, byte[]>? run = null, string? stem = null)
@@ -174,7 +174,7 @@ internal sealed partial record PackCertificate(string Id, string Version, string
 
     /// <summary>
     /// A certificate's identity: the SHA-256 of what its evaluator signed, the pre-authentication encoding of its payload, as a
-    /// revocation list's (review 6, M3: it was the hash of the envelope's bytes, which anyone can respell without the key, so
+    /// revocation list's (it was the hash of the envelope's bytes, which anyone can respell without the key, so
     /// a copy could be ground to sort first). Null for bytes that are not an envelope.
     /// </summary>
     internal static string? IdentityOf(ReadOnlySpan<byte> envelopeBytes)
@@ -432,7 +432,7 @@ internal static partial class PackAttestations
 
     /// <summary>
     /// Whether an AEF run is the evidence of this pack's decision: its <c>run.json</c> subject names the pack at this digest and
-    /// version (round 10, B10-M1: a run was checked by its id and hash only, so another version's run travelled as this one's).
+    /// version (not by its id and hash alone, or another version's run would travel as this one's).
     /// </summary>
     internal static bool RunIsOf(IReadOnlyDictionary<string, byte[]> run, string id, string digest, string version) =>
         RunJson(run, root => root.TryGetProperty("subject", out var subject) && subject.ValueKind == JsonValueKind.Object

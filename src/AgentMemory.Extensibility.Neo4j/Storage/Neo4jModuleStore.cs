@@ -227,7 +227,7 @@ public sealed class Neo4jModuleStore : IModuleStore
     internal const int SnapshotBatch = 400;
 
     /// <summary>
-    /// A host-generated snapshot (CMP-2a), in batches of <see cref="SnapshotBatch"/>, targets first: what changed is written, what
+    /// A host-generated snapshot, in batches of <see cref="SnapshotBatch"/>, targets first: what changed is written, what
     /// is equal stays as it was (links included), and what the snapshot no longer holds is closed, history kept. A failed batch
     /// leaves the earlier ones written; importing the same snapshot again completes it.
     /// </summary>

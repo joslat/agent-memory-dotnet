@@ -57,16 +57,15 @@ public sealed record RecallOptions
     public int MaxFacts { get; init; } = 10;
 
     /// <summary>
-    /// AREAS-P3-RERANK: with an <see cref="Services.IPassageRelevanceScorer"/> registered, the fact search fetches this
+    /// With an <see cref="Services.IPassageRelevanceScorer"/> registered, the fact search fetches this
     /// many candidates (at the same similarity floor), the scorer reads each with the question, and recall keeps
     /// <see cref="MaxFacts"/> of them, best first. A cross-encoder reads question and fact together, so it ranks the fact
     /// that answers above one that only shares words; the deeper pool also brings more facts about a namesake, which only
-    /// <see cref="NamesakeLineJudge"/> removes. <b>Opt-in.</b> On the fresh sealed run of 12 December 2026 (84 questions,
-    /// strategy 18-areas/08), with the judge on, it reached 7 more needed facts (126 to 133 of 158) and showed 7 more
-    /// namesake facts (12 to 19), and passed questions went 48 to 47: it missed the bar for a default and is not claimed.
-    /// <see cref="DefaultFactRerankPool"/> (50) is the measured pool. One scoring call a question (the optional
-    /// <c>AgentMemory.Reranking.Onnx</c> package: a median 144 ms, p95 352 ms, on a laptop CPU; the first call loads the
-    /// model, about 5.6 s).
+    /// <see cref="NamesakeLineJudge"/> removes. <b>Opt-in.</b> On internal evaluation conversations it reached more needed
+    /// facts but also showed more namesake facts, so it is not recommended as a default.
+    /// <see cref="DefaultFactRerankPool"/> (50) is the suggested pool. One scoring call a question (the optional
+    /// <c>AgentMemory.Reranking.Onnx</c> package: a median of about 150 ms on a laptop CPU; the first call loads the
+    /// model and takes several seconds).
     /// <para>
     /// <c>null</c> (default) or <c>0</c>: off. A value not above <see cref="MaxFacts"/>, or no scorer registered: the search
     /// asks for <see cref="MaxFacts"/> exactly as before (a value set above it with no scorer logs one warning). A scorer that
@@ -78,101 +77,93 @@ public sealed record RecallOptions
     /// </summary>
     public int? FactRerankPool { get; init; }
 
-    /// <summary>The measured pool for <see cref="FactRerankPool"/>: 50. Set it to turn reranking on.</summary>
+    /// <summary>The suggested pool for <see cref="FactRerankPool"/>: 50. Set it to turn reranking on.</summary>
     public const int DefaultFactRerankPool = 50;
 
     /// <summary>
-    /// FACT-SELECT: with <see cref="FactRerankPool"/> above <see cref="MaxFacts"/> and an identity adjudicator registered (the
+    /// With <see cref="FactRerankPool"/> above <see cref="MaxFacts"/> and an identity adjudicator registered (the
     /// reader <see cref="NamesakeLineJudge"/> uses), the pooled facts are read by that model with the question in one call,
     /// in place of the passage scorer. It lists the facts that help answer the question, most useful first, and the facts
     /// about a different person or thing that only shares a name. Recall keeps its picks, then fills to
-    /// <see cref="MaxFacts"/> in the search's order, leaving the named ones out. On the real-writer v10 recordings (strategy
-    /// iteration 351) the fact search's top 40 held 104 of 113 needed facts while recall delivered 90, and the cross-encoder
-    /// recovered 6 of them for 4 more namesake facts. <b>Opt-in.</b> On the recorded real-writer stores (iterations 352 and 353,
-    /// development data), with the judge on and a pool of <see cref="DefaultFactSelectionPool"/>, prompts passed went 46 to 60 of 84 on
-    /// v10 and 24 to 30 of 42 on v6, with namesake facts shown 20 to 15 and 10 to 8; no prompt was lost. On a fresh sealed set nobody had
-    /// read (whos-who v11, iteration 357) they went 36 to 45 of 84, none lost, namesake facts 18 to 15. The reader does not replace the
-    /// judge: without it, passes fell below the judge alone on both sets. Off (default), no adjudicator, no pool, a
+    /// <see cref="MaxFacts"/> in the search's order, leaving the named ones out. <b>Opt-in.</b> On internal evaluation
+    /// conversations, with the judge on and a pool of <see cref="DefaultFactSelectionPool"/>, more prompts carried the
+    /// facts needed to answer and fewer carried another person's facts, with no prompt made worse. The reader does not
+    /// replace the judge: used without it, results were below the judge alone. Off (default), no adjudicator, no pool, a
     /// spent latency budget, a question with no text, a failed call or a reply it cannot read: recall is exactly as without
     /// it (the scorer, when one is registered, or the search's order). One model call a question.
     /// </summary>
     public bool FactSelectionReader { get; init; }
 
     /// <summary>
-    /// PICKS-ONLY (strategy iteration 376): with <see cref="FactSelectionReader"/> on, the facts are the reader's picks only,
+    /// With <see cref="FactSelectionReader"/> on, the facts are the reader's picks only,
     /// in its order, less those it also named as about another one, at most <see cref="MaxFacts"/>; recall does not fill the
-    /// rest from the search's order. On the recorded real-writer stores the reader picked about three lines a question and
-    /// picked 5 of 134 pooled namesake facts, while the fill from the search's order brought in the namesake facts that reached
-    /// failing prompts through the pool. <b>Opt-in.</b> Replayed on three recorded stores (210 prompts, development data,
-    /// iteration 376): prompts with a namesake's fact 34 to 19, prompts passed 149 to 156 (11 gained, 4 lost), prompts with
-    /// every needed fact 162 to 153; not yet checked on a fresh sealed set. Off (default), or with the reader off: exactly as
+    /// rest from the search's order. The reader usually picks only a few lines a question, and the fill from the search's
+    /// order is where namesake facts tended to enter the prompt. <b>Opt-in.</b> On internal evaluation conversations it
+    /// reduced prompts carrying another person's facts, at no extra model call, though some prompts lost a needed fact.
+    /// Off (default), or with the reader off: exactly as
     /// before. A reply it cannot read, a failed call or a spent budget keeps the search's order, as without it; a readable
     /// reply with an empty pick list recalls no facts.
     /// </summary>
     public bool FactSelectionPicksOnly { get; init; }
 
     /// <summary>
-    /// READER-COMPLETE (strategy REGISTER, 29 Dec 2026): with <see cref="FactSelectionReader"/> on, the reader is asked for
+    /// With <see cref="FactSelectionReader"/> on, the reader is asked for
     /// every line that gives any part of a question that gathers several facts (more than one thing, a count, a list, a
     /// history, what changed over time), and is no longer told that only a few lines fit. Everything else in its request is
     /// the same, and so is what recall does with its reply. It is meant for <see cref="FactSelectionPicksOnly"/>, under which the
-    /// reader's picks are all the facts recall keeps: on LongMemEval's multi-session questions the preset kept 2 to 5 facts
-    /// where the search's top 10 held the supporting sessions. <b>Opt-in</b>, not yet measured. Off (default): exactly as
+    /// reader's picks are all the facts recall keeps, so a question that gathers several facts is not cut short.
+    /// <b>Opt-in</b>, not yet measured. Off (default): exactly as
     /// before.
     /// </summary>
     public bool FactSelectionComplete { get; init; }
 
     /// <summary>
-    /// PICK-CAP (strategy REGISTER, 30 Dec 2026): with <see cref="FactSelectionReader"/> and <see cref="FactSelectionPicksOnly"/>
+    /// With <see cref="FactSelectionReader"/> and <see cref="FactSelectionPicksOnly"/>
     /// on, recall keeps up to this many of the reader's picks when it is above <see cref="MaxFacts"/>; at or below it, or 0
-    /// (default), the picks are cut at <see cref="MaxFacts"/> as before. The reader chose those lines for the question: on v25s
-    /// read D it picked 12 or 13 on 11 questions, and the picks past the tenth, two needed history values among them, were
-    /// dropped unseen. Without picks-only (the search's order fills) nothing changes. <b>Opt-in</b>; <see cref="WithMeasuredSelection"/>
-    /// sets 20 since a replay of two sealed stores (30 Dec 2026: +2 of 246 question-reads, none lost, forbidden prompts unchanged).
+    /// (default), the picks are cut at <see cref="MaxFacts"/> as before. The reader chose those lines for the question, so
+    /// picks past the tenth would otherwise be dropped unseen. Without picks-only (the search's order fills) nothing
+    /// changes. <b>Opt-in</b>; <see cref="WithMeasuredSelection"/> sets 20.
     /// </summary>
     public int FactSelectionPickCap { get; init; }
 
     /// <summary>
-    /// HISTORY-NOTES (strategy REGISTER, 31 Dec 2026): with <see cref="FactSelectionReader"/> on, the reader is shown each pooled
+    /// With <see cref="FactSelectionReader"/> on, the reader is shown each pooled
     /// fact with the supersession note the prompt will give it ("(since D; previously V)", from
     /// <see cref="MemoryProjectionOptions.ResolveSupersessions"/>), so it can pick the line that holds an old value. The note is
     /// added only when that projection is on for the recall, so the reader is shown what the answer is written from. Until now
     /// the reader picked from bare "subject predicate object" lines and the note was rendered after its picks: on a question
     /// about an earlier value the line holding it read as the present, ranked first in the pool and was left out. One batched
-    /// read of the pool's predecessors per reader call; a read that fails leaves the lines bare. <b>Opt-in</b>, not measured
-    /// (a mechanism check only). Off (default): no read, and the reader's request is exactly as before.
+    /// read of the pool's predecessors per reader call; a read that fails leaves the lines bare. <b>Opt-in</b>, not yet
+    /// measured. Off (default): no read, and the reader's request is exactly as before.
     /// </summary>
     public bool FactSelectionHistoryNotes { get; init; }
 
     /// <summary>
-    /// PROFILE-GATE (strategy review 10, step 2c): with <see cref="FactSelectionReader"/> on, once a readable reply has put at
+    /// With <see cref="FactSelectionReader"/> on, once a readable reply has put at
     /// least this many of the reader's own picks in the context, recall leaves the profile block (the owner's compiled working
     /// memory, <c>MemoryContext.WorkingMemoryBlock</c>) out: the reader has chosen this question's evidence, and the
     /// question-agnostic profile is the largest block of the context. Fill from the search's order does not count. Fewer picks,
     /// a reply it cannot read, a failed call or a spent budget keep the profile, as before; preferences are another block and
-    /// stay. <b>Opt-in; 0 (default) is off.</b> Free count on recorded prompts with 3 (development 576 and fresh sealed 337,
-    /// series 1 matching): passed +4 and +1 with none lost, prompts with a forbidden item 119 to 115 and 35 to 33, prompt
-    /// characters down 28% and 30%; not yet checked by a replay. Off, or with the reader off: exactly as before.
+    /// stay. <b>Opt-in; 0 (default) is off.</b> It shortens the prompt considerably; not yet checked by a full replay. Off,
+    /// or with the reader off: exactly as before.
     /// </summary>
     public int FactSelectionProfileMinPicks { get; init; }
 
     /// <summary>
-    /// ENTITIES-AFTER-PICKS (strategy BLOCK-CEILING, 28 December 2026): with <see cref="FactSelectionReader"/> on, once a
+    /// With <see cref="FactSelectionReader"/> on, once a
     /// readable reply has placed the reader's picks, recall leaves the entities block (<c>MemoryContext.RelevantEntities</c>,
     /// own and shared) out of the context: the reader has chosen this question's evidence, and the entity search's list is not
     /// filtered by it. It is the last step, after the namesake line judge and the evidence editor, which still read the
     /// entities, so every model request is the one asked without the option; the relationship search still starts from the
     /// recalled entities. A reply it cannot read, a failed call or a spent budget keep the entities, as before. Both recall
-    /// paths, current and as of an instant. <b>Opt-in; false (default) is off.</b> Free count on recorded prompts (series N):
-    /// development 1,113 prompts passed +9 / -1 and prompts with a wrong person's or a stale item 127 to 118; the sealed
-    /// namesake set's judging half 242 prompts +8 / -1 and 21 to 12; prompt characters down 11-12%; a library replay of four of
-    /// those stores reproduced the count exactly. <see cref="WithMeasuredSelection"/> turns it on (28 Dec 2026). Off, or with
-    /// the reader off: exactly as before.
+    /// paths, current and as of an instant. <b>Opt-in; false (default) is off.</b> On internal evaluation conversations it
+    /// reduced prompts carrying another person's or a stale item and shortened the prompt.
+    /// <see cref="WithMeasuredSelection"/> turns it on. Off, or with the reader off: exactly as before.
     /// </summary>
     public bool FactSelectionDropsEntities { get; init; }
 
     /// <summary>
-    /// REFERENT-LANE (strategy iteration 415): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall, a
+    /// With <see cref="FactSelectionReader"/> on and an owner resolved for the recall, a
     /// question about someone it does not name ("where does my sister work now?") brings that one's facts to the reader. Recall
     /// reads the owner's live facts about the owner (whose subject or object is "user", "user's ...", or the name the owner gave
     /// in a stored naming fact), at most <see cref="MaxReferentLaneOwnerLines"/>, beside the fact search, and one pick-only call
@@ -180,9 +171,8 @@ public sealed record RecallOptions
     /// those lines (and the aliases of a stored entity of that name) are that one's names. When the question holds none of them,
     /// this many of the owner's live facts that name them and that the reader's pool lacks, the closest to the question, follow
     /// the pool's lines, and the reader is told whom the question's words refer to; it chooses among the pool and these with
-    /// the same cap, and a chosen one is a pick like any other. Nothing in the pool is replaced. <b>Opt-in; 0 (default) is off.</b> Pilot on recorded pools
-    /// (three development sets, 480 prompts, another model): 22 prompts gained, 1 lost, prompts with a forbidden fact up by 1;
-    /// not yet checked on a fresh sealed set. Off, with the reader off, with no owner, with a question that names the one it
+    /// the same cap, and a chosen one is a pick like any other. Nothing in the pool is replaced. <b>Opt-in; 0 (default) is off.</b>
+    /// Off, with the reader off, with no owner, with a question that names the one it
     /// refers to, with a read that fails or a store that cannot read an owner's facts by name, a reply it cannot read, or a
     /// spent latency budget: recall is exactly as without it. Cost when on: one more read and one more model call a question
     /// (the anchor's input is the owner's lines: about 5,500 tokens with 220); when it finds someone the question does not
@@ -190,11 +180,11 @@ public sealed record RecallOptions
     /// </summary>
     public int FactSelectionReferentLane { get; init; }
 
-    /// <summary>REFERENT-LANE: the most of the owner's facts about the owner the anchor call reads.</summary>
+    /// <summary>The most of the owner's facts about the owner the anchor call reads.</summary>
     public const int MaxReferentLaneOwnerLines = 220;
 
     /// <summary>
-    /// RELATION-ANCHOR (strategy architecture review 4, <c>rp_pilot.py</c> ASK-SELECT 2, arm a): with
+    /// With
     /// <see cref="FactSelectionReader"/> on and an owner resolved for the recall, a question that reaches someone through
     /// another person ("where does my sister's husband work?") brings that one's facts to the reader. Beside the fact search,
     /// recall reads the owner's relation lines: the owner's live facts with the owner at one end and a capitalised name at the
@@ -207,7 +197,7 @@ public sealed record RecallOptions
     /// one stored person holds it; of these, the ten closest to the question that the reader's pool and the referent lane do
     /// not hold, a picked line, at most thirty, follow them. The reader is told whom the question's words refer to (these
     /// referents first, then the referent lane's). It chooses among all of them with the same cap, the fill stays the pool's. <b>Opt-in; false (default) is
-    /// off.</b> Pilot on recorded pools (passed its registered bars). Off, with the reader off, with no owner, with a store
+    /// off.</b> Off, with the reader off, with no owner, with a store
     /// that cannot read an owner's facts by name, a failed read or call, a reply that names nobody or a spent latency budget:
     /// recall is exactly as without it. A store that cannot read bindings adds the facts by a unique name alone; one that
     /// cannot read its people knows no name to be unique. Cost when on: up to three reads beside the fact search, one more
@@ -217,7 +207,7 @@ public sealed record RecallOptions
     public bool FactSelectionRelationAnchor { get; init; }
 
     /// <summary>
-    /// RELATION-EDGES (strategy REGISTER, iteration 424): with <see cref="FactSelectionRelationAnchor"/> on, the relation
+    /// With <see cref="FactSelectionRelationAnchor"/> on, the relation
     /// anchor's lines also hold the owner's live connections, the relationships the writer stated ("A -[R]-> B"), which the
     /// store keeps as relationships and not as facts: after the fact lines, with their own cap, the
     /// <see cref="MaxRelationEdgeLines"/> newest, each as "A r b" with the relation's words in lower case, each text once (a
@@ -232,11 +222,11 @@ public sealed record RecallOptions
     /// </summary>
     public bool FactSelectionRelationEdges { get; init; }
 
-    /// <summary>RELATION-EDGES (<see cref="FactSelectionRelationEdges"/>): the most connections the relation anchor is shown.</summary>
+    /// <summary><see cref="FactSelectionRelationEdges"/>: the most connections the relation anchor is shown.</summary>
     public const int MaxRelationEdgeLines = 100;
 
     /// <summary>
-    /// EPISODES-STATUS (strategy iteration 381): with <see cref="FactSelectionReader"/> on and an owner resolved for the recall,
+    /// With <see cref="FactSelectionReader"/> on and an owner resolved for the recall,
     /// recall also searches that owner's other conversations (those their writes stamped as theirs) for this many messages, by the question's embedding and the same floor
     /// as the session search. A message every fact recorded from which has since been closed is left out: it holds only
     /// history, which the facts already show. One more reader call, made after the fact selection reader's, chooses among the rest; at most three of its picks, never
@@ -250,10 +240,10 @@ public sealed record RecallOptions
     public int PastConversationMessages { get; init; }
 
     /// <summary>
-    /// STALE-SOURCE (strategy iteration 392): with <see cref="PastConversationMessages"/> on, a past message is also left out
+    /// With <see cref="PastConversationMessages"/> on, a past message is also left out
     /// when <i>any</i> fact recorded from it has been closed, not only when every one was. Such a message still states the
-    /// value a later message corrected, and its facts that still hold stay reachable as facts. On the fresh v13s and v12s
-    /// stores the old value of a current-value question reached the prompt through such a message 11 and 13 times.
+    /// value a later message corrected, and its facts that still hold stay reachable as facts. Otherwise the old value of a
+    /// current-value question can reach the prompt through such a message.
     /// <b>Opt-in; false (default)</b> makes no other search and leaves recall exactly as without it. Needs a search that
     /// knows each message's closed facts (<see cref="Repositories.IOwnerPastMessageSearch.SearchOwnerPastMessageClosuresAsync"/>);
     /// one that does not withholds nothing more.
@@ -261,23 +251,21 @@ public sealed record RecallOptions
     public bool PastMessagesWithheldWhenPartlyCorrected { get; init; }
 
     /// <summary>
-    /// PAST-KEPT (strategy iteration 399): with <see cref="PastConversationMessages"/> on, how many of the past-message
-    /// reader's picks join the relevant messages, in its order (most useful first). On the recorded v13s store the reader
-    /// picked a message holding a needed past value at rank four or later 30 times, and 15 of those values reached no
-    /// prompt: a question that needs four past values cannot be served by three. A value below one keeps one.
+    /// With <see cref="PastConversationMessages"/> on, how many of the past-message
+    /// reader's picks join the relevant messages, in its order (most useful first). A question that needs four past values
+    /// cannot be served by three. A value below one keeps one.
     /// <b>3 (default)</b> is the cap there was before this option; the reader's request does not depend on it.
     /// </summary>
     public int PastMessagesKept { get; init; } = 3;
 
     /// <summary>
-    /// READERS-TOGETHER (strategy architecture review 11, section 2.5 row 1): recall's reader calls that do not need each
+    /// Recall's reader calls that do not need each
     /// other's replies start together instead of one after another. The referent lane's call
     /// (<see cref="FactSelectionReferentLane"/>) and the relation anchor's (<see cref="FactSelectionRelationAnchor"/>) start
     /// at once, and the past-message reader's (<see cref="PastConversationMessages"/>) starts as the fact pool is read, beside
     /// them and the fact selection reader. Every request is the one it is without this option, and every reply is used where
-    /// it was: the anchor still leaves out the facts the lane brought, the fact selection reader still reads both. On the
-    /// recorded v20s and v21s reads the three calls one after another took 1.7 s of a 2.7 s median recall; together they take
-    /// the longest of the three, about 0.6 s (counted from recorded spans, <c>calls_together.py</c>).
+    /// it was: the anchor still leaves out the facts the lane brought, the fact selection reader still reads both. The three
+    /// calls made one after another take the sum of their times; started together they take the longest of the three.
     /// <b>Opt-in; false (default) asks one at a time</b>, as before. It needs an adjudicator that takes three calls at once:
     /// <c>ChatIdentityAdjudicator</c> takes eight by default; one bounded lower refuses a call, and the refused reader's part is
     /// left out as when its call fails. Under a <see cref="LatencyBudget"/> a call that would have started after the budget
@@ -286,9 +274,7 @@ public sealed record RecallOptions
     public bool ReadersTogether { get; init; }
 
     /// <summary>
-    /// The measured pool for <see cref="FactSelectionReader"/>: 60. Set <see cref="FactRerankPool"/> to it with the reader on.
-    /// On the recorded v10 and v6 stores (strategy iteration 353) 60 passed 2 more prompts than 40 on each set, none lost,
-    /// with no more namesake facts shown.
+    /// The suggested pool for <see cref="FactSelectionReader"/>: 60. Set <see cref="FactRerankPool"/> to it with the reader on.
     /// </summary>
     public const int DefaultFactSelectionPool = 60;
 
@@ -298,15 +284,14 @@ public sealed record RecallOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>Three deliberate states, and null is the measured-harmful one.</b>
+    /// <b>Three deliberate states, and null is the harmful one.</b>
     /// </para>
     /// <list type="bullet">
     /// <item><description>
     /// <c>null</c> â€” derived facts sit in the same similarity pool as everything else and consume
-    /// <see cref="MaxFacts"/> slots. **Measured cost: enabling the accountant on the arithmetic
-    /// vertical moved 30% â†’ 14%**, because ~2,560 derived facts displaced the source values they
-    /// were derived from and facts-per-question FELL from 35.4 to 27.6. This remains the default
-    /// only because changing it would alter every sealed measurement taken under it.
+    /// <see cref="MaxFacts"/> slots. **Cost: with the accountant enabled, many derived facts can displace the source
+    /// values they were derived from and so lower accuracy on arithmetic questions.** This remains the default
+    /// only so that existing behaviour does not change.
     /// </description></item>
     /// <item><description>
     /// <c>0</c> â€” derived facts are excluded from recall. Strictly better than <c>null</c> whenever
@@ -345,7 +330,7 @@ public sealed record RecallOptions
     /// <para>
     /// <b>Why traces need their own floor.</b> At the shared 0.7 default, procedure retrieval
     /// <i>never abstains</i>: a sweep found every threshold from 0.00 to 0.86 behaves identically â€”
-    /// a dead zone â€” and the measured knee is <b>0.92</b>. So the one setting that looks like it
+    /// a dead zone â€” and the best setting is about <b>0.92</b>. So the one setting that looks like it
     /// controls procedure precision controls nothing across the whole range anyone would plausibly
     /// set it to.
     /// </para>
@@ -356,9 +341,9 @@ public sealed record RecallOptions
     /// the second outcome is the only one available.
     /// </para>
     /// <para>
-    /// <b>Recommended value: 0.92</b> (the measured knee); 0.90 is the free variant, at which no
+    /// <b>Recommended value: 0.92</b>; 0.90 is the more permissive variant, at which no
     /// correct answer was lost in the sweep. Left null by default because raising it changes what
-    /// recall returns, and every sealed measurement was taken at the shared floor.
+    /// recall returns.
     /// </para>
     /// </remarks>
     public double? MinTraceSimilarityScore { get; init; }
@@ -540,7 +525,7 @@ public sealed record RecallOptions
     public int MaxEventDetailFacts { get; init; } = 8;
 
     /// <summary>
-    /// Add the facts about a confirmed person the question names (ILC-33). Off unless <c>true</c>: a person named only inside
+    /// Add the facts about a confirmed person the question names. Off unless <c>true</c>: a person named only inside
     /// facts gets no identity decision of their own yet, so a namesake can hide there; <c>true</c> requires an
     /// identity-capable backend. An index reaches the owner's people, at most 1,000 of them, with the names their facts were
     /// bound with kept on each owned person. A name counts as whole words, case and accents
@@ -565,8 +550,7 @@ public sealed record RecallOptions
     /// <summary>
     /// Follows a recalled fact that connects the owner to someone or something, by a relation the question names, one hop
     /// to that one's own live facts: "Where does my sister live?" recalls "Anna | sister of | user" by similarity, and
-    /// with this on also "Anna | lives in | Madrid", which shares no word with the question (SPEECH-RELATION-RECALL, found
-    /// by the speech gate as B26). A connection has the owner on one side ("user", or "I" as the subject) and a short name
+    /// with this on also "Anna | lives in | Madrid", which shares no word with the question. A connection has the owner on one side ("user", or "I" as the subject) and a short name
     /// on the other, and a word of its predicate in the question ("sister" of "sister of"). At most three connections are
     /// followed, one read each of that subject's facts; no model call. The facts added have no invented similarity score
     /// and share the existing context budget. 0 (default) is off and issues nothing; supported range 0..32. Point-in-time
@@ -575,7 +559,7 @@ public sealed record RecallOptions
     public int MaxConnectionFacts { get; init; }
 
     /// <summary>
-    /// Keeps a namesake's facts and messages out of recall (RECALL-NAMESAKE-LEAK, found by IKB-3): "How old is my dog?"
+    /// Keeps a namesake's facts and messages out of recall: "How old is my dog?"
     /// no longer brings the sister's cat Luna's facts. When the recalled facts and messages are about two entities that
     /// share a name, and the question picks out one of them (by a relation it names, "my dog", or a spelling only that one
     /// has, "Vale"), the items about a namesake known as something else ("a cat" against "a dog") are dropped. A namesake
@@ -586,30 +570,29 @@ public sealed record RecallOptions
 
     /// <summary>
     /// Asks the identity reader which recalled lines are about a different person or thing that only shares a name with
-    /// the one the question asks about, and leaves those out (RECALL-LINE-JUDGE, round 7 of the identity work). "What has
+    /// the one the question asks about, and leaves those out. "What has
     /// Daniel Mensah asked for at the clinic?" no longer brings Pastor Daniel's church hall; "What does Auntie Esther do?"
     /// no longer brings the canoe named after her. The name words in play are the question's own capitalised words and the
     /// words of recalled names it says whole; every recalled entity, fact, relationship and profile line that says one of
     /// them (at most 40) is shown to the reader with the sentence it was said in, and only the lines it lists as about
     /// another one are dropped. One call a question that names someone, through the registered
     /// <c>IIdentityAdjudicator</c>; none when the question names no one, when no adjudicator is registered, or when the
-    /// latency budget is spent. Any failure leaves the context as it was. Measured on 24 stored runs it had not seen
-    /// before it was frozen: questions passed 205 to 349 of 532, none newly failed. Off (default): nothing is read or asked.
+    /// latency budget is spent. Any failure leaves the context as it was. On internal evaluation conversations it passed
+    /// many more questions, with none newly failed. Off (default): nothing is read or asked.
     /// Point-in-time recall also judges lines when enabled. The judge can only remove lines from the reconstructed context.
     /// </summary>
     public bool NamesakeLineJudge { get; init; }
 
     /// <summary>
-    /// EVIDENCE-EDITOR: on a question that names a contested person (a name word two or more stored people hold, or one
+    /// On a question that names a contested person (a name word two or more stored people hold, or one
     /// whose same-name mention evidence-based identity refused), one call to the registered <c>IIdentityAdjudicator</c>
     /// gets the question, every recalled line, the sessions those lines come from and the sessions that say the contested
     /// name, and writes the evidence for this question: lines about a different person with the same name and values a
     /// later message replaced leave, a needed fact the sessions show is added. Its lines become the recalled context
     /// (<see cref="Domain.MemoryContext.EditedEvidence"/>), rendered as one block. A filter that drops recalled lines cannot
     /// undo a merge of two people who share a name; a reader that writes the evidence with the question in view can.
-    /// Measured offline on recorded prompts of three development stores (432 questions): questions passed 316 to 332
-    /// (22 gained, 6 lost), namesake questions 33 to 44 of 72, prompts with a wrong person's or replaced value 55 to 38;
-    /// not yet measured live. No call when the question names no contested person, when no adjudicator is registered,
+    /// On internal evaluation conversations, replayed offline, it passed more questions and carried fewer wrong-person
+    /// or replaced values; not yet measured live. No call when the question names no contested person, when no adjudicator is registered,
     /// when the store cannot list its people, or when the latency budget is spent; any failure, or a reply it cannot
     /// read, leaves the context as it was. Runs after the namesake line judge. Off (default): nothing is read or asked.
     /// </summary>
@@ -617,28 +600,28 @@ public sealed record RecallOptions
     public bool ContestedEvidenceEditor { get; init; }
 
     /// <summary>
-    /// EDITOR-ALLQ: with <see cref="ContestedEvidenceEditor"/> on, the editor writes the evidence of every question recall has
-    /// lines for, not only of a question that names a contested person (one call per question). Measured offline on the
-    /// recorded prompts of three development stores (576 questions): passed 450 to 457 against the editor on contested
-    /// questions alone, prompts with a wrong person's or replaced value 49 to 41. Off (default): only a question naming a
+    /// With <see cref="ContestedEvidenceEditor"/> on, the editor writes the evidence of every question recall has
+    /// lines for, not only of a question that names a contested person (one call per question). On internal evaluation
+    /// conversations, replayed offline, it passed slightly more questions than the editor on contested questions alone.
+    /// Off (default): only a question naming a
     /// contested person is edited. Nothing with the editor off.
     /// </summary>
     [Experimental("AMIDEXP001")]
     public bool EvidenceEditorEveryQuestion { get; init; }
 
     /// <summary>
-    /// EDITOR-HOP: with <see cref="ContestedEvidenceEditor"/> on, the editor is also shown the owner's sessions that say a
+    /// With <see cref="ContestedEvidenceEditor"/> on, the editor is also shown the owner's sessions that say a
     /// stored name the recalled facts say and the question does not (at most four names, most said first, and six sessions,
     /// newest first), so a question that reaches a person through another ("where does my sister's husband work?") gets the
-    /// second person's own sessions. Measured offline with <see cref="EvidenceEditorEveryQuestion"/> on the same 576
-    /// questions: passed 457 to 480, multi-hop questions 58 to 73 of 96; requests 28% larger. Off (default): the editor sees
+    /// second person's own sessions. With <see cref="EvidenceEditorEveryQuestion"/>, replayed offline on internal evaluation
+    /// conversations, it passed more multi-hop questions; requests are larger. Off (default): the editor sees
     /// the lines' sessions and those saying a name the question says. Nothing with the editor off.
     /// </summary>
     [Experimental("AMIDEXP001")]
     public bool EvidenceEditorNameHop { get; init; }
 
     /// <summary>
-    /// HOP-RANK (opt-in, measured on development data only): with <see cref="EvidenceEditorNameHop"/>, the hop's sessions are
+    /// Opt-in: with <see cref="EvidenceEditorNameHop"/>, the hop's sessions are
     /// the ones whose best message saying a hop name also says most of the question's words (a fulltext ranking; the
     /// question's names and function words left out), not the most recent. A name said in dozens of sessions otherwise
     /// shows only its newest few, and the one that answers the question is cut by date. Without a backend that can rank
@@ -648,29 +631,27 @@ public sealed record RecallOptions
     public bool EvidenceEditorHopByQuestion { get; init; }
 
     /// <summary>
-    /// R9-JUDGE-TURNS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled conversation turns
+    /// With <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled conversation turns
     /// (<c>RelevantMessages</c>) that say a name in play, each as the sentences that say it (at most two, at most 12 turns
-    /// beside the 40 lines), and a turn it lists as about a different one leaves the context too. In the stored runs of the
-    /// v9 exam, 28% of the namesake facts the judge left in reached the answer on recalled turns and other lines it was not
-    /// shown. Off (default): turns are not shown and the judge asks exactly what it asked before. Nothing with the judge off.
+    /// beside the 40 lines), and a turn it lists as about a different one leaves the context too. Without it, namesake
+    /// facts can still reach the answer on recalled turns the judge was not shown. Off (default): turns are not shown and the judge asks exactly what it asked before. Nothing with the judge off.
     /// </summary>
     [Experimental("AMIDEXP001")]
     public bool NamesakeLineJudgeTurns { get; init; }
 
     /// <summary>
-    /// AREAS-P2-JUDGE-PREFS: with <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled preferences
+    /// With <see cref="NamesakeLineJudge"/> on, the reader is also shown the recalled preferences
     /// (<c>RelevantPreferences</c>) that say a name in play, each as "[category] text" with the sentence it was said in,
     /// after the facts and before the relationships, within the same 40 lines and the same call; a preference it lists as
     /// about a different one leaves the context too. The judge read every other kind of recalled line, and preference lines
-    /// carried 7 of the namesake facts shown in the stored judge-on runs. Development data, not a claim: on a paired replay of
-    /// the judge's calls over 168 stored questions (v6, and v9 already read), questions passed 104 to 109, no needed fact lost, namesake facts
-    /// on preference lines 7 to 0. On (default) since 12 December 2026; off: preferences are not shown and the judge asks
+    /// could carry namesake facts past it. On internal evaluation conversations judging preferences passed slightly more
+    /// questions with no needed fact lost. On by default; off: preferences are not shown and the judge asks
     /// exactly what it asked before. Nothing with the judge off.
     /// </summary>
     public bool NamesakeLineJudgePreferences { get; init; } = true;
 
     /// <summary>
-    /// R9-REL-BY-ID: with <see cref="MaxRelationships"/> above zero, the connections recall adds for the people and things
+    /// With <see cref="MaxRelationships"/> above zero, the connections recall adds for the people and things
     /// the recalled facts name are found by identity, not by name, wherever identity has placed the fact: a recalled fact
     /// bound to an entity (an identity binding, or ABOUT) brings that entity's connections, and its names are not looked
     /// up. A fact bound to nothing is looked up by its names as before, so a fact identity has not placed loses nothing.
@@ -681,19 +662,19 @@ public sealed record RecallOptions
     public bool RelationshipsByBoundIdentity { get; init; }
 
     /// <summary>
-    /// R9-QUESTION-RESOLVE: with person details on, a name the question says that two or more people hold ("Ana"), or that a
+    /// With person details on, a name the question says that two or more people hold ("Ana"), or that a
     /// role title alone borders ("Auntie Ana"), is resolved to one of them when the question's own words single that one out:
     /// a title that is one holder's other name ("Aunt Ana"), or a relation ("my sister Ana") that fits what exactly one
     /// confirmed holder, or one group an open decision has not told apart, is known as. The chosen person's facts are added
     /// to the recalled ones, and, with <see cref="NamesakeLineJudge"/>, the judge is told who the question means and which
     /// other holders it rules out. When the evidence does not single out one confirmed person the name stays unresolved: no
-    /// guess, and recall is as without the option. In the v9 runs 25 of 75 failed answers asked about such a name. One more
+    /// guess, and recall is as without the option. A common cause of wrong answers is a question about such a name. One more
     /// read when a contested name is said; none otherwise. Off (default): nothing is read and nothing changes.
     /// </summary>
     public bool ResolveContestedNames { get; init; }
 
     /// <summary>
-    /// Gives the places IBP-1 frees back to the next entities (IBP-1b). The prompt shows each entity line once: entities
+    /// Gives the places that folding frees back to the next entities. The prompt shows each entity line once: entities
     /// that render alike (one thing stored as several, same name, type and description) fold into one line, and without
     /// this the folded places stay empty. On: the entity search asks for up to twice <see cref="MaxEntities"/> (at most 16
     /// more), folds the alike ones keeping the most relevant, and keeps <see cref="MaxEntities"/> distinct entities, so
@@ -738,37 +719,28 @@ public sealed record RecallOptions
     public static RecallOptions Default { get; } = new();
 
     /// <summary>
-    /// The recall half of the configuration the sealed who's-who reads measured (the scenario tool's <c>S60PEWKLAE</c>
-    /// variant is built from this method; v18s measured it): the fact-selection reader over a pool of
+    /// The recall half of the configuration measured on internal identity evaluations: the fact-selection reader over a pool of
     /// <see cref="DefaultFactSelectionPool"/> facts showing only its picks, the namesake line judge (preferences left to the
     /// reader), ten past conversation messages with those a later correction partly closed withheld and six of the past
     /// reader's picks kept, and the relation anchor (<see cref="FactSelectionRelationAnchor"/>) shown the owner's connections
-    /// (<see cref="FactSelectionRelationEdges"/>). Until v18s it held neither of the last two (the v14s to v17s reads,
-    /// <c>S60PEWKL</c>). Until 27 Dec 2026 it also offered ten facts of whom the question refers to after the pool
-    /// (<see cref="FactSelectionReferentLane"/>); asked without that lane on two sealed stores (v21s, LANE-OFF) it passed
-    /// the same 149 of 200 prompts, with the same 42 carrying a wrong person's or a stale fact, for one model call fewer per
-    /// recall and about a third less recall input, so it turns the lane off and the lane stays an option. Opt-in: every other value
+    /// (<see cref="FactSelectionRelationEdges"/>). It leaves the referent lane
+    /// (<see cref="FactSelectionReferentLane"/>) off: on internal evaluation conversations the same prompts passed without it,
+    /// for one model call fewer per recall and about a third less recall input, so the lane stays an option. Opt-in: every other value
     /// stays as set, and the defaults do not change. It makes model calls at recall time (the readers, the anchor and the
     /// judge).
-    /// Its reader calls that do not need each other start together (<see cref="ReadersTogether"/>): on a live sample of
-    /// 50 recalls (v20s, 26 Dec 2026) the median recall took 1.8 s instead of 2.6 s, 47 of 50 faster, no call refused, and
-    /// on three recorded reads every prompt was byte-identical. It needs an identity adjudicator that takes three calls at
+    /// Its reader calls that do not need each other start together (<see cref="ReadersTogether"/>), which shortens the
+    /// median recall without changing any prompt. It needs an identity adjudicator that takes three calls at
     /// once (<c>ChatIdentityAdjudicator</c> takes eight by default).
     /// It turns <see cref="PersonDetails"/> and <see cref="EventDetails"/> off, so the facts block holds only what the reader
-    /// picked: on three sealed stores (24 Dec 2026, ONE-GATE) that removed a quarter of the fact lines and seven prompts
-    /// carrying a wrong person's or a stale fact, for no needed fact lost. The identity arms that measured the stack before
-    /// then had both on; they wrote with <c>LlmExtractionOptions.ApplyIdentityCoverage()</c> and resolved with
+    /// picked: on internal evaluation conversations that removed a quarter of the fact lines and some prompts
+    /// carrying a wrong person's or a stale fact, for no needed fact lost. Earlier configurations had both on; they wrote with <c>LlmExtractionOptions.ApplyIdentityCoverage()</c> and resolved with
     /// <c>IdentityResolutionOptions.ApplyCoverageProfile()</c>.
-    /// Since 28 Dec 2026 (ENTITIES-AFTER-PICKS) it leaves the entities block out once the reader's reply was read
-    /// (<see cref="FactSelectionDropsEntities"/>): replayed on four recorded sealed stores (both writer models), 9 more
-    /// prompts passed and 1 fewer of 442, and prompts carrying a wrong person's or a stale item fell from 63 to 52, with no
-    /// model request changed.
-    /// Since 30 Dec 2026 (PICK-CAP) it keeps up to 20 of the reader's picks, not the first <see cref="MaxFacts"/>
-    /// (<see cref="FactSelectionPickCap"/>): replayed on two recorded sealed stores (v25s fold 0, both writer models), 2 more of
-    /// 246 question-reads passed (history questions), none fewer, and prompts carrying a wrong person's or a stale item stayed at
-    /// 34, with no model request before the answer changed. The gain is below what one fold can confirm (about 3.5); it is kept
-    /// as a wiring fix: the reader chose those lines for the question.
-    /// It sets <see cref="NamesakeLineJudgePreferences"/> false because its sealed reads measured the stack that way, so
+    /// It leaves the entities block out once the reader's reply was read
+    /// (<see cref="FactSelectionDropsEntities"/>), which reduced prompts carrying a wrong person's or a stale item in
+    /// internal replays, with no model request changed.
+    /// It keeps up to 20 of the reader's picks, not the first <see cref="MaxFacts"/>
+    /// (<see cref="FactSelectionPickCap"/>), because the reader chose those lines for the question.
+    /// It sets <see cref="NamesakeLineJudgePreferences"/> false because the configuration was measured that way, so
     /// recalled preference lines reach the prompt without the judge. The default (true) was measured with the judge alone,
     /// before the fact-selection reader existed, and stays the value a host gets when it turns the judge on without this
     /// method. Whether this stack gains from judged preferences is not measured.
@@ -842,7 +814,7 @@ public sealed record RecallOptions
     public bool ResolveQueryRelations { get; init; }
 
     /// <summary>
-    /// E-1. Also returns facts filed under a <b>different name for the same thing</b>, when the
+    /// Also returns facts filed under a <b>different name for the same thing</b>, when the
     /// conversation declared the two names equal. Default off.
     /// </summary>
     /// <remarks>

@@ -288,7 +288,7 @@ internal sealed class ModuleManifestValidator
     /// <summary>
     /// Every target out of its range, by its field's name, by the registry's units (feature 02: rates and precision 0 to
     /// 1,000,000 millionths, lifts -1,000,000 to 1,000,000, added latency 1 to 60,000 ms). The one rule for a manifest's
-    /// targets and a host floor's (review 7, G14).
+    /// targets and a host floor's.
     /// </summary>
     internal static IEnumerable<(string Name, string Problem)> TargetProblems(ModuleTrialTargets t)
     {

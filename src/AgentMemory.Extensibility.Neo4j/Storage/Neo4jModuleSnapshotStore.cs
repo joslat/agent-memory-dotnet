@@ -7,9 +7,9 @@ using AgentMemory.Neo4j.Infrastructure;
 namespace AgentMemory.Extensibility.Neo4j.Storage;
 
 /// <summary>
-/// Host-generated module snapshots in the host's Neo4j database (coding packs CMP-2a): the module's schema first, then the
+/// Host-generated module snapshots in the host's Neo4j database (coding packs): the module's schema first, then the
 /// records in batches, writing only what changed and closing what disappeared. A snapshot may link into the records of the
-/// modules it depends on (CODING-hierarchy); a link whose target is not in the store is left out and counted.
+/// modules it depends on; a link whose target is not in the store is left out and counted.
 /// </summary>
 [Experimental("AMEXT001")]
 public sealed class Neo4jModuleSnapshotStore(INeo4jTransactionRunner runner, TimeProvider? clock = null) : IModuleSnapshotStore

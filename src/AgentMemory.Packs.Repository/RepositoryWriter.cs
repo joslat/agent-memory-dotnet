@@ -25,7 +25,7 @@ public sealed partial class RepositoryWriter(IChatClient chat, RepositoryPackOpt
         MaxExisting = 30, MaxExistingUtf8Bytes = 12_000,
     };
 
-    /// <summary>The reply's token budget, room to reason included (a 6,000-token budget cut three of eight replies, EXT-measure M1).</summary>
+    /// <summary>The reply's token budget, room to reason included (a small budget cut replies short).</summary>
     public const int OutputBudget = 16_000;
 
     /// <summary>The kinds of lesson, as the manifest declares them.</summary>

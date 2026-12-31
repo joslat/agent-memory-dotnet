@@ -33,7 +33,7 @@ internal sealed class CorrectedNamePropagation
     }
 
     /// <summary>
-    /// J-11 (<see cref="ExtractionOptions.RenameOnCorrectedName"/>). The renames this persist made: for each naming fact
+    /// For <see cref="ExtractionOptions.RenameOnCorrectedName"/>. The renames this persist made: for each naming fact
     /// it wrote ("user | is named | Priya"), the naming facts of the same subject it closed ("… | Pruya"), found in the
     /// store rather than threaded through the write, so it holds for every write path (atomic, best-effort, replayed).
     /// Best-effort, like supersession: a failed rename leaves the two names side by side, never a failed ingestion.
@@ -72,7 +72,7 @@ internal sealed class CorrectedNamePropagation
         }
     }
 
-    /// <summary>J-11: the entity called <paramref name="old"/> becomes <paramref name="name"/>, and so do the facts about it.</summary>
+    /// <summary>The entity called <paramref name="old"/> becomes <paramref name="name"/>, and so do the facts about it.</summary>
     private async Task RenameAsync(string old, string name, MemoryScope scope, CancellationToken cancellationToken)
     {
         // The entity: only one that bears the old name as its own (an alias match is already the renamed one).
@@ -161,7 +161,7 @@ internal sealed class CorrectedNamePropagation
     }
 
     /// <summary>
-    /// K-4. A restated fact is linked, as extraction links a new one, to the live entities its subject and object name (the
+    /// A restated fact is linked, as extraction links a new one, to the live entities its subject and object name (the
     /// original's links stay on the closed original). An enrichment: a failure is logged, never the rename's failure.
     /// </summary>
     private async Task LinkRestatedAsync(Fact restated, MemoryScope scope, CancellationToken cancellationToken)

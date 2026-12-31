@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace AgentMemory.Packs.CodeMap.Scip;
 
 /// <summary>
-/// Reads a SCIP index into the code map (coding packs CMP-2b): the same records the Roslyn reader writes for C#, for any language
+/// Reads a SCIP index into the code map (coding packs): the same records the Roslyn reader writes for C#, for any language
 /// a SCIP indexer covers (scip-typescript, scip-python, scip-java, scip-go, rust-analyzer, scip-clang, scip-ruby, scip-dotnet).
 /// </summary>
 /// <remarks>

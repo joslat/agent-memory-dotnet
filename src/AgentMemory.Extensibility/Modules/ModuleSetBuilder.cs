@@ -40,7 +40,7 @@ public sealed class ModuleSetBuilder
 
     internal IReadOnlyList<ModuleRegistration> Modules => _modules;
     internal IReadOnlyDictionary<string, int> Priorities => _priorities;
-    /// <summary>The family's layer order (CO-2b): each module's place, 1 for the top; empty without one.</summary>
+    /// <summary>The family's layer order: each module's place, 1 for the top; empty without one.</summary>
     internal IReadOnlyDictionary<string, int> Layers => _layers;
     private readonly Dictionary<string, int> _layers = new(StringComparer.Ordinal);
     private string? _layersFrom;
@@ -142,7 +142,7 @@ public sealed class ModuleSetBuilder
         Add(ModuleManifest.Load(typeof(TModule).Assembly), new TModule().Configure);
 
     /// <summary>
-    /// Adds a composite pack (KP-composite): every member its manifest names, each with its priority, the ones switched off
+    /// Adds a composite pack: every member its manifest names, each with its priority, the ones switched off
     /// left out. <paramref name="configure"/> lets the host switch members and move them in the stack.
     /// </summary>
     /// <exception cref="InvalidOperationException">The composite adds a module it does not name, a version outside its range,
@@ -184,7 +184,7 @@ public sealed class ModuleSetBuilder
     /// <param name="priority">Its search contributors' priority: lower comes first in the candidate budget and wins ties.</param>
     public ModuleSetBuilder AddKnowledgePack(Packs.KnowledgePack pack, int priority = 100) => AddKnowledgePack(pack, priority, pack?.ValidUntil);
 
-    /// <summary>A verified knowledge pack valid until <paramref name="validUntil"/>: after it, its contributors go silent (PACK-staleness).</summary>
+    /// <summary>A verified knowledge pack valid until <paramref name="validUntil"/>: after it, its contributors go silent.</summary>
     internal ModuleSetBuilder AddKnowledgePack(Packs.KnowledgePack pack, int priority, DateTimeOffset? validUntil)
     {
         ArgumentNullException.ThrowIfNull(pack);
@@ -199,7 +199,7 @@ public sealed class ModuleSetBuilder
 
     /// <summary>
     /// Adds a verified definition pack: its declarations, and no code. The fingerprint names the pack's digest and signers, not
-    /// the assembly that loaded it (PACK-review 2.19), and a trial decision must name the same digest (PACK-bind).
+    /// the assembly that loaded it, and a trial decision must name the same digest.
     /// </summary>
     internal ModuleSetBuilder AddDefinitionPack(ModuleManifest manifest, string digest, string signers, int traversalPriority = 100,
         DateTimeOffset? validUntil = null)
@@ -309,7 +309,7 @@ public sealed class ModuleSetBuilder
     }
 
     /// <summary>
-    /// Sets the least a trial must claim before this host counts it (review 6, M8): a confidence, a task count, and targets
+    /// Sets the least a trial must claim before this host counts it: a confidence, a task count, and targets
     /// it must declare at least as strictly. A pack whose trial claims less is left off, with the reason. Needs
     /// <see cref="RequireTrials"/>; pair it with <see cref="RequireTrialsFor"/> so declaring no trial does not avoid it.
     /// </summary>
@@ -332,7 +332,7 @@ public sealed class ModuleSetBuilder
     }
 
     /// <summary>
-    /// Makes a trial mandatory in these namespaces (PACK-require): a module whose id is a prefix or lies under it, segment by
+    /// Makes a trial mandatory in these namespaces: a module whose id is a prefix or lies under it, segment by
     /// segment as a trust policy scopes keys, and that declares no trial is left off, so leaving the trial out cannot skip the
     /// gate. Needs <see cref="RequireTrials"/>. Without this a pack that declares no trial composes, as the format allows.
     /// </summary>
@@ -372,7 +372,7 @@ public sealed class ModuleSetBuilder
 
     /// <summary>
     /// Lets <paramref name="module"/> link into, and walk into, the records of <paramref name="into"/> although
-    /// <paramref name="into"/> does not list it in containableBy (PACK-consent): the host overriding a publisher's consent
+    /// <paramref name="into"/> does not list it in containableBy: the host overriding a publisher's consent
     /// for its own store. The set fingerprint names every grant.
     /// </summary>
     public ModuleSetBuilder GrantConsent(string module, string into)
@@ -390,7 +390,7 @@ public sealed class ModuleSetBuilder
     internal static bool Covers(string prefix, string id) => PackIds.PackNamespace.Covers(prefix, id);
 
     /// <summary>
-    /// Whether <paramref name="prefix"/> is a pack id prefix, by the same rule as a trust policy's (review 1, L17): one or more
+    /// Whether <paramref name="prefix"/> is a pack id prefix, by the same rule as a trust policy's: one or more
     /// lowercase id segments, optionally ending with a dot, at most 64 characters. A prefix that could never cover an id (say,
     /// upper case) is refused rather than leaving its namespace silently ungated.
     /// </summary>

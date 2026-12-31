@@ -4,14 +4,14 @@ using AgentMemory.Abstractions.Services;
 namespace AgentMemory.Neo4j.Repositories;
 
 /// <summary>
-/// G-14: how many rows an owner (or the shared corpus) holds, remembered briefly, so deciding “small enough to
+/// How many rows an owner (or the shared corpus) holds, remembered briefly, so deciding “small enough to
 /// scan” costs one capped count every <see cref="Ttl"/> rather than one per recall. A count may be up to
 /// <see cref="Ttl"/> old: an owner that just crossed the threshold is scanned a little longer, which is correct,
 /// only slower. Keyed by the ambient store (an owner id small in one application's database may be large in
 /// another's) and bounded. Singleton.
 /// </summary>
 /// <remarks>
-/// DRT-PAUSE: a person who pauses longer than <see cref="Ttl"/> between turns made every recall count before its fact
+/// A person who pauses longer than <see cref="Ttl"/> between turns made every recall count before its fact
 /// search, one transaction in a row on recall's longest branch (4 round trips; with the store 20 ms away the recall
 /// after a pause waited 13 round trips where back-to-back ones waited 8). A count older than <see cref="Ttl"/> but
 /// younger than <see cref="MaxStale"/> is now answered at once and counted again in the background, so the plan uses
@@ -22,11 +22,11 @@ internal sealed class OwnerRowCounts
     /// <summary>How long a count is trusted.</summary>
     internal static readonly TimeSpan Ttl = TimeSpan.FromSeconds(30);
 
-    /// <summary>DRT-PAUSE: until this age a count past <see cref="Ttl"/> is answered while it is counted again.</summary>
+    /// <summary>Until this age a count past <see cref="Ttl"/> is answered while it is counted again.</summary>
     internal static readonly TimeSpan MaxStale = TimeSpan.FromMinutes(10);
 
     /// <summary>
-    /// DRT-PAUSE: the AppContext switch <c>AgentMemory.Recall.OwnerCountsInLine</c> counts past <see cref="Ttl"/> before
+    /// The AppContext switch <c>AgentMemory.Recall.OwnerCountsInLine</c> counts past <see cref="Ttl"/> before
     /// the search, as before. Read per call.
     /// </summary>
     internal static bool CountInLine => AppContext.TryGetSwitch("AgentMemory.Recall.OwnerCountsInLine", out var inLine) && inLine;
@@ -51,7 +51,7 @@ internal sealed class OwnerRowCounts
     /// <param name="key">The owner (or shared corpus) and label.</param>
     /// <param name="count">The capped count, against the store.</param>
     /// <param name="refreshInBackground">
-    /// Whether a count past <see cref="Ttl"/> may be refreshed in the background (DRT-PAUSE): only outside a write unit,
+    /// Whether a count past <see cref="Ttl"/> may be refreshed in the background: only outside a write unit,
     /// whose ambient transaction a background read must not inherit.
     /// </param>
     public async Task<int> GetAsync(string key, Func<Task<int>> count, bool refreshInBackground = false)

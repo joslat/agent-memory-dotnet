@@ -76,7 +76,7 @@ public sealed class LlmExtractionOptions
 
     /// <summary>
     /// Records identities the conversation <b>states</b> — "the new flat is the place on Ferrow Row"
-    /// — as aliases on the entity, so two surface names for one referent become one entity (E-1).
+    /// — as aliases on the entity, so two surface names for one referent become one entity.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -93,8 +93,7 @@ public sealed class LlmExtractionOptions
     /// but the multi-session prompt's only example is <c>"aliases":[]</c>, immediately under "use
     /// empty arrays when a category has no supported memory", and nothing anywhere tells the model
     /// what an alias is. The per-kind extractor says "Include aliases when mentioned"; the batch
-    /// extractor the benchmark actually runs says nothing. One instruction, two rungs, and the
-    /// measured one was the silent rung.
+    /// extractor the batch path runs says nothing. One instruction, two rungs, and one of them was silent.
     /// </para>
     /// <para>
     /// Off by default: it changes what ingestion records, and every measurement on record was taken
@@ -104,7 +103,7 @@ public sealed class LlmExtractionOptions
     public bool CaptureIdentityAliases { get; set; }
 
     /// <summary>
-    /// I-5 (default true since 2026-09-27): ask every extractor for the user's own name as a
+    /// Default true: ask every extractor for the user's own name as a
     /// <c>user | is named | &lt;name&gt;</c> fact when the user states it. It is what
     /// <c>ExtractionOptions.ResolveUserToName</c> reads, one layer down; off, every prompt is byte-for-byte
     /// what it was before the option existed.
@@ -112,9 +111,9 @@ public sealed class LlmExtractionOptions
     public bool CaptureUserName { get; set; } = true;
 
     /// <summary>
-    /// A question states nothing (default true since 2026-09-27): no fact, entity or relationship is made
+    /// A question states nothing (default true): no fact, entity or relationship is made
     /// from what the user asks, only from what a question states outright ("my trip to Seville next week").
-    /// Measured live: "What do you remember about my brother?" produced an entity "user's brother" and the
+    /// For example, "What do you remember about my brother?" produced an entity "user's brother" and the
     /// fact "Marta has a brother brother". Off, every prompt is byte-for-byte what it was.
     /// </summary>
     public bool IgnoreQuestions { get; set; } = true;
@@ -140,7 +139,7 @@ public sealed class LlmExtractionOptions
     public bool MarkCorrections { get; set; }
 
     /// <summary>
-    /// J-14. Keep who an event was shared with as facts of their own (default false). "Yesterday I went hiking in Sintra
+    /// Keep who an event was shared with as facts of their own (default false). "Yesterday I went hiking in Sintra
     /// with my friend Pedro and we got lost" was sometimes kept whole ("went hiking in Sintra with Pedro"), sometimes
     /// split into "went hiking in | Sintra" and "got lost … | Sintra" with Pedro gone, so "who was with me?" had no
     /// answer. With this on, the extractor also writes, for each companion, "user | went hiking with | Pedro" (the
@@ -167,10 +166,8 @@ public sealed class LlmExtractionOptions
     /// Writes each turn with the store-aware writer instead of the extractors: one call that sees the owner's
     /// most relevant stored memories and proposes only what is new, what replaces or corrects a stored memory (naming it),
     /// or nothing. Its closings apply only when the update judge is registered and confirms them. Off by
-    /// default: measured in the research harness on two fresh 12-session worlds (storage accuracy 90.8% against the library
-    /// extractors' 42.3% on the same setup; on the second, with the judge's named question, 87.8% against 39.1%), and
-    /// through the library on the first world's first three sessions (92.9%, the harness's three runs 91.6-97.2%) and the
-    /// whole second world (88.0%, one run); not yet on the library's other benchmarks. A window with exactly one user message
+    /// default: on internal evaluation conversations it stored far more correct memories than the library extractors; not yet
+    /// evaluated on every benchmark. A window with exactly one user message
     /// goes to the writer; any other window to the extractors as configured (unified or per kind). The writer reads the
     /// user's message only (assistant content is not written), and the multi-session batch path does not use it.
     /// </summary>
@@ -190,47 +187,43 @@ public sealed class LlmExtractionOptions
     public bool? MemoryWriterEventIdentities { get; set; }
 
     /// <summary>
-    /// ER-FULL-NAME (default false; opt-in): a stored person the writer was shown whose exact name has two or more name words
+    /// Default false, opt-in: a stored person the writer was shown whose exact name has two or more name words
     /// and is said whole in the last message, where no other shown entity has that name and the reply does not mention them,
     /// is an implied reference to that person (<c>ExtractedEntityReference.FullName</c>), which evidence-based identity
     /// keeps only when its checks confirm it. The writer is told a stored person needs no new entity, so such a turn left no
-    /// mention. No model call. Needs MemoryWriterEventIdentities. Replayed as built on every stored benchmark run before
-    /// code: 530 right and 0 wrong over 222 owner-runs; 8.3 right links a run on the sealed v6's main conversation.
+    /// mention. No model call. Needs MemoryWriterEventIdentities. In internal evaluation replays it produced right links and no wrong ones.
     /// </summary>
     public bool MemoryWriterFullNameMentions { get; set; }
 
     /// <summary>
-    /// WRITER-VIEW (default false; opt-in): a one-word name in the last message that no stored person has exactly, but that
+    /// Default false, opt-in: a one-word name in the last message that no stored person has exactly, but that
     /// two or more live stored people have as their first name ("Keith" for Keith Teahan and Keith Tierney), shows the writer
     /// every one of them (at most four), so the contract's rule that a first name STORED also gives someone else could be
-    /// either applies; without it the writer saw whichever one similarity brought and wrote that one's full name (v21s storage
-    /// cases, 31 Dec 2026). A first name only one stored person has shows nobody by this step: it may be someone new. One
+    /// either applies; without it the writer saw whichever one similarity brought and wrote that one's full name. A first name only one stored person has shows nobody by this step: it may be someone new. One
     /// entity read per such name; no model call.
     /// </summary>
     public bool MemoryWriterNamesakeView { get; set; }
 
     /// <summary>
-    /// LINK-SLICE (event-identity mode; default false): the links today's guards refuse become gated candidates
+    /// In event-identity mode, default false: the links today's guards refuse become gated candidates
     /// (<c>ExtractedEntityReference.Gated</c>) that evidence-based identity confirms only on a reader's "same": a fact end
     /// naming exactly one shown stored person, organisation or place that is refused for a one-word name not said in the
     /// shown turns, a name word another shown entity holds, a naming act, an introduction as someone new, a relation the
     /// message describes it by, or a quote that lacks the name while the message holds it; a place at a fact end; and a
     /// shown stored person, organisation or place whose exact name the message says while the reply is silent about it.
-    /// Measured before code on 166 stored runs and four unseen conversations (strategy 10-decision-model/04-checkpoint-1.md
-    /// sections 13 to 16): the reader's "same", shown what the store bound to the entity, was right 95 to 99% of the time.
+    /// On internal evaluation conversations the reader's "same", shown what the store bound to the entity, was almost always right.
     /// </summary>
     public bool MemoryWriterGatedCandidates { get; set; }
 
     /// <summary>
-    /// R9-RECORD option 1 (event-identity mode, with evidence-based identity on and an owned write; default false): records the
+    /// Opt-in, default false (event-identity mode, with evidence-based identity on and an owned write): records the
     /// mentions no kept identity path confirms, as <c>:UnresolvedMention</c> nodes beside the turn's facts. Two inputs: each
     /// implied reference identity refuses (with the entity it pointed at and the refusing check's code), and a free scan of the
     /// last message (its capitalised runs and the shown stored names it says whole, the owner's name left out). A mention is
     /// recorded only when it fits live stored entities of the owner (their ids kept, best first, at most five) and no decision
     /// of the turn covers it; at most eight a turn. No model call: requests, decisions, entities, bindings and aliases are
     /// exactly as with the option off, and only the records and their links from the turn's facts are added. Off, nothing is
-    /// read or written and <c>UnifiedExtractionResult.ListedMentions</c> stays null. Design: strategy
-    /// designs/entity/12-round9/04-record-design.md.
+    /// read or written and <c>UnifiedExtractionResult.ListedMentions</c> stays null.
     /// </summary>
     public bool MemoryWriterUnresolvedMentions { get; set; }
 
@@ -238,9 +231,8 @@ public sealed class LlmExtractionOptions
     /// <summary>
     /// The writer's closings confirmed by this chat model when no outside update judge answers (none registered or enabled,
     /// or the registered one fails): the gate's question, answered yes or no per closing (default false; on in the
-    /// Recommended preset). Measured on world 6 (strategy PLAN 41.26 (c)): as good as JEV (stale values 0.33 a store against
-    /// 0.33, precision 97.7% against 97.9%) for about 0.2 chat calls a turn more; with no judge, 16 replaced values a store
-    /// stay live. Asked only for the closings the writer names, as measured; the extractors' path keeps its own judge.
+    /// Recommended preset). On internal evaluation conversations it confirmed closings about as well as an outside judge, for about 0.2 chat calls a turn more; with no judge,
+    /// replaced values stay live. Asked only for the closings the writer names; the extractors' path keeps its own judge.
     /// </summary>
     public bool ChatModelUpdateJudge { get; set; }
 
@@ -251,27 +243,27 @@ public sealed class LlmExtractionOptions
     /// </summary>
     /// <remarks>
     /// The writer keeps a date in the text, as it was said, which a prompt reads and a similarity search finds; nothing
-    /// that selects by date can see it (<c>RecallOptions.Upcoming</c>, <c>TimeWindows</c>, <c>OverlapExpansion</c>). In the
-    /// Bruna scenario the writer dated 1 of 46 facts. The reading is deterministic: an explicit month and day or an ISO
+    /// that selects by date can see it (<c>RecallOptions.Upcoming</c>, <c>TimeWindows</c>, <c>OverlapExpansion</c>). In a typical
+    /// scenario the writer dates very few facts. The reading is deterministic: an explicit month and day or an ISO
     /// date, or a range of them, resolved against when the turn was said; never a relative date; a fact that names two
     /// dates without a range keeps none; a field the writer set is never overwritten. No model call.
     /// </remarks>
     public bool DatesFromText { get; set; }
 
     /// <summary>How many stored memories the writer is shown by meaning (the people the turn names and what mentions them
-    /// come first, up to six more). 14, as measured.</summary>
+    /// come first, up to six more). 14.</summary>
 
     public int MemoryWriterCandidates { get; set; } = 14;
 
     /// <summary>
-    /// Requires the store-aware writer's quotes (WRITER-QUOTES-REQUIRED, from the review of main's writer-3): an add, replace
+    /// Requires the store-aware writer's quotes: an add, replace
     /// or correct without a quote of the last message is dropped as unsupported (under the identity contract it is sent back
     /// once, and a located quote fixes it), and a confirm's quote, when it gives one, must be in the message. Default off,
     /// and off is byte-identical: an operation without a quote is kept, and a confirm's quote is not read.
     /// </summary>
     public bool MemoryWriterRequireQuotes { get; set; }
 
-    /// <summary>The most operations the writer may propose for one turn. 6, as measured.</summary>
+    /// <summary>The most operations the writer may propose for one turn. 6.</summary>
 
     public int MemoryWriterMaxOperations { get; set; } = 6;
 
@@ -338,8 +330,7 @@ public sealed class LlmExtractionOptions
     /// instead of inventing a phrasing per sentence. Default off.
     /// </summary>
     /// <remarks>
-    /// QUALITY-RISK: it changes what the model emits, and it lengthens the prompt, which moves the
-    /// frozen batch plan's estimated input totals. Opt-in so the effect can be measured against an
+    /// It changes what the model emits, and it lengthens the prompt. Opt-in so the effect can be measured against an
     /// unchanged control before it becomes the default.
     /// </remarks>
     public bool UsePredicateVocabulary { get; set; }
@@ -351,7 +342,7 @@ public sealed class LlmExtractionOptions
     /// </summary>
     /// <remarks>
     /// These change what the model is asked, so they ship in the preset rather than as defaults; the preset was checked
-    /// against the defaults on scripted conversations with answer and graph checks (PLAN 40.9).
+    /// against the defaults on scripted conversations with answer and graph checks.
     /// </remarks>
     public LlmExtractionOptions ApplyConversational()
     {
@@ -382,7 +373,7 @@ public sealed class LlmExtractionOptions
     }
 
     /// <summary>
-    /// The writer half of the measured identity Coverage profile (the scenario tool's <c>--identity-profile coverage</c>):
+    /// The writer half of the identity Coverage profile:
     /// <see cref="CaptureIdentityAliases"/>, <see cref="MemoryWriterEventIdentities"/>, <see cref="MemoryWriterFullNameMentions"/>
     /// and <see cref="MemoryWriterGatedCandidates"/> on. Opt-in; use it with <see cref="ApplyRecommended"/> (the store-aware
     /// writer) and <c>IdentityResolutionOptions.ApplyCoverageProfile()</c>. The Strict profile is this with
@@ -398,12 +389,11 @@ public sealed class LlmExtractionOptions
     }
 
     /// <summary>
-    /// The writer half of the evidence-selection preset (<c>MemoryOptions.CreateEvidenceSelection()</c>; the sealed who's-who
-    /// reads measured it): <see cref="ApplyRecommended"/> and <see cref="ApplyIdentityCoverage"/>, with mentions no kept
+    /// The writer half of the evidence-selection preset (<c>MemoryOptions.CreateEvidenceSelection()</c>): <see cref="ApplyRecommended"/> and <see cref="ApplyIdentityCoverage"/>, with mentions no kept
     /// identity path confirms kept as unresolved-mention records (<see cref="MemoryWriterUnresolvedMentions"/>, no model
     /// call). Opt-in; Recommended does not change. Idempotent. Returns this instance.
-    /// The measured reads ran the writer with <see cref="MaxRetries"/> 0 (the scenario tool's arms); this method leaves it
-    /// as set (2 by default), so a writer call that fails transiently is retried where the measured runs dropped it.
+    /// The evaluated configuration ran the writer with <see cref="MaxRetries"/> 0; this method leaves it
+    /// as set (2 by default), so a writer call that fails transiently is retried.
     /// </summary>
     public LlmExtractionOptions ApplyEvidenceSelection()
     {

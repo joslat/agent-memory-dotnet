@@ -1,7 +1,7 @@
 namespace AgentMemory.Neo4j.Queries;
 
 /// <summary>
-/// AREAS-P1-FILE: a fact's name filings (<c>IdentityResolutionOptions.FileFactsByNameWord</c>, opt-in), kept on the fact as
+/// A fact's name filings (<c>IdentityResolutionOptions.FileFactsByNameWord</c>, opt-in), kept on the fact as
 /// the ids of the decisions it is filed under, apart from its bindings. Declared by the identity-evidence extension.
 /// </summary>
 internal static class NameFilingQueries

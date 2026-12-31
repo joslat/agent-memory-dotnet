@@ -37,7 +37,7 @@ internal static class Corrections
     /// and the fallback exists for what was stored before under another phrasing.
     /// </param>
     /// <param name="includeHistory">
-    /// B-13: also a value a change closed (history, still believed for its time), which a correction can withdraw.
+    /// Also a value a change closed (history, still believed for its time), which a correction can withdraw.
     /// </param>
     internal static IReadOnlyList<Fact> Closed(
         IEnumerable<Fact> candidates, Fact winner, string replaced, IReadOnlySet<string>? statedNow = null,

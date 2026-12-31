@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace AgentMemory.Extensibility.Context;
 
 /// <summary>
-/// The anchors of the work in hand, for hosts that do not build <see cref="ContextRequest"/> themselves (coding packs CMP-1): an
+/// The anchors of the work in hand, for hosts that do not build <see cref="ContextRequest"/> themselves (coding packs): an
 /// IDE extension or an agent host opens a scope with the files and symbols of the turn, and the extensible provider passes them
 /// to traversal context. Flows with the async context, like the owner scope.
 /// </summary>
@@ -23,7 +23,7 @@ public static class ContextAnchors
     /// <summary>
     /// The anchors exactly as a walk takes them (pack format v1.2 §6.1): each value normalized (a path ASCII-trimmed, slashes,
     /// no leading './' or '/'; a symbol trimmed), in NFC by the format's own tables, blank, overlong and unpaired-surrogate
-    /// values dropped, distinct, the first 32. What an entry point echoes or asks about is this list (review 5: one built its
+    /// values dropped, distinct, the first 32. What an entry point echoes or asks about is this list (one built its
     /// question from the anchors as given).
     /// </summary>
     public static IReadOnlyList<ContextAnchor> Taken(IEnumerable<ContextAnchor> anchors)

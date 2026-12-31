@@ -48,7 +48,7 @@ public sealed record MemoryDoctorReport
 }
 
 /// <summary>
-/// TOOL-doctor: one read-only check a host runs against its own memory. It times the database round trip, says what
+/// One read-only check a host runs against its own memory. It times the database round trip, says what
 /// each leg of memory runs at, flags configuration traps (identity with nothing that can confirm a repeat, recall waiting
 /// for its read note, no idle-connection check) in this host's own options, and reports store health (the integrity
 /// rules, open identity proposals, creation times stored as text). It writes nothing. A check that cannot run says why.

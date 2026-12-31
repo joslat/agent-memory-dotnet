@@ -148,7 +148,7 @@ public interface ILongTermMemoryService
         throw new NotSupportedException("This ILongTermMemoryService implementation cannot read relationships for recall.");
 
     /// <summary>
-    /// J-7. As <see cref="GetRelationshipsAmongAsync"/>, and also the relationships of the entities called one of
+    /// As <see cref="GetRelationshipsAmongAsync"/>, and also the relationships of the entities called one of
     /// <paramref name="names"/> (the people and things the recalled facts name). The default ignores the names.
     /// </summary>
     Task<IReadOnlyList<RecalledRelationship>> GetRelationshipsAroundAsync(
@@ -161,7 +161,7 @@ public interface ILongTermMemoryService
         GetRelationshipsAmongAsync(entityIds, limit, now, scope, cancellationToken);
 
     /// <summary>
-    /// The owner's live relationships read, used by RELATION-EDGES (<see cref="Options.RecallOptions.FactSelectionRelationEdges"/>).
+    /// The owner's live relationships read, used by the relation edges option (<see cref="Options.RecallOptions.FactSelectionRelationEdges"/>).
     /// The live relationships of the owner <paramref name="scope"/> names, newest first, at most <paramref name="limit"/>, with
     /// both entities' names. The default implementation throws <see cref="NotSupportedException"/>, so existing implementations
     /// compile; recall then shows the relation anchor no connections.
@@ -174,7 +174,7 @@ public interface ILongTermMemoryService
         throw new NotSupportedException("This ILongTermMemoryService implementation cannot read an owner's relationships.");
 
     /// <summary>
-    /// REFERENT-LANE (<see cref="Options.RecallOptions.FactSelectionReferentLane"/>). The live facts of the owner
+    /// For <see cref="Options.RecallOptions.FactSelectionReferentLane"/>. The live facts of the owner
     /// <paramref name="scope"/> names whose subject or object contains one of <paramref name="names"/> (ignoring case), as
     /// <see cref="Repositories.IFactRepository.FindOwnerMentioningAsync"/> reads them. The default implementation throws
     /// <see cref="NotSupportedException"/>, so existing implementations compile; recall then adds no lane.
@@ -190,7 +190,7 @@ public interface ILongTermMemoryService
         throw new NotSupportedException("This ILongTermMemoryService implementation cannot read an owner's facts by name.");
 
     /// <summary>
-    /// RELATION-ANCHOR (<see cref="Options.RecallOptions.FactSelectionRelationAnchor"/>). The live facts of the owner
+    /// For <see cref="Options.RecallOptions.FactSelectionRelationAnchor"/>. The live facts of the owner
     /// <paramref name="scope"/> names, the closest to <paramref name="queryEmbedding"/> first (oldest first without one), at
     /// most <paramref name="limit"/> (0..1000), as <see cref="Repositories.IFactRepository.FindOwnerClosestAsync"/> reads them.
     /// The default implementation throws <see cref="NotSupportedException"/>, so existing implementations compile; recall then
@@ -439,7 +439,7 @@ public interface ILongTermMemoryService
         SearchFactsAsync(queryEmbedding, limit, minScore, scope, cancellationToken);
 
     /// <summary>
-    /// E-1. Facts filed under a different name for the same thing, reached from already-retrieved
+    /// Facts filed under a different name for the same thing, reached from already-retrieved
     /// facts through an entity carrying a declared alias.
     /// </summary>
     /// <remarks>
@@ -459,7 +459,7 @@ public interface ILongTermMemoryService
         Task.FromResult<IReadOnlyList<Fact>>(Array.Empty<Fact>());
 
     /// <summary>
-    /// E-1, bitemporally. The point-in-time twin of the alias hop, bounded by both clocks.
+    /// Bitemporally. The point-in-time twin of the alias hop, bounded by both clocks.
     /// </summary>
     /// <remarks>
     /// An alias does not exempt a fact from time. Reaching a fact through a declared identity says
@@ -604,7 +604,7 @@ public interface ILongTermMemoryService
         throw new NotSupportedException("This backend does not support decision-bound event details.");
 
     /// <summary>
-    /// ILC-33: the PERSON identities in scope and the names each is known by (its name, aliases and the names facts bound
+    /// The PERSON identities in scope and the names each is known by (its name, aliases and the names facts bound
     /// to it used), at most <paramref name="limit"/> (0..1000). An open proposal's observation comes back unconfirmed.
     /// Implementations without this capability reject explicit use; callers never call it while off.
     /// </summary>
@@ -625,7 +625,7 @@ public interface ILongTermMemoryService
         throw new NotSupportedException("This backend does not support decision-bound person details.");
 
     /// <summary>
-    /// PEOPLE-READ-FEWER: recall's first read of people (see
+    /// Recall's first read of people (see
     /// <see cref="Repositories.IFactRepository.GetPersonNamesPageAsync"/>). The default reads
     /// <see cref="GetPersonIdentitiesAsync"/>, so a service with only that read answers the same.
     /// </summary>
@@ -641,7 +641,7 @@ public interface ILongTermMemoryService
     }
 
     /// <summary>
-    /// PEOPLE-READ-FEWER: who a question names and their facts, in one read (see
+    /// Who a question names and their facts, in one read (see
     /// <see cref="Repositories.IFactRepository.GetNamedPersonDetailsAsync"/>). The default reads
     /// <see cref="GetPersonIdentitiesAsync"/> and <see cref="GetPersonDetailsAsync"/>, so a service with only those
     /// answers the same.
@@ -664,7 +664,7 @@ public interface ILongTermMemoryService
     }
 
     /// <summary>
-    /// RECALL-NAMESAKE-LEAK: the entities recalled facts and messages are about, with what each is known as (see
+    /// The entities recalled facts and messages are about, with what each is known as (see
     /// <see cref="Repositories.IFactRepository.GetRecalledItemEntitiesAsync"/>). None when the backend cannot tell.
     /// </summary>
     Task<IReadOnlyList<RecalledItemEntity>> GetRecalledItemEntitiesAsync(
@@ -675,7 +675,7 @@ public interface ILongTermMemoryService
         Task.FromResult<IReadOnlyList<RecalledItemEntity>>(Array.Empty<RecalledItemEntity>());
 
     /// <summary>
-    /// R9-QUESTION-RESOLVE: the holders of a contested name, with what each is known as (see
+    /// The holders of a contested name, with what each is known as (see
     /// <see cref="Repositories.IFactRepository.GetPersonHoldersAsync"/>). None when the backend cannot tell.
     /// </summary>
     Task<IReadOnlyList<PersonHolder>> GetPersonHoldersAsync(
@@ -685,7 +685,7 @@ public interface ILongTermMemoryService
         Task.FromResult<IReadOnlyList<PersonHolder>>(Array.Empty<PersonHolder>());
 
     /// <summary>
-    /// ILC-33: live facts bound to up to 3 confirmed person identities through current decision-owned fact bindings,
+    /// Live facts bound to up to 3 confirmed person identities through current decision-owned fact bindings,
     /// newest first and taken in turn from each person; never a pending proposal or name similarity. At most 512 excluded
     /// IDs and 64 returned facts. Scope follows <see cref="GetEventDetailsAsync"/>.
     /// </summary>

@@ -8,8 +8,7 @@ namespace AgentMemory.Nams.Recall;
 /// (Phase 6, <c>AgentMemory.AgentFramework.Nams</c>) MUST escape, delimit, and admission-check this content
 /// -- using the same <c>IMemoryContextAdmissionPolicy</c>/<c>RecalledMemoryDelimiter</c>/<c>MemoryTrustLevel</c>
 /// machinery the direct backend already uses (#92) -- before it ever reaches a model. <c>AgentMemory.Nams</c>
-/// cannot do that gating itself (it has zero sibling-package references by design, B9); see
-/// <c>strategy/NAMS/implementation/NAMS_Phase4_RecallAndContextMapping_PlanningAndImplementationPlan.md</c> §1.</para>
+/// cannot do that gating itself (it has zero sibling-package references by design).</para>
 /// </summary>
 public sealed record NamsRecalledItem
 {

@@ -14,14 +14,13 @@ internal static class PackReader
         Directory.Exists(path) ? ReadFolder(path, limits) : ReadArchive(ReadArchiveFile(path, limits), path, limits);
 
     /// <summary>
-    /// An <c>.ampack</c> file's bytes, its size checked against the archive limit before one byte is read (PACK-harden,
-    /// review 4.14), and it must be a plain file, not a link.
+    /// An <c>.ampack</c> file's bytes, its size checked against the archive limit before one byte is read and it must be a plain file, not a link.
     /// </summary>
     internal static byte[] ReadArchiveFile(string path, PackLimits? limits = null) =>
         ReadFile(path, (limits ?? PackLimits.Default).MaxArchiveBytes, "The archive");
 
     /// <summary>
-    /// A file's bytes, at most <paramref name="maximum"/> of them, for every input a tool or host reads (review 5, L1, L2: six
+    /// A file's bytes, at most <paramref name="maximum"/> of them, for every input a tool or host reads (six
     /// commands read packs, and the verifiers read receipts, certificates and policies, whole and through links): the one
     /// reader, <see cref="BoundedFile.Read"/>.
     /// </summary>

@@ -19,7 +19,7 @@ namespace AgentMemory.Core.Services;
 /// </para>
 /// <para>
 /// <b>An ordinary fact renders byte-identically to before.</b> No metadata, no suffix, same string —
-/// which is what keeps every sealed prompt fingerprint valid while the feature is off, and also while
+/// which keeps the prompt unchanged while the feature is off, and also while
 /// it is on for facts that were merely observed.
 /// </para>
 /// </remarks>

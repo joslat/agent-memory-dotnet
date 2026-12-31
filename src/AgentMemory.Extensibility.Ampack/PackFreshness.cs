@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace AgentMemory.Extensibility.Ampack;
 
 /// <summary>
-/// Whether a snapshot pack was taken from the code a host has (PACK-staleness): the commit it was built at, the host's
+/// Whether a snapshot pack was taken from the code a host has: the commit it was built at, the host's
 /// commit, and the verdict. <see cref="Fresh"/> is null when the pack names no commit, so nothing can be said.
 /// </summary>
 /// <param name="Pack">The snapshot pack's id and version.</param>

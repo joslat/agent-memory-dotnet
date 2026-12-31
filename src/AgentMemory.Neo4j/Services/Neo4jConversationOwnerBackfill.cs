@@ -5,7 +5,7 @@ using Neo4j.Driver;
 namespace AgentMemory.Neo4j.Services;
 
 /// <summary>
-/// RVW-CONVERSATION-OWNER-BACKFILL: conversations written before the message paths stamped an owner have none, so the
+/// Conversations written before the message paths stamped an owner have none, so the
 /// owner erase (which finds messages through their conversation's owner) misses them and an owner-scoped MCP caller no
 /// longer sees them. This gives such a conversation its owner where the store can tell it: the memories extracted from
 /// its messages all belong to one owner. A conversation with no owned memory, or with memories of several owners, is

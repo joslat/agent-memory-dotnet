@@ -9,7 +9,7 @@ using AgentMemory.Extensibility.Modules;
 namespace AgentMemory.Extensibility.Ampack;
 
 /// <summary>
-/// PACK-evidence-aef: a host's trial decision as an AEF run (the AgentEval Evidence Format, 1.0), so anyone can check it
+/// A host's trial decision as an AEF run (the AgentEval Evidence Format, 1.0), so anyone can check it
 /// with AEF's own tools and an assurer can seal and sign it. The subject is the pack (its id at its digest, its version);
 /// two lanes hold the trial's tasks with the pack and without it, each task a result (passed when what the pack offered hit
 /// the truth, its precision as a score); the gate's decision is a gate line (ship when the pack goes on), with every check,

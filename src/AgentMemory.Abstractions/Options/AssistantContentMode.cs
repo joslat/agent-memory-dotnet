@@ -4,7 +4,7 @@ namespace AgentMemory.Abstractions.Options;
 /// What extraction does with what the <b>assistant</b> said.
 /// </summary>
 /// <remarks>
-/// Measured on 2026-08-10: extraction produced only facts about the <i>user</i>. Given a turn where
+/// Extraction produced only facts about the <i>user</i>. Given a turn where
 /// the assistant recommended a specific film, the stored memory was <c>User asked about ...</c>,
 /// <c>User is interested in ...</c> — and the recommendation itself existed nowhere in the graph.
 /// The system recorded what the user <i>is and wants</i> and discarded what the assistant <i>told

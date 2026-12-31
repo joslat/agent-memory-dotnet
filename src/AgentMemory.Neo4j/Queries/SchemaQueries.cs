@@ -303,7 +303,7 @@ internal static class SchemaQueries
         "CREATE INDEX fact_predicate_key_idx IF NOT EXISTS FOR (f:Fact) ON (f.predicate_key)";
 
     /// <summary>
-    /// 36.9 (G-17). Index on Entity.owner_key: <c>"*"</c> for a shared entity, the owner id otherwise.
+    /// 36.9. Index on Entity.owner_key: <c>"*"</c> for a shared entity, the owner id otherwise.
     /// </summary>
     /// <remarks>
     /// Entity resolution reads an owner's candidates "own or shared", and the shared half was
@@ -344,7 +344,7 @@ internal static class SchemaQueries
     /// Index on MemoryReadAudit.memory_id — the property the history read-back actually matches on.
     /// </summary>
     /// <remarks>
-    /// BUG-A2. <c>HistoryQueries</c> resolves an item's read audit three times over with
+    /// <c>HistoryQueries</c> resolves an item's read audit three times over with
     /// <c>OPTIONAL MATCH (audit:MemoryReadAudit {memory_id: n.id})</c>, and nothing indexed
     /// <c>memory_id</c> — only <c>id</c> (a uniqueness constraint) and <c>kind</c>. So every history
     /// row triggered an all-<c>:MemoryReadAudit</c> label scan.
@@ -399,12 +399,12 @@ internal static class SchemaQueries
     /// <summary>
     /// Builds the set of vector index CREATE statements for the given embedding dimensions.
     /// </summary>
-    /// <summary>The server's kernel version ("2026.02.3", "5.26.29"): G-16 needs 2026.x for filtered vector indexes.</summary>
+    /// <summary>The server's kernel version ("2026.02.3", "5.26.29"): filtered vector indexes need 2026.x.</summary>
     public const string ServerVersion =
         "CALL dbms.components() YIELD name, versions WHERE name = $kernel RETURN versions[0] AS version";
 
     /// <summary>
-    /// G-16. Owner-filtered vector indexes (Neo4j 2026.x+): the embedding, with <c>owner_key</c> as a filter property,
+    /// Owner-filtered vector indexes (Neo4j 2026.x+): the embedding, with <c>owner_key</c> as a filter property,
     /// so an owner's search filters inside the index. Same dimensions and similarity as the global indexes.
     /// </summary>
     public static string[] BuildOwnerFilteredVectorIndexes(int dimensions) =>
@@ -496,7 +496,7 @@ internal static class SchemaQueries
     /// <summary>Check whether a migration has already been applied.</summary>
     public const string IsMigrationApplied = "MATCH (m:Migration {version: $version}) RETURN m LIMIT 1";
 
-    /// <summary>DRT-2: every applied migration's version, read once at start-up.</summary>
+    /// <summary>Every applied migration's version, read once at start-up.</summary>
     public const string AppliedMigrationVersions = "MATCH (m:Migration) RETURN m.version AS version";
 
     /// <summary>Record a migration as applied.</summary>

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>
-/// KEYED-CLOSE (<see cref="Abstractions.Options.ExtractionOptions.HostKeyedClosings"/>): identity authority over a writer's
+/// <see cref="Abstractions.Options.ExtractionOptions.HostKeyedClosings"/>: identity authority over a writer's
 /// correction. A named close of a stored fact for a new one is kept back when the two facts' subjects are bound to different
 /// identities whose host-verified keys conflict, as the identity policy judges a join: the host has proved two people, so
 /// one's change is not the other's correction. No keys on either side, one shared identity, or an unreadable binding: the

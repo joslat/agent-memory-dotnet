@@ -7,12 +7,11 @@ using AgentMemory.Core.Resolution;
 namespace AgentMemory.Core.Extraction;
 
 /// <summary>
-/// AREAS-P1-FILE (<see cref="Abstractions.Options.IdentityResolutionOptions.FileFactsByNameWord"/>): which facts of a turn
+/// <see cref="Abstractions.Options.IdentityResolutionOptions.FileFactsByNameWord"/>: which facts of a turn
 /// are filed under which of its identity decisions. A fact is filed under a decision of one of its source messages when the
 /// fact's words hold a word of three letters or more of the decision's name (without a possessive's owner or the place it
 /// is in) that no other identity decided in that turn holds. The words are read exactly as the identity scorer reads a
-/// mention (the scenario tool's <c>IdentityKindsScorer.MentionWords</c> and <c>Words</c>), the rule the free count
-/// measured. Pure.
+/// mention. Pure.
 /// </summary>
 internal static class NameFilings
 {

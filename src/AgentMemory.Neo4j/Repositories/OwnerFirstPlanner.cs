@@ -3,7 +3,7 @@ using Neo4j.Driver;
 
 namespace AgentMemory.Neo4j.Repositories;
 
-/// <summary>How an owner-scoped entity or preference vector search runs (G-14 extended).</summary>
+/// <summary>How an owner-scoped entity or preference vector search runs.</summary>
 internal enum OwnerFirstSearchPlan
 {
     /// <summary>The global index, filtered afterwards (a large owner, or owner-first off).</summary>

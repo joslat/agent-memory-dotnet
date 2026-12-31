@@ -9,13 +9,12 @@ using AgentMemory.Core.Services.Projection;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// EVIDENCE-EDITOR (<see cref="Abstractions.Options.RecallOptions.ContestedEvidenceEditor"/>): which questions are edited,
+/// <see cref="Abstractions.Options.RecallOptions.ContestedEvidenceEditor"/>: which questions are edited,
 /// what the editor is shown, how its reply is read, and how its lines become the recalled context. Pure; the reads and the
 /// one call are the assembler's (<c>MemoryContextAssembler.EvidenceEditor.cs</c>).
 /// </summary>
 /// <remarks>
-/// Built from the offline replay that passed its registered bars (strategy, 20-rearchitecture REGISTER, 24 December 2026,
-/// EVIDENCE-EDITOR and EDITOR-ALL, <c>context_judge.py</c>): a filter that drops recalled lines cannot undo a merge of two
+/// Built from an offline replay: a filter that drops recalled lines cannot undo a merge of two
 /// people who share a name, whatever context it sees, while a reader that writes the evidence from the sessions can. The
 /// editor starts from every recalled line and the sessions they come from, plus the sessions that say the contested name,
 /// and returns the evidence for this one question: identity is decided where the question is known.
@@ -42,13 +41,13 @@ internal static class ContestedEvidenceEditor
     /// <summary>The reply's output cap.</summary>
     internal const int OutputTokens = 4000;
 
-    /// <summary>EDITOR-HOP: at most this many stored names the recalled facts say are followed to their sessions.</summary>
+    /// <summary>At most this many stored names the recalled facts say are followed to their sessions.</summary>
     internal const int MaxHopNames = 4;
 
-    /// <summary>EDITOR-HOP: at most this many sessions are added by the names followed, newest first.</summary>
+    /// <summary>At most this many sessions are added by the names followed, newest first.</summary>
     internal const int MaxHopSessions = 6;
 
-    /// <summary>EDITOR-HOP: at most this many of the facts' words that no person holds are looked up as stored names.</summary>
+    /// <summary>At most this many of the facts' words that no person holds are looked up as stored names.</summary>
     internal const int MaxHopLookups = 12;
 
     private static readonly Regex Word = new(@"[^\W\d_][\w'’-]*", RegexOptions.CultureInvariant);
@@ -200,7 +199,7 @@ internal static class ContestedEvidenceEditor
         Word.Matches(question ?? string.Empty).Select(m => WithoutPossessive(m.Value)).Skip(1)
             .Where(w => w.Length > 1 && char.IsUpper(w[0])).Distinct(StringComparer.Ordinal).ToList();
 
-    /// <summary>The most rank words a question gives the ranked hop (HOP-RANK).</summary>
+    /// <summary>The most rank words a question gives the ranked hop.</summary>
     internal const int MaxRankWords = 12;
 
     // HOP-RANK: English function words and the verbs a question is asked with, left out of the rank words (the list the
@@ -219,7 +218,7 @@ internal static class ContestedEvidenceEditor
     private static readonly Regex QuestionWord = new(@"[\p{L}][\p{L}'’\-]*", RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// HOP-RANK: the words the hop's sessions are ranked by: the question's words of three letters or more, folded, in the
+    /// The words the hop's sessions are ranked by: the question's words of three letters or more, folded, in the
     /// order said, without function words and without its names (a capitalised word after the first, also said
     /// possessively), at most <see cref="MaxRankWords"/>.
     /// </summary>
@@ -244,7 +243,7 @@ internal static class ContestedEvidenceEditor
     }
 
     /// <summary>
-    /// EDITOR-HOP: the capitalised words the recalled facts say, as said, the most said first and, among equals, in the order
+    /// The capitalised words the recalled facts say, as said, the most said first and, among equals, in the order
     /// first said; a word whose folded form is in <paramref name="excluded"/> (the names the question says) is left out. The
     /// caller keeps those a stored entity holds.
     /// </summary>

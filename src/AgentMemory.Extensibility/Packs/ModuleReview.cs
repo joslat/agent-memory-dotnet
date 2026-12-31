@@ -79,7 +79,7 @@ public sealed record ReviewSet
 }
 
 /// <summary>
-/// Onboarding an existing project (CMP-9): a deterministic import reads what is certain; what a model infers from the
+/// Onboarding an existing project: a deterministic import reads what is certain; what a model infers from the
 /// project's documents enters a review set as a proposal with the lines it read and a confidence, and waits for a person.
 /// Accepted proposals join the module's snapshot at the next import, so the store holds one snapshot per module and a
 /// rejected proposal is remembered and never proposed again. Nothing is guessed into the store.

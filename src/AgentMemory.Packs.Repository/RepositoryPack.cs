@@ -16,8 +16,7 @@ namespace AgentMemory.Packs.Repository;
 /// <remarks>
 /// Declares host feature Inference: the host grants the chat model (<c>ModuleSetBuilder.GrantChatClient</c>). Recall uses the
 /// <see cref="RelevantView"/> search view, so the gate judges the few lessons that match a turn instead of every lesson.
-/// Lessons carry no "verified" flag: no host records build or test outcomes, and a model marks every lesson verified
-/// (EXT-measure M1).
+/// Lessons carry no "verified" flag: no host records build or test outcomes, and a model marks every lesson verified.
 /// </remarks>
 [Experimental("AMEXT001")]
 public sealed class RepositoryPack : IAgentMemoryModule

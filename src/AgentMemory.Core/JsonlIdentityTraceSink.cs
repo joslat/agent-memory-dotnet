@@ -6,7 +6,7 @@ using AgentMemory.Abstractions.Services;
 namespace AgentMemory.Core;
 
 /// <summary>
-/// TRACE-2a: appends each identity trace record as one JSON line. Thread-safe; append-only; flushed on dispose (and each
+/// Appends each identity trace record as one JSON line. Thread-safe; append-only; flushed on dispose (and each
 /// record is written whole under a lock, so concurrent writers never interleave a line). Holds ids and codes only, as the record does.
 /// </summary>
 public sealed class JsonlIdentityTraceSink : IIdentityTraceSink, IDisposable

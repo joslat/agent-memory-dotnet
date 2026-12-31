@@ -77,7 +77,7 @@ public sealed record IdentityCandidateSignals
     /// </summary>
     public bool ContextRooted { get; init; }
     /// <summary>
-    /// ER-REFUSE-TO-ASK: the backend returned the candidate because the query offered it by id
+    /// The backend returned the candidate because the query offered it by id
     /// (<c>IdentityCandidateQuery.OfferedEntityIds</c>): the stored entity a writer's turned-away reference named. Selects it
     /// for review only; never identity proof.
     /// </summary>
@@ -106,24 +106,23 @@ public sealed record IdentityCandidate
     /// <summary>
     /// What the candidate's own live facts say it is, as short phrases ("is the designer on Atlas", "has niece"), and what its
     /// own source messages call it ("designer"), read by the backend. Data only, never identity proof: a writer's reference
-    /// is refused when the turn calls the mention something these and the entity's description do not
-    /// (IDENTITY-NAMESAKE-WRITER-MERGE). Empty when the backend reads none.
+    /// is refused when the turn calls the mention something these and the entity's description do not. Empty when the backend reads none.
     /// </summary>
     public IReadOnlyList<string> KnownAs { get; init; } = Array.Empty<string>();
     /// <summary>
-    /// ER-ADJUDICATOR-BOUND-SOURCES: the source messages of the candidate's live facts bound to it, newest binding first,
+    /// The source messages of the candidate's live facts bound to it, newest binding first,
     /// read by the backend. A confirmed mention adds no source to its target, so without these the identity adjudicator
     /// saw only the turn the candidate was first stored from. Data only, never identity proof; the adjudicator loads a few
     /// of them through the owner-scoped source capability. Empty when the backend reads none.
     /// </summary>
     public IReadOnlyList<string> BoundSourceIds { get; init; } = Array.Empty<string>();
     /// <summary>
-    /// LINK-PROFILE: the candidate's own live facts, bound to it or about it, newest first, as "subject | predicate | object",
+    /// The candidate's own live facts, bound to it or about it, newest first, as "subject | predicate | object",
     /// read by the backend with <see cref="KnownAs"/>. A profile of what the store holds about THIS entity, never facts whose
     /// text merely holds its name (a shared name's facts would mix its namesakes). Data only, never identity proof.
     /// </summary>
     public IReadOnlyList<string> KnownFacts { get; init; } = Array.Empty<string>();
-    /// <summary>LINK-PROFILE: the text of the candidate's own source messages, oldest stored first; data only.</summary>
+    /// <summary>The text of the candidate's own source messages, oldest stored first; data only.</summary>
     public IReadOnlyList<string> SourceTexts { get; init; } = Array.Empty<string>();
 }
 
