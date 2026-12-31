@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A mention judged a different person is kept (opt-in).** `IdentityResolutionOptions.KeepMentionsJudgedDifferent`: when the
+  writer uses a stored person's exact name for someone the identity reader judges to be a different person, the mention is
+  kept as its own, instead of being dropped with no decision. It is written as any undecided mention is: a new identity of
+  that name with an open proposal to the stored one, and the turn's facts that name it bound to the new identity, so two people
+  who share a name both exist in the store. Nothing is merged or closed. Off by default: decisions and bindings are unchanged.
 - **Identity proof schema, storage only (opt-in; migration 0009).** The identity-evidence extension (version 9) adds the graph
   shape for proof classes: `IdentityMention` (a person's name as said, with its quote span and the writer's form),
   `IdentityHypothesis` (each candidate considered in a decision revision, plus one for a new person), `ClosurePremise` (what a

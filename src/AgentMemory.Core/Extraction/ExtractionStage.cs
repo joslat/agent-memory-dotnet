@@ -404,7 +404,11 @@ internal sealed class ExtractionStage : IExtractionStage
                         .ConfigureAwait(false);
                     // ER-BIND-REMENTIONS: the writer did not state an implied reference, so one its checks refuse is no
                     // mention of its own: no decision and no proposal, and the turn's facts stay as they were.
-                    if (extracted.Reference is { Implied: true } && plan.Decision.Status != IdentityDecisionKind.Confirmed)
+                    // B4a KEEP-DIFFERENT (IdentityResolutionOptions.KeepMentionsJudgedDifferent, opt-in): a gated reference the
+                    // reader judged a different person is not dropped but kept as its own pending mention.
+                    var keptDifferent = IdentityIngestion.KeptAsJudgedDifferent(plan, extracted, _identity.KeepsMentionsJudgedDifferent);
+                    if (keptDifferent) SpanCounts.Add(resolutionActivity, "identity.implied_reference_kept_different");
+                    if (extracted.Reference is { Implied: true } && plan.Decision.Status != IdentityDecisionKind.Confirmed && !keptDifferent)
                     {
                         // ER-YARD-TRACE: counted, so the implied references identity refused leave a number in the run's trace.
                         SpanCounts.Add(resolutionActivity, "identity.implied_reference_refused");

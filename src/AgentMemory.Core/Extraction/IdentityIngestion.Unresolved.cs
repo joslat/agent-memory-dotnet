@@ -41,6 +41,23 @@ internal sealed partial class IdentityIngestion
     /// <summary>Whether the placement reader is on (<see cref="IdentityResolutionOptions.PlaceSharedNames"/>).</summary>
     internal bool PlacesSharedNames => _configuration.PlaceSharedNames;
 
+    /// <summary>Whether a gated reference judged different keeps its plan (<see cref="IdentityResolutionOptions.KeepMentionsJudgedDifferent"/>).</summary>
+    internal bool KeepsMentionsJudgedDifferent => Enabled && _configuration.KeepMentionsJudgedDifferent;
+
+    /// <summary>
+    /// Whether an implied reference identity did not confirm is kept as its own mention
+    /// (<see cref="IdentityResolutionOptions.KeepMentionsJudgedDifferent"/>): a gated reference whose plan is still pending on
+    /// the referred candidate and whose last refusing check is the reader's <c>gated_different</c>. Any other refusal is dropped
+    /// as before.
+    /// </summary>
+    internal static bool KeptAsJudgedDifferent(IdentityDecisionWrite plan, ExtractedEntity mention, bool on) =>
+        on && mention.Reference is { Implied: true, Gated: true } reference &&
+        plan.Decision.Status == IdentityDecisionKind.Pending &&
+        plan.Decision.PendingEntityIds.Contains(reference.EntityId, StringComparer.Ordinal) &&
+        plan.Decision.Diagnostics.LastOrDefault(code => code.StartsWith("gated_", StringComparison.Ordinal) ||
+            code.StartsWith("writer_reference_", StringComparison.Ordinal) && code != "writer_reference_implied" &&
+            code != "writer_reference_full_name") == "gated_different";
+
     /// <summary>
     /// The gated reference a scanned record stands for, its said words pointing at its first candidate and
     /// typed as that entity. Null for a record that is not a scan, or whose candidate is gone or not the owner's own.

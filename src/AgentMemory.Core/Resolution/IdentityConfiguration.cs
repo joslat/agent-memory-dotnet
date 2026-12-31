@@ -25,6 +25,8 @@ internal sealed record IdentityConfiguration
     public bool ReadUnresolvedMentions { get; private init; }
     /// <summary><see cref="IdentityResolutionOptions.PlaceSharedNames"/>.</summary>
     public bool PlaceSharedNames { get; private init; }
+    /// <summary><see cref="IdentityResolutionOptions.KeepMentionsJudgedDifferent"/>.</summary>
+    public bool KeepMentionsJudgedDifferent { get; private init; }
     public bool RetainDistinctPersonMentions { get; private init; }
     /// <summary><see cref="IdentityResolutionOptions.FileFactsByNameWord"/>.</summary>
     public bool FileFactsByNameWord { get; private init; }
@@ -151,6 +153,7 @@ internal sealed record IdentityConfiguration
             BindStoredFactEnds = options.BindStoredFactEnds,
             ReadUnresolvedMentions = options.ReadUnresolvedMentions,
             PlaceSharedNames = options.PlaceSharedNames,
+            KeepMentionsJudgedDifferent = options.KeepMentionsJudgedDifferent,
             RetainDistinctPersonMentions = options.RetainDistinctPersonMentions,
             FileFactsByNameWord = options.FileFactsByNameWord,
             HeldRecordPass = held with { },

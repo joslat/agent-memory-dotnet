@@ -147,6 +147,16 @@ public sealed class IdentityResolutionOptions
     public bool PlaceSharedNames { get; set; }
 
     /// <summary>
+    /// Opt-in. A gated reference (the writer used a stored person's exact name, and the message says it) that the identity
+    /// reader judges to be a different person is kept as its own mention, instead of being dropped with no decision. It is
+    /// written as the pending path writes any undecided mention: a new identity of that name with an open proposal to the
+    /// stored one, and the turn's facts that name it bound to the new identity. Nothing is merged or closed, and the reader's
+    /// verdict stays in the decision's diagnostics. Other refusals (unsure, needs review, not a candidate) are unchanged.
+    /// Off by default: decisions, bindings and records are unchanged.
+    /// </summary>
+    public bool KeepMentionsJudgedDifferent { get; set; }
+
+    /// <summary>
     /// Keep a reviewable observation when a user explicitly distinguishes a person named in
     /// a fact from an existing person of the same full name. A subsequent fact cannot safely
     /// treat the original as the only person with that name. Off by default with no extra

@@ -1,8 +1,10 @@
 using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.Neo4j.Services;
 using FluentAssertions;
+using Neo4j.Driver;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -256,5 +258,55 @@ public sealed partial class IdentityIngestionIntegrationTests
 
         report["I5"].Counts["named"].Should().BeGreaterThan(0);
         report["I5"].Violations.Should().Be(0);
+    }
+
+    // ── B4a KEEP-DIFFERENT: the same workload with IdentityResolutionOptions.KeepMentionsJudgedDifferent on ──
+
+    private async Task<string?> BoundTarget(string factObject) => await fixture.TransactionRunner.ReadAsync(async runner =>
+    {
+        var cursor = await runner.RunAsync("MATCH (:Fact {object:$o})-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding {identity_fact_role:'Subject'})" +
+            "-[:RESOLVES_TO]->(t:Entity) RETURN t.id AS id", new { o = factObject });
+        var rows = await cursor.ToListAsync();
+        return rows.Count == 1 ? ValueExtensions.As<string>(rows[0]["id"]) : null;
+    });
+
+    [Fact]
+    public async Task KeepDifferent_on_the_second_same_named_person_is_kept_apart_with_its_fact_bound()
+    {
+        var gate = new ScriptedDifferentGate();
+        using var host = Host(conversationalPolicies: true, adjudicator: gate, configure: services =>
+        {
+            services.AddIdentityContractCheck();
+            services.Configure<IdentityResolutionOptions>(options => options.KeepMentionsJudgedDifferent = true);
+        });
+        using var scope = host.CreateScope();
+        var (report, _) = await I5Workload(scope.ServiceProvider, gate);
+
+        gate.Calls.Should().Be(1, "the gate judged the implied reference once: gated_different");
+        var decisions = await StoredDecisions();
+        decisions.Should().HaveCount(2, "the mention judged different keeps a decision of its own");
+        decisions.Should().NotContain(d => d.Status == IdentityDecisionKind.Confirmed && d.Diagnostics.Contains("gated_different"),
+            "a mention judged different is never confirmed onto the stored person");
+        var first = await BoundTarget("September");
+        var second = await BoundTarget("the printer");
+        first.Should().NotBeNull(); second.Should().NotBeNull("the second Tomás's fact is bound to the kept mention");
+        second.Should().NotBe(first, "the second Tomás is a person of their own, not merged into the first");
+        (await Count("(:Fact {object:'September'})-[:HAS_IDENTITY_BINDING]->(:IdentityFactBinding)")).Should().Be(1,
+            "the first Tomás keeps their own fact and no other");
+        var i5 = report["I5"];
+        i5.Counts["bound"].Should().Be(2);
+        i5.Counts["neither"].Should().Be(1, "only the fact of a subject the writer did not give as a person");
+    }
+
+    [Fact]
+    public async Task KeepDifferent_off_by_default_leaves_the_refused_reference_dropped()
+    {
+        var gate = new ScriptedDifferentGate();
+        using var host = ContractHost(gate); using var scope = host.CreateScope();
+        scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<IdentityResolutionOptions>>().Value
+            .KeepMentionsJudgedDifferent.Should().BeFalse();
+        await I5Workload(scope.ServiceProvider, gate);
+        (await StoredDecisions()).Should().ContainSingle();
+        (await BoundTarget("the printer")).Should().BeNull();
     }
 }
