@@ -17,7 +17,7 @@ namespace AgentMemory.Tests.Unit.Extraction;
 /// The evidence-selection preset as one recipe (PRESET-CONTRACT D1): three halves in two assemblies, a check that says whether a
 /// host runs none, all or part of it, a tiers-line leg that is silent unless the preset is used, and one registration call.
 /// </summary>
-public sealed class EvidenceSelectionPresetTests
+public sealed class EvidenceSelectionPresetCheckTests
 {
     private static (MemoryOptions Memory, LlmExtractionOptions Writer, IdentityResolutionOptions Identity) Full() =>
         (MemoryOptions.CreateEvidenceSelection(), new LlmExtractionOptions().ApplyEvidenceSelection(),
