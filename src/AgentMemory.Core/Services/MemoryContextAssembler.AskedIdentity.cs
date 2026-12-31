@@ -21,11 +21,13 @@ internal sealed partial class MemoryContextAssembler
         private readonly string? _ownerId;
         private readonly ILogger _logger;
         private readonly Dictionary<string, bool> _apart = new(StringComparer.Ordinal);
+        private readonly RecallTrace? _trace;
         private bool _failed;
 
         internal AskedIdentityFilter(IIdentityDecisionRepository decisions, IReadOnlyList<VerifiedIdentityKey> keys,
-            EntityIdentityPolicy policy, string? ownerId, ILogger logger)
+            EntityIdentityPolicy policy, string? ownerId, ILogger logger, RecallTrace? trace = null)
         {
+            _trace = trace;
             _decisions = decisions;
             _keys = keys;
             _policy = policy;
@@ -39,6 +41,7 @@ internal sealed partial class MemoryContextAssembler
             IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, CancellationToken cancellationToken)
         {
             if (_failed || facts.Count == 0) return (facts, scores);
+            var started = _trace is null ? 0 : IdentityTrace.Start();
             var unread = facts.Select(f => f.FactId).Where(id => !string.IsNullOrWhiteSpace(id) && !_apart.ContainsKey(id))
                 .Distinct(StringComparer.Ordinal).ToList();
             try
@@ -64,17 +67,24 @@ internal sealed partial class MemoryContextAssembler
             }
             bool Apart(Fact fact) => !string.IsNullOrWhiteSpace(fact.FactId) && _apart.GetValueOrDefault(fact.FactId);
             var kept = facts.Where(f => !Apart(f)).ToArray();
-            if (kept.Length == facts.Count) return (facts, scores);
+            if (kept.Length == facts.Count)
+            {
+                _trace?.Emit(IdentityTraceStage.Judge, "KeyedRecall", "kept_all", inputIds: RecallTrace.Ids(facts),
+                    outputIds: RecallTrace.Ids(facts), started: started);
+                return (facts, scores);
+            }
+            _trace?.Emit(IdentityTraceStage.Judge, "KeyedRecall", "dropped", inputIds: RecallTrace.Ids(facts),
+                outputIds: RecallTrace.Ids(kept), reasonCodes: ["keyed_apart"], started: started);
             Removed += facts.Count - kept.Length;
             return (kept, scores.Where(s => !Apart(s.Fact)).ToArray());
         }
     }
 
     /// <summary>The filter for this recall, or null (no hint, no complete key, identity off, no decision store).</summary>
-    private AskedIdentityFilter? AskedIdentityFor(RecallRequest request, MemoryScope? scope)
+    private AskedIdentityFilter? AskedIdentityFor(RecallRequest request, MemoryScope? scope, RecallTrace? trace = null)
     {
         if (request.AskedIdentity is not { Keys.Count: > 0 } asked || _identityDecisions is null) return null;
         if (_identity?.KeyPolicyFor(asked.Type) is not { } policy || policy.IdentityProperties.Count == 0) return null;
-        return new AskedIdentityFilter(_identityDecisions, asked.Keys, policy, scope?.OwnerId, _logger);
+        return new AskedIdentityFilter(_identityDecisions, asked.Keys, policy, scope?.OwnerId, _logger, trace);
     }
 }

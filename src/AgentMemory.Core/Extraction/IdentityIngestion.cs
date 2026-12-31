@@ -205,6 +205,16 @@ internal sealed partial class IdentityIngestion
             InputIds = factIds, OutputIds = entityIds, TimestampUtc = _clock.GetUtcNow(),
         });
 
+    /// <summary>File step: one keyed-close check of <see cref="KeyedClosingGuard"/>; ids, a code and the time only.</summary>
+    internal void TraceKeyedClose(string? owner, string decision, string code, IReadOnlyList<string> factIds,
+        IReadOnlyList<string> entityIds, long start) =>
+        IdentityTrace.Emit(_trace, new IdentityTraceRecord
+        {
+            Stage = IdentityTraceStage.File, Component = "KeyedClosingGuard", OwnerId = owner, Decision = decision,
+            ReasonCodes = [code], InputIds = factIds, OutputIds = entityIds,
+            ElapsedMs = IdentityTrace.ElapsedMs(start), TimestampUtc = _clock.GetUtcNow(),
+        });
+
     /// <summary>Identify step: a reference the writer implied that the identity checks refused: no decision is kept for it.</summary>
     internal void TraceRefusedReference(IdentityDecisionWrite plan, string? owner, IReadOnlyList<string> sourceIds, string code) =>
         IdentityTrace.Emit(_trace, new IdentityTraceRecord

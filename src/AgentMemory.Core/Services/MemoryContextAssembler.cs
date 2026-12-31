@@ -720,7 +720,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         IReadOnlyList<(Preference Preference, double Score)> preferenceScores = Array.Empty<(Preference, double)>();
         IReadOnlyList<(Fact Fact, double Score)> factScores = Array.Empty<(Fact, double)>();
         // KEYED-RECALL: null unless the host named whom the question is about by verified keys.
-        var askedIdentity = AskedIdentityFor(request, scope);
+        var askedIdentity = AskedIdentityFor(request, scope, trace);
         IReadOnlyList<(ReasoningTrace Trace, double Score)> traceScores = Array.Empty<(ReasoningTrace, double)>();
 
         // Rank 13 bookkeeping, at METHOD scope: the fan-out lives in a nested block and these are read
@@ -1092,7 +1092,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             // calls; its picks join the messages where they do one at a time (below).
             if (recallOpts.ReadersTogether)
                 pastRead = ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, Remaining(recallOpts.LatencyBudget, budgetClock),
-                    cancellationToken, recallOpts.PastMessagesKept);
+                    cancellationToken, recallOpts.PastMessagesKept,
+                    recallOpts.PastConversationMessages > 0 ? trace : null, recallOpts.PastMessagesWithheldWhenPartlyCorrected);
 
             // AREAS-P3-RERANK: the passage scorer reads the pool with the question; recall keeps MaxFacts, best first.
             var splitOwner = LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null;
@@ -1287,7 +1288,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // see them as any recalled turn.
         (relevantMessages, relevantMessageScores) = WithPastMessages(relevantMessages, relevantMessageScores,
             await (pastRead ?? ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, Remaining(recallOpts.LatencyBudget, budgetClock),
-                cancellationToken, recallOpts.PastMessagesKept)).ConfigureAwait(false));
+                cancellationToken, recallOpts.PastMessagesKept,
+                    recallOpts.PastConversationMessages > 0 ? trace : null, recallOpts.PastMessagesWithheldWhenPartlyCorrected)).ConfigureAwait(false));
 
         // RECALL-NAMESAKE-LEAK: once the fact and message sections are final (fan-out included) and before the budget, the
         // items about a namesake of the one the question means leave. Off by default, and then nothing is read.
@@ -1802,7 +1804,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             .Where(m => m.TimestampUtc <= systemAsOf && (m.InvalidatedAtUtc is null || m.InvalidatedAtUtc > systemAsOf))];
         relevantMessages = WithPastMessages(relevantMessages, [],
             await ReadPastMessagesAsync(pastTask, request.Question ?? request.Query, remaining: null, cancellationToken,
-                recallOpts.PastMessagesKept).ConfigureAwait(false)).Messages;
+                recallOpts.PastMessagesKept, recallOpts.PastConversationMessages > 0 ? trace : null,
+                recallOpts.PastMessagesWithheldWhenPartlyCorrected).ConfigureAwait(false)).Messages;
 
         // Scores for the sections that were searched with the scored contract; empty — never fabricated —
         // for any section that was not.
@@ -1855,7 +1858,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         var asOfSelection = recallOpts.FactSelectionDropsEntities && recallOpts.FactSelectionReader && _lineJudge is not null
             ? new FactSelectionOutcome() : null;
         // KEYED-RECALL, as in live recall.
-        var asOfAsked = AskedIdentityFor(request, scope);
+        var asOfAsked = AskedIdentityFor(request, scope, trace);
         if (asOfAsked is not null)
             (facts, factScores) = await asOfAsked.ApplyAsync(facts, factScores, cancellationToken).ConfigureAwait(false);
         if (factLimit != recallOpts.MaxFacts)

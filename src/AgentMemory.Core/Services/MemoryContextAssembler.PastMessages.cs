@@ -72,17 +72,37 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<IReadOnlyList<(Message Message, double Score)>> ReadPastMessagesAsync(
         Task<IReadOnlyList<(Message Message, double Score, bool Corrected)>> searched, string? question, TimeSpan? remaining,
-        CancellationToken cancellationToken, int kept = PastMessageReader.Kept)
+        CancellationToken cancellationToken, int kept = PastMessageReader.Kept, RecallTrace? trace = null, bool partly = false)
     {
+        var started = trace is null ? 0 : IdentityTrace.Start();
         var found = await searched.ConfigureAwait(false);
-        if (found.Count == 0 || string.IsNullOrWhiteSpace(question) || _lineJudge is null) return [];
+        if (found.Count == 0 || string.IsNullOrWhiteSpace(question) || _lineJudge is null)
+        {
+            trace?.Emit(IdentityTraceStage.Select, "PastMessageReader", "none", reasonCodes: ["no_candidates"], started: started);
+            return [];
+        }
         var pool = found.Where(m => !m.Corrected).ToArray();
         Activity.Current?.SetTag("memory.recall.past_messages.found", found.Count);
         Activity.Current?.SetTag("memory.recall.past_messages.corrected", found.Count - pool.Length);
-        if (pool.Length == 0) return [];
+        string[]? candidates = null;
+        List<string>? codes = null;
+        if (trace is not null)
+        {
+            candidates = [.. found.Select(m => m.Message.MessageId)];
+            codes = [];
+            if (found.Count > pool.Length) codes.Add(partly ? "withheld_partly_corrected" : "withheld_corrected");
+        }
+        if (pool.Length == 0)
+        {
+            trace?.Emit(IdentityTraceStage.Select, "PastMessageReader", "none", inputIds: candidates, reasonCodes: [.. codes!, "all_withheld"],
+                started: started);
+            return [];
+        }
         if (remaining is { } left && left <= TimeSpan.Zero)
         {
             Activity.Current?.SetTag("memory.recall.past_messages.expired", true);
+            trace?.Emit(IdentityTraceStage.Select, "PastMessageReader", "failed", inputIds: candidates, reasonCodes: [.. codes!, "latency_budget_spent"],
+                started: started);
             return [];
         }
         using var expiry = remaining is not null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
@@ -99,20 +119,34 @@ internal sealed partial class MemoryContextAssembler
             if (FactSelectionReader.Read(reply, pool.Length) is not { } read)
             {
                 Activity.Current?.SetTag("memory.recall.past_messages.unreadable", true);
+                trace?.Emit(IdentityTraceStage.Select, "PastMessageReader", "failed", inputIds: candidates, reasonCodes: [.. codes!, "unreadable_reply"],
+                    started: started);
                 return [];
             }
             var chosen = FactSelectionReader.Choose(pool.Length, read.Use, read.Other, PastMessageReader.KeptFor(kept), pad: false);
             Activity.Current?.SetTag("memory.recall.past_messages.kept", chosen.Count);
-            return chosen.Select(i => (pool[i].Message, pool[i].Score)).ToArray();
+            var picked = chosen.Select(i => (pool[i].Message, pool[i].Score)).ToArray();
+            if (trace is not null)
+            {
+                if (read.Use.Count > chosen.Count) codes!.Add("cap");
+                trace.Emit(IdentityTraceStage.Select, "PastMessageReader", picked.Length > 0 ? "picked" : "none", inputIds: candidates,
+                    outputIds: [.. picked.Select(p => p.Message.MessageId)],
+                    reasonCodes: picked.Length > 0 ? codes! : [.. codes!, "nothing_kept"], started: started);
+            }
+            return picked;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Activity.Current?.SetTag("memory.recall.past_messages.expired", true);
+            trace?.Emit(IdentityTraceStage.Select, "PastMessageReader", "failed", inputIds: candidates, reasonCodes: [.. codes!, "latency_budget_spent"],
+                started: started);
             return [];
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             _logger.LogWarning(error, "Reading the owner's past messages failed; recall goes on without them.");
+            trace?.Emit(IdentityTraceStage.Select, "PastMessageReader", "failed", inputIds: candidates, reasonCodes: [.. codes!, "read_failed"],
+                started: started);
             return [];
         }
     }
