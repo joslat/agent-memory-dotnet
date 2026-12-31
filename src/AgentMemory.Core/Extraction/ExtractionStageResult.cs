@@ -26,6 +26,12 @@ internal sealed record ExtractionStageResult
     /// </summary>
     public IReadOnlyList<UnresolvedMention> UnresolvedMentions { get; init; } = Array.Empty<UnresolvedMention>();
 
+    /// <summary>
+    /// The turn's person mentions and its message, written as <c>IdentityMention</c> records after its facts are bound; null unless
+    /// <c>IdentityResolutionOptions.Proof</c> is on (opt-in).
+    /// </summary>
+    internal SaidFormTurn? SaidForms { get; init; }
+
     // ── Raw extracted items — returned to callers via ExtractionResult ──
 
     public IReadOnlyList<ExtractedEntity> RawEntities { get; init; } = Array.Empty<ExtractedEntity>();

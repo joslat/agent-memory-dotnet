@@ -489,7 +489,8 @@ internal static class MemoryWriterContract
             ? name : null;
     }
 
-    private static readonly Regex NameWord = new(@"[\p{L}\p{M}][\p{L}\p{M}'’-]*", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    // The one name-word pattern and short-form rule live in Core (SaidFormLocator), so the said-form lookup reads names exactly as the writer contract does.
+    private static readonly Regex NameWord = AgentMemory.Core.Resolution.SaidFormLocator.NameWord;
 
     /// <summary>
     /// Whether a person may be called <paramref name="name"/> as another name of a stored person: a short form of the stored
@@ -698,22 +699,7 @@ internal static class MemoryWriterContract
     /// surname alone is part of the full name, not another name of it; a name that shares no start ("Jonas") is another
     /// person's. Only a gate on what a reference may carry: the writer's judgment and identity's own checks still decide.
     /// </summary>
-    internal static bool IsShortFormOf(string said, string full)
-    {
-        var words = NameWord.Matches(full).Select(m => m.Value.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
-        var saidWords = NameWord.Matches(said).Select(m => m.Value).ToList();
-        if (words.Count == 0 || saidWords.Count == 0) return false;
-        var shortened = false;
-        foreach (var word in saidWords)
-        {
-            var lower = word.ToLowerInvariant();
-            if (words.Contains(lower)) continue;
-            if (lower.Length < 3 || !char.IsUpper(word[0]) ||
-                !words.Any(w => w.Length >= 3 && w.StartsWith(lower[..3], StringComparison.Ordinal))) return false;
-            shortened = true;
-        }
-        return shortened;
-    }
+    internal static bool IsShortFormOf(string said, string full) => AgentMemory.Core.Resolution.SaidFormLocator.IsShortFormOf(said, full);
 
     private static bool HasDebris(string text) =>
         text.Contains('\n') || text.Contains('\r') || text.Contains("```", StringComparison.Ordinal) ||

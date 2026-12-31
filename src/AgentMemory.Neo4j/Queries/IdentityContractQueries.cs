@@ -31,6 +31,25 @@ internal static class IdentityContractQueries
         RETURN count(f) AS named, count(CASE WHEN said THEN null ELSE 1 END) AS violations
         """;
 
+    /// <summary>
+    /// I1, the part the mention records make countable: the owner's mentions, those whose said form was located, and those among
+    /// them whose <c>said</c> is not the exact characters of their message at their offsets (a located mention with no message or no
+    /// offsets is one of them). Offsets are counted as the store counts characters, so a message with characters outside the basic
+    /// plane may be counted as a violation of an exact mention.
+    /// </summary>
+    internal const string MentionsNotSaid = """
+        MATCH (x:IdentityMention)
+        WHERE $ownerId IS NULL OR x.owner_id = $ownerId
+        CALL (x) {
+          OPTIONAL MATCH (x)-[:MENTION_IN]->(m:Message)
+          RETURN head(collect(m.content)) AS content
+        }
+        RETURN count(x) AS mentions,
+               count(CASE WHEN x.said_located = true THEN 1 END) AS located,
+               count(CASE WHEN x.said_located = true AND (content IS NULL OR x.quote_start IS NULL OR x.quote_end IS NULL
+                 OR substring(content, x.quote_start, x.quote_end - x.quote_start) <> x.said) THEN 1 END) AS violations
+        """;
+
     /// <summary>I2: identity decisions, and those without a proof class (<c>proved</c>, <c>presumed</c> or <c>open</c>).</summary>
     internal const string DecisionsWithoutProofClass = """
         MATCH (d:IdentityDecision)

@@ -108,6 +108,8 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IIdentityDecisionRepository, Neo4jIdentityDecisionRepository>();
         // B-SCHEMA-1: the proof schema's reads and writes. Registered for later build units; nothing calls the writes yet.
         services.TryAddScoped<IIdentityProofRepository, Neo4jIdentityProofRepository>();
+        // B-STORE-1: where the said form of each person mention is written (IdentityResolutionOptions.Proof, opt-in; unused when off).
+        services.TryAddScoped<AgentMemory.Core.Extraction.IIdentityMentionStore, Neo4jIdentityMentionStore>();
         services.TryAddTransient<IFactRepository, Neo4jFactRepository>();
         // G-14: owner row counts for owner-first recall, shared across the transient repositories.
         services.TryAddSingleton<OwnerRowCounts>();

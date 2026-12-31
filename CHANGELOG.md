@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **The said form of each person mention is kept (opt-in).** `IdentityResolutionOptions.Proof.Enabled`
+  (`IdentityProofOptions`): for each person mention of a turn, a lookup in the message finds the name as the message said it, using
+  the writer contract's own name-word pattern and short-form rule, with no model call and no word list. The result (the said
+  characters, their offsets, whether it was located, its form `full_name`, `given_name`, `family_name`, `kept_name` or `other`, and
+  whether the writer's name differs) is written as an `IdentityMention` in the same transaction as the turn's identity decisions,
+  linked to the message, to the decision and to each fact whose subject or object is that name. When the name cannot be found the
+  mention says so and holds the written name. With an identity trace attached, each lookup records `SaidFormLocator` with
+  `located` or `unlocated` and codes only. Nothing reads these nodes: recall, decisions and bindings are unchanged. The contract
+  check's I1 is countable in full once a store holds mentions and also counts located mentions whose said text is not the message's
+  text at their offsets. Off by default: no query, node, edge or request changes.
 - **A mention judged a different person is kept (opt-in).** `IdentityResolutionOptions.KeepMentionsJudgedDifferent`: when the
   writer uses a stored person's exact name for someone the identity reader judges to be a different person, the mention is
   kept as its own, instead of being dropped with no decision. It is written as any undecided mention is: a new identity of

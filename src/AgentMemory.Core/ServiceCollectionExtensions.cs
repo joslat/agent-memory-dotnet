@@ -496,7 +496,8 @@ public static class ServiceCollectionExtensions
                 // LINK-FACT-ENDS: the owner-scoped name read, only when the option is on. R9-RECORD: the fitting read of the
                 // unresolved-mention records, only when a writer lists a turn's names (LlmExtractionOptions, opt-in).
                 sp.GetService<Abstractions.Repositories.IEntityRepository>(),
-                sp.GetService<IIdentityTraceSink>());
+                sp.GetService<IIdentityTraceSink>(),
+                configuration.Proof.Enabled ? sp.GetService<IIdentityMentionStore>() : null);
         });
         services.TryAddScoped<IExtractionStage, ExtractionStage>();
         // The held-record pass (design 41): registered by a factory that yields nothing unless it is switched on and identity runs,

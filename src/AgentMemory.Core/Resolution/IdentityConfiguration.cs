@@ -42,6 +42,8 @@ internal sealed record IdentityConfiguration
     public TimeSpan NewPersonReviewTimeout { get; private init; }
     /// <summary>The whole decision record (design 44, phase 1): a snapshot of <see cref="IdentityResolutionOptions.WholeRecord"/>; off unless switched on.</summary>
     public WholeRecordOptions WholeRecord { get; private init; } = new();
+    /// <summary>The said form of each mention: a snapshot of <see cref="IdentityResolutionOptions.Proof"/>; off unless switched on.</summary>
+    public IdentityProofOptions Proof { get; private init; } = new();
     private IReadOnlyDictionary<string, EntityIdentityPolicy> Policies { get; init; } =
         new ReadOnlyDictionary<string, EntityIdentityPolicy>(new Dictionary<string, EntityIdentityPolicy>());
     private static readonly EntityIdentityPolicy DefaultPolicy = new();
@@ -162,6 +164,7 @@ internal sealed record IdentityConfiguration
             NewPersonReview = review with { Types = [.. review.Types ?? []] },
             NewPersonReviewTimeout = review.AdjudicationTimeout ?? options.AdjudicationTimeout,
             WholeRecord = whole with { },
+            Proof = (options.Proof ?? new IdentityProofOptions()) with { },
             Policies = new ReadOnlyDictionary<string, EntityIdentityPolicy>(policies)
         };
     }

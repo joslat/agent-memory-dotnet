@@ -9,10 +9,29 @@ namespace AgentMemory.Neo4j.Services;
 /// <summary><see cref="IIdentityContractCheck"/> on Neo4j: four read statements in one read transaction.</summary>
 internal sealed class Neo4jIdentityContractCheck(INeo4jTransactionRunner tx, TimeProvider clock) : IIdentityContractCheck
 {
-    /// <summary>I1 counts the subject text only: a said form of each mention is not stored today.</summary>
+    /// <summary>I1 counts the subject text only: the store holds no mention record (the said form is off, or nothing was said yet).</summary>
     internal const string NoMentionRecord = "no_mention_record";
     /// <summary>I4 needs each decision's authority rank (and who decided it), which a store written today lacks.</summary>
     internal const string NeedsAuthorityRank = "needs_authority_rank";
+
+    /// <summary>
+    /// I1: the fact count as it always was (named subjects, and those the message does not say). With mention records in the store it
+    /// is countable in full and also counts the located mentions whose <c>said</c> is not the characters of their message at their
+    /// offsets; without any, it stays partial, for lack of a mention record.
+    /// </summary>
+    private static IdentityInvariantResult I1(IRecord facts, IRecord mentions)
+    {
+        var counts = new Dictionary<string, long> { ["named"] = facts["named"].As<long>(), ["subject_not_in_source"] = facts["violations"].As<long>() };
+        var held = mentions["mentions"].As<long>();
+        if (held == 0)
+            return new() { Id = "I1", Countability = IdentityInvariantCountability.Partial, ReasonCode = NoMentionRecord,
+                Violations = facts["violations"].As<long>(), Counts = counts };
+        counts["mentions"] = held;
+        counts["mentions_located"] = mentions["located"].As<long>();
+        counts["mention_not_said"] = mentions["violations"].As<long>();
+        return new() { Id = "I1", Countability = IdentityInvariantCountability.Full,
+            Violations = facts["violations"].As<long>() + mentions["violations"].As<long>(), Counts = counts };
+    }
 
     public async Task<IdentityContractReport> RunAsync(string? ownerId, CancellationToken cancellationToken = default)
     {
@@ -24,17 +43,13 @@ internal sealed class Neo4jIdentityContractCheck(INeo4jTransactionRunner tx, Tim
                 await (await runner.RunAsync(query, parameters).ConfigureAwait(false)).SingleAsync().ConfigureAwait(false);
 
             var i1 = await One(IdentityContractQueries.SubjectNotSaid).ConfigureAwait(false);
+            var i1Mentions = await One(IdentityContractQueries.MentionsNotSaid).ConfigureAwait(false);
             var i2 = await One(IdentityContractQueries.DecisionsWithoutProofClass).ConfigureAwait(false);
             var i3 = await One(IdentityContractQueries.ClosesWithoutPremise).ConfigureAwait(false);
             var i5 = await One(IdentityContractQueries.SubjectsBoundOrHeld).ConfigureAwait(false);
             return new List<IdentityInvariantResult>
             {
-                new()
-                {
-                    Id = "I1", Countability = IdentityInvariantCountability.Partial, ReasonCode = NoMentionRecord,
-                    Violations = i1["violations"].As<long>(),
-                    Counts = new Dictionary<string, long> { ["named"] = i1["named"].As<long>(), ["subject_not_in_source"] = i1["violations"].As<long>() }
-                },
+                I1(i1, i1Mentions),
                 new()
                 {
                     Id = "I2", Countability = IdentityInvariantCountability.Full,

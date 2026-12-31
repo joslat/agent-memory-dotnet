@@ -32,7 +32,9 @@ internal sealed partial class IdentityIngestion
         // unresolved-mention records, when a writer lists the turn's names (IdentityIngestion.Unresolved).
         Abstractions.Repositories.IEntityRepository? entities = null,
         // TRACE-2a: opt-in write-time identity trace; null leaves every path exactly as it was.
-        IIdentityTraceSink? trace = null)
+        IIdentityTraceSink? trace = null,
+        // B-STORE-1 (IdentityResolutionOptions.Proof, opt-in): where the said form of each person mention is kept.
+        IIdentityMentionStore? mentions = null)
     {
         _configuration = configuration; _clock = clock; _trace = trace;
         if (!Enabled) return;
@@ -41,6 +43,10 @@ internal sealed partial class IdentityIngestion
         if (candidates is null || repository is not { IsEnabled: true, SupportsAtomicIngestion: true } || embeddings is null || ids is null)
             throw new InvalidOperationException("Evidence-based identity requires its enabled schema, bounded candidates and atomic ingestion storage.");
         _repository = repository;
+        if (configuration.Proof.Enabled)
+            _mentions = mentions is { IsEnabled: true }
+                ? mentions
+                : throw new InvalidOperationException("IdentityProof.Enabled requires a store that keeps identity mentions (the identity-evidence extension).");
         _hostContext = hostContext;
         _reader = adjudicator;
         if (adjudicator is not null && configuration.MaxAdjudicationsPerIngestion > 0)

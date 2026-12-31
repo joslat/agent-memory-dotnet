@@ -434,6 +434,9 @@ internal sealed class PersistenceStage : IPersistenceStage
         // R9-RECORD (opt-in): the turn's unresolved-mention records, in the same transaction, linked from its facts.
         if (_identity?.Enabled == true && extraction.UnresolvedMentions.Count > 0)
             await _identity.SaveUnresolvedAsync(extraction.UnresolvedMentions, persistedFacts, ownerId, cancellationToken).ConfigureAwait(false);
+        // B-STORE-1 (IdentityResolutionOptions.Proof, opt-in): the said form of each person mention, in the same transaction.
+        if (_identity?.Enabled == true && extraction.SaidForms is not null)
+            await _identity.SaveSaidFormsAsync(extraction.SaidForms, persistedFacts, ownerId, cancellationToken).ConfigureAwait(false);
         var persistedPreferences = await _preferencePersistence.PersistAsync(
             prepared.Preferences, ownerId, trustLevel, sourceMessageIds, outcomes, failFast,
             extraction.WrittenByWriter, cancellationToken).ConfigureAwait(false);

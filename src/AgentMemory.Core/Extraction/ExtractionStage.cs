@@ -359,6 +359,8 @@ internal sealed class ExtractionStage : IExtractionStage
         var refusedReferences = listedMentions is null ? null : new List<IdentityIngestion.RefusedReference>();
         var keptReferences = listedMentions is null ? null : new HashSet<string>(StringComparer.Ordinal);
         var identityPlans = new List<IdentityDecisionWrite>();
+        // B-STORE-1 (IdentityResolutionOptions.Proof, opt-in): each person mention with its plan, for the said form; null when off.
+        var saidInputs = _identity?.KeepsSaidForms == true && messages.Count == 1 ? new List<SaidFormInput>() : null;
         var identityBudget = _identity?.Enabled == true ? _identity.CreateAdjudicationBudget() : null;
         var identityOccurrences = new Dictionary<string, int>(StringComparer.Ordinal);
         var resolvedEntityMap = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
@@ -429,6 +431,7 @@ internal sealed class ExtractionStage : IExtractionStage
                     identityOccurrences[baseKey] = occurrence + 1;
                     if (occurrence > 0) plan = IdentityIngestion.WithOccurrence(plan, occurrence);
                     identityPlans.Add(plan);
+                    saidInputs?.Add(new(plan, extracted));
                     if (extracted.Reference is { } kept) keptReferences?.Add(kept.EntityId);
                     // SHARED-NAME-PLACE: a link the reader moved to another candidate keeps that one too.
                     if (plan.Decision.Diagnostics.Contains("gated_place_other", StringComparer.Ordinal) && plan.Decision.ConfirmedEntityId is { } moved)
@@ -682,6 +685,7 @@ internal sealed class ExtractionStage : IExtractionStage
                 ? IdentityIngestion.WithRelationshipEndpoints(identityRelationships, identityPlans) : [],
             IdentityIncludeSharedSources = _identity?.Enabled == true && scope?.IncludeShared == true,
             UnresolvedMentions = unresolvedMentions,
+            SaidForms = saidInputs is null ? null : IdentityIngestion.SaidFormsOf(messages[0], saidInputs),
             FilteredFacts = filteredFacts.AsReadOnly(),
             FilteredPreferences = filteredPrefs.AsReadOnly(),
             FilteredRelationships = filteredRels.AsReadOnly(),

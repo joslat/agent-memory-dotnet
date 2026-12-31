@@ -207,6 +207,12 @@ public sealed class IdentityResolutionOptions
     public WholeRecordOptions WholeRecord { get; set; } = new();
 
     /// <summary>
+    /// The said form of each person mention, kept as an <c>IdentityMention</c> on the graph. Off by default
+    /// (<see cref="IdentityProofOptions.Enabled"/>): nothing new is read or written.
+    /// </summary>
+    public IdentityProofOptions Proof { get; set; } = new();
+
+    /// <summary>
     /// The conversational policy set evaluated on internal identity conversations: EVENT, PERSON and ORGANIZATION may
     /// be confirmed by checked contextual evidence (a store-aware writer's stored-entity reference or the adjudicator's
     /// quoted verdict) and nominate same-type entities from the extraction window's context turns for review. Every other
