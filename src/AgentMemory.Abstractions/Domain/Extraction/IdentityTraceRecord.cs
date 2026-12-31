@@ -11,13 +11,13 @@ public enum IdentityTraceStage
     Link,
     /// <summary>A fact's participant bindings, and the mentions left unbound.</summary>
     File,
-    /// <summary>A question interpreted into a request (not traced yet).</summary>
+    /// <summary>A question interpreted into a request: a time window, an as-of recall, the relations it names (TRACE-2b).</summary>
     Ask,
-    /// <summary>An anchor or relation traversal (not traced yet).</summary>
+    /// <summary>An anchor or relation traversal: whom the question refers to and the facts that brought into the context (TRACE-2b).</summary>
     Connect,
-    /// <summary>A pool reduced to the reader's picks (not traced yet).</summary>
+    /// <summary>A pool reduced to the reader's picks (TRACE-2b).</summary>
     Select,
-    /// <summary>Picks turned into final prompt lines (not traced yet).</summary>
+    /// <summary>Picks turned into final prompt lines: lines a judge or editor dropped, and the recall's final context (TRACE-2b).</summary>
     Judge,
 }
 
@@ -29,7 +29,7 @@ public enum IdentityTraceStage
 public sealed record IdentityTraceCandidate(string EntityId, double Score, int Rank, string Reason);
 
 /// <summary>
-/// TRACE-2a: one write-time identity decision, for an observer (<see cref="Services.IIdentityTraceSink"/>).
+/// TRACE-2a: one write-time identity decision (TRACE-2b adds question-time ones, grouped by <see cref="RecallId"/>), for an observer (<see cref="Services.IIdentityTraceSink"/>).
 /// Ids and codes only: a record never holds a mention name, a fact, a quote or any message text. Text stays in the store and is
 /// joined, where a view may show it, by id; this keeps a trace file free of conversation content, so it can be kept, shared
 /// and compared without being a second copy of the memory.
@@ -62,4 +62,13 @@ public sealed record IdentityTraceRecord
     public double ElapsedMs { get; init; }
     /// <summary>When the decision was made, by the library's clock (<see cref="TimeProvider"/>).</summary>
     public DateTimeOffset TimestampUtc { get; init; }
+    /// <summary>
+    /// TRACE-2b: groups the records of one assembled recall (a new random id per recall); null on a write-time record. Ids only.
+    /// </summary>
+    public string? RecallId { get; init; }
+    /// <summary>
+    /// TRACE-2b: joins a recall's records to its question without the text: the lowercase hex SHA-256 of the question's UTF-8
+    /// text exactly as the assembler received it; null on a write-time record.
+    /// </summary>
+    public string? QuestionKey { get; init; }
 }

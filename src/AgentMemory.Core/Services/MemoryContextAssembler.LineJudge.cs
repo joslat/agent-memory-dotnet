@@ -19,7 +19,8 @@ internal sealed partial class MemoryContextAssembler
     /// play, or the latency budget is spent. Any failure, a reply it cannot read included, leaves the context unchanged.
     /// </summary>
     private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context, bool turns, bool preferences,
-        QuestionResolution? resolved, MemoryScope? scope, CancellationToken cancellationToken, TimeSpan? remaining)
+        QuestionResolution? resolved, MemoryScope? scope, CancellationToken cancellationToken, TimeSpan? remaining,
+        RecallTrace? trace = null)
     {
         if (_lineJudge is null)
         {
@@ -44,6 +45,7 @@ internal sealed partial class MemoryContextAssembler
         using var expiry = remaining is not null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
         if (expiry is not null) expiry.CancelAfter(remaining!.Value);
         var token = expiry?.Token ?? cancellationToken;
+        var started = trace is null ? 0 : IdentityTrace.Start();
         try
         {
             IReadOnlyDictionary<string, string> sources = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -71,17 +73,47 @@ internal sealed partial class MemoryContextAssembler
             }, token)).ConfigureAwait(false);
             var different = NamesakeLineJudge.Different(reply, lines.Count);
             Activity.Current?.SetTag("memory.recall.line_judge.dropped", different.Count);
+            if (trace is not null) TraceLineJudge(trace, lines, different, resolution is not null, started);
             return NamesakeLineJudge.Drop(context, lines, different);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Activity.Current?.SetTag("memory.recall.line_judge.expired", true);
+            trace?.Emit(IdentityTraceStage.Judge, "NamesakeLineJudge", "expired", inputIds: LineIds(lines),
+                reasonCodes: ["latency_budget_spent", "kept_all"], started: started);
             return context;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             _logger.LogWarning(error, "The namesake line judge failed; the recalled context is kept as it was.");
+            trace?.Emit(IdentityTraceStage.Judge, "NamesakeLineJudge", "failed", inputIds: LineIds(lines),
+                reasonCodes: ["judge_failed", "kept_all"], started: started);
             return context;
+        }
+    }
+
+    /// <summary>TRACE-2b: a judged line's id: its fact, entity, preference, relationship or message id; a profile line by its place in the block.</summary>
+    private static string LineId(NamesakeLineJudge.Line line) =>
+        line.Kind == NamesakeLineJudge.LineKind.Profile ? "profile:" + line.Key : line.Key;
+
+    private static string[] LineIds(IReadOnlyList<NamesakeLineJudge.Line> lines) => [.. lines.Select(LineId)];
+
+    /// <summary>
+    /// TRACE-2b: the line judge's records: one for the judgement (the lines shown, the lines kept) and one for each line it
+    /// dropped, with its reason code. Only called with a trace in hand.
+    /// </summary>
+    private static void TraceLineJudge(RecallTrace trace, IReadOnlyList<NamesakeLineJudge.Line> lines, IReadOnlySet<int> different,
+        bool resolved, long started)
+    {
+        var reasons = new List<string>(4) { "lines:" + lines.Count, "dropped:" + different.Count };
+        if (resolved) reasons.Add("question_resolved");
+        trace.Emit(IdentityTraceStage.Judge, "NamesakeLineJudge", "judged", inputIds: LineIds(lines),
+            outputIds: [.. lines.Where((_, i) => !different.Contains(i + 1)).Select(LineId)], reasonCodes: reasons, started: started);
+        foreach (var n in different.Order())
+        {
+            var line = lines[n - 1];
+            trace.Emit(IdentityTraceStage.Judge, "NamesakeLineJudge", "dropped", inputIds: [LineId(line)],
+                reasonCodes: ["namesake_different", "kind:" + line.Kind.ToString().ToLowerInvariant()]);
         }
     }
 

@@ -49,7 +49,23 @@ internal sealed partial class MemoryContextAssembler
 
         /// <summary>RELATION-ANCHOR: the owner's relation lines, read beside the fact search; null when off.</summary>
         public Task<RelationLines>? RelationLines { get; set; }
+
+        /// <summary>TRACE-2b: the recall's identity trace, for the lane and the anchor; null when no sink is registered.</summary>
+        public RecallTrace? Trace { get; init; }
     }
+
+    /// <summary>
+    /// TRACE-2b: the Select record of a pool the search's own top was kept from. Only called with a trace in hand: the ids
+    /// and codes are built here, after that test.
+    /// </summary>
+    private static void TraceSelect(RecallTrace trace, string component, string decision, IReadOnlyList<Fact> input,
+        IReadOnlyList<Fact> output, long started, params string[] reasons) =>
+        trace.Emit(IdentityTraceStage.Select, component, decision, inputIds: RecallTrace.Ids(input), outputIds: RecallTrace.Ids(output),
+            reasonCodes: reasons, started: started);
+
+    /// <summary>TRACE-2b: the selection reader is on but no adjudicator is registered: the search's own facts are kept, nothing is read.</summary>
+    private static void TraceNoReader(RecallTrace trace, IReadOnlyList<Fact> facts) =>
+        TraceSelect(trace, "FactSelectionReader", "no_reader", facts, facts, 0, "no_reader", "fell_back_to_search_top");
 
     private int _selectionReaderMissingWarned;
 
@@ -100,8 +116,9 @@ internal sealed partial class MemoryContextAssembler
     private async Task<(IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores)> RerankFactPoolAsync(
         string? question, IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, int keep,
         string? splitOwner, TimeSpan? remaining, CancellationToken cancellationToken, bool select = false, bool picksOnly = false,
-        FactSelectionOutcome? outcome = null, bool complete = false, int pickCap = 0)
+        FactSelectionOutcome? outcome = null, bool complete = false, int pickCap = 0, RecallTrace? trace = null)
     {
+        var started = trace is null ? 0 : IdentityTrace.Start();
         var shared = splitOwner is null ? [] : facts.Where(f => !string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
         if (shared.Length > 0) facts = facts.Where(f => string.Equals(f.OwnerId, splitOwner, StringComparison.Ordinal)).ToArray();
 
@@ -115,7 +132,13 @@ internal sealed partial class MemoryContextAssembler
 
         var searchTop = facts.Take(keep).ToArray();
         if (facts.Count == 0 || string.IsNullOrWhiteSpace(question) || remaining is { } left && left <= TimeSpan.Zero)
+        {
+            if (trace is not null)
+                TraceSelect(trace, select && _lineJudge is not null ? "FactSelectionReader" : "PassageScorer", "search_top", facts, searchTop, started,
+                    facts.Count == 0 ? "empty_pool" : string.IsNullOrWhiteSpace(question) ? "no_question" : "latency_budget_spent",
+                    "max_facts_cut:" + keep);
             return Top(searchTop);
+        }
 
         using var expiry = remaining is not null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
         if (expiry is not null) expiry.CancelAfter(remaining!.Value);
@@ -124,13 +147,16 @@ internal sealed partial class MemoryContextAssembler
         {
             var passages = facts.Select(NamesakeLineJudge.FactText).ToArray();
             if (select && _lineJudge is not null)
-                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome, cancellationToken, complete, pickCap).ConfigureAwait(false));
+                return Top(await SelectFactsAsync(question!, facts, passages, keep, searchTop, token, picksOnly, outcome, cancellationToken, complete, pickCap, trace).ConfigureAwait(false));
             var scored = await TimedAsync("memory.recall.fact_rerank",
                 () => _passageScorer!.ScoreAsync(question!, passages, token)).ConfigureAwait(false);
             if (scored.Count != facts.Count)
             {
                 _logger.LogWarning("The passage scorer returned {Returned} scores for {Asked} facts; the search's order is kept.",
                     scored.Count, facts.Count);
+                if (trace is not null)
+                    TraceSelect(trace, "PassageScorer", "search_top", facts, searchTop, started, "scorer_wrong_count", "max_facts_cut:" + keep,
+                        select ? "no_reader" : "scorer_only");
                 return Top(searchTop);
             }
             var chosen = Enumerable.Range(0, facts.Count)
@@ -138,16 +164,27 @@ internal sealed partial class MemoryContextAssembler
                 .Take(keep).Select(i => facts[i]).ToArray();
             Activity.Current?.SetTag("memory.recall.fact_rerank.pool", facts.Count);
             Activity.Current?.SetTag("memory.recall.fact_rerank.changed", chosen.Count(f => !searchTop.Contains(f)));
+            if (trace is not null)
+                TraceSelect(trace, "PassageScorer", "scored", facts, chosen, started, "pool:" + facts.Count, "max_facts_cut:" + keep,
+                    select ? "no_reader" : "scorer_only");
             return Top(chosen);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Activity.Current?.SetTag("memory.recall.fact_rerank.expired", true);
+            if (trace is not null)
+                TraceSelect(trace, select && _lineJudge is not null ? "FactSelectionReader" : "PassageScorer",
+                    select && _lineJudge is not null ? "reader_expired" : "scorer_expired", facts, searchTop, started,
+                    "latency_budget_spent", "fell_back_to_search_top", "max_facts_cut:" + keep);
             return Top(searchTop);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             _logger.LogWarning(error, "The passage scorer failed; recall keeps the fact search's own order.");
+            if (trace is not null)
+                TraceSelect(trace, select && _lineJudge is not null ? "FactSelectionReader" : "PassageScorer",
+                    select && _lineJudge is not null ? "reader_failed" : "scorer_failed", facts, searchTop, started,
+                    "fell_back_to_search_top", "max_facts_cut:" + keep);
             return Top(searchTop);
         }
     }
@@ -171,8 +208,10 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<IReadOnlyList<Fact>> SelectFactsAsync(string question, IReadOnlyList<Fact> facts,
         IReadOnlyList<string> passages, int keep, IReadOnlyList<Fact> searchTop, CancellationToken token, bool picksOnly = false,
-        FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default, bool complete = false, int pickCap = 0)
+        FactSelectionOutcome? outcome = null, CancellationToken cancellationToken = default, bool complete = false, int pickCap = 0,
+        RecallTrace? trace = null)
     {
+        var started = trace is null ? 0 : IdentityTrace.Start();
         var pooled = facts.Count;
         LaneLines? lane;
         AnchoredLines? anchored;
@@ -220,6 +259,9 @@ internal sealed partial class MemoryContextAssembler
         if (FactSelectionReader.Read(reply, facts.Count) is not { } read)
         {
             Activity.Current?.SetTag("memory.recall.fact_select.unreadable", true);
+            if (trace is not null)
+                TraceSelect(trace, "FactSelectionReader", "unreadable", facts, searchTop, started, "unreadable_reply", "fell_back_to_search_top",
+                    "max_facts_cut:" + keep, "pool:" + pooled);
             return searchTop;
         }
         // PICK-CAP (RecallOptions.FactSelectionPickCap): under picks-only, the reader's picks past the search's keep, up to the cap.
@@ -238,6 +280,22 @@ internal sealed partial class MemoryContextAssembler
         Activity.Current?.SetTag("memory.recall.fact_select.picked", read.Use.Count);
         Activity.Current?.SetTag("memory.recall.fact_select.other", read.Other.Count);
         Activity.Current?.SetTag("memory.recall.fact_select.changed", chosen.Count(f => !searchTop.Contains(f)));
+        if (trace is not null)
+        {
+            var ownIds = read.Use.Where(n => n >= 1 && n <= facts.Count).Select(n => facts[n - 1].FactId).ToHashSet(StringComparer.Ordinal);
+            var ownKept = chosen.Count(f => ownIds.Contains(f.FactId));
+            var reasons = new List<string>(10)
+            {
+                "pool:" + pooled, "shown:" + facts.Count, "limit:" + kept, "reader_picks:" + ownIds.Count, "reader_other:" + read.Other.Count,
+                "own_kept:" + ownKept, "filled_from_search:" + (chosen.Length - ownKept),
+            };
+            if (ownKept < ownIds.Count) reasons.Add("picks_dropped:" + (ownIds.Count - ownKept));
+            if (picksOnly) reasons.Add("picks_only");
+            if (complete) reasons.Add("complete_instructions");
+            if (lane is not null) reasons.Add("referent_lane_added:" + lane.Facts.Count);
+            if (anchored is not null) reasons.Add("relation_anchor_added:" + anchored.Facts.Count);
+            TraceSelect(trace, "FactSelectionReader", "picked", facts, chosen, started, [.. reasons]);
+        }
         return chosen;
     }
 }

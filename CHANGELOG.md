@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Question-time identity trace records (TRACE-2b; opt-in through the same `AddIdentityTrace` sink as TRACE-2a).**
+  The write-time trace said how a mention became an entity; it could not say which facts a recall chose from, which it
+  picked, who a question meant, what a judge dropped, or which facts reached the prompt. With a sink registered, the context
+  assembler now emits, per assembled recall: Select (the fact pool in the order the selection reader saw it, the picks in
+  pick order, and codes for the `MaxFacts` cut, the fill from the search, a reader that failed, was unreadable or was not
+  registered), Connect (the referent lane and the relation anchor: the entity they resolved, or `nobody`, and the fact ids each
+  added), Judge (the namesake line judge, the namesake filter and the contested-evidence editor: the ids shown, the ids kept,
+  and one record with a reason code for each drop), Ask (what the question was read as, by code only: as-of, a time window, the
+  relations it names) and one Final record: the fact ids in the returned context in their final order. Every record of a recall
+  carries `RecallId` (a new random id per recall) and `QuestionKey` (the lowercase hex SHA-256 of the question text), two new
+  optional properties of `IdentityTraceRecord` that write-time records leave null, so a view groups a recall's records and joins
+  them to its question without text. Ids and codes only: no record holds the question, a fact, a name or a quote. With no sink
+  registered no record, hash or id is built, and no query, model call, prompt or result changes; a sink that throws changes
+  nothing either. The scenario tool's `--identity-trace-out` file now carries these records too (the sink reaches the
+  assembler through the same registration).
+
 - **Owner-first identity candidates (`MemoryOptions.OwnerFirstIdentityCandidates`, default false;
   OWNERFIRST-ID).** An owner-only identity candidate lookup read a pool from the store's shared name
   and vector indexes and kept the owner's hits afterwards. It scanned the owner's own entities only

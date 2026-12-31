@@ -41,6 +41,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
     // EVIDENCE-EDITOR: the refused same-name records; optional, and read only when RecallOptions.ContestedEvidenceEditor is on.
     private readonly IIdentityDecisionRepository? _identityDecisions;
     private readonly IPassageRelevanceScorer? _passageScorer;
+    // TRACE-2b: the opt-in identity trace sink; null when none is registered, and then no capture below builds anything.
+    private readonly IIdentityTraceSink? _trace;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MemoryContextAssembler"/> class with the built-in
@@ -96,7 +98,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         IPassageRelevanceScorer? passageScorer = null,
         IOptions<MemoryIsolationOptions>? isolationOptions = null,
         // EVIDENCE-EDITOR: optional and last; without it the editor's gate reads no refused records.
-        IIdentityDecisionRepository? identityDecisions = null)
+        IIdentityDecisionRepository? identityDecisions = null,
+        // TRACE-2b: optional and last; a host with no sink registered builds no record and does no extra work.
+        IIdentityTraceSink? trace = null)
     {
         _shortTerm = shortTerm;
         _longTerm = longTerm;
@@ -123,6 +127,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         _messages = messages;
         _passageScorer = passageScorer;
         _identityDecisions = identityDecisions;
+        _trace = trace;
         _truncationStrategies = BuildStrategyMap(truncationStrategies);
         _logger = logger;
         _isolationPolicy = isolationPolicy;
@@ -518,9 +523,29 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         || recallOpts.MaxTraces > 0;
 
     /// <inheritdoc/>
-    public async Task<MemoryContext> AssembleContextAsync(
+    public Task<MemoryContext> AssembleContextAsync(
         RecallRequest request,
         CancellationToken cancellationToken = default)
+    {
+        // TRACE-2b: with no sink registered the trace is null and the recall runs exactly as before.
+        var trace = _trace is null ? null : RecallTrace.Begin(_trace, _clock, request.Question ?? request.Query);
+        var run = AssembleContextLiveAsync(request, trace, cancellationToken);
+        return trace is null ? run : FinishTraceAsync(run, trace, asOf: false);
+    }
+
+    /// <summary>TRACE-2b: the recall's closing records (what the question was read as, the facts that reached the context) once it has returned.</summary>
+    private static async Task<MemoryContext> FinishTraceAsync(Task<MemoryContext> run, RecallTrace trace, bool asOf)
+    {
+        var context = await run.ConfigureAwait(false);
+        try { trace.Finish(context, asOf); }
+        catch (Exception) { /* A trace is an observer: it never fails or changes a recall. */ }
+        return context;
+    }
+
+    private async Task<MemoryContext> AssembleContextLiveAsync(
+        RecallRequest request,
+        RecallTrace? trace,
+        CancellationToken cancellationToken)
     {
         _logger.LogDebug("Assembling memory context for session {SessionId}", request.SessionId);
 
@@ -552,6 +577,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // warning/fail-closed on top for a genuinely unscoped tenant recall.
         var scope = _isolationPolicy.ResolveReadScope(
             recallOpts.Scope, request.UserId, nameof(AssembleContextAsync), MemoryOperationAccess.Tenant);
+        if (trace is not null) trace.OwnerId = scope.OwnerId;
         var owned = StrictChat(scope, null);
 
         var usePeriods = _options.ResolveHistoricalPeriods && blendMode != RetrievalBlendMode.GraphRagOnly
@@ -613,6 +639,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 RelationAnchor = relationAnchor,
                 RelationEdges = relationAnchor && recallOpts.FactSelectionRelationEdges,
                 Together = recallOpts.ReadersTogether,
+                Trace = trace,
             }
             : null;
 
@@ -1067,7 +1094,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
                 (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                     recallOpts.MaxFacts, splitOwner,
                     Remaining(recallOpts.LatencyBudget, budgetClock), cancellationToken, recallOpts.FactSelectionReader,
-                    recallOpts.FactSelectionPicksOnly, factSelection, recallOpts.FactSelectionComplete, recallOpts.FactSelectionPickCap).ConfigureAwait(false);
+                    recallOpts.FactSelectionPicksOnly, factSelection, recallOpts.FactSelectionComplete, recallOpts.FactSelectionPickCap, trace).ConfigureAwait(false);
+            else if (trace is not null && recallOpts.FactSelectionReader && _lineJudge is null)
+                TraceNoReader(trace, facts);
 
             if (period is null)
                 facts = await ExpandByIdentityAsync(
@@ -1250,7 +1279,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (period is null && includeMemory && recallOpts.NamesakeFilter)
             (facts, factScores, relevantMessages, relevantMessageScores) = await DropNamesakesAsync(request.Question ?? request.Query,
                 facts, factScores, relevantMessages, relevantMessageScores, scope, cancellationToken,
-                Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+                Remaining(recallOpts.LatencyBudget, budgetClock), trace).ConfigureAwait(false);
 
         if (period is not null)
         {
@@ -1294,7 +1323,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             foreach (var fact in facts) survivingIds.Add(fact.FactId);
             foreach (var preference in preferences) survivingIds.Add(preference.PreferenceId);
             foreach (var message in relevantMessages) survivingIds.Add(message.MessageId);
-            foreach (var trace in traces) survivingIds.Add(trace.TraceId);
+            foreach (var reasoningTrace in traces) survivingIds.Add(reasoningTrace.TraceId);
 
             fanOutReport = fanOutReport with
             {
@@ -1538,14 +1567,14 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (includeMemory && recallOpts.NamesakeLineJudge)
             context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
                 recallOpts.NamesakeLineJudgePreferences, resolved, scope, cancellationToken,
-                Remaining(recallOpts.LatencyBudget, budgetClock)).ConfigureAwait(false);
+                Remaining(recallOpts.LatencyBudget, budgetClock), trace).ConfigureAwait(false);
 
         // EVIDENCE-EDITOR: after the line judge, on the context as it will reach the prompt; a question naming a contested
         // person gets its evidence written. Off by default: nothing read.
         if (includeMemory && recallOpts.ContestedEvidenceEditor)
             context = await EditContestedEvidenceAsync(request.Question ?? request.Query, context, scope, cancellationToken,
                 Remaining(recallOpts.LatencyBudget, budgetClock), recallOpts.EvidenceEditorEveryQuestion,
-                recallOpts.EvidenceEditorNameHop, recallOpts.EvidenceEditorHopByQuestion).ConfigureAwait(false);
+                recallOpts.EvidenceEditorNameHop, recallOpts.EvidenceEditorHopByQuestion, trace).ConfigureAwait(false);
 
         // ENTITIES-AFTER-PICKS (RecallOptions.FactSelectionDropsEntities): last, once a readable reply placed the reader's picks,
         // the entities block leaves. The judge and the editor above read it as before, so no model request changes.
@@ -1563,12 +1592,18 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         CancellationToken cancellationToken = default)
         // Single-clock recall is the bitemporal recall with both clocks equal (D6): default systemAsOf to
         // asOf — validAsOf == systemAsOf binds every filter to the same instant.
-        => AssembleContextAsOfCoreAsync(request, asOf, systemAsOf ?? asOf, cancellationToken);
+    {
+        // TRACE-2b: null with no sink registered; the recall then runs exactly as before.
+        var trace = _trace is null ? null : RecallTrace.Begin(_trace, _clock, request.Question ?? request.Query);
+        var run = AssembleContextAsOfCoreAsync(request, asOf, systemAsOf ?? asOf, trace, cancellationToken);
+        return trace is null ? run : FinishTraceAsync(run, trace, asOf: true);
+    }
 
     private async Task<MemoryContext> AssembleContextAsOfCoreAsync(
         RecallRequest request,
         DateTimeOffset validAsOf,
         DateTimeOffset systemAsOf,
+        RecallTrace? trace,
         CancellationToken cancellationToken = default)
     {
         _logger.LogDebug(
@@ -1604,6 +1639,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // through the same central isolation policy (#100) as AssembleContextAsync.
         var scope = _isolationPolicy.ResolveReadScope(
             recallOpts.Scope, request.UserId, nameof(AssembleContextAsOfAsync), MemoryOperationAccess.Tenant);
+        if (trace is not null) trace.OwnerId = scope.OwnerId;
         var owned = StrictChat(scope, systemAsOf);
 
         // Same elision as the live path, asserted separately rather than assumed: these two paths have
@@ -1807,7 +1843,9 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                 recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
                 remaining: null, cancellationToken, recallOpts.FactSelectionReader,
-                    recallOpts.FactSelectionPicksOnly, asOfSelection, recallOpts.FactSelectionComplete, recallOpts.FactSelectionPickCap).ConfigureAwait(false);
+                    recallOpts.FactSelectionPicksOnly, asOfSelection, recallOpts.FactSelectionComplete, recallOpts.FactSelectionPickCap, trace).ConfigureAwait(false);
+        else if (trace is not null && recallOpts.FactSelectionReader && _lineJudge is null)
+            TraceNoReader(trace, facts);
 
         facts = await ExpandByIdentityAsync(
             facts, recallOpts, scope, cancellationToken, (validAsOf, systemAsOf))
@@ -2025,7 +2063,7 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         if (recallOpts.NamesakeLineJudge)
             context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
                 recallOpts.NamesakeLineJudgePreferences, resolved: null, scope, cancellationToken,
-                remaining: null).ConfigureAwait(false);
+                remaining: null, trace).ConfigureAwait(false);
 
         // ENTITIES-AFTER-PICKS: last, as on the current path.
         if (asOfSelection?.PicksKept is not null)

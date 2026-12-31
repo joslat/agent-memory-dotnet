@@ -32,7 +32,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<MemoryContext> EditContestedEvidenceAsync(string question, MemoryContext context, MemoryScope? scope,
         CancellationToken cancellationToken, TimeSpan? remaining, bool everyQuestion = false, bool nameHop = false,
-        bool hopByQuestion = false)
+        bool hopByQuestion = false, RecallTrace? trace = null)
     {
         if (_lineJudge is null)
         {
@@ -51,6 +51,7 @@ internal sealed partial class MemoryContextAssembler
         using var expiry = remaining is not null ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
         if (expiry is not null) expiry.CancelAfter(remaining!.Value);
         var token = expiry?.Token ?? cancellationToken;
+        var started = trace is null ? 0 : IdentityTrace.Start();
         try
         {
             var page = await TimedAsync("memory.recall.evidence_editor.people", () => _longTerm.GetPersonNamesPageAsync(
@@ -103,17 +104,43 @@ internal sealed partial class MemoryContextAssembler
             }, token)).ConfigureAwait(false);
             var edited = ContestedEvidenceEditor.Parse(reply);
             Activity.Current?.SetTag("memory.recall.evidence_editor.written", edited?.Count ?? -1);
-            if (edited is not { Count: > 0 }) return context;
+            if (edited is not { Count: > 0 })
+            {
+                // TRACE-2b: the editor ran and the context stays: its facts are kept.
+                if (trace is not null)
+                    trace.Emit(IdentityTraceStage.Judge, "ContestedEvidenceEditor", "kept", inputIds: RecallTrace.FactIds(context),
+                        outputIds: RecallTrace.FactIds(context),
+                        reasonCodes: [edited is null ? "unreadable_reply" : "no_evidence_written", "lines:" + lines.Count, "sessions:" + sessions.Count],
+                        started: started);
+                return context;
+            }
+            // TRACE-2b: the editor's lines replace every recalled line (the facts included): the facts it was shown leave, with the
+            // reason, and what it wrote is text, so no id is kept.
+            if (trace is not null)
+            {
+                var shown = RecallTrace.FactIds(context);
+                trace.Emit(IdentityTraceStage.Judge, "ContestedEvidenceEditor", "edited", inputIds: shown, outputIds: [],
+                    reasonCodes: ["facts_replaced_by_edited_lines", "edited_lines:" + edited.Count, "lines:" + lines.Count,
+                        "sessions:" + sessions.Count, "contested:" + contested.Count],
+                    started: started);
+                foreach (var id in shown)
+                    trace.Emit(IdentityTraceStage.Judge, "ContestedEvidenceEditor", "dropped", inputIds: [id],
+                        reasonCodes: ["replaced_by_edited_evidence"]);
+            }
             return ContestedEvidenceEditor.Apply(context, edited);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Activity.Current?.SetTag("memory.recall.evidence_editor.expired", true);
+            trace?.Emit(IdentityTraceStage.Judge, "ContestedEvidenceEditor", "expired", inputIds: RecallTrace.FactIds(context),
+                outputIds: RecallTrace.FactIds(context), reasonCodes: ["latency_budget_spent", "kept_all"], started: started);
             return context;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             _logger.LogWarning(error, "The evidence editor failed; the recalled context is kept as it was.");
+            trace?.Emit(IdentityTraceStage.Judge, "ContestedEvidenceEditor", "failed", inputIds: RecallTrace.FactIds(context),
+                outputIds: RecallTrace.FactIds(context), reasonCodes: ["editor_failed", "kept_all"], started: started);
             return context;
         }
     }

@@ -369,7 +369,9 @@ public static class ServiceCollectionExtensions
             passageScorer: sp.GetService<IPassageRelevanceScorer>(),
             isolationOptions: sp.GetService<IOptions<MemoryIsolationOptions>>(),
             // EVIDENCE-EDITOR: optional; read only when RecallOptions.ContestedEvidenceEditor is on.
-            identityDecisions: sp.GetService<Abstractions.Repositories.IIdentityDecisionRepository>()));
+            identityDecisions: sp.GetService<Abstractions.Repositories.IIdentityDecisionRepository>(),
+            // TRACE-2b: optional; with no sink registered (AddIdentityTrace not called) a recall builds no record.
+            trace: sp.GetService<IIdentityTraceSink>()));
         // 40.56. The core memory router, asked only when MemoryOptions.Routing.Enabled; built from the options so a host's
         // added rules (or a module's) are part of it.
         services.TryAddSingleton<IMemoryRouter>(sp =>

@@ -79,10 +79,18 @@ internal sealed partial class MemoryContextAssembler
     {
         if (outcome is not { OwnerLines: { } ownerRead, LaneSize: > 0, Scope: { } scope } || _lineJudge is null) return null;
         var size = outcome.LaneSize;
+        // TRACE-2b: the recall's trace (null with no sink), its clock, and the stored entities the referent's names were found as.
+        var trace = outcome.Trace;
+        var started = trace is null ? 0 : IdentityTrace.Start();
+        List<string>? matched = trace is null ? null : [];
         try
         {
             var mine = await ownerRead.WaitAsync(token).ConfigureAwait(false);
-            if (mine.Lines.Count == 0) return null;
+            if (mine.Lines.Count == 0)
+            {
+                trace?.Emit(IdentityTraceStage.Connect, "ReferentLane", "nobody", reasonCodes: ["no_owner_lines"], started: started);
+                return null;
+            }
             var reply = await TimedAsync("memory.recall.referent_lane.anchor", () => _lineJudge.GetDecisionAsync(new IdentityAdjudicationRequest
             {
                 SystemInstructions = ReferentLane.AnchorInstructions,
@@ -92,7 +100,7 @@ internal sealed partial class MemoryContextAssembler
             }, token)).ConfigureAwait(false);
             var refs = ReferentLane.ReadRefs(reply, mine.Lines.Count);
             var names = refs.SelectMany(r => r.Lines).Distinct().ToDictionary(n => n, n => ReferentLane.Names(mine.Lines[n - 1], mine.Owner));
-            var spellings = await SpellingsAsync(names.Values.SelectMany(n => n), scope, token).ConfigureAwait(false);
+            var spellings = await SpellingsAsync(names.Values.SelectMany(n => n), scope, token, matched).ConfigureAwait(false);
 
             var forms = new List<ReferentLane.Name>();
             var about = new List<ReferentLane.Referent>();
@@ -106,10 +114,22 @@ internal sealed partial class MemoryContextAssembler
             }
             Activity.Current?.SetTag("memory.recall.referent_lane.refs", about.Count);
             var folded = forms.Select(f => f.Form).ToHashSet(StringComparer.Ordinal);
-            if (folded.Count == 0) return null;
+            if (folded.Count == 0)
+            {
+                if (trace is not null)
+                    trace.Emit(IdentityTraceStage.Connect, "ReferentLane", "nobody", inputIds: RecallTrace.Ids(mine.Lines),
+                        reasonCodes: ["no_referent", "refs:" + refs.Count], started: started);
+                return null;
+            }
             if (ReferentLane.HoldsForm(question, folded))
             {
                 Activity.Current?.SetTag("memory.recall.referent_lane.gated", true);
+                if (trace is not null)
+                {
+                    var (gatedChosen, gatedCandidates) = RecallTrace.Entities(matched!, "referent_name");
+                    trace.Emit(IdentityTraceStage.Connect, "ReferentLane", "gated", gatedChosen, RecallTrace.Ids(mine.Lines),
+                        reasonCodes: ["question_names_referent", "refs:" + about.Count], candidates: gatedCandidates, started: started);
+                }
                 return null;
             }
 
@@ -123,20 +143,31 @@ internal sealed partial class MemoryContextAssembler
                 .Where(f => held.Add(NamesakeLineJudge.FactText(f)))
                 .Take(size).ToArray();
             Activity.Current?.SetTag("memory.recall.referent_lane.lane", lane.Length);
+            if (trace is not null)
+            {
+                var (chosen, candidates) = RecallTrace.Entities(matched!, "referent_name");
+                trace.Emit(IdentityTraceStage.Connect, "ReferentLane", "referent", chosen,
+                    RecallTrace.Ids(refs.SelectMany(r => r.Lines).Distinct().Select(n => mine.Lines[n - 1])), RecallTrace.Ids(lane),
+                    lane.Length == 0 ? ["refs:" + about.Count, "no_new_facts"] : ["refs:" + about.Count, "lane:" + lane.Length, "size:" + size],
+                    candidates, started);
+            }
             return lane.Length == 0 ? null : new LaneLines(lane, about);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Activity.Current?.SetTag("memory.recall.referent_lane.expired", true);
+            trace?.Emit(IdentityTraceStage.Connect, "ReferentLane", "expired", reasonCodes: ["latency_budget_spent"], started: started);
             return null;
         }
         catch (NotSupportedException)
         {
+            trace?.Emit(IdentityTraceStage.Connect, "ReferentLane", "unsupported", reasonCodes: ["store_cannot_read_facts_by_name"], started: started);
             return null;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             _logger.LogWarning(error, "Reading whom the question refers to failed; the fact selection reader reads its pool alone.");
+            trace?.Emit(IdentityTraceStage.Connect, "ReferentLane", "failed", reasonCodes: ["read_failed"], started: started);
             return null;
         }
     }
@@ -146,7 +177,7 @@ internal sealed partial class MemoryContextAssembler
     /// way a name was written.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> SpellingsAsync(
-        IEnumerable<ReferentLane.Name> names, MemoryScope scope, CancellationToken token)
+        IEnumerable<ReferentLane.Name> names, MemoryScope scope, CancellationToken token, ICollection<string>? matched = null)
     {
         var spellings = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var name in names.DistinctBy(n => n.Written, StringComparer.Ordinal))
@@ -154,6 +185,7 @@ internal sealed partial class MemoryContextAssembler
             var entities = await _longTerm.GetEntitiesByNameAsync(name.Written, includeAliases: false, scope, token).ConfigureAwait(false);
             foreach (var entity in entities.Where(e => ReferentLane.Words(e.Name) == name.Form))
             {
+                matched?.Add(entity.EntityId);
                 if (!spellings.TryGetValue(name.Form, out var known)) spellings[name.Form] = known = [];
                 known.AddRange(entity.Aliases.Prepend(entity.Name).Where(s => !string.IsNullOrWhiteSpace(s)));
             }

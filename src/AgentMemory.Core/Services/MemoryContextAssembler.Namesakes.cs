@@ -16,7 +16,7 @@ internal sealed partial class MemoryContextAssembler
         IReadOnlyList<Message> Messages, IReadOnlyList<(Message Message, double Score)> MessageScores)> DropNamesakesAsync(
         string question, IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> factScores,
         IReadOnlyList<Message> messages, IReadOnlyList<(Message Message, double Score)> messageScores,
-        MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining)
+        MemoryScope scope, CancellationToken cancellationToken, TimeSpan? remaining, RecallTrace? trace = null)
     {
         var unchanged = (facts, factScores, messages, messageScores);
         if (string.IsNullOrWhiteSpace(question) || (facts.Count == 0 && messages.Count == 0)) return unchanged;
@@ -41,11 +41,27 @@ internal sealed partial class MemoryContextAssembler
         Activity.Current?.SetTag("memory.recall.namesakes.groups", groups);
         Activity.Current?.SetTag("memory.recall.namesakes.meant", meant);
         Activity.Current?.SetTag("memory.recall.namesakes.dropped_items", drop.Count);
+        if (trace is not null) TraceNamesakes(trace, facts, messages, drop, groups, meant, droppedEntities.Count);
         if (drop.Count == 0) return unchanged;
         Activity.Current?.SetTag("memory.recall.namesakes.dropped_entities", droppedEntities.Count);
         return (facts.Where(f => !drop.Contains(f.FactId)).ToList(),
             factScores.Where(s => !drop.Contains(s.Fact.FactId)).ToList(),
             messages.Where(m => !drop.Contains(m.MessageId)).ToList(),
             messageScores.Where(s => !drop.Contains(s.Message.MessageId)).ToList());
+    }
+
+    /// <summary>
+    /// TRACE-2b: the namesake filter's records: one for the decision (the facts and turns it read, those kept) and one for each
+    /// item it dropped. Only called with a trace in hand.
+    /// </summary>
+    private static void TraceNamesakes(RecallTrace trace, IReadOnlyList<Fact> facts, IReadOnlyList<Message> messages,
+        IReadOnlySet<string> drop, int groups, int meant, int droppedEntities)
+    {
+        string[] shown = [.. facts.Select(f => f.FactId), .. messages.Select(m => m.MessageId)];
+        trace.Emit(IdentityTraceStage.Judge, "NamesakeFilter", "filtered", inputIds: shown,
+            outputIds: [.. shown.Where(id => !drop.Contains(id))],
+            reasonCodes: ["groups:" + groups, "meant:" + meant, "dropped:" + drop.Count, "dropped_entities:" + droppedEntities]);
+        foreach (var id in shown.Where(drop.Contains))
+            trace.Emit(IdentityTraceStage.Judge, "NamesakeFilter", "dropped", inputIds: [id], reasonCodes: ["namesake_other_holder"]);
     }
 }

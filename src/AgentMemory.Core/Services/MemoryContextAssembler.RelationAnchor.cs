@@ -141,12 +141,20 @@ internal sealed partial class MemoryContextAssembler
         CancellationToken token, CancellationToken cancellationToken)
     {
         if (outcome is not { RelationLines: { } relationRead, Scope: { } scope } || _lineJudge is null) return null;
+        // TRACE-2b: the recall's trace (null with no sink), its clock, and the stored people the picked lines' ends were found as.
+        var trace = outcome.Trace;
+        var started = trace is null ? 0 : IdentityTrace.Start();
+        List<string>? people = trace is null ? null : [];
         try
         {
             var relation = await relationRead.WaitAsync(token).ConfigureAwait(false);
             var lines = relation.Lines;
             Activity.Current?.SetTag("memory.recall.relation_anchor.lines", lines.Count);
-            if (lines.Count == 0) return null;
+            if (lines.Count == 0)
+            {
+                trace?.Emit(IdentityTraceStage.Connect, "RelationAnchor", "nobody", reasonCodes: ["no_relation_lines"], started: started);
+                return null;
+            }
             var reply = await TimedAsync("memory.recall.relation_anchor.anchor", () => _lineJudge.GetDecisionAsync(new IdentityAdjudicationRequest
             {
                 SystemInstructions = ReferentLane.RelationAnchorInstructions,
@@ -155,7 +163,12 @@ internal sealed partial class MemoryContextAssembler
                 VerdictReply = true,
             }, token)).ConfigureAwait(false);
             var refs = ReferentLane.ReadRefs(reply, lines.Count).Where(r => r.Lines.Count > 0).ToArray();
-            if (refs.Length == 0) return null;
+            if (refs.Length == 0)
+            {
+                trace?.Emit(IdentityTraceStage.Connect, "RelationAnchor", "nobody", inputIds: RecallTrace.Ids(lines),
+                    reasonCodes: ["no_referent", "lines:" + lines.Count], started: started);
+                return null;
+            }
 
             var owner = relation.Owner;
             var names = refs.SelectMany(r => r.Lines).Distinct().ToDictionary(n => n, n => ReferentLane.Names(lines[n - 1], owner));
@@ -171,22 +184,34 @@ internal sealed partial class MemoryContextAssembler
             Activity.Current?.SetTag("memory.recall.relation_anchor.refs", about.Count);
 
             var evidence = await ReadStrictEvidenceAsync(refs, lines, owner, await held.ConfigureAwait(false), outcome.QueryEmbedding, scope,
-                relation, token).ConfigureAwait(false);
+                relation, token, people).ConfigureAwait(false);
             Activity.Current?.SetTag("memory.recall.relation_anchor.evidence", evidence.Count);
+            if (trace is not null)
+            {
+                var (chosen, candidates) = RecallTrace.Entities(people!, "bound_entity");
+                var nobody = about.Count == 0 && evidence.Count == 0;
+                trace.Emit(IdentityTraceStage.Connect, "RelationAnchor", nobody ? "nobody" : "referent", chosen,
+                    RecallTrace.Ids(refs.SelectMany(r => r.Lines).Distinct().Select(n => lines[n - 1])), RecallTrace.Ids(evidence),
+                    ["refs:" + about.Count, "evidence:" + evidence.Count, "edges:" + relation.EdgeIds.Count],
+                    candidates, started);
+            }
             return about.Count == 0 && evidence.Count == 0 ? null : new AnchoredLines(evidence, about);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Activity.Current?.SetTag("memory.recall.relation_anchor.expired", true);
+            trace?.Emit(IdentityTraceStage.Connect, "RelationAnchor", "expired", reasonCodes: ["latency_budget_spent"], started: started);
             return null;
         }
         catch (NotSupportedException)
         {
+            trace?.Emit(IdentityTraceStage.Connect, "RelationAnchor", "unsupported", reasonCodes: ["store_cannot_read_facts_by_name"], started: started);
             return null;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             _logger.LogWarning(error, "Reading whom the question reaches through another person failed; the fact selection reader reads its pool as without it.");
+            trace?.Emit(IdentityTraceStage.Connect, "RelationAnchor", "failed", reasonCodes: ["read_failed"], started: started);
             return null;
         }
     }
@@ -203,7 +228,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<IReadOnlyList<Fact>> ReadStrictEvidenceAsync(IReadOnlyList<ReferentLane.Ref> refs, IReadOnlyList<Fact> lines,
         ReferentLane.Owner owner, IReadOnlyList<Fact> held, float[]? embedding, MemoryScope scope, RelationLines relation,
-        CancellationToken token)
+        CancellationToken token, ICollection<string>? entityIds = null)
     {
         var edgeEnds = relation.EdgeEnds;
         var picked = refs.SelectMany(r => r.Lines).Distinct().Select(n => lines[n - 1]).DistinctBy(f => f.FactId).ToArray();
@@ -219,6 +244,9 @@ internal sealed partial class MemoryContextAssembler
             [.. (linked.TryGetValue(f.FactId, out var entities) ? entities : [])
                 .Where(e => ends[f.FactId].Any(end => KnownAs(e).Any(surface => RelationAnchor.Means(surface, end.Form))))
                 .DistinctBy(e => e.Entity.EntityId)], StringComparer.Ordinal);
+        // TRACE-2b: the stored people the picked lines' ends were found as (ids only; read from the dictionary just built).
+        if (entityIds is not null)
+            foreach (var entity in people.Values.SelectMany(p => p)) entityIds.Add(entity.Entity.EntityId);
         var bound = await BoundFactsAsync([.. people.Values.SelectMany(p => p).Select(e => e.Entity.EntityId).Distinct(StringComparer.Ordinal)],
             held, scope, token).ConfigureAwait(false);
         var holders = await FormHoldersAsync(scope, token).ConfigureAwait(false);
