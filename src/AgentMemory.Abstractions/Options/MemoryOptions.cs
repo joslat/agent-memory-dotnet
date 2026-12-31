@@ -162,6 +162,19 @@ public sealed record MemoryOptions
     public bool OwnerFirstEntityAndPreferenceSearch { get; set; }
 
     /// <summary>
+    /// G-14 for identity candidates (OWNERFIRST-ID). An owner-only identity candidate lookup reads a pool from the store's
+    /// shared name and vector indexes and keeps the owner's hits afterwards; it scores the owner's own entities only when
+    /// that pool comes back full and short, and the full-text scores depend on the whole index's term counts. So one
+    /// owner's growth changes which candidates another owner's mention gets, and their order (measured: an untouched
+    /// owner's identity reads changed when its neighbour grew 4x, with no other owner's entity shown). When true, an
+    /// owner-only lookup for an owner holding at most <see cref="OwnerFirstVectorThreshold"/> entities scores that owner's
+    /// own entities directly, on both routes, by the scan's own scores; a larger owner, and a lookup that includes shared
+    /// entities, keeps the index. Needs <see cref="OwnerFirstVectorThreshold"/> above 0. Default false: every query and
+    /// code path is what it was.
+    /// </summary>
+    public bool OwnerFirstIdentityCandidates { get; set; }
+
+    /// <summary>
     /// How many <b>shared</b> (owner-less) entities, facts and preferences an owner's recall may take, as a
     /// budget of their own. Default 3 (37.1: in simulated conversations the separate budget kept every answer, on every
     /// model tested); null keeps one budget for both, as before. A store without shared memory of a kind is not

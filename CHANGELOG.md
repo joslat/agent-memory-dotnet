@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Owner-first identity candidates (`MemoryOptions.OwnerFirstIdentityCandidates`, default false;
+  OWNERFIRST-ID).** An owner-only identity candidate lookup read a pool from the store's shared name
+  and vector indexes and kept the owner's hits afterwards. It scanned the owner's own entities only
+  when that pool came back full and short, and full-text scores depend on the whole index's term
+  counts. So one owner's growth changed which candidates another owner's mention got, and their
+  order. Measured on a 4.2x padded neighbour with owner-first entity search on: the untouched owner's
+  writer requests and facts were identical, but 2 of its identity reads and 4 of its 160 prompts
+  differed, with no other owner's entity ever shown. On, an owner-only lookup for an owner holding at
+  most `OwnerFirstVectorThreshold` entities scores that owner's entities directly on both routes
+  (whole-word name and description matches, exact cosine). A larger owner, and a lookup that includes
+  shared entities, keeps the index. Integration test, two owners: with the option on, the
+  neighbour's growth by 100 same-name entities leaves the other owner's candidates identical (ids
+  and order); with it off they change. Off, every Cypher string and code path is unchanged.
+
 - **Owner-first entity and preference vector search (`MemoryOptions.OwnerFirstEntityAndPreferenceSearch`,
   default false; G-14 extended).** In a store shared by several owners, entity and preference vector
   search asked the shared index for a global top K and only then kept the owner's rows, so a

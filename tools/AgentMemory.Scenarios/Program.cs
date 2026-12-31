@@ -235,6 +235,11 @@ if (Argument("--identity-trace-out") is { Length: > 0 } traceOut)
 if (args.Contains("--owner-first-entities")) Arms.OwnerFirstEntities = true;
 if (Arms.OwnerFirstEntities)
     Console.WriteLine("ISOLATION: entity and preference vector search scan a small owner's own rows exactly (--owner-first-entities).");
+// OWNERFIRST-ID: owner-first identity candidate lookups (MemoryOptions.OwnerFirstIdentityCandidates).
+if (args.Contains("--owner-first-identity")) Arms.OwnerFirstIdentity = true;
+if (Argument("--owner-first-identity-owner") is { Length: > 0 } ofidOwner) { Arms.OwnerFirstIdentity = true; Arms.OwnerFirstIdentityOwner = ofidOwner; }
+if (Arms.OwnerFirstIdentity)
+    Console.WriteLine("OWNERFIRST-ID: identity candidate lookups score a small owner's own entities directly (--owner-first-identity).");
 if (Arms.OrderedIds)
     Console.WriteLine("DETERMINISTIC-IDS: each store's ids sort in the order they were made; on the run's own database they and the owner suffixes are the same on every rebuild, so a rebuilt store keeps the same ties (--ordered-ids).");
 if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;

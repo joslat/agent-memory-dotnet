@@ -136,6 +136,19 @@ internal static class Arms
     public static bool OwnerFirstEntities { get; set; }
 
     /// <summary>
+    /// OWNERFIRST-ID (strategy REGISTER, 31 Dec 2026): identity candidate lookups score a small owner's own entities directly
+    /// (<see cref="AgentMemory.Abstractions.Options.MemoryOptions.OwnerFirstIdentityCandidates"/>), so another owner's growth
+    /// cannot change them (<c>--owner-first-identity</c>; off: the library default).
+    /// </summary>
+    public static bool OwnerFirstIdentity { get; set; }
+
+    /// <summary>
+    /// OWNERFIRST-ID, one owner only (<c>--owner-first-identity-owner &lt;part of its id&gt;</c>): the switch is set only on the
+    /// memory of the owner whose id contains this, so an isolation check can replay every other owner's calls exactly.
+    /// </summary>
+    public static string? OwnerFirstIdentityOwner { get; set; }
+
+    /// <summary>
     /// TRACE-2a (<c>--identity-trace-out &lt;path&gt;</c>): every store (the main one and the other owner's) registers one shared,
     /// thread-safe JSONL sink here, and each record carries its owner. Ids and codes only. Off (null): nothing is registered.
     /// </summary>

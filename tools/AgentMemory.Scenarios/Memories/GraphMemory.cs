@@ -84,6 +84,9 @@ internal sealed class GraphMemory : IMemory
         var options = arm.Memory();
         // ISOLATION (--owner-first-entities): one owner's rows cannot reorder another owner's entity and preference search.
         if (Arms.OwnerFirstEntities) options = options with { OwnerFirstEntityAndPreferenceSearch = true };
+        // OWNERFIRST-ID (--owner-first-identity): another owner's growth cannot change this owner's identity candidates.
+        if (Arms.OwnerFirstIdentity && (Arms.OwnerFirstIdentityOwner is null || owner.Contains(Arms.OwnerFirstIdentityOwner, StringComparison.Ordinal)))
+            options = options with { OwnerFirstIdentityCandidates = true };
         var services = new ServiceCollection();
         services.AddLogging(logging => logging.ClearProviders().AddProvider(log).SetMinimumLevel(LogLevel.Debug));
         services.AddSingleton(clock);

@@ -84,6 +84,37 @@ internal static class IdentityEvidenceQueries
         RETURN size(hits) AS pool, pooled, scanned
         """;
 
+    /// <summary>
+    /// OWNERFIRST-ID: <see cref="LexicalIds"/> without the store-wide index: the owner's own entities scored by the scan
+    /// alone, so the result follows this owner's data only. Same columns (<c>pool</c> 0, <c>pooled</c> empty).
+    /// </summary>
+    internal const string OwnScanLexicalIds = $$"""
+        MATCH (e:Entity) WHERE {{OwnScopeOwned}}
+        WITH e, size([term IN $namePatterns WHERE e.name =~ term]) AS inName,
+             size([term IN $namePatterns WHERE coalesce(e.description, '') =~ term]) AS inDescription
+        WHERE (inName > 0 OR inDescription > 0) AND {{Typed}}
+        WITH e, 2 * inName + inDescription AS score ORDER BY score DESC, size(e.name), toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
+        RETURN 0 AS pool, [] AS pooled, collect({id: e.id, score: toFloat(score)}) AS scanned
+        """;
+
+    /// <summary>OWNERFIRST-ID: <see cref="VectorIds"/> without the store-wide index: the owner's own entities by exact cosine.</summary>
+    internal const string OwnScanVectorIds = $$"""
+        MATCH (e:Entity) WHERE {{OwnScopeOwned}}
+          AND e.embedding IS NOT NULL AND size(e.embedding) = size($embedding) AND {{Typed}}
+        WITH e, vector.similarity.cosine(e.embedding, $embedding) AS score ORDER BY score DESC, toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
+        RETURN 0 AS pool, [] AS pooled, collect({id: e.id, score: score}) AS scanned
+        """;
+
+    /// <summary>OWNERFIRST-ID: the owner's own entities, counted up to <c>$cap</c> (an index seek, bounded by the cap).</summary>
+    internal const string CountOwnEntitiesCapped = $$"""
+        MATCH (e:Entity) WHERE {{OwnScopeOwned}}
+        WITH e LIMIT $cap
+        RETURN count(e) AS n
+        """;
+
+    /// <summary>The owner's own entities alone (<see cref="OwnScope"/> for an owner-only lookup).</summary>
+    private const string OwnScopeOwned = "e.owner_id = $ownerId";
+
     /// <summary>The index's hits as one list, and the visible ones of the right type among them, best first.</summary>
     private const string Pooled = $$"""
         WITH collect({node: node, score: score}) AS hits

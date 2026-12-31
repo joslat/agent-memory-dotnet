@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AgentMemory.Abstractions.Domain;
+using AgentMemory.Abstractions.Options;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
 using AgentMemory.Core.Resolution;
@@ -23,8 +24,24 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
     private readonly INeo4jTransactionRunner _tx;
     private readonly IOptions<Neo4jOptions> _options;
 
-    public Neo4jIdentityEvidenceRepository(INeo4jTransactionRunner tx, IOptions<Neo4jOptions> options)
-    { _tx = tx; _options = options; }
+    public Neo4jIdentityEvidenceRepository(INeo4jTransactionRunner tx, IOptions<Neo4jOptions> options,
+        // OWNERFIRST-ID: last and optional, so every existing construction keeps its shape.
+        IOptions<MemoryOptions>? memoryOptions = null)
+    {
+        _tx = tx; _options = options;
+        _ownerFirstThreshold = memoryOptions?.Value is { OwnerFirstIdentityCandidates: true, OwnerFirstVectorThreshold: > 0 } ownerFirst
+            ? ownerFirst.OwnerFirstVectorThreshold : 0;
+    }
+
+    /// <summary>OWNERFIRST-ID: the owner-first entity count bound, or 0 when the switch is off.</summary>
+    private readonly int _ownerFirstThreshold;
+
+    /// <summary>
+    /// OWNERFIRST-ID: an owner-only lookup scores the owner's own entities directly when the switch is on and the owner holds
+    /// at most the threshold's entities (counted up to threshold + 1).
+    /// </summary>
+    internal static bool UseOwnerScan(int threshold, bool owned, bool shared, int ownEntities) =>
+        threshold > 0 && owned && !shared && ownEntities <= threshold;
 
     public bool IsEnabled => _options.Value.Extensions.Contains("identity-evidence");
     public IdentityCandidateCapabilities Capabilities => new()
@@ -256,8 +273,18 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
                     rank[id] = rank.GetValueOrDefault(id) + 1.0 / (60 + i + 1);
                 }
             }
-            foreach (var route in new[] { (query.UseFuzzyCandidates, IdentityEvidenceQueries.LexicalIds(owned, shared), false),
-                (embedding is not null, IdentityEvidenceQueries.VectorIds(owned, shared, _options.Value.ExactVectorScores), true) })
+            var ownScan = false;
+            if (_ownerFirstThreshold > 0 && owned && !shared && (query.UseFuzzyCandidates || embedding is not null))
+            {
+                var counted = await runner.RunAsync(IdentityEvidenceQueries.CountOwnEntitiesCapped,
+                    new Dictionary<string, object?> { ["ownerId"] = query.OwnerId, ["cap"] = _ownerFirstThreshold + 1 }).ConfigureAwait(false);
+                var n = (await counted.ToListAsync().ConfigureAwait(false)).Single()["n"].As<int>();
+                ownScan = UseOwnerScan(_ownerFirstThreshold, owned, shared, n);
+            }
+            foreach (var route in new[] {
+                (query.UseFuzzyCandidates, ownScan ? IdentityEvidenceQueries.OwnScanLexicalIds : IdentityEvidenceQueries.LexicalIds(owned, shared), false),
+                (embedding is not null, ownScan ? IdentityEvidenceQueries.OwnScanVectorIds
+                    : IdentityEvidenceQueries.VectorIds(owned, shared, _options.Value.ExactVectorScores), true) })
             {
                 if (!route.Item1) continue;
                 var cursor = await runner.RunAsync(route.Item2, parameters).ConfigureAwait(false);
