@@ -54,7 +54,7 @@ public sealed class ModuleSet
 
     internal IModuleStoreAdapter? Store { get; }
 
-    /// <summary>The family's layer order a walk labels its hops by; null without one. Meaning only: it changes no selection.</summary>
+    /// <summary>The family's layer order a walk labels its hops by (CO-2b); null without one. Meaning only: it changes no selection.</summary>
     internal IReadOnlyDictionary<string, int>? Layers { get; private init; }
 
     internal Func<IServiceProvider, Microsoft.Extensions.AI.IChatClient>? ChatClient { get; private init; }
@@ -185,7 +185,7 @@ public sealed class ModuleSet
 
     /// <summary>
     /// This scope's contributor for every slot: a module the trial gate switched off keeps its slots, each an inert contributor
-    /// the compiler drops, so every other slot stays on its own module's contributor (the slots indexed a list of
+    /// the compiler drops, so every other slot stays on its own module's contributor (review 2: the slots indexed a list of
     /// the gated-on modules' contributors only, so one pack switched off shifted the rest and every compile threw).
     /// </summary>
     internal IReadOnlyList<IContextContributor> CreateSlots(IServiceProvider services)
@@ -218,7 +218,7 @@ public sealed class ModuleSet
     }
 
     /// <summary>
-    /// A contributor of a pack that declares <c>validUntil</c>: once the host's clock passes it, the pack
+    /// A contributor of a pack that declares <c>validUntil</c> (PACK-staleness): once the host's clock passes it, the pack
     /// contributes nothing, and says why, even in a host that loaded it while it was valid.
     /// </summary>
     private sealed class ExpiringContributor(IContextContributor inner, DateTimeOffset validUntil, TimeProvider clock, string why) : IContextContributor
@@ -323,14 +323,14 @@ public sealed class ModuleSet
 
     internal static int? Higher(int? a, int? b) => a is { } x && b is { } y ? Math.Max(x, y) : a ?? b;
 
-    /// <summary>The traversal walk shared by every module's traversal contributor in one service scope.</summary>
+    /// <summary>The traversal walk shared by every module's traversal contributor in one service scope (CMP-1).</summary>
     // The floor holds in the walk as in a view (review F09, H3): the stores keep it before their cuts, and the walk where it seeds,
     // steers and offers.
     internal Context.Traversal.TraversalService Traversal(IServiceProvider services) =>
         _traversal.GetValue(services, s => Walk(s, dark: false));
 
     /// <summary>
-    /// The walk a module running dark takes: every module, its own included. The live walk leaves
+    /// The walk a module running dark takes (feature 11; review 11-13, H2): every module, its own included. The live walk leaves
     /// dark modules out entirely, so they neither seed, steer, spend its budgets nor name anything in a live reason path.
     /// </summary>
     internal Context.Traversal.TraversalService DarkTraversal(IServiceProvider services) =>

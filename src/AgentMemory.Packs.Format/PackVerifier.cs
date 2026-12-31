@@ -21,8 +21,8 @@ internal sealed record PackVerification(VerifiedPack? Pack, IReadOnlyList<string
 }
 
 /// <summary>
-/// Verifies a pack before anything in it is parsed into a store (v1.1 FIG. 2, step 200), authenticating first (otherwise
-/// every listed JSON file would be parsed before any signature was checked, so an unsigned pack cost a host a full parse). Before
+/// Verifies a pack before anything in it is parsed into a store (v1.1 FIG. 2, step 200), authenticating first (review 5, H1:
+/// every listed JSON file was parsed before any signature was checked, so an unsigned pack cost a host a full parse). Before
 /// the signatures nothing is parsed but the signed list and the signature envelopes, each bounded:
 /// <list type="number">
 /// <item>every path keeps the grammar;</item>
@@ -44,12 +44,12 @@ internal static class PackVerifier
 {
     /// <summary>The largest signed list read before any signature holds: 4,096 entries of the longest paths fit.</summary>
     internal const int MaximumFilesListBytes = 2 << 20;
-    /// <summary>The largest listed JSON file, and the longest JSONL line, a verifier parses (a parse tree is many
+    /// <summary>The largest listed JSON file, and the longest JSONL line, a verifier parses (review 5, H1: a parse tree is many
     /// times the bytes, in either verifier).</summary>
     internal const int MaximumJsonBytes = 1 << 20;
 
     /// <summary>
-    /// One pack's own list, signatures and content: a set's outer signature only, never its members (a door that
+    /// One pack's own list, signatures and content: a set's outer signature only, never its members (review 8, F3: a door that
     /// acts only on a verified pack took this for "verified", and countersigned and pinned sets whose members its host refuses).
     /// A door that acts on a pack takes <see cref="VerifyWhole"/>; this is for the steps that report a set member by member.
     /// </summary>
@@ -67,10 +67,10 @@ internal static class PackVerifier
     }
 
     /// <summary>
-    /// What a caller needs to choose how to load a pack, authenticated first (the load paths parsed an unsigned
+    /// What a caller needs to choose how to load a pack, authenticated first (review 6, H1: the load paths parsed an unsigned
     /// pack.json of any size to pick the loader): the paths, the signed list, exactly the content it lists, and the signatures
     /// the policy requires; only then pack.json, bounded. The chosen loader verifies everything. The host's kept revocations
-    /// hold here too, as in <see cref="VerifyOne"/> (a key the ledger revoked passed this step, so its pack.json was
+    /// hold here too, as in <see cref="VerifyOne"/> (review 7, D10: a key the ledger revoked passed this step, so its pack.json was
     /// parsed and shown as authenticated before the loader refused it).
     /// </summary>
     internal static (PackManifest? Manifest, IReadOnlyList<string> Problems) Authenticated(PackContent content, TrustPolicy policy, DateTimeOffset now,
@@ -202,7 +202,7 @@ internal static class PackVerifier
 
     /// <summary>
     /// Every check that needs no trust, in order. <c>ampack lint</c>, the writers' read-back and every door that reads a pack before
-    /// it is trusted use it alone, on their own input. It holds what a reader refuses without a key (the
+    /// it is trusted use it alone, on their own input. It holds what a reader refuses without a key (review 8, F1 and F2: the
     /// envelope shapes and a set's structure lived only where a key was at hand, so the writers wrote, and lint passed, packs
     /// every reader refuses): each envelope signs this list for this pack, and a set carries exactly the members it names, none
     /// with its own id, each the pack its folder names, none a set, and each passing these checks itself.
@@ -428,9 +428,9 @@ internal static class PackVerifier
 
     /// <summary>
     /// A federated set's members (federated packs §3): each is federated itself, by the same publisher, for an audience within
-    /// the set's. Otherwise a member taken out of the set would load on a host the set was never published for.
+    /// the set's. Otherwise a member taken out of the set would load on a host the set was never published for (FED-review M5).
     /// </summary>
-    /// <remarks>It needs no key, so the trust-free check holds it too (only the verifier did, so the writers wrote,
+    /// <remarks>It needs no key, so the trust-free check holds it too (review 9, A1: only the verifier did, so the writers wrote,
     /// and lint passed, federated sets every reader refuses).</remarks>
     internal static string? MemberFederationProblem(PackFederation set, string memberId, PackManifest member)
     {
@@ -443,7 +443,7 @@ internal static class PackVerifier
     }
 
     /// <summary>
-    /// The policy a pack is verified under before a signature in <paramref name="role"/> is added to it: the host's
+    /// The policy a pack is verified under before a signature in <paramref name="role"/> is added to it (review 8, F4): the host's
     /// own, apart from requiring that role, which the signature being added supplies. When that role is the only one required,
     /// the policy stays as it is, so a pack is never countersigned on no signature at all.
     /// </summary>
@@ -453,7 +453,7 @@ internal static class PackVerifier
 
     /// <summary>
     /// A pack verified in full: a single pack as <see cref="VerifyOne"/> does, a set together with every member it carries. What
-    /// fetches and receipts rely on, so a set is never taken on its outer signature alone.
+    /// fetches and receipts rely on, so a set is never taken on its outer signature alone (FED-review H2).
     /// </summary>
     internal static PackVerification VerifyWhole(PackContent content, TrustPolicy policy, DateTimeOffset now, HostLedger? ledger = null, bool allowDowngrade = false)
     {

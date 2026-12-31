@@ -220,7 +220,7 @@ public static class PackCertificates
 
     /// <summary>
     /// The certificate that decides for <paramref name="pack"/>: the latest one by a key this host trusts as evaluator for it,
-    /// or null. Admission and the loader's record of which certificate a decision rests on both read it here.
+    /// or null. Admission and the loader's record of which certificate a decision rests on both read it here (review 1, L16).
     /// </summary>
     internal static PackEvaluation? LatestTrusted(LoadedPack pack)
     {
@@ -303,7 +303,8 @@ public static class PackCertificates
 
     /// <summary>
     /// Every certificate a verified pack carries, as this host reads it, trusted or not: one per statement, however many copies
-    /// of it travel. Every copy is verified, under its own name, and the statement is trusted when any copy is (copies must not be dropped unverified, so an untrusted respelling that sorted first hid the trusted one, and admission passed
+    /// of it travel. Every copy is verified, under its own name, and the statement is trusted when any copy is (review 7, F1:
+    /// copies were dropped unverified, so an untrusted respelling that sorted first hid the trusted one, and admission passed
     /// over a newer trusted failure for an older pass). Trust rests on the signature alone: an AEF run beside a certificate is
     /// checked on its own and reported, and one that does not match no longer makes a signed certificate untrusted. So adding
     /// files beside a pack never takes trust away; only removing them can, which §16 states as the distributor's power.
@@ -343,8 +344,8 @@ public static class PackCertificates
     }
 
     /// <summary>
-    /// The copies rule, the one place it lives (copies of one pack reached twice must not keep only the first copy's
-    /// certificates, or the gate's verdict would depend on the order of the arguments and a pass could hide a trusted failure): one
+    /// The copies rule, the one place it lives (review 9, C-H1: copies of one pack reached twice kept the first copy's
+    /// certificates, so the gate's verdict depended on the order of the arguments, and a pass could hide a trusted failure): one
     /// evaluation per statement, however many copies of it travel, in one pack or in several copies of one pack; trusted when
     /// any copy is; the chosen copy and the order are independent of the order given (by statement, then by file name).
     /// </summary>

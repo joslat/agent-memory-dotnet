@@ -24,11 +24,11 @@ public sealed record PackGateCheck(IReadOnlyList<string> On, IReadOnlyList<Switc
     /// <param name="trustCertificatesFor">Namespaces where a decision the host made from an evaluation certificate counts.</param>
     /// <param name="familyMembers">
     /// The ids of packs that are members of a family (a composite in a set): a host composes those with AddFamily, where only
-    /// its own trials count for them, never a certificate, and so does this check (serve counted certificates for
+    /// its own trials count for them, never a certificate, and so does this check (review 2: serve counted certificates for
     /// them and served what a host keeps off).
     /// </param>
     /// <param name="floor">The least a trial must show before it counts (<see cref="ModuleSetBuilder.RequireTrialFloor"/>); this
-    /// check applies it as the module set does.</param>
+    /// check applies it as the module set does (review 7, G6: it was left out here, so the tools showed packs the host keeps off).</param>
     public static PackGateCheck Of(IReadOnlyList<LoadedPack> packs, IPackActivations activations, IReadOnlyList<string>? requireTrialsFor = null,
         IReadOnlyList<string>? trustCertificatesFor = null, IReadOnlySet<string>? familyMembers = null, PackTrialFloor? floor = null)
     {

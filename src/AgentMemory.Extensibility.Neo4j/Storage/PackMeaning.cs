@@ -257,7 +257,7 @@ public sealed class PackMeaning
 /// <summary>
 /// A judge that asks the host's chat model (feature 19): one question and one record, yes or no, at temperature 0. Each judged
 /// record is one model call, so a host whose model is paid opts in knowingly. The answer has room: a reasoning model spends its
-/// first tokens thinking, and with 3 tokens answered nothing (GLM-5.3-Flash), which read as "no" for every record.
+/// first tokens thinking, and with 3 tokens answered nothing (GLM-5.3-Flash, 2 Nov), which read as "no" for every record.
 /// </summary>
 [Experimental("AMEXT001")]
 public sealed class ChatClientPackMeaningJudge(IChatClient chat) : IPackMeaningJudge

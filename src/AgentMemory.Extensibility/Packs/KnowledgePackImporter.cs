@@ -34,14 +34,14 @@ public interface IKnowledgePackStore
 
     /// <summary>
     /// Closes every live record of a pack read from what the store itself holds of its id, without its manifest: for a pack whose
-    /// bundle is gone or cannot be opened. The end state is the one <see cref="RemoveAsync"/>
+    /// bundle is gone or cannot be opened (PACK-REMOVE-MISSING-ARCHIVE). The end state is the one <see cref="RemoveAsync"/>
     /// leaves: history and schema stay, and an id the store holds nothing of closes nothing.
     /// </summary>
     Task<KnowledgePackImportResult> RemoveByIdAsync(string packId, DateTimeOffset atUtc, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This store removes a pack by its manifest only.");
 
     /// <summary>
-    /// Transfers what the store holds of a removed pack id to a new pack id: the schema names
+    /// Transfers what the store holds of a removed pack id to a new pack id (PACK-NAME-TAKEOVER, decision D-06): the schema names
     /// the old id owns, its records (every version, all closed: history is kept, each record keeps the id that wrote it in
     /// <c>source_pack_transferred_from</c>) and its erasures' tombstones. One explicit operator action, never automatic: it is
     /// refused, with nothing changed, unless the old id has no live record, the new id holds nothing yet and the new pack declares
@@ -330,7 +330,7 @@ public sealed class KnowledgePackImporter
 
     /// <summary>
     /// Transfers the schema names, records and tombstones a removed pack id holds to a verified pack under a new id, so that pack
-    /// can be imported (see <see cref="IKnowledgePackStore.TransferAsync"/>). An explicit
+    /// can be imported (PACK-NAME-TAKEOVER, decision D-06; see <see cref="IKnowledgePackStore.TransferAsync"/>). An explicit
     /// operator action, never automatic: <paramref name="actor"/> names who asked, and the store and the log line keep it.
     /// </summary>
     public async Task<KnowledgePackTransferResult> TransferAsync(string fromPackId, KnowledgePack to, string actor, CancellationToken cancellationToken = default)

@@ -34,7 +34,7 @@ public sealed record PackTrialMeasurement
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Quiet { get; init; }
     /// <summary>
-    /// Each task's offered and correct items, in task order, when the runner kept them: the items one task
+    /// Each task's offered and correct items, in task order, when the runner kept them (PACK-gate-stats-2): the items one task
     /// offers are correlated, so precision's confidence bound treats each task as one cluster. Their sums must be
     /// <see cref="Offered"/> and <see cref="Correct"/>, one per task, and the tasks with a correct item are <see cref="Hits"/>.
     /// Null: a precision bound treats items as independent, and no paired difference can be bounded.
@@ -43,12 +43,14 @@ public sealed record PackTrialMeasurement
     public IReadOnlyList<PackTrialTask>? PerTask { get; init; }
     /// <summary>
     /// The most items this arm could offer one task, fixed before it ran (the pack's <c>maxItems</c>; 3 for the grep baseline),
-    /// 1 to 16; null is the format's most, 16. Every bound assumes one task the trial did not see, at this worst, so a smaller cap is a tighter bound; no task may offer more.
+    /// 1 to 16; null is the format's most, 16. Every bound assumes one task the trial did not see, at this worst (review 5,
+    /// root RB), so a smaller cap is a tighter bound; no task may offer more.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MaximumOffered { get; init; }
     /// <summary>
-    /// How far apart in the host's history the tasks were drawn: every <c>Spacing</c>-th eligible commit, 1 to 2,000 (consecutive commits come in bursts of related changes, so they are not independent). Tasks closer than
+    /// How far apart in the host's history the tasks were drawn: every <c>Spacing</c>-th eligible commit, 1 to 2,000 (review 6,
+    /// H4: consecutive commits come in bursts of related changes, so they are not independent). Tasks closer than
     /// <see cref="PackTrialGate.BurstLength"/> count as one cluster in every bound, in runs of ⌈8 / spacing⌉ in the order
     /// drawn. Null is 1: tasks drawn one after another.
     /// </summary>
@@ -60,7 +62,7 @@ public sealed record PackTrialMeasurement
 }
 
 /// <summary>
-/// The version a trial compared an upgrade against: the one that passed on this host before, measured on
+/// The version a trial compared an upgrade against (PACK-upgrade-gate): the one that passed on this host before, measured on
 /// the same tasks in the same run.
 /// </summary>
 [Experimental("AMEXT001")]
@@ -147,7 +149,7 @@ public sealed record PackDecisionBasis
 /// <summary>
 /// A host's decision about one pack, from its trial (pack format v1.1 §4, claim 2): on or off, the reason, and every check.
 /// Bound to the exact declarations by <see cref="ManifestDigest"/> and, for a pack, to its exact content by
-/// <see cref="PackDigest"/>: a changed pack needs a new trial.
+/// <see cref="PackDigest"/> (PACK-bind): a changed pack needs a new trial.
 /// </summary>
 [Experimental("AMEXT001")]
 public sealed record PackActivation
@@ -158,7 +160,7 @@ public sealed record PackActivation
     public required string Version { get; init; }
     /// <summary>
     /// The declarations the trial ran: <c>jcs-sha256:</c>, SHA-256 over the manifest's RFC 8785 canonical JSON
-    /// (<see cref="PackTrialGate.DigestOf"/>). Records written by earlier versions name <c>sha256:</c> of the SDK's serialization,
+    /// (<see cref="PackTrialGate.DigestOf"/>). Records written before PACK-bind name <c>sha256:</c> of the SDK's serialization,
     /// and match nothing now: those packs are trialled again.
     /// </summary>
     public required string ManifestDigest { get; init; }
@@ -196,18 +198,18 @@ public sealed record PackActivation
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? FixedBytes { get; init; }
 
-    /// <summary>The confidence the trial declared, so the upgrade chain checks no regression with the same bounds.</summary>
+    /// <summary>The confidence the trial declared, so the upgrade chain checks no regression with the same bounds (review 2).</summary>
     public double? Confidence { get; init; }
 
     /// <summary>
     /// How the trial drew its tasks: <c>parent</c> (each at its commit's parent, as it stood before the change), <c>head</c> (the
-    /// repository as it is now, which sees the future) or null when the runner did not say.
+    /// repository as it is now, which sees the future) or null when the runner did not say (review 2).
     /// </summary>
     public string? History { get; init; }
     /// <summary>
     /// The statistic the recorded checks were computed with (<see cref="PackTrialGate.Statistic"/>), or null for a record from
-    /// before it was kept. Informational: a host derives every verdict again from the evidence the record carries,
-    /// under its own statistic, and can only take a pass back that way, never give one.
+    /// before it was kept (review 4). Informational: a host derives every verdict again from the evidence the record carries,
+    /// under its own statistic, and can only take a pass back that way, never give one (review 5, M7).
     /// </summary>
     public string? Statistic { get; init; }
     /// <summary>
@@ -250,7 +252,7 @@ public interface IPackActivations
             certificatesCount: true);
 
     /// <summary>
-    /// Every decision for this pack id, any version: what the gate decides from (required, so an implementation
+    /// Every decision for this pack id, any version: what the gate decides from (review 1, M7: required, so an implementation
     /// that leaves it out does not silently switch every trialled pack off).
     /// </summary>
     IReadOnlyList<PackActivation> History(string moduleId);
@@ -272,18 +274,20 @@ public static partial class PackTrialGate
     /// right), counted <see cref="HedgeWeight"/> times beside the tasks it ran; then Fieller's test inversion of the pooled
     /// precision, or the paired difference task by task, at Student's t with one degree of freedom fewer than the tasks. The
     /// unseen tasks are the rule of three's lesson: a sample that never met a rare task with a large loss would otherwise pass
-    /// as if there were none; their weight is the least that holds the nominal level for paired hits by exact enumeration. Changing a formula changes this name; a
+    /// as if there were none; their weight is the least that holds the nominal level for paired hits by exact enumeration
+    /// (review 6: one unseen task was a rule of 2.7 where 3.0 is exact at 95%). Changing a formula changes this name; a
     /// recorded verdict is checked again under the current one (<see cref="Unmet"/>). Tasks drawn closer together in history
-    /// than <see cref="BurstLength"/> eligible commits are clustered first: each run of them is one task of the bound (drawn one after another, a hit-rate target at the truth passed 16 to 21% of the time at 95% when changes came in
+    /// than <see cref="BurstLength"/> eligible commits are clustered first: each run of them is one task of the bound (review 6,
+    /// H4: drawn one after another, a hit-rate target at the truth passed 16 to 21% of the time at 95% when changes came in
     /// bursts of 5 to 8).
     /// </summary>
     public const string Statistic = "agentmemory.trial.hedged/4";
 
     /// <summary>
-    /// The most eligible commits one burst of related changes is taken to span, the one assumption about the
+    /// The most eligible commits one burst of related changes is taken to span (review 6, H4), the one assumption about the
     /// order of a host's history: a trial whose tasks were drawn at least this far apart counts each as independent; closer,
     /// each run of ⌈8 / spacing⌉ consecutive tasks is one cluster, and neighbouring clusters count as correlated, since a burst
-    /// can straddle two. Where the assumption holds, every clustered bound passes a target at the truth at most
+    /// can straddle two (review 8, G1). Where the assumption holds, every clustered bound passes a target at the truth at most
     /// its nominal rate at the regime's worst case, checked per burst layout, not averaged over layouts: bursts of exactly 8 at
     /// every offset, intraclass correlation 0.6 and 1, spacings 1 to 7, 40 to 200 tasks (eng/trial-statistics/bursts.py: worst
     /// 3.8% at 95%, 0.65% at 99%; counted as independent clusters, 9.4% and 2.9%). Where it does not, the
@@ -299,7 +303,7 @@ public static partial class PackTrialGate
 
     /// <summary>
     /// The history a trial's tasks come from: the most recent 2,000 eligible commits, which the runner reads and no further.
-    /// Every arm's tasks lie inside it, so the spacing times one fewer than the tasks stays below it (40 tasks at a
+    /// Every arm's tasks lie inside it, so the spacing times one fewer than the tasks stays below it (review 7, G5: 40 tasks at a
     /// spacing of 2,000, 80,000 commits, were accepted and bounded as if far apart).
     /// </summary>
     public const int HistoryWindow = 2000;
@@ -330,7 +334,7 @@ public static partial class PackTrialGate
     /// <summary>
     /// The lower confidence bound of a rate of <paramref name="successes"/> out of <paramref name="trials"/>: Clopper-Pearson's,
     /// the rate at which as many successes or more have probability one minus <paramref name="confidence"/>. Exact for
-    /// independent trials at any rate, 0 included.
+    /// independent trials at any rate, 0 included (review 5: Wilson's ran hot near 0).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The confidence is not 0.9, 0.95, 0.975 or 0.99, or the counts are inconsistent.</exception>
     public static double RateLower(int successes, int trials, double confidence)
@@ -360,7 +364,7 @@ public static partial class PackTrialGate
     /// unseen task, offering <paramref name="maximumOffered"/> items and none right, counted <see cref="HedgeWeight"/> times
     /// beside <paramref name="tasks"/>; then the least precision Fieller's test does not refuse, at Student's t with one degree
     /// of freedom fewer than the tasks. With a cap of one item a task, each offering task is one right-or-wrong trial and the
-    /// bound is Clopper-Pearson's over them, exact. Order-free.
+    /// bound is Clopper-Pearson's over them, exact (review 6: Fieller fell to a Wald bound there, above it). Order-free.
     /// </summary>
     public static double PrecisionLower(IReadOnlyList<PackTrialTask> tasks, int maximumOffered, double confidence)
     {
@@ -381,7 +385,7 @@ public static partial class PackTrialGate
     /// <summary>
     /// The lower confidence bound of an arm's hit rate, as its trial is checked: Clopper-Pearson's over its tasks when they were
     /// drawn at least <see cref="BurstLength"/> apart; closer, over clusters of ⌈8 / spacing⌉ consecutive tasks, each a
-    /// proportion of tasks hit, by the clustered bound.
+    /// proportion of tasks hit, by the clustered bound (review 6, H4).
     /// </summary>
     /// <exception cref="ArgumentException">The tasks were drawn closer than <see cref="BurstLength"/> apart and the arm carries no per-task results.</exception>
     public static double HitRateLower(PackTrialMeasurement arm, double confidence)
@@ -395,7 +399,7 @@ public static partial class PackTrialGate
     /// <summary>
     /// The lower confidence bound of an arm's pooled precision, as its trial is checked: <see cref="PrecisionLower(IReadOnlyList{PackTrialTask}, int, double)"/>
     /// over its tasks, or over clusters of ⌈8 / spacing⌉ consecutive tasks when they were drawn closer than
-    /// <see cref="BurstLength"/> apart.
+    /// <see cref="BurstLength"/> apart (review 6, H4).
     /// </summary>
     /// <exception cref="ArgumentException">The arm carries no per-task results.</exception>
     public static double PrecisionLower(PackTrialMeasurement arm, double confidence)
@@ -436,7 +440,7 @@ public static partial class PackTrialGate
     /// the tasks; then the difference linearized task by task (each task's influence on both ratios), at Student's t with one
     /// degree of freedom fewer than the tasks. Against an arm that offers nothing by design (a cap of 0: the baseline
     /// <c>none</c>), the other arm's own bound, since nothing offered has no uncertainty; an arm that could offer but happened
-    /// not to keeps its unseen task.
+    /// not to keeps its unseen task (review 6: a silent host baseline lost its hedge).
     /// </summary>
     /// <exception cref="ArgumentException">Either arm has no per-task results, or they ran different tasks.</exception>
     public static double PrecisionDifferenceLower(PackTrialMeasurement first, PackTrialMeasurement second, double confidence)
@@ -474,7 +478,7 @@ public static partial class PackTrialGate
     }
 
     /// <summary>
-    /// The lower confidence bound of the pooled precision of clusters of consecutive tasks, in the order drawn: the
+    /// The lower confidence bound of the pooled precision of clusters of consecutive tasks, in the order drawn (review 8, G1): the
     /// hedged ratio (the unseen cluster offering <paramref name="cap"/> items, none right, counted <see cref="HedgeWeight"/>
     /// times), linearized at its estimate, with the clusters' lag-1 autocovariance in its variance, at Student's t with one degree
     /// of freedom fewer than the clusters. A burst of at most <see cref="BurstLength"/> commits can straddle two clusters, so
@@ -496,7 +500,7 @@ public static partial class PackTrialGate
     }
 
     /// <summary>
-    /// What a declared trial can never show at its task count and confidence, whatever the data: each target
+    /// What a declared trial can never show at its task count and confidence, whatever the data (review 5, M4): each target
     /// that even the best evidence (every task hit, every item right, a baseline that gets nothing right) does not meet, and,
     /// for an upgrade rule, whether a version exactly as good as its predecessor can clear the tolerance. Each with the task
     /// count that would, when one within 200 does. Empty without a confidence: estimates promise nothing to fall short of.
@@ -662,7 +666,7 @@ public static partial class PackTrialGate
     /// </summary>
     /// <remarks>
     /// The JSON is this SDK's serialization of the manifest, not the bytes a pack declares, so its names and defaults are part of
-    /// the digest. Changing it switches off every trialled pack on every host until trialled again, so a golden
+    /// the digest (review 1, M17). Changing it switches off every trialled pack on every host until trialled again, so a golden
     /// vector pins it (<c>TrialGateTests.TheDeclarationsDigestIsPinned</c>); a change needs a migration that accepts the old
     /// digest for a release. Hashing the declared files instead is the 2.0 direction.
     /// </remarks>
@@ -972,7 +976,7 @@ public static partial class PackTrialGate
          without.MaximumOffered is null && (manifest.Trial?.Baseline ?? "none") == "none" ? without with { MaximumOffered = 0 } : without);
 
     /// <summary>
-    /// Why an arm's cap is not the one the declarations fix, or null (every hedged bound rests on the cap, and it
+    /// Why an arm's cap is not the one the declarations fix, or null (review 7, G4: every hedged bound rests on the cap, and it
     /// was taken as recorded; a cap of 1 on a pack of maxItems 16 bounded precision at 0.613 where the statistic gives 0.290,
     /// and a host baseline recorded at 0 lost its hedge): the arm with the pack at the pack's maxItems, a baseline of none at 0
     /// with nothing offered, a host baseline at 1 or more. A decision and an admission from a certificate check it alike.
@@ -1036,7 +1040,8 @@ public static partial class PackTrialGate
 
     /// <summary>
     /// Why a passing decision does not hold under this library's statistic, or null when it does: its verdict is derived again
-    /// from the evidence the record carries, every check at its recorded target and the confidence it declared (a record from an earlier statistic waited for a new trial and dropped out of the upgrade chain meanwhile). A verdict
+    /// from the evidence the record carries, every check at its recorded target and the confidence it declared (review 5, M7:
+    /// a record from an earlier statistic waited for a new trial and dropped out of the upgrade chain meanwhile). A verdict
     /// can only be taken back this way, never given: a failed decision stays failed.
     /// </summary>
     public static string? Unmet(PackActivation decision)
@@ -1193,11 +1198,11 @@ public static partial class PackTrialGate
     }
 
     /// <summary>
-    /// What a decision's evidence holds short of the host's floor, or null (the floor read the declaration,
+    /// What a decision's evidence holds short of the host's floor, or null (review 7, G1 and G7: the floor read the declaration,
     /// so a pack declaring 200 tasks met a floor of 100 on a history of 12, and a lift measured against nothing met a floor that
     /// meant "better than what this host has"): the tasks it ran, the confidence it was judged at, each target the floor names
     /// checked at least as strictly, and a lift only against an arm that could offer something. The gate and the upgrade chain
-    /// both judge with it, so "passed here" means one thing.
+    /// both judge with it, so "passed here" means one thing (review 7, G8).
     /// </summary>
     internal static string? Below(PackActivation decision, PackTrialFloor floor)
     {
@@ -1400,7 +1405,7 @@ public sealed class PackActivationFolder : IPackActivations
     /// <summary>Files that were not valid records signed by the host key.</summary>
     public IReadOnlyList<string> Ignored { get; }
 
-    /// <summary>The signed record a decision was read from; null for one read elsewhere.</summary>
+    /// <summary>The signed record a decision was read from (PACK-evidence-aef: it travels with the decision's evidence); null for one read elsewhere.</summary>
     public string? FileOf(PackActivation activation) => _files.GetValueOrDefault(activation);
 
     /// <inheritdoc/>
@@ -1416,7 +1421,7 @@ public sealed class PackActivationFolder : IPackActivations
 
     /// <summary>
     /// A version as it appears in a file name: itself up to 64 characters, else <c>v</c> and the first 16 hex digits of its
-    /// SHA-256, so a long SemVer (up to 256 characters) never makes a name longer than a file system takes.
+    /// SHA-256, so a long SemVer (up to 256 characters) never makes a name longer than a file system takes (review 2).
     /// </summary>
     public static string VersionInName(string version)
     {

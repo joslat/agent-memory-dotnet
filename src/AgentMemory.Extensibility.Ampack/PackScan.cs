@@ -29,7 +29,7 @@ public sealed record PackScanReport(int Files, int Strings, IReadOnlyList<PackSc
 }
 
 /// <summary>
-/// What a pack's records and declarations carry that should not travel in a memory, found before it does. Personal
+/// PACK-scan: what a pack's records and declarations carry that should not travel in a memory, found before it does. Personal
 /// data (e-mail addresses, phone numbers, payment card numbers that pass the Luhn check, IBANs that pass mod 97); secrets
 /// (private keys, cloud and API tokens); and prompt-injection payloads (the marker phrases AgentEval's gates use, chat
 /// template tokens, invisible Unicode that hides text from a reader: tag characters, zero-width and bidirectional controls,
@@ -83,7 +83,7 @@ public static class PackScan
 
     /// <summary>
     /// Scans the files of a pack already read once; <paramref name="verified"/> when the caller verified those very bytes. A
-    /// pack read as it is may hold no more than verification would parse.
+    /// pack read as it is may hold no more than verification would parse (review 7, D2).
     /// </summary>
     /// <exception cref="PackLoadException">The pack is larger than an unverified pack may be, or a file or line than any.</exception>
     internal static PackScanReport Scan(IReadOnlyDictionary<string, byte[]> files, bool verified)

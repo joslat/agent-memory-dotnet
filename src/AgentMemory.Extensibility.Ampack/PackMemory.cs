@@ -22,7 +22,7 @@ public sealed record PackHit(string Module, string Type, string Key, string Text
 public sealed record PackMount(IReadOnlyList<LoadedPack> Packs, PackMemory Memory);
 
 /// <summary>
-/// Verified packs held in memory and read like a store, with no database: a knowledge pack's records and a
+/// Verified packs held in memory and read like a store (PACK-engine), with no database: a knowledge pack's records and a
 /// snapshot's, read through the same contracts as the Neo4j store, <see cref="IModuleReader"/> per module and
 /// <see cref="IModuleTraversalReader"/> for the walk. What <c>ampack test</c> runs a pack's own tests on, and what
 /// <c>ampack serve</c> serves.
@@ -52,7 +52,7 @@ public sealed partial class PackMemory : IModuleTraversalReader
     /// <summary>How many records it holds.</summary>
     public int Count => _byId.Count;
 
-    /// <summary>Every record held, by module, type and key: what a composer lists.</summary>
+    /// <summary>Every record held, by module, type and key: what a composer lists (PACK-composer).</summary>
     public IReadOnlyList<ModuleRecord> Records => [.. _byId.Values.OrderBy(r => r.ModuleId, PackText.Order)
         .ThenBy(r => r.Type, PackText.Order).ThenBy(r => r.Key, PackText.Order)];
 
@@ -83,8 +83,8 @@ public sealed partial class PackMemory : IModuleTraversalReader
     /// <exception cref="KnowledgePackException">The modules do not resolve together.</exception>
     /// <param name="knowledge">The knowledge packs.</param>
     /// <param name="snapshots">The snapshots, each with its definition and dependencies.</param>
-    /// <param name="grants">The host's consent grants, beside the snapshots' own: a relation into a module that does
-    /// not list the walking one in containableBy is walked only with one, as the host walks it.</param>
+    /// <param name="grants">The host's consent grants (PACK-consent), beside the snapshots' own: a relation into a module that does
+    /// not list the walking one in containableBy is walked only with one, as the host walks it (review 5: serve took none).</param>
     /// <param name="erasures">Verified erasures (feature 08): the records they name are never held, from any pack of their id.</param>
     public static PackMemory From(IEnumerable<KnowledgePack> knowledge, IEnumerable<ModuleSnapshot>? snapshots = null, IEnumerable<ModuleConsentGrant>? grants = null,
         IEnumerable<ModuleErasure>? erasures = null)
@@ -224,7 +224,7 @@ public sealed partial class PackMemory : IModuleTraversalReader
 
     /// <summary>
     /// What a host holds from these archives, by the one decider (<see cref="PackFamilies.HostComposes"/>): the reading every door
-    /// that holds archives shares, so the store's install checks exactly what serve and test then hold.
+    /// that holds archives shares, so the store's install checks exactly what serve and test then hold (round 13, R13-1).
     /// </summary>
     /// <exception cref="PackLoadException">An archive is refused, or a host would refuse to hold them together.</exception>
     internal static IReadOnlyList<LoadedPack> Held(IEnumerable<byte[]> archives, PackTrust trust)
@@ -290,7 +290,7 @@ public sealed partial class PackMemory : IModuleTraversalReader
     /// <summary>
     /// Walks from the work in hand, as traversal context does: records whose anchor properties match the anchors, then the
     /// declared relations, within the host's budgets, ranked by path and the question's words; each hit with its reason path.
-    /// The hits are what a host offers: each module's own records that are not hubs, at most its <c>maxItems</c>.
+    /// The hits are what a host offers: each module's own records that are not hubs, at most its <c>maxItems</c> (review 2).
     /// </summary>
     public async Task<IReadOnlyList<PackHit>> WalkAsync(IReadOnlyList<ContextAnchor> anchors, string? question = null, CancellationToken cancellationToken = default) =>
         (await WalkAsync(anchors, question, live: null, cancellationToken).ConfigureAwait(false)).Hits;

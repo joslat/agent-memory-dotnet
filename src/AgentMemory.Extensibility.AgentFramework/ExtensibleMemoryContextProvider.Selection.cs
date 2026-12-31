@@ -15,7 +15,7 @@ public partial class ExtensibleMemoryContextProvider
     /// <summary>
     /// The turn with module candidates judged in the core gate's one call: module views compile and are admitted while
     /// core recall searches, the gate awaits them after its own search, and the kept module items are rendered after the
-    /// core block. Without a judging gate the module items keep their bounded fallback.
+    /// core block. Without a judging gate the module items keep their bounded fallback (Extensibility 0.12, R1-R3).
     /// </summary>
     private async Task<AIContext> ProvideWithCorePoolAsync(InvokingContext context, CancellationToken cancellationToken)
     {

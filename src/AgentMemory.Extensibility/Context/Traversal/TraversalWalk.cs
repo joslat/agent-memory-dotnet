@@ -22,13 +22,13 @@ internal sealed record TraversalItem(ModuleRecord Record, long Score, string Via
     /// <summary>The module that declares that relation; null for an anchor's own record.</summary>
     internal string? PartModule { get; init; }
     /// <summary>
-    /// Whether the hop that reached it followed a suspect link (<see cref="ModuleLinkState.Suspect"/>): one that points at an
+    /// Whether the hop that reached it followed a suspect link (CO-2c, <see cref="ModuleLinkState.Suspect"/>): one that points at an
     /// older version of its target, which changed after the link was made. Data for a later reader; it changes no score, rank,
     /// order or reason. False for an anchor's own record, and always false from a store that holds one version per key.
     /// </summary>
     internal bool ChangedSinceLinked { get; init; }
     /// <summary>
-    /// Which way the hop that reached it went through its family's layers: to an earlier layer, why; to a later one, what;
+    /// Which way the hop that reached it went through its family's layers (CO-2b): to an earlier layer, why; to a later one, what;
     /// null within a layer, for an anchor's own record, or without a layer order. Data only, as <see cref="ChangedSinceLinked"/>.
     /// </summary>
     internal TraversalMeaning? Toward { get; init; }
@@ -55,7 +55,7 @@ internal sealed record TraversalResult(IReadOnlyList<TraversalItem> Items, IRead
 }
 
 /// <summary>
-/// The traversal walk: anchors match records through declared anchor properties; declared links are followed for at
+/// The traversal walk (CMP-1): anchors match records through declared anchor properties; declared links are followed for at
 /// most the hops each module declares (two by default, three at most); each reached record keeps its best score (anchor quality
 /// times the weights along the path) and that path. Bounded in hops, fan-out, visited records and a score floor, so a hub
 /// cannot flood the gate.
@@ -66,12 +66,12 @@ internal sealed record TraversalResult(IReadOnlyList<TraversalItem> Items, IRead
 /// only in the relation it was expanding. One pack holds at most <see cref="MaximumVisitedPerModule"/> of the visited records, so a
 /// pack earlier in dependency order cannot fill the budget at its first hop and starve the others' later hops. A record with
 /// more than <see cref="ModuleExpandQuery.MaximumLinks"/> live links of a relation is not expanded through it (the store checks
-/// its degree first), so a hub's degree no longer sets the cost; within that, every link is ranked.
+/// its degree first), so a hub's degree no longer sets the cost; within that, every link is ranked (review 2).
 /// <b>Reasons are built from relation verbs and record names, paths or keys</b> in a strict character set (red-team M6): a
 /// record's free text never enters its reason.
 /// </remarks>
 /// <remarks>
-/// <b>The question orders what the anchors reach.</b> A type can have hundreds of tests, all one link from it and all with
+/// <b>The question orders what the anchors reach (CMP-4).</b> A type can have hundreds of tests, all one link from it and all with
 /// the same score; which few reach the gate was decided by record id. Now an expansion keeps first the records whose text holds
 /// the question's words, then the most specific (a test linked to one type over one linked to twelve), and the walk offers records
 /// by score raised per matched word, then specificity. Measured on this repository's own history (40 changes, and 40 older ones
@@ -87,10 +87,10 @@ internal static class TraversalWalk
     internal static readonly TimeSpan TimeBudget = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// The anchors a walk takes (pack format v1.2 §6.1), the same for every entry point (serve cut to 32 before the
-    /// duplicates went, and every step here applies for every entry point): in request order, each value normalized as a path
+    /// The anchors a walk takes (pack format v1.2 §6.1), the same for every entry point (review 3: serve cut to 32 before the
+    /// duplicates went; review 5: every step here, for every entry point): in request order, each value normalized as a path
     /// or a symbol (<see cref="ContextAnchor.Normalized"/>), then in NFC by the format's own Unicode 15 tables, whatever the host's
-    /// globalization mode, a value with an unpaired
+    /// globalization mode (review 4: under invariant globalization .NET left NFD text as it was), a value with an unpaired
     /// surrogate dropped, those not blank (ASCII white space) and at most 512 characters,
     /// distinct by kind and value, the first 32.
     /// </summary>
@@ -326,7 +326,7 @@ internal static class TraversalWalk
 
     /// <summary>
     /// Which way a hop from a record of <paramref name="from"/> to one of <paramref name="to"/> goes through the family's layers
-    ///: to an earlier layer, why; to a later one, what; null within a layer or when either module has none. Whichever way
+    /// (CO-2b): to an earlier layer, why; to a later one, what; null within a layer or when either module has none. Whichever way
     /// the link it followed is stored.
     /// </summary>
     internal static TraversalMeaning? Meaning(IReadOnlyDictionary<string, int>? layers, string from, string to) =>
@@ -401,7 +401,7 @@ internal static class TraversalWalk
 
 /// <summary>
 /// The format's order of records (pack format v1.2 §6.1): module id, then type, then key, each by UTF-16 code unit, then the
-/// version id. Every tie in a walk is broken by it, in every store, so two hosts offer the same records (ties were
+/// version id. Every tie in a walk is broken by it, in every store, so two hosts offer the same records (review 2: ties were
 /// broken by store-internal ids, which differ between stores).
 /// </summary>
 [Experimental("AMEXT001")]
@@ -417,7 +417,7 @@ internal static class TraversalOrder
     });
 }
 
-/// <summary>One walk per request, shared by every module's traversal contributor in it.</summary>
+/// <summary>One walk per request, shared by every module's traversal contributor in it (CMP-1).</summary>
 [Experimental("AMEXT001")]
 internal sealed class TraversalService(ModuleResolution resolution, IModuleTraversalReader? reader, Func<string, bool>? live = null, TimeProvider? time = null,
     Func<ModuleRecord, bool>? liveRecord = null, int? minimumConfidence = null, Func<string, string?, bool>? admitted = null,
@@ -436,7 +436,7 @@ internal sealed class TraversalService(ModuleResolution resolution, IModuleTrave
 }
 
 /// <summary>
-/// A question's words as traversal ranks by them: identifiers split where the case changes, lower case, three characters
+/// A question's words as traversal ranks by them (CMP-4): identifiers split where the case changes, lower case, three characters
 /// or more, without common English words and task verbs, which every record's text would share; at most
 /// <see cref="ModuleExpandQuery.MaximumWords"/>, in the question's order.
 /// </summary>

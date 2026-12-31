@@ -4,7 +4,7 @@ using AgentMemory.Extensibility.Modules;
 
 namespace AgentMemory.Extensibility.Context.Traversal;
 
-/// <summary>How well a record's anchor property matches a turn's anchors: pure, so the walk and its tests agree.</summary>
+/// <summary>How well a record's anchor property matches a turn's anchors (CMP-1): pure, so the walk and its tests agree.</summary>
 [Experimental("AMEXT001")]
 internal static class AnchorMatcher
 {
@@ -21,12 +21,13 @@ internal static class AnchorMatcher
     internal const long PrefixDepth = 300_000;
 
     /// <summary>
-    /// The most work one stored value's match may take, in the units of the one cost model the spec states (§6.1; the cap counted a value's length and each pair's lengths, while every piece was split, folded and compiled before
+    /// The most work one stored value's match may take, in the units of the one cost model the spec states (§6.1; review 8, W1
+    /// and W4: the cap counted a value's length and each pair's lengths, while every piece was split, folded and compiled before
     /// it was looked at, so a 1 MiB value of glob pieces cost about 140 MB a record). Reading the value costs 1 a character read;
     /// preparing a piece, 32 and 4 a character (its copies), 6 for a glob; comparing a piece with an anchor, 1 plus the characters an equality
     /// compares (none when the lengths differ) or a prefix test reads, and for a glob the positions it steps. Each is charged as
     /// it is done and nothing is begun past the cap: the value keeps the best match found so far, in the one order every store
-    /// uses (anchors as given, then pieces in order), so the stores still agree.
+    /// uses (anchors as given, then pieces in order), so the stores still agree (review 7, W1).
     /// </summary>
     internal const long MaximumWork = 1L << 20;
 
@@ -54,7 +55,7 @@ internal static class AnchorMatcher
 
     private static bool SameFolded(string a, string b) => a.Length == b.Length && string.Equals(Folded(a), Folded(b), StringComparison.Ordinal);
 
-    /// <summary>A turn's anchors as matching compares them, worked out once for every record a read matches.</summary>
+    /// <summary>A turn's anchors as matching compares them, worked out once for every record a read matches (review 7, W1).</summary>
     internal sealed class Anchors
     {
         internal Anchors(IEnumerable<string> anchors) =>
@@ -188,12 +189,12 @@ internal static class AnchorMatcher
     internal static long Quality(ModuleAnchorMatch match, string pattern, string anchor) => Best(match, pattern, [anchor]).Quality;
 
     /// <summary>
-    /// Whether a seed's pattern is its anchor, as its reason shows it: the same path,
+    /// Whether a seed's pattern is its anchor, as its reason shows it (review 3: the raw texts were compared): the same path,
     /// normalized and folded as matching compares them.
     /// </summary>
     internal static bool SamePath(string pattern, string anchor) => SameFolded(Path(pattern), Path(anchor));
 
-    /// <summary>A path as matching compares it: ASCII-trimmed, '/' for '\', no leading './' or '/'.</summary>
+    /// <summary>A path as matching compares it (review 2: stores filter with it too): ASCII-trimmed, '/' for '\', no leading './' or '/'.</summary>
     internal static string Normalized(string value) => Path(value);
 
     // Repository-relative with forward slashes: "./src\a.cs" and "src/a.cs" are the same file; a dot file keeps its dot. In closed
@@ -262,7 +263,7 @@ internal static class AnchorMatcher
     }
 
     /// <summary>
-    /// A glob over ASCII-folded paths, matched by stepping a set of positions through the text (it was a regex
+    /// A glob over ASCII-folded paths, matched by stepping a set of positions through the text (review 7, W2: it was a regex
     /// per piece, which threw past the engine's size limit). '*' is any run without '/', '?' one character but '/', "**/" zero or
     /// more folders, a bare "**" anything, every other character itself. Runs of wildcards that mean the same collapse to one,
     /// so between two characters the text must hold there are at most two wildcards, and a pattern that needs more characters than

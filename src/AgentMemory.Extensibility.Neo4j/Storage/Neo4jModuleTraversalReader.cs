@@ -15,7 +15,7 @@ using static AgentMemory.Extensibility.Neo4j.Storage.ModuleRecordTransaction;
 namespace AgentMemory.Extensibility.Neo4j.Storage;
 
 /// <summary>
-/// The traversal reader for the host's Neo4j database (coding packs). Host-level, but it reads only what manifests declare:
+/// The traversal reader for the host's Neo4j database (coding packs CMP-1). Host-level, but it reads only what manifests declare:
 /// an anchor query must name a declared anchor property, an expansion a declared traversable link. Live records only, in the
 /// scope the host's isolation policy resolves; reads never apply DDL and refuse while migrations are pending.
 /// </summary>

@@ -5,7 +5,7 @@ using AgentMemory.Extensibility.Packs;
 namespace AgentMemory.Extensibility.Ampack;
 
 /// <summary>
-/// Importing a loaded knowledge pack's records into a host's store, tied to what loading checked: the pack is
+/// Importing a loaded knowledge pack's records into a host's store, tied to what loading checked (review 1, M9): the pack is
 /// still valid when its records are written, and the host's install ledger holds its history, so removing a pack and then
 /// importing an older version or other content under a known version is refused, as installing it would be.
 /// </summary>
