@@ -84,6 +84,14 @@ internal static class CypherQueryRegistry
                 : "FactQueries.SearchByVectorOwnerFirst";
         }
 
+        // OwnerFirstEntityAndPreferenceSearch: the same index-free head for the two other labels.
+        if (Has("MATCH (node:Entity)") && Has("node.owner_id = $ownerId") && Has("size(node.embedding) = size($embedding)") &&
+            Has("vector.similarity.cosine(node.embedding, $embedding)"))
+            return "EntityQueries.SearchByVectorOwnerFirst";
+        if (Has("MATCH (node:Preference)") && Has("node.owner_id = $ownerId") && Has("size(node.embedding) = size($embedding)") &&
+            Has("vector.similarity.cosine(node.embedding, $embedding)"))
+            return "PreferenceQueries.SearchByVectorOwnerFirst";
+
         if (Has("CALL db.index.vector.queryNodes('fact_embedding_idx'"))
         {
             if (Has("node.created_at <= datetime($systemAsOf)"))

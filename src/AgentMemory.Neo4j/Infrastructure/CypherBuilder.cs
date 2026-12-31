@@ -156,11 +156,13 @@ internal sealed class CypherBuilder
     /// dimension are skipped, as the index skips them (cosine would throw on them). Known gap: a derived fact
     /// with no owner carries no <c>owner_key</c> (guard G2), so the shared branch does not see it; such a fact
     /// exists only when an owner-less write meets derived memory, both off by default.
+    /// <paramref name="sharedPredicate"/> replaces the shared test for a label that carries no <c>owner_key</c>
+    /// (preferences: <c>node.owner_id IS NULL</c>, a label scan); null keeps the text above.
     /// </summary>
-    public CypherBuilder WithOwnerScan(string label, bool includeShared, string embeddingParam, string nodeAlias)
+    public CypherBuilder WithOwnerScan(string label, bool includeShared, string embeddingParam, string nodeAlias, string? sharedPredicate = null)
     {
         var owner = includeShared
-            ? $"({nodeAlias}.owner_id = $ownerId OR ({nodeAlias}.owner_key = '*' AND {nodeAlias}.owner_id IS NULL))"
+            ? $"({nodeAlias}.owner_id = $ownerId OR {sharedPredicate ?? $"({nodeAlias}.owner_key = '*' AND {nodeAlias}.owner_id IS NULL)"})"
             : $"{nodeAlias}.owner_id = $ownerId";
         var lines = new List<string>(_lines)
         {

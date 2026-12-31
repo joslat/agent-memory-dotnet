@@ -97,23 +97,43 @@ internal static class EntityQueries
     /// <paramref name="recencyRerank"/> is set (D1) the clamped ACT-R retention score is blended into the
     /// order key; when unset the query is byte-for-byte today's semantic-only ranking.
     /// </summary>
+    /// <param name="ownerScan">
+    /// <c>OwnerFirstEntityAndPreferenceSearch</c> (G-14 for entities): score this owner's own (and shared) entities
+    /// directly instead of asking the global index; every clause after the head is the indexed query's. Requires
+    /// <c>$ownerId</c>. False leaves the query byte-for-byte what it was.
+    /// </param>
     public static string SearchByVector(
         bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false, bool omitEmbedding = false,
-        bool filteredOwner = false, bool exactScore = false) =>
+        bool filteredOwner = false, bool exactScore = false, bool ownerScan = false) =>
         VectorRerank.Finish(
-            (filteredOwner
-                // G-16: one owner key per search ($ownerKey), filtered inside the index.
-                ? new CypherBuilder().WithFilteredVectorSearch("Entity", "entity_embedding_owner_idx", "$embedding", "node", topK, "$ownerKey")
-                : new CypherBuilder().WithVectorSearch("entity_embedding_idx", "$embedding", "node", topK))
-                // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score (Neo4jOptions.ExactVectorScores).
-                .WithExactScore("node", "$embedding", exactScore)
+            (ownerScan
+                ? new CypherBuilder().WithOwnerScan("Entity", includeShared, "$embedding", "node")
+                : (filteredOwner
+                    // G-16: one owner key per search ($ownerKey), filtered inside the index.
+                    ? new CypherBuilder().WithFilteredVectorSearch("Entity", "entity_embedding_owner_idx", "$embedding", "node", topK, "$ownerKey")
+                    : new CypherBuilder().WithVectorSearch("entity_embedding_idx", "$embedding", "node", topK))
+                    // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score (Neo4jOptions.ExactVectorScores); the scan is exact already.
+                    .WithExactScore("node", "$embedding", exactScore))
                 .Where("score >= $minScore")
                 .And("node.invalidated_at IS NULL")
                 // RVW-FALLBACK-FORGOTTEN: a merge sets merged_into, not invalidated_at, so a merged-away entity was recalled.
                 .And("node.merged_into IS NULL")
-                .And(includeShared ? "(node.owner_id = $ownerId OR node.owner_id IS NULL)" : "node.owner_id = $ownerId", when: hasOwnerFilter && !filteredOwner)
+                .And(includeShared ? "(node.owner_id = $ownerId OR node.owner_id IS NULL)" : "node.owner_id = $ownerId", when: hasOwnerFilter && !filteredOwner && !ownerScan)
                 .And("(($ownerKey = '*' AND node.owner_id IS NULL) OR ($ownerKey <> '*' AND node.owner_id = $ownerId))", when: filteredOwner),
             recencyRerank, omitEmbedding);
+
+    /// <summary>Owner-first entity search: how many entities an owner holds, counted only up to <c>$cap</c> (one seek on <c>owner_id</c>).</summary>
+    public const string CountOwnerEntitiesCapped = @"
+            MATCH (e:Entity {owner_id: $ownerId})
+            WITH e LIMIT $cap
+            RETURN count(e) AS n";
+
+    /// <summary>Owner-first entity search: how many shared entities exist, counted only up to <c>$cap</c> (one seek on <c>owner_key</c>).</summary>
+    public const string CountSharedEntitiesCapped = @"
+            MATCH (e:Entity {owner_key: '*'})
+            WHERE e.owner_id IS NULL
+            WITH e LIMIT $cap
+            RETURN count(e) AS n";
 
     // ── Owner key backfill (36.9) ──────────────────────────────────────
 

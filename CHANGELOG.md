@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Owner-first entity and preference vector search (`MemoryOptions.OwnerFirstEntityAndPreferenceSearch`,
+  default false; G-14 extended).** In a store shared by several owners, entity and preference vector
+  search asked the shared index for a global top K and only then kept the owner's rows, so a
+  neighbour owner that grew (many similar rows) crowded a small owner's rows out of that top K and
+  one owner's data volume changed another owner's "most relevant" entities (measured: an untouched
+  owner's writer requests changed when its neighbour grew 4x). Facts already avoided this with the
+  exact owner-first scan. On, owner-scoped entity and preference searches follow the same plan
+  (an owner at most `OwnerFirstVectorThreshold` rows is scored exactly, with the shared rows when
+  included; a larger owner or shared corpus keeps the index, the owner's own rows scanned and
+  merged in), with their own capped counts, the fresh count under `ExactVectorScores` and the
+  existing rescue paths untouched. Integration test, two owners on `neo4j:5.26`: the neighbour
+  grows by 100 near-duplicates and the other owner's 10 most relevant rows drop to 3 with the
+  option off and stay identical (ids and scores) with it on. Off, every Cypher string and code
+  path is what it was (pinned by unit tests); four new count queries, no schema change. A
+  preference carries no `owner_key`, so its shared rows are read as `owner_id IS NULL`.
 - **Held-record pass at session end (`IdentityResolutionOptions.HeldRecordPass`, default off).**
   `IHeldRecordPass.RunAsync(ownerId, sessionId)` asks a reader which stored candidate each name
   the session left held refers to (whole session plus an excerpt around each candidate's first

@@ -149,6 +149,19 @@ public sealed record MemoryOptions
     public int OwnerFirstVectorThreshold { get; set; } = 500;
 
     /// <summary>
+    /// G-14 for entities and preferences. In a store shared by several owners, entity and preference vector search ask
+    /// the shared index for a global top K and only then keep the owner's rows, so a neighbour owner that grows (many
+    /// similar rows) crowds a small owner's own rows out of that top K: one owner's data volume changes another owner's
+    /// “most relevant” entities (measured: an untouched owner's writer requests changed when its neighbour grew 4x).
+    /// Facts avoid this with <see cref="OwnerFirstVectorThreshold"/>. When true, owner-scoped entity and preference vector
+    /// searches follow the same owner-first plan and the same threshold: an owner holding at most that many rows (with
+    /// the shared ones, when the scope includes them) is scored exactly, a larger one keeps the index (its own rows
+    /// scanned and merged with the index's shared ones). Needs <see cref="OwnerFirstVectorThreshold"/> above 0. Default
+    /// false: every query and code path is what it was.
+    /// </summary>
+    public bool OwnerFirstEntityAndPreferenceSearch { get; set; }
+
+    /// <summary>
     /// How many <b>shared</b> (owner-less) entities, facts and preferences an owner's recall may take, as a
     /// budget of their own. Default 3 (37.1: in simulated conversations the separate budget kept every answer, on every
     /// model tested); null keeps one budget for both, as before. A store without shared memory of a kind is not

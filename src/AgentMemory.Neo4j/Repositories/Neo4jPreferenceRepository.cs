@@ -32,6 +32,8 @@ internal sealed partial class Neo4jPreferenceRepository : IPreferenceRepository,
     /// <summary>Payload projection: drop the ~3 KB vector nothing on the recall path reads.</summary>
     private readonly bool _omitEmbeddingsFromRecall;
     private readonly bool _exactVectorScores;
+    /// <summary>OwnerFirstEntityAndPreferenceSearch: null when off, which leaves every path as it was.</summary>
+    private readonly OwnerFirstPlanner? _ownerFirst;
     private readonly ILogger<Neo4jPreferenceRepository> _logger;
     private readonly MemoryRankingOptions _ranking;
     private readonly MemoryDecayOptions _decay;
@@ -86,7 +88,9 @@ internal sealed partial class Neo4jPreferenceRepository : IPreferenceRepository,
         ISharedCorpusProbe? sharedCorpus = null,
         TimeProvider? clock = null,
         // R9-EXACT-VECTOR-SCORES: last and optional, so every existing construction keeps its shape.
-        IOptions<Neo4jOptions>? neo4jOptions = null)
+        IOptions<Neo4jOptions>? neo4jOptions = null,
+        // OwnerFirstEntityAndPreferenceSearch: last and optional, so every existing construction keeps its shape.
+        OwnerRowCounts? ownerRowCounts = null)
     {
         _exactVectorScores = neo4jOptions?.Value.ExactVectorScores ?? false;
         _sharedCorpus = sharedCorpus;
@@ -94,6 +98,10 @@ internal sealed partial class Neo4jPreferenceRepository : IPreferenceRepository,
         _skipEscalationWhenOwnerHasNoRows =
             memoryOptions?.Value.SkipEscalationWhenOwnerHasNoRows ?? false;
         _omitEmbeddingsFromRecall = memoryOptions?.Value.OmitEmbeddingsFromRecall ?? false;
+        if (memoryOptions?.Value is { OwnerFirstEntityAndPreferenceSearch: true, OwnerFirstVectorThreshold: > 0 } ownerFirst)
+            _ownerFirst = new OwnerFirstPlanner(
+                tx, "Preference", PreferenceQueries.CountOwnerPreferencesCapped, PreferenceQueries.CountSharedPreferencesCapped,
+                ownerFirst.OwnerFirstVectorThreshold, ownerRowCounts, _exactVectorScores);
         _tx = tx;
         _logger = logger;
         _ranking = ranking?.Value ?? MemoryRankingOptions.Default;
@@ -278,10 +286,11 @@ internal sealed partial class Neo4jPreferenceRepository : IPreferenceRepository,
 
         var ranking = _rankingContext?.Current ?? _ranking;   // per-request intent (D3) overrides the configured ranking
         bool recencyRerank = ranking.RecencyRerankEnabled;
-        async Task<List<(Preference, double)>> QueryAsync(int width, CancellationToken ct)
+        async Task<List<(Preference, double)>> QueryAsync(int width, CancellationToken ct, bool scan = false, bool? shared = null)
         {
             var cypher = PreferenceQueries.SearchByVector(
-                hasOwner, includeShared, width, recencyRerank, _omitEmbeddingsFromRecall, exactScore: _exactVectorScores);
+                hasOwner, shared ?? includeShared, width, recencyRerank, _omitEmbeddingsFromRecall, exactScore: _exactVectorScores,
+                ownerScan: scan);
             var parameters = new Dictionary<string, object?>
             {
                 ["embedding"] = queryEmbedding.ToList(),
@@ -306,6 +315,24 @@ internal sealed partial class Neo4jPreferenceRepository : IPreferenceRepository,
                     return (MapToPreference(node, ReadEmbedding(node)), score);
                 }).ToList();
             }, ct).ConfigureAwait(false) ?? [];
+        }
+
+        // OwnerFirstEntityAndPreferenceSearch (G-14): a small owner is scored exactly, as on the fact path (it cannot be
+        // crowded out of a global top-K it never asks for). Off: no plan is made and nothing below differs.
+        var plan = hasOwner && _ownerFirst is not null
+            ? await _ownerFirst.PlanAsync(scope!.OwnerId!, includeShared, cancellationToken).ConfigureAwait(false)
+            : OwnerFirstSearchPlan.Index;
+        if (plan == OwnerFirstSearchPlan.Scan)
+        {
+            // An exact owner scan already saw every row the owner has: nothing to widen, nothing to rescue.
+            var scanned = await QueryAsync(topK, cancellationToken, scan: true).ConfigureAwait(false);
+            if (activity is not null)
+            {
+                activity.SetTag("memory.vector.owner_first", plan.ToString());
+                TagVectorYield(activity, hasOwner, limit, topK, scanned.Count, escalated: false, requestedTopK: topK);
+            }
+
+            return scanned;
         }
 
         var results = await QueryAsync(topK, cancellationToken).ConfigureAwait(false);
@@ -357,6 +384,16 @@ internal sealed partial class Neo4jPreferenceRepository : IPreferenceRepository,
                 queryEmbedding, limit, minScore, scope!, includeShared, cancellationToken)
                 .ConfigureAwait(false);
             if (scanned.Count > results.Count) results = scanned;
+        }
+
+        // G-14 with a large shared corpus: the owner's own rows are scanned exactly (never crowded) and merged with the
+        // index results, which carry the shared rows.
+        if (plan == OwnerFirstSearchPlan.ScanOwnerPlusIndex)
+        {
+            results = ScoredMerge.ByScore(
+                results, await QueryAsync(topK, cancellationToken, scan: true, shared: false).ConfigureAwait(false),
+                preference => preference.PreferenceId, limit);
+            activity?.SetTag("memory.vector.owner_first", plan.ToString());
         }
 
         // Explicit null check rather than `activity?.SetTag(...)` per AgentMemoryDiagnostics' remarks: the

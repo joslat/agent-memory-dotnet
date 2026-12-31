@@ -93,18 +93,39 @@ internal static class PreferenceQueries
     /// <paramref name="recencyRerank"/> is set (D1) the clamped ACT-R retention score is blended into the
     /// order key; when unset the query is byte-for-byte today's semantic-only ranking.
     /// </summary>
+    /// <param name="ownerScan">
+    /// <c>OwnerFirstEntityAndPreferenceSearch</c> (G-14 for preferences): score this owner's own (and shared)
+    /// preferences directly instead of asking the global index; every clause after the head is the indexed query's.
+    /// A preference carries no <c>owner_key</c>, so the shared half reads <c>owner_id IS NULL</c>. Requires
+    /// <c>$ownerId</c>. False leaves the query byte-for-byte what it was.
+    /// </param>
     public static string SearchByVector(
         bool hasOwnerFilter, bool includeShared, int topK, bool recencyRerank = false, bool omitEmbedding = false,
-        bool exactScore = false) =>
+        bool exactScore = false, bool ownerScan = false) =>
         VectorRerank.Finish(
-            new CypherBuilder()
-                .WithVectorSearch("preference_embedding_idx", "$embedding", "node", topK)
-                // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score (Neo4jOptions.ExactVectorScores).
-                .WithExactScore("node", "$embedding", exactScore)
+            (ownerScan
+                ? new CypherBuilder().WithOwnerScan("Preference", includeShared, "$embedding", "node", sharedPredicate: "node.owner_id IS NULL")
+                : new CypherBuilder()
+                    .WithVectorSearch("preference_embedding_idx", "$embedding", "node", topK)
+                    // R9-EXACT-VECTOR-SCORES: the exact cosine instead of the index's quantized score (Neo4jOptions.ExactVectorScores); the scan is exact already.
+                    .WithExactScore("node", "$embedding", exactScore))
                 .Where("score >= $minScore")
                 .And("node.invalidated_at IS NULL")
-                .And(includeShared ? "(node.owner_id = $ownerId OR node.owner_id IS NULL)" : "node.owner_id = $ownerId", when: hasOwnerFilter),
+                .And(includeShared ? "(node.owner_id = $ownerId OR node.owner_id IS NULL)" : "node.owner_id = $ownerId", when: hasOwnerFilter && !ownerScan),
             recencyRerank, omitEmbedding);
+
+    /// <summary>Owner-first preference search: how many preferences an owner holds, counted only up to <c>$cap</c> (one seek on <c>owner_id</c>).</summary>
+    public const string CountOwnerPreferencesCapped = @"
+            MATCH (p:Preference {owner_id: $ownerId})
+            WITH p LIMIT $cap
+            RETURN count(p) AS n";
+
+    /// <summary>Owner-first preference search: how many shared preferences exist, counted only up to <c>$cap</c> (no <c>owner_key</c> on this label, so a label walk that stops at the cap).</summary>
+    public const string CountSharedPreferencesCapped = @"
+            MATCH (p:Preference)
+            WHERE p.owner_id IS NULL
+            WITH p LIMIT $cap
+            RETURN count(p) AS n";
 
     // ── Dedup-on-create ────────────────────────────────────────────────
 
