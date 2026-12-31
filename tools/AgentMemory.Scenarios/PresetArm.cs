@@ -54,4 +54,38 @@ internal static class PresetArm
         Compare("--identity-read-records", readUnresolvedMentions, preset.ReadUnresolvedMentions);
         return named;
     }
+
+    /// <summary>
+    /// The writer half (WRITER-VIEW's wiring check, 31 Dec 2026): the evidence-selection writer with retries off, then the
+    /// opt-in writer additions the run passed (the namesake view, required quotes). Until then the preset arm's writer was the
+    /// preset unchanged whatever writer switch the run passed: a dry replay with <c>--writer-namesake-view</c> changed no
+    /// request. With no such switch the writer is the preset unchanged, so every earlier preset replay stays as it ran.
+    /// </summary>
+    public static AgentMemory.Extraction.Llm.LlmExtractionOptions Writer(AgentMemory.Extraction.Llm.LlmExtractionOptions options,
+        bool namesakeView, bool requireQuotes = false)
+    {
+        options.ApplyEvidenceSelection();
+        options.MaxRetries = 0;
+        if (namesakeView) options.MemoryWriterNamesakeView = true;
+        if (requireQuotes) options.MemoryWriterRequireQuotes = true;
+        return options;
+    }
+
+    /// <summary>
+    /// The writer switches whose value in the run differs from what the preset itself sets, by their command-line names: the
+    /// preset decides them, so they are named on the console and not applied (as <see cref="IgnoredUnderPreset"/>).
+    /// </summary>
+    public static IReadOnlyList<string> WriterIgnoredUnderPreset(bool fullNameMentions, bool gatedCandidates, bool unresolvedMentions)
+    {
+        var preset = new AgentMemory.Extraction.Llm.LlmExtractionOptions().ApplyEvidenceSelection();
+        var named = new List<string>();
+        void Compare(string flag, bool run, bool presets)
+        {
+            if (run != presets) named.Add(presets ? $"{flag} (the preset turns it on)" : flag);
+        }
+        Compare("--writer-full-name-mentions", fullNameMentions, preset.MemoryWriterFullNameMentions);
+        Compare("--identity-gated-candidates", gatedCandidates, preset.MemoryWriterGatedCandidates);
+        Compare("--memory-writer-unresolved-mentions", unresolvedMentions, preset.MemoryWriterUnresolvedMentions);
+        return named;
+    }
 }

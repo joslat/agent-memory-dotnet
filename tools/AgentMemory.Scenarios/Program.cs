@@ -483,7 +483,8 @@ if (ablation is not null && !(identityValidation && identityWriter && !legacyCom
 }
 var graphArms = Arms.Graph.Where(arm => armNames.Contains(arm.Name)).Select(arm => Arms.Ablate(arm, ablation)).ToList();
 // WRITER-QUOTES-REQUIRED's arm B: every graph arm's writer requires its quotes (LlmExtractionOptions.MemoryWriterRequireQuotes).
-if (args.Contains("--writer-require-quotes"))
+var requireQuotes = args.Contains("--writer-require-quotes");
+if (requireQuotes)
     graphArms = [.. graphArms.Select(arm => arm with { Extraction = o => { arm.Extraction(o); o.MemoryWriterRequireQuotes = true; } })];
 // PRESET-EQUALITY (--preset-evidence-selection): the identity writer arm built from the library's evidence-selection preset
 // (MemoryOptions.CreateEvidenceSelection and the two ApplyEvidenceSelection halves) instead of the tool's flags, so a replay
@@ -499,7 +500,8 @@ if (args.Contains("--preset-evidence-selection"))
             var memory = AgentMemory.Abstractions.Options.MemoryOptions.CreateEvidenceSelection();
             return memory with { Recall = memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether } };
         },
-        Extraction = o => { o.ApplyEvidenceSelection(); o.MaxRetries = 0; },
+        // The writer half adds the opt-in writer switches the preset leaves off (WRITER-VIEW's wiring check, 31 Dec 2026).
+        Extraction = o => PresetArm.Writer(o, Arms.NamesakeView, requireQuotes),
         // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends,
         // --identity-name-word-review); without them, the preset as it ships (PresetArm).
         Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = Arms.NewPersonReviewPending; } if (Arms.WholeRecord) o.WholeRecord.Enabled = true; },
@@ -509,6 +511,11 @@ if (args.Contains("--preset-evidence-selection"))
     if (Arms.CopyJoin) Console.WriteLine("PRESET-EQUALITY: --identity-copy-join is added on top of the preset, which leaves the pass off.");
     if (Arms.NewPersonReview) Console.WriteLine("PRESET-EQUALITY: --identity-new-person-review is added on top of the preset, which leaves the pass off.");
     if (Arms.WholeRecord) Console.WriteLine("PRESET-EQUALITY: --identity-whole-record is added on top of the preset, which leaves it off.");
+    if (Arms.NamesakeView) Console.WriteLine("PRESET-EQUALITY: --writer-namesake-view is added on top of the preset, which leaves it off.");
+    if (requireQuotes) Console.WriteLine("PRESET-EQUALITY: --writer-require-quotes is added on top of the preset, which leaves it off.");
+    var writerIgnored = PresetArm.WriterIgnoredUnderPreset(Arms.FullNameMentions, Arms.GatedCandidates, Arms.UnresolvedMentions);
+    if (writerIgnored.Count > 0)
+        Console.WriteLine($"PRESET-EQUALITY: the preset decides these writer switches itself, so the run does not apply them: {string.Join(", ", writerIgnored)}.");
     var ignored = PresetArm.IgnoredUnderPreset(Arms.ConfirmPlacesAndThings, Arms.DecideStoredFactEnds, Arms.FileFactsByNameWord,
         Arms.OfferRefusedWriterReferences, Arms.JoinExactNameThings, Arms.ReadUnresolvedMentions);
     if (Arms.NameWordReview) Console.WriteLine("PRESET-EQUALITY: --identity-name-word-review is added on top of the preset, which leaves it off.");

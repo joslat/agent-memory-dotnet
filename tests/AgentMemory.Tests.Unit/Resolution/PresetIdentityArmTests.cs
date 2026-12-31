@@ -94,4 +94,51 @@ public sealed class PresetIdentityArmTests
                 preset.OfferRefusedWriterReferences, preset.JoinExactNameThings, preset.ReadUnresolvedMentions)
             .Should().BeEmpty();
     }
+
+    // WRITER-VIEW's wiring check (31 Dec 2026): the preset arm's writer was the preset unchanged whatever writer switch the
+    // run passed, so a dry replay "with" --writer-namesake-view changed no request. The writer half now follows the identity
+    // half: an opt-in the preset leaves off is added on top; nothing else of the preset moves.
+
+    [Fact]
+    public void With_no_writer_switch_the_writer_is_the_preset_unchanged()
+    {
+        var writer = PresetArm.Writer(new AgentMemory.Extraction.Llm.LlmExtractionOptions(), namesakeView: false);
+
+        var preset = new AgentMemory.Extraction.Llm.LlmExtractionOptions().ApplyEvidenceSelection();
+        preset.MaxRetries = 0;
+        writer.Should().BeEquivalentTo(preset);
+    }
+
+    [Fact]
+    public void The_namesake_view_passed_to_the_run_is_added_to_the_preset_writer()
+    {
+        var writer = PresetArm.Writer(new AgentMemory.Extraction.Llm.LlmExtractionOptions(), namesakeView: true);
+
+        writer.MemoryWriterNamesakeView.Should().BeTrue();
+        var preset = new AgentMemory.Extraction.Llm.LlmExtractionOptions().ApplyEvidenceSelection();
+        preset.MaxRetries = 0;
+        writer.Should().BeEquivalentTo(preset, o => o.Excluding(x => x.MemoryWriterNamesakeView), "nothing else of the preset moves");
+    }
+
+    [Fact]
+    public void Required_quotes_passed_to_the_run_are_added_to_the_preset_writer()
+    {
+        var writer = PresetArm.Writer(new AgentMemory.Extraction.Llm.LlmExtractionOptions(), namesakeView: false, requireQuotes: true);
+
+        writer.MemoryWriterRequireQuotes.Should().BeTrue();
+        writer.MemoryWriterNamesakeView.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Writer_switches_the_preset_decides_are_named_when_they_differ()
+    {
+        var preset = new AgentMemory.Extraction.Llm.LlmExtractionOptions().ApplyEvidenceSelection();
+
+        PresetArm.WriterIgnoredUnderPreset(!preset.MemoryWriterFullNameMentions, preset.MemoryWriterGatedCandidates,
+                preset.MemoryWriterUnresolvedMentions)
+            .Should().ContainSingle().Which.Should().StartWith("--writer-full-name-mentions");
+        PresetArm.WriterIgnoredUnderPreset(preset.MemoryWriterFullNameMentions, preset.MemoryWriterGatedCandidates,
+                preset.MemoryWriterUnresolvedMentions)
+            .Should().BeEmpty();
+    }
 }
