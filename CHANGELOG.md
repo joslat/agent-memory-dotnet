@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Identity contract check (opt-in diagnostic).** `IIdentityContractCheck.RunAsync(ownerId, ct)` counts how many times a
+  store breaks each of five identity invariants (I1 what was said is kept as said; I2 every link has a proof class; I3 no
+  close without its premise; I4 a host key or a user's answer overrules every model; I5 every person fact subject is bound or
+  held). It reads the graph only and returns counts and fixed codes, never text. Each result says whether the invariant can
+  be counted by a store written today (`Full`, `Partial` or `None`, with a reason code such as `needs_authority_rank`).
+  Register it with `AddIdentityContractCheck()`; nothing registers it by default and no query or stored datum changes.
+
 - **The evidence-selection preset in one call, and a check for half a preset (opt-in).** The preset has three halves in two
   assemblies: `MemoryOptions.CreateEvidenceSelection()`, `LlmExtractionOptions.ApplyEvidenceSelection()` and
   `IdentityResolutionOptions.ApplyEvidenceSelection()`. A host that applied one got half a preset with no warning.

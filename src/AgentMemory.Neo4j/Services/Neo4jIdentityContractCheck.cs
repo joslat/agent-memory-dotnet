@@ -1,0 +1,81 @@
+using AgentMemory.Neo4j.Infrastructure;
+using AgentMemory.Neo4j.Queries;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Neo4j.Driver;
+
+namespace AgentMemory.Neo4j.Services;
+
+/// <summary><see cref="IIdentityContractCheck"/> on Neo4j: four read statements in one read transaction.</summary>
+internal sealed class Neo4jIdentityContractCheck(INeo4jTransactionRunner tx, TimeProvider clock) : IIdentityContractCheck
+{
+    /// <summary>I1 counts the subject text only: a said form of each mention is not stored today.</summary>
+    internal const string NoMentionRecord = "no_mention_record";
+    /// <summary>I4 needs each decision's authority rank (and who decided it), which a store written today lacks.</summary>
+    internal const string NeedsAuthorityRank = "needs_authority_rank";
+
+    public async Task<IdentityContractReport> RunAsync(string? ownerId, CancellationToken cancellationToken = default)
+    {
+        var owner = string.IsNullOrWhiteSpace(ownerId) ? null : ownerId;
+        var parameters = new Dictionary<string, object?> { ["ownerId"] = owner };
+        var results = await tx.ReadAsync(async runner =>
+        {
+            async Task<IRecord> One(string query) =>
+                await (await runner.RunAsync(query, parameters).ConfigureAwait(false)).SingleAsync().ConfigureAwait(false);
+
+            var i1 = await One(IdentityContractQueries.SubjectNotSaid).ConfigureAwait(false);
+            var i2 = await One(IdentityContractQueries.DecisionsWithoutProofClass).ConfigureAwait(false);
+            var i3 = await One(IdentityContractQueries.ClosesWithoutPremise).ConfigureAwait(false);
+            var i5 = await One(IdentityContractQueries.SubjectsBoundOrHeld).ConfigureAwait(false);
+            return new List<IdentityInvariantResult>
+            {
+                new()
+                {
+                    Id = "I1", Countability = IdentityInvariantCountability.Partial, ReasonCode = NoMentionRecord,
+                    Violations = i1["violations"].As<long>(),
+                    Counts = new Dictionary<string, long> { ["named"] = i1["named"].As<long>(), ["subject_not_in_source"] = i1["violations"].As<long>() }
+                },
+                new()
+                {
+                    Id = "I2", Countability = IdentityInvariantCountability.Full,
+                    Violations = i2["violations"].As<long>(),
+                    Counts = new Dictionary<string, long> { ["decisions"] = i2["total"].As<long>(), ["without_proof_class"] = i2["violations"].As<long>() }
+                },
+                new()
+                {
+                    Id = "I3", Countability = IdentityInvariantCountability.Full,
+                    Violations = i3["violations"].As<long>(),
+                    Counts = new Dictionary<string, long> { ["closed"] = i3["closed"].As<long>(), ["without_premise"] = i3["violations"].As<long>() }
+                },
+                new() { Id = "I4", Countability = IdentityInvariantCountability.None, ReasonCode = NeedsAuthorityRank },
+                new()
+                {
+                    Id = "I5", Countability = IdentityInvariantCountability.Full,
+                    Violations = i5["neither"].As<long>(),
+                    Counts = new Dictionary<string, long>
+                    {
+                        ["named"] = i5["named"].As<long>(), ["bound"] = i5["bound"].As<long>(),
+                        ["held"] = i5["held"].As<long>(), ["neither"] = i5["neither"].As<long>()
+                    }
+                },
+            };
+        }, cancellationToken).ConfigureAwait(false);
+        return new IdentityContractReport { OwnerId = owner, CheckedAtUtc = clock.GetUtcNow(), Invariants = results };
+    }
+}
+
+/// <summary>Opt-in registration of the identity contract check.</summary>
+public static class IdentityContractCheckServiceCollectionExtensions
+{
+    /// <summary>
+    /// Registers <see cref="IIdentityContractCheck"/>, a read-only diagnostic that counts violations of five identity invariants.
+    /// Nothing else registers it. Needs <c>AddNeo4jAgentMemory</c>.
+    /// </summary>
+    public static IServiceCollection AddIdentityContractCheck(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddTransient<IIdentityContractCheck, Neo4jIdentityContractCheck>();
+        return services;
+    }
+}
