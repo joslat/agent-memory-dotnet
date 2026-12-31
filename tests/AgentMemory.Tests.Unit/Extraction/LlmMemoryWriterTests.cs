@@ -347,6 +347,23 @@ public sealed class LlmMemoryWriterTests
 
         await _entities.DidNotReceive().FindFittingAsync("Keith Teahan", Arg.Any<IReadOnlyCollection<string>>(),
             Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<string?>(), Arg.Any<MemoryScope>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        // Nor is the first name alone: "Keith" here is a word of the full name, not a bare first name (WRITER-VIEW's dry check 3
+        // found the view showing Saoirse Hennessy beside "Saoirse Dunne grew up in Cashel").
+        await _entities.DidNotReceive().FindFittingAsync("Keith", Arg.Any<IReadOnlyCollection<string>>(),
+            Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<string?>(), Arg.Any<MemoryScope>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_namesake_view_still_shows_both_for_a_bare_first_name_beside_another_full_name()
+    {
+        Fitting("Keith", Person("e-teahan", "Keith Teahan"), Person("e-tierney", "Keith Tierney"));
+
+        await Writer(namesakeView: true).WriteAsync(Turn("Keith plays badminton with Maeve Daly on Tuesdays.", MemoryScope.For("nessa")));
+
+        await _entities.Received(1).FindFittingAsync("Keith", Arg.Any<IReadOnlyCollection<string>>(),
+            Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<string?>(), Arg.Any<MemoryScope>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await _entities.DidNotReceive().FindFittingAsync("Maeve", Arg.Any<IReadOnlyCollection<string>>(),
+            Arg.Any<IReadOnlyCollection<string>?>(), Arg.Any<string?>(), Arg.Any<MemoryScope>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     private void Fitting(string said, params Entity[] people) =>

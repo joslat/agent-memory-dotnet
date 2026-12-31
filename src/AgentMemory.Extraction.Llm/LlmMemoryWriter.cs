@@ -465,8 +465,14 @@ internal sealed class LlmMemoryWriter : IMemoryWriter
         // applies. A first name only one stored person has shows nobody here: it may be someone new who shares it.
         if (_options.MemoryWriterNamesakeView)
             _logger.LogDebug("Memory writer: namesake view, names with no stored person: [{Unknown}].", string.Join(", ", unknown));
+        // A word of a longer name the message says ("Saoirse" of "Saoirse Dunne") is not a bare first name: name lookup has
+        // the full name, and the view would show the other Saoirse beside it (WRITER-VIEW's dry check 3).
+        var wordsOfFullNames = _options.MemoryWriterNamesakeView
+            ? MemoryWriterPrompt.Names(text).Where(n => n.Contains(' ', StringComparison.Ordinal))
+                .SelectMany(n => n.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : [];
         if (_options.MemoryWriterNamesakeView && unknown.Count > 0)
-            foreach (var name in unknown.Where(n => !n.Contains(' ', StringComparison.Ordinal)).ToList())
+            foreach (var name in unknown.Where(n => !n.Contains(' ', StringComparison.Ordinal) && !wordsOfFullNames.Contains(n)).ToList())
             {
                 var fitting = await entities.FindFittingAsync(name, [name.ToLowerInvariant()], ["PERSON"], null, scope, 8,
                     cancellationToken).ConfigureAwait(false);
