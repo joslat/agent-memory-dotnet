@@ -719,6 +719,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         IReadOnlyList<(Entity Entity, double Score)> entityScores = Array.Empty<(Entity, double)>();
         IReadOnlyList<(Preference Preference, double Score)> preferenceScores = Array.Empty<(Preference, double)>();
         IReadOnlyList<(Fact Fact, double Score)> factScores = Array.Empty<(Fact, double)>();
+        // KEYED-RECALL: null unless the host named whom the question is about by verified keys.
+        var askedIdentity = AskedIdentityFor(request, scope);
         IReadOnlyList<(ReasoningTrace Trace, double Score)> traceScores = Array.Empty<(ReasoningTrace, double)>();
 
         // Rank 13 bookkeeping, at METHOD scope: the fan-out lives in a nested block and these are read
@@ -1082,6 +1084,10 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
             if (currentAt is { } poolTime)
                 (facts, factScores) = KeepCurrent(facts, factScores, poolTime);
 
+            // KEYED-RECALL (RecallRequest.AskedIdentity): facts the host's keys place on someone else leave before any reader.
+            if (askedIdentity is not null)
+                (facts, factScores) = await askedIdentity.ApplyAsync(facts, factScores, cancellationToken).ConfigureAwait(false);
+
             // READERS-TOGETHER (RecallOptions.ReadersTogether): the past-message reader is asked now, beside the fact reader's
             // calls; its picks join the messages where they do one at a time (below).
             if (recallOpts.ReadersTogether)
@@ -1145,6 +1151,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         if (currentAt is { } identityTime)
             (facts, factScores) = KeepCurrent(facts, factScores, identityTime);
+        if (askedIdentity is not null)
+            (facts, factScores) = await askedIdentity.ApplyAsync(facts, factScores, cancellationToken).ConfigureAwait(false);
 
         // J-6 (b). A plan that has begun takes over from the value it was planned to replace (now).
         // Two successive values can both be evidence about a year. A hand-over at today's
@@ -1207,6 +1215,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         if (currentAt is { } detailTime)
             (facts, factScores) = KeepCurrent(facts, factScores, detailTime);
+        if (askedIdentity is not null)
+        {
+            (facts, factScores) = await askedIdentity.ApplyAsync(facts, factScores, cancellationToken).ConfigureAwait(false);
+            if (askedIdentity.Removed > 0)
+                _logger.LogDebug("Recall: {Removed} facts about someone the host's keys set apart were left out (KEYED-RECALL).", askedIdentity.Removed);
+        }
 
         // PR260-N3, REV1-L10: the details above arrive after the hand-over to current values, so a value a begun plan
         // replaced could come back with them. Hand over again over everything recall now holds, the dated sections'
@@ -1840,6 +1854,10 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         // as-of path has no lane or anchor, so nothing else of it is used.
         var asOfSelection = recallOpts.FactSelectionDropsEntities && recallOpts.FactSelectionReader && _lineJudge is not null
             ? new FactSelectionOutcome() : null;
+        // KEYED-RECALL, as in live recall.
+        var asOfAsked = AskedIdentityFor(request, scope);
+        if (asOfAsked is not null)
+            (facts, factScores) = await asOfAsked.ApplyAsync(facts, factScores, cancellationToken).ConfigureAwait(false);
         if (factLimit != recallOpts.MaxFacts)
             (facts, factScores) = await RerankFactPoolAsync(request.Question ?? request.Query, facts, factScores,
                 recallOpts.MaxFacts, LongTermMemoryService.SplitsShared(_options.SharedRecallBudget, scope) ? scope!.OwnerId : null,
@@ -1852,6 +1870,8 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
         facts = await ExpandByIdentityAsync(
             facts, recallOpts, scope, cancellationToken, (validAsOf, systemAsOf))
             .ConfigureAwait(false);
+        if (asOfAsked is not null)
+            (facts, factScores) = await asOfAsked.ApplyAsync(facts, factScores, cancellationToken).ConfigureAwait(false);
 
         IReadOnlyList<ReasoningTrace> traces;
         if (tracesScoredTask is null)

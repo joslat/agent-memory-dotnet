@@ -93,4 +93,24 @@ public sealed record RecallRequest
     /// <remarks>Never serialized: it carries a running task, and a request with it is meaningful only in-process.</remarks>
     [System.Text.Json.Serialization.JsonIgnore]
     public RecallCompanions? Companions { get; init; }
+
+    /// <summary>
+    /// KEYED-RECALL: the host-verified keys of the one the question is about (an employee number from the directory the
+    /// app already reads), or null (the default: recall is exactly as before). With identity resolution running, a fact
+    /// whose subject is bound only to identities whose keys conflict with these, by the identity policy's own veto rule,
+    /// leaves the recalled facts: the host has proved it is about someone else. Facts with no subject binding, bound to an
+    /// identity without keys or with agreeing keys, stay. No keys, identity off, or an unreadable binding: nothing is
+    /// removed.
+    /// </summary>
+    public RecallIdentityHint? AskedIdentity { get; init; }
+}
+
+/// <summary>KEYED-RECALL (<see cref="RecallRequest.AskedIdentity"/>): whom a question is about, as the host knows it.</summary>
+public sealed record RecallIdentityHint
+{
+    /// <summary>The entity type whose identity policy compares the keys; PERSON by default.</summary>
+    public string Type { get; init; } = "PERSON";
+
+    /// <summary>Host-verified keys of the asked one; incomplete keys prove nothing.</summary>
+    public required IReadOnlyList<VerifiedIdentityKey> Keys { get; init; }
 }

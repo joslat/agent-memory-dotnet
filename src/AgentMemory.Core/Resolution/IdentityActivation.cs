@@ -49,6 +49,24 @@ internal sealed class IdentityActivation : IMemoryTierSource
     /// <summary>Context turns read before each extraction: identity's own while it runs, unless more are configured.</summary>
     public int ContextTurns(int configured) => Active ? Math.Max(configured, _options.Value.ContextTurns) : configured;
 
+    /// <summary>
+    /// KEYED-RECALL: the policy an entity type's verified keys are compared under while identity runs, the one ingestion
+    /// vetoes a join by; null when identity does not run or its options are invalid (nothing is then filtered by keys).
+    /// </summary>
+    internal EntityIdentityPolicy? KeyPolicyFor(string type)
+    {
+        if (!Active) return null;
+        try
+        {
+            // As ingestion captures it (active, so automatic mode's conversational policies apply too).
+            return IdentityConfiguration.Capture(_options.Value, active: true, contextRootedLookup: false).PolicyFor(type);
+        }
+        catch (OptionsValidationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Event details at recall: an explicit choice, or whether identity runs.</summary>
     public bool EventDetails(bool? requested) => requested ?? Active;
 
