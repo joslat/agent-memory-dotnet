@@ -12,7 +12,8 @@ internal static class ModuleReservedNames
         "ToolCall", "Tool", "Extractor", "ConsolidationRun", "MemoryReadAudit", "Schema", "User",
         "Migration", "ModuleMigration", "ModuleKey", "PackLocalMount", "PackLocalChange", "PackLocalRevision", "PackLocalGate",
         "IdentityEvidenceAssertion", "IdentityDecision", "IdentityDecisionRevision",
-        "IdentityFactBinding", "IdentityEvidenceScopeLock", "IdentityRelationshipObservation", "UnresolvedMention"
+        "IdentityFactBinding", "IdentityEvidenceScopeLock", "IdentityRelationshipObservation", "UnresolvedMention",
+        "IdentityMention", "IdentityHypothesis", "IdentityDescriptor", "ClosurePremise"
     }.ToFrozenSet(StringComparer.Ordinal);
 
     internal static readonly FrozenSet<string> Relationships = new[]
@@ -22,7 +23,8 @@ internal static class ModuleReservedNames
         "HAS_TRACE", "INITIATED_BY", "TRIGGERED_BY", "EXTRACTED_BY", "HAS_FACT", "HAS_PREFERENCE",
         "IN_SESSION", "DERIVED_FROM",
         "HAS_IDENTITY_EVIDENCE", "HAS_IDENTITY_BINDING", "DECIDED_BY", "RESOLVES_TO",
-        "HAS_IDENTITY_REVISION", "POSSIBLE_SAME_AS", "SOURCE_IDENTITY", "TARGET_IDENTITY", "HAS_UNRESOLVED_MENTION"
+        "HAS_IDENTITY_REVISION", "POSSIBLE_SAME_AS", "SOURCE_IDENTITY", "TARGET_IDENTITY", "HAS_UNRESOLVED_MENTION",
+        "MENTION_IN", "MENTION_DECIDED_BY", "HELD_AS", "SAID_END", "HAS_HYPOTHESIS", "HYPOTHESIS_OF", "CLOSED_ON", "CLOSED_BY", "RELIED_ON"
     }.ToFrozenSet(StringComparer.Ordinal);
 
     internal static readonly FrozenSet<string> Properties = new[]
@@ -38,6 +40,8 @@ internal static class ModuleReservedNames
     // Base/bootstrap, all built-in migration objects, upstream snapshot and module bookkeeping.
     internal static readonly FrozenSet<string> SchemaObjects = new[]
     {
+        "closure_premise_closed",
+        "closure_premise_id",
         "consolidation_run_id",
         "consolidation_run_kind_idx",
         "conversation_archived_idx",
@@ -77,9 +81,18 @@ internal static class ModuleReservedNames
         "identity_calendar_key",
         "identity_decision_id",
         "identity_decision_observation",
+        "identity_decision_said",
+        "identity_descriptor_entity",
+        "identity_descriptor_id",
         "identity_evidence_id",
         "identity_evidence_lookup",
         "identity_evidence_surface",
+        "identity_hypothesis_decision",
+        "identity_hypothesis_id",
+        "identity_mention_id",
+        "identity_mention_message",
+        "identity_mention_said",
+        "identity_mention_session",
         "identity_revision_id",
         "identity_relationship_observation_id",
         "identity_relationship_observation_owner",

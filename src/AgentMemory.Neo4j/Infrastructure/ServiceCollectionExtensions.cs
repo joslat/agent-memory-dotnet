@@ -106,6 +106,8 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IIdentityEvidenceRepository>(sp => sp.GetRequiredService<Neo4jIdentityEvidenceRepository>());
         services.TryAddScoped<IIdentitySourceProvider>(sp => sp.GetRequiredService<Neo4jIdentityEvidenceRepository>());
         services.TryAddScoped<IIdentityDecisionRepository, Neo4jIdentityDecisionRepository>();
+        // B-SCHEMA-1: the proof schema's reads and writes. Registered for later build units; nothing calls the writes yet.
+        services.TryAddScoped<IIdentityProofRepository, Neo4jIdentityProofRepository>();
         services.TryAddTransient<IFactRepository, Neo4jFactRepository>();
         // G-14: owner row counts for owner-first recall, shared across the transient repositories.
         services.TryAddSingleton<OwnerRowCounts>();

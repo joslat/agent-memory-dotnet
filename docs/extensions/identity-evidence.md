@@ -540,6 +540,56 @@ Migration `0008_repeated_role_receipts.cypher` adds the `identity_repeated_role_
 `(owner_id, identity_reassertion_root_id)`. The migration stays; the repeated-role receipts it indexed are
 no longer written or read, since the rules that recorded them were removed before release.
 
+### Version 9: the proof schema (B-SCHEMA-1, opt-in)
+
+Migration `0009_proof_classes.cypher` adds constraints and indexes on new labels and new properties only. It changes no existing
+node, edge or property and runs no backfill. Nothing writes these labels or properties until its switch is on, so a store written
+with every identity switch off holds none of them (an integration test compares the whole export of such a store).
+
+| Object | On |
+|---|---|
+| Constraint `identity_mention_id` | `IdentityMention(id)` unique |
+| Indexes `identity_mention_said`, `identity_mention_message`, `identity_mention_session` | `IdentityMention(owner_scope, said_canonical)`, `(owner_scope, message_id)`, `(owner_scope, session_id)` |
+| Constraint `identity_hypothesis_id` and index `identity_hypothesis_decision` | `IdentityHypothesis(id)` unique; `(owner_scope, decision_id)` |
+| Constraint `identity_descriptor_id` and index `identity_descriptor_entity` | `IdentityDescriptor(id)` unique; `(owner_scope, entity_id)` |
+| Constraint `closure_premise_id` and index `closure_premise_closed` | `ClosurePremise(id)` unique; `(owner_scope, closed_fact_id)` |
+| Index `identity_decision_said` | `IdentityDecision(owner_scope, said_canonical)` |
+
+New labels, each stamped with `owner_scope` and `owner_id` like the decision (so the owner erase, export and import carry them):
+
+- `IdentityMention`: where a person is named in a message, as said. Properties `message_id`, `session_id`, `said`, `said_canonical`,
+  `said_form`, `quote_start`, `quote_end`, `said_located`, `written`, `written_differs`, `speaker_role`, `descriptor`,
+  `descriptor_kind`, `descriptor_start`, `descriptor_end`, `descriptor_message_id`, `said_at`, `created_at`. Its id is a hash of the
+  scope, the message, the quote span and the said form. Links: `MENTION_IN` (to the message), `MENTION_DECIDED_BY` (to the decision),
+  `HELD_AS` (to the held record) and `SAID_END` (from each fact whose subject or object end it is, with the `role`).
+- `IdentityHypothesis`: one per candidate considered in one decision revision, plus one for "a new person". Properties `decision_id`,
+  `identity_revision`, `kind`, `candidate_entity_id`, `rank`, `score`, `estimate`, `chosen`, `eligible`, `ineligible_reason`, the evidence
+  features `f_name_form`, `f_name_holders`, `f_writer_offered`, `f_turn_gap`, `f_in_session`, `f_sessions_since`, `f_descriptor`,
+  `f_descriptor_sim`, `f_co_mentions`, `f_fact_fit`, `f_relation_cue`, `f_keys`, `f_fuzzy`, `f_semantic`, `f_model_pick`, and `created_at`.
+  Links: `HAS_HYPOTHESIS` (from the decision revision) and `HYPOTHESIS_OF` (to the identity).
+- `IdentityDescriptor`: the describing words kept per identity. Properties `entity_id`, `text`, `canonical`, `kind`, `embedding`,
+  `support_class`, `count`, `first_said_at`, `last_said_at`. The migration creates its constraint and index; nothing writes it yet.
+- `ClosurePremise`: what a close relied on, with what it overwrote. Properties `closed_fact_id`, `closing_fact_id`, `kind`, `state`,
+  `source`, `closed_decision_id`, `closed_decision_revision`, `closing_decision_id`, `closing_decision_revision`, `closed_class`,
+  `closing_class`, `same_identity`, `judge_confidence`, `prior_valid_until`, `prior_valid_until_precision`,
+  `prior_valid_until_recorded_at`, `prior_invalidated_reason`, `prior_period_key`, `created_at`, `reopened_at`, `reopened_by`. Links:
+  `CLOSED_ON` (from the closed fact), `CLOSED_BY` (to the closing fact) and `RELIED_ON` (to the decision each side relied on, with
+  `side` and `identity_revision`).
+
+`IdentityDecision` and `IdentityDecisionRevision` gain the properties `proof_class`, `outcome`, `proof_basis`, `decider_kind`,
+`decider_name`, `authority_rank`, `chosen_entity_id`, `chosen_score`, `estimate`, `margin`, `score_profile`, `widened_to`,
+`would_change`, `candidates_truncated`, `said_canonical` and `decided_at`; the revision also `trigger` and `trigger_ref`. A
+decision with no `proof_class` is an old one: a reader derives its class and never writes it. No new edge reuses a type that an
+existing query reads (`POSSIBLE_SAME_AS` stays as it was).
+
+Owner export carries the new nodes and every new link except `MENTION_IN`; import gives them ids derived again from the imported ids
+and links a mention to its message again where the message is the importing owner's. Owner erase removes them by owner; deleting a
+message removes the mentions said in it.
+
+Parity delta: NET-only labels `IdentityMention`, `IdentityHypothesis`, `IdentityDescriptor`, `ClosurePremise`; NET-only relationship
+types `MENTION_IN`, `MENTION_DECIDED_BY`, `HELD_AS`, `SAID_END`, `HAS_HYPOTHESIS`, `HYPOTHESIS_OF`, `CLOSED_ON`, `CLOSED_BY`,
+`RELIED_ON`; and the superset properties named above.
+
 ### Name filings (AREAS-P1-FILE, opt-in, no migration)
 
 `IdentityResolutionOptions.FileFactsByNameWord` (default false) files each fact of a turn under the turn's identity

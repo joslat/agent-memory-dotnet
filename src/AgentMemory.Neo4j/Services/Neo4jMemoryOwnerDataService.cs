@@ -386,7 +386,7 @@ internal sealed class Neo4jMemoryOwnerDataService(
                     nameof(export));
             var decisions = records.GetValueOrDefault("IdentityDecision") ?? [];
             foreach (var node in state.Nodes)
-                foreach (var property in new[] { "identity_decision_id", "identity_source_decision_id", "identity_target_decision_id" })
+                foreach (var property in new[] { "identity_decision_id", "identity_source_decision_id", "identity_target_decision_id", "decision_id", "closed_decision_id", "closing_decision_id" })
                     if (node.Properties.TryGetValue(property, out var value) && value.Text is { } decision && !decisions.Contains(decision))
                         throw new ArgumentException("The export's identity state names a decision it does not carry; nothing was imported.", nameof(export));
             ends = ends.Concat(state.Edges.Where(edge => edge.FromLabel == "Entity").Select(edge => edge.From))
@@ -781,6 +781,29 @@ internal sealed class Neo4jMemoryOwnerDataService(
                 map[node.Key] = bindingId;
                 references[node.Key] = bindingId;
             }
+        // B-SCHEMA-1: the proof schema's ids follow their content, derived again from the imported ids (as a binding's does), so a
+        // replay after the import writes the same node.
+        string? Ref(OwnerGraphNode node, string name) =>
+            node.Properties.TryGetValue(name, out var value) && value.Kind == OwnerGraphValue.String && value.Text is { } text ? remap.Id(text) : null;
+        int? Whole(OwnerGraphNode node, string name) =>
+            node.Properties.TryGetValue(name, out var value) && value.Kind == OwnerGraphValue.Integer && value.Long is { } number ? (int)number : null;
+        var proofScope = "owned:" + ownerId;
+        foreach (var node in state.Nodes)
+        {
+            string? derived = node.Label switch
+            {
+                "IdentityMention" when Ref(node, "message_id") is { } message && Ref(node, "said_canonical") is { } said =>
+                    IdentityProofIds.Mention(proofScope, message, Whole(node, "quote_start"), Whole(node, "quote_end"), said),
+                "IdentityHypothesis" when Ref(node, "decision_id") is { } decisionId && Whole(node, "identity_revision") is { } revision =>
+                    IdentityProofIds.Hypothesis(decisionId, revision, Ref(node, "candidate_entity_id")),
+                "ClosurePremise" when Ref(node, "closed_fact_id") is { } closed && Ref(node, "closing_fact_id") is { } closing =>
+                    IdentityProofIds.ClosurePremise(proofScope, closed, closing),
+                _ => null,
+            };
+            if (derived is null) continue;
+            map[node.Key] = derived;
+            references[node.Key] = derived;
+        }
         // REV1-H1: a decision record's own identifiers and owner are the copy's, whatever the file says: its decision id,
         // its observation key, its observer, and its observation entity (an imported one, or the one its key reserves).
         var importedEntities = entityKeys.Concat(state.RetiredEntities.Select(entity => entity.EntityId))
@@ -927,16 +950,23 @@ internal sealed class Neo4jMemoryOwnerDataService(
         {
             var edges = state.Edges.Where(edge => edge.Type == link.Type && edge.FromLabel == link.FromLabel && edge.ToLabel == link.ToLabel &&
                     !invalid.Contains(edge.From) && !invalid.Contains(edge.To))
-                .Select(edge => (From: remap.Id(edge.From), To: remap.Id(edge.To)))
+                .Select(edge => (From: remap.Id(edge.From), To: remap.Id(edge.To), Props: edge.Properties))
                 .Select(edge => link.Type == "RESOLVES_TO" && missing.Contains(edge.To) && ownTarget.TryGetValue(edge.From, out var own)
-                    ? (edge.From, To: own) : edge).ToList();
+                    ? (edge.From, To: own, edge.Props) : edge).ToList();
             var left = edges.Count(edge => missing.Contains(edge.From) || missing.Contains(edge.To));
             if (left > 0) written["skipped:identity-links"] = written.GetValueOrDefault("skipped:identity-links") + left;
             if (link is { FromLabel: "IdentityFactBinding", Type: "RESOLVES_TO" })
                 boundTargets.UnionWith(edges.Where(edge => !missing.Contains(edge.From) && !missing.Contains(edge.To)).Select(edge => edge.To));
             await WriteRowsAsync(link.Import, "identity:links", edges.Where(edge => !missing.Contains(edge.From) && !missing.Contains(edge.To))
-                .Select(edge => (object)new Dictionary<string, object?> { ["from"] = edge.From, ["to"] = edge.To }).ToList()).ConfigureAwait(false);
+                .Select(edge => (object)new Dictionary<string, object?>
+                {
+                    ["from"] = edge.From, ["to"] = edge.To,
+                    ["props"] = edge.Props.ToDictionary(pair => pair.Key, pair => OwnerIdentityPortability.FromValue(remap.Value(pair.Key, pair.Value)), StringComparer.Ordinal),
+                }).ToList()).ConfigureAwait(false);
         }
+        // B-SCHEMA-1: a mention is linked to its message again where that message is the importing owner's.
+        await WriteRowsAsync(OwnerDataQueries.RelinkMentionMessages, "identity:mention-links",
+            state.Nodes.Where(node => node.Label == "IdentityMention" && map.ContainsKey(node.Key)).Select(node => (object)map[node.Key]).ToList()).ConfigureAwait(false);
         foreach (var decision in state.CurrentConfirmations)
             if (map.TryGetValue(decision, out var id))
                 await RefreshConfirmationAsync(id, ownerId, importedEntities, cancellationToken).ConfigureAwait(false);

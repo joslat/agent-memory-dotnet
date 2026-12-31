@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Identity proof schema, storage only (opt-in; migration 0009).** The identity-evidence extension (version 9) adds the graph
+  shape for proof classes: `IdentityMention` (a person's name as said, with its quote span and the writer's form),
+  `IdentityHypothesis` (each candidate considered in a decision revision, plus one for a new person), `ClosurePremise` (what a
+  close relied on, linked from the closed fact by `CLOSED_ON`), `IdentityDescriptor` (constraint and index only), and the
+  decision properties `proof_class`, `proof_basis`, `decider_kind`, `decider_name` and `said_canonical` with their siblings.
+  Every node carries the owner's scope; writes are idempotent. Nothing writes them yet, so a store written with every switch off
+  is unchanged: a new test exports every node, edge and property of such a store and finds none of the new labels or properties.
+  Owner export, import and erase carry the new nodes and links, and deleting a message removes the mentions said in it. Existing
+  decisions and `POSSIBLE_SAME_AS` are untouched.
+
 - **Identity contract check (opt-in diagnostic).** `IIdentityContractCheck.RunAsync(ownerId, ct)` counts how many times a
   store breaks each of five identity invariants (I1 what was said is kept as said; I2 every link has a proof class; I3 no
   close without its premise; I4 a host key or a user's answer overrules every model; I5 every person fact subject is bound or

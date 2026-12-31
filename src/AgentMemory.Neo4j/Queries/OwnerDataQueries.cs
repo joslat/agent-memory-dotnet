@@ -133,6 +133,17 @@ public static class OwnerDataQueries
             ["UnresolvedMention"] = (
                 "MATCH (n:UnresolvedMention) WHERE n.owner_id = $ownerId RETURN n.id AS key, properties(n) AS props ORDER BY n.id",
                 "UNWIND $rows AS row CREATE (n:UnresolvedMention) SET n = row RETURN count(n) AS written"),
+            // B-SCHEMA-1: the proof schema's nodes. Their ids follow their content (see IdentityProofIds), which import derives again
+            // from the imported ids, so a MERGE keeps an import that is run twice from writing a node twice.
+            ["IdentityMention"] = (
+                "MATCH (n:IdentityMention) WHERE n.owner_id = $ownerId RETURN n.id AS key, properties(n) AS props ORDER BY n.id",
+                "UNWIND $rows AS row MERGE (n:IdentityMention {id: row.id}) ON CREATE SET n = row RETURN count(n) AS written"),
+            ["IdentityHypothesis"] = (
+                "MATCH (n:IdentityHypothesis) WHERE n.owner_id = $ownerId RETURN n.id AS key, properties(n) AS props ORDER BY n.id",
+                "UNWIND $rows AS row MERGE (n:IdentityHypothesis {id: row.id}) ON CREATE SET n = row RETURN count(n) AS written"),
+            ["ClosurePremise"] = (
+                "MATCH (n:ClosurePremise) WHERE n.owner_id = $ownerId RETURN n.id AS key, properties(n) AS props ORDER BY n.id",
+                "UNWIND $rows AS row MERGE (n:ClosurePremise {id: row.id}) ON CREATE SET n = row RETURN count(n) AS written"),
         };
 
     /// <summary>The identity properties of the owner's entities, live and retired (import keeps those it creates).</summary>
@@ -216,7 +227,21 @@ public static class OwnerDataQueries
         ["IdentityEvidenceAssertion"] = "UNWIND $rows AS row MATCH (n:IdentityEvidenceAssertion {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
         ["IdentityRelationshipObservation"] = "UNWIND $rows AS row MATCH (n:IdentityRelationshipObservation {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
         ["UnresolvedMention"] = "UNWIND $rows AS row MATCH (n:UnresolvedMention {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
+        ["IdentityMention"] = "UNWIND $rows AS row MATCH (n:IdentityMention {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
+        ["IdentityHypothesis"] = "UNWIND $rows AS row MATCH (n:IdentityHypothesis {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
+        ["ClosurePremise"] = "UNWIND $rows AS row MATCH (n:ClosurePremise {id: row.id}) WHERE n.owner_id = $ownerId DETACH DELETE n",
     };
+
+    /// <summary>
+    /// An imported mention's link to the message it was said in, where that message is one of the importing owner's conversations
+    /// (an import keeps a message only when it is the owner's; the mention keeps the message id either way).
+    /// </summary>
+    public const string RelinkMentionMessages = @"
+            UNWIND $rows AS id
+            MATCH (n:IdentityMention {id: id}) WHERE n.owner_id = $ownerId
+            MATCH (m:Message {id: n.message_id})<-[:HAS_MESSAGE]-(:Conversation {user_id: $ownerId})
+            MERGE (n)-[r:MENTION_IN]->(m)
+            RETURN count(r) AS written";
 
     /// <summary>
     /// An imported owner's people get the names their bindings saw, as binding gives them (see
@@ -255,7 +280,7 @@ public static class OwnerDataQueries
 
     /// <summary>
     /// Every link identity storage makes (IdentityEvidenceSchemaExtension's relationship types), by the kinds of
-    /// record it joins, with its export (the owner's side) and import. Identity links carry no properties. On import each
+    /// record it joins, with its export (the owner's side) and import. Identity links carry no properties, except the proof schema's SAID_END and RELIED_ON. On import each
     /// end must be the importing owner's (or, for an entity, shared); the import has already refused any other.
     /// </summary>
     internal static readonly IReadOnlyList<(string FromLabel, string Type, string ToLabel, string Export, string Import)> IdentityLinks =
@@ -290,6 +315,32 @@ public static class OwnerDataQueries
         ("Fact", "HAS_UNRESOLVED_MENTION", "UnresolvedMention",
             "MATCH (a:Fact)-[r:HAS_UNRESOLVED_MENTION]->(b:UnresolvedMention) WHERE b.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
             "UNWIND $rows AS row MATCH (a:Fact {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:UnresolvedMention {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:HAS_UNRESOLVED_MENTION]->(b) RETURN count(r) AS written"),
+        // B-SCHEMA-1: the proof schema's links. MENTION_IN is left out of the file (a message is not part of the owner's memory); import
+        // makes it again where the message is the owner's (RelinkMentionMessages). SAID_END and RELIED_ON carry properties, kept on import.
+        ("IdentityMention", "MENTION_DECIDED_BY", "IdentityDecision",
+            "MATCH (a:IdentityMention)-[r:MENTION_DECIDED_BY]->(b:IdentityDecision) WHERE a.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:IdentityMention {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:IdentityDecision {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:MENTION_DECIDED_BY]->(b) RETURN count(r) AS written"),
+        ("IdentityMention", "HELD_AS", "UnresolvedMention",
+            "MATCH (a:IdentityMention)-[r:HELD_AS]->(b:UnresolvedMention) WHERE a.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:IdentityMention {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:UnresolvedMention {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:HELD_AS]->(b) RETURN count(r) AS written"),
+        ("Fact", "SAID_END", "IdentityMention",
+            "MATCH (a:Fact)-[r:SAID_END]->(b:IdentityMention) WHERE b.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:Fact {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:IdentityMention {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:SAID_END {role: row.props.role}]->(b) RETURN count(r) AS written"),
+        ("IdentityDecisionRevision", "HAS_HYPOTHESIS", "IdentityHypothesis",
+            "MATCH (a:IdentityDecisionRevision)-[r:HAS_HYPOTHESIS]->(b:IdentityHypothesis) WHERE a.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:IdentityDecisionRevision {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:IdentityHypothesis {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:HAS_HYPOTHESIS]->(b) RETURN count(r) AS written"),
+        ("IdentityHypothesis", "HYPOTHESIS_OF", "Entity",
+            "MATCH (a:IdentityHypothesis)-[r:HYPOTHESIS_OF]->(b:Entity) WHERE a.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:IdentityHypothesis {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:Entity {id: row.to}) WHERE (b.owner_id = $ownerId OR b.owner_id IS NULL) MERGE (a)-[r:HYPOTHESIS_OF]->(b) RETURN count(r) AS written"),
+        ("Fact", "CLOSED_ON", "ClosurePremise",
+            "MATCH (a:Fact)-[r:CLOSED_ON]->(b:ClosurePremise) WHERE b.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:Fact {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:ClosurePremise {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:CLOSED_ON]->(b) RETURN count(r) AS written"),
+        ("ClosurePremise", "CLOSED_BY", "Fact",
+            "MATCH (a:ClosurePremise)-[r:CLOSED_BY]->(b:Fact) WHERE a.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:ClosurePremise {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:Fact {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:CLOSED_BY]->(b) RETURN count(r) AS written"),
+        ("ClosurePremise", "RELIED_ON", "IdentityDecision",
+            "MATCH (a:ClosurePremise)-[r:RELIED_ON]->(b:IdentityDecision) WHERE a.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:ClosurePremise {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:IdentityDecision {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:RELIED_ON {side: row.props.side}]->(b) SET r.identity_revision = row.props.identity_revision RETURN count(r) AS written"),
     ];
 
     /// <summary>An imported supersession.</summary>
