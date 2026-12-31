@@ -167,10 +167,10 @@ public sealed record MemoryOptions
     /// that pool comes back full and short, and the full-text scores depend on the whole index's term counts. So one
     /// owner's growth changes which candidates another owner's mention gets, and their order (measured: an untouched
     /// owner's identity reads changed when its neighbour grew 4x, with no other owner's entity shown). When true, an
-    /// owner-only lookup for an owner holding at most <see cref="OwnerFirstVectorThreshold"/> entities scores that owner's
-    /// own entities directly, on both routes, by the scan's own scores; a larger owner, and a lookup that includes shared
-    /// entities, keeps the index. Needs <see cref="OwnerFirstVectorThreshold"/> above 0. Default false: every query and
-    /// code path is what it was.
+    /// owner's lookup whose scope (the owner's entities, with the shared ones when the lookup includes them, as it does by
+    /// default) holds at most <see cref="OwnerFirstVectorThreshold"/> entities scores that scope's entities directly, on
+    /// both routes, by the scan's own scores; a larger scope, and a lookup with no owner, keeps the index. Needs
+    /// <see cref="OwnerFirstVectorThreshold"/> above 0. Default false: every query and code path is what it was.
     /// </summary>
     public bool OwnerFirstIdentityCandidates { get; set; }
 

@@ -37,11 +37,12 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
     private readonly int _ownerFirstThreshold;
 
     /// <summary>
-    /// OWNERFIRST-ID: an owner-only lookup scores the owner's own entities directly when the switch is on and the owner holds
-    /// at most the threshold's entities (counted up to threshold + 1).
+    /// OWNERFIRST-ID: an owner's lookup scores the scope's own entities directly (the owner's, with the shared ones when the
+    /// lookup includes them) when the switch is on and the scope holds at most the threshold's entities (counted up to
+    /// threshold + 1). A lookup with no owner keeps the index.
     /// </summary>
-    internal static bool UseOwnerScan(int threshold, bool owned, bool shared, int ownEntities) =>
-        threshold > 0 && owned && !shared && ownEntities <= threshold;
+    internal static bool UseOwnerScan(int threshold, bool owned, int scopeEntities) =>
+        threshold > 0 && owned && scopeEntities <= threshold;
 
     public bool IsEnabled => _options.Value.Extensions.Contains("identity-evidence");
     public IdentityCandidateCapabilities Capabilities => new()
@@ -274,16 +275,16 @@ internal sealed partial class Neo4jIdentityEvidenceRepository : IIdentityEvidenc
                 }
             }
             var ownScan = false;
-            if (_ownerFirstThreshold > 0 && owned && !shared && (query.UseFuzzyCandidates || embedding is not null))
+            if (_ownerFirstThreshold > 0 && owned && (query.UseFuzzyCandidates || embedding is not null))
             {
-                var counted = await runner.RunAsync(IdentityEvidenceQueries.CountOwnEntitiesCapped,
+                var counted = await runner.RunAsync(IdentityEvidenceQueries.CountOwnEntitiesCapped(shared),
                     new Dictionary<string, object?> { ["ownerId"] = query.OwnerId, ["cap"] = _ownerFirstThreshold + 1 }).ConfigureAwait(false);
                 var n = (await counted.ToListAsync().ConfigureAwait(false)).Single()["n"].As<int>();
-                ownScan = UseOwnerScan(_ownerFirstThreshold, owned, shared, n);
+                ownScan = UseOwnerScan(_ownerFirstThreshold, owned, n);
             }
             foreach (var route in new[] {
-                (query.UseFuzzyCandidates, ownScan ? IdentityEvidenceQueries.OwnScanLexicalIds : IdentityEvidenceQueries.LexicalIds(owned, shared), false),
-                (embedding is not null, ownScan ? IdentityEvidenceQueries.OwnScanVectorIds
+                (query.UseFuzzyCandidates, ownScan ? IdentityEvidenceQueries.OwnScanLexicalIds(shared) : IdentityEvidenceQueries.LexicalIds(owned, shared), false),
+                (embedding is not null, ownScan ? IdentityEvidenceQueries.OwnScanVectorIds(shared)
                     : IdentityEvidenceQueries.VectorIds(owned, shared, _options.Value.ExactVectorScores), true) })
             {
                 if (!route.Item1) continue;

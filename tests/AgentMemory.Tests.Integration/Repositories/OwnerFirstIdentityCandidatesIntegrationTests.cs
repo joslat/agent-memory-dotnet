@@ -84,34 +84,40 @@ public sealed class OwnerFirstIdentityCandidatesIntegrationTests : IAsyncLifetim
         await runner.RunAsync("CALL db.index.fulltext.awaitEventuallyConsistentIndexRefresh()");
     });
 
-    /// <summary>Owner B's candidates for "Jose Garcia" on the given routes: each id with its vector similarity, in order.</summary>
-    private async Task<List<string>> BCandidatesAsync(bool ownerFirst, string routes, string label)
+    /// <summary>
+    /// Owner B's candidates for "Jose Garcia" on the given routes, each id with its vector similarity, in order. By default
+    /// the lookup includes shared entities, as the identity planner's does (MemoryScope.For's default).
+    /// </summary>
+    private async Task<List<string>> BCandidatesAsync(bool ownerFirst, string routes, string label, bool includeShared = true)
     {
         await RefreshAsync(_fixture);
-        var query = new IdentityCandidateQuery { Name = "Jose Garcia", Type = "PERSON", OwnerId = "owner-b", Limit = Limit };
+        var query = new IdentityCandidateQuery { Name = "Jose Garcia", Type = "PERSON", OwnerId = "owner-b", Limit = Limit, IncludeShared = includeShared };
         var result = routes switch
         {
             "vector" => await Identity(ownerFirst).FindApproximateCandidatesAsync(query with { UseFuzzyCandidates = false }, [1, 0, 0, 0]),
             "lexical" => await Identity(ownerFirst).FindApproximateCandidatesAsync(query, null),
             _ => await Identity(ownerFirst).FindApproximateCandidatesAsync(query, [1, 0, 0, 0]),
         };
-        result.Candidates.Should().OnlyContain(c => c.Entity.OwnerId == "owner-b");
+        result.Candidates.Should().OnlyContain(c => c.Entity.OwnerId == "owner-b" || includeShared && c.Entity.OwnerId == null);
         var rows = result.Candidates.Select(c => $"{c.Entity.EntityId}:{c.Signals.SemanticSimilarity?.ToString("F4") ?? "-"}").ToList();
         _output.WriteLine($"{label} owner-first={ownerFirst} routes={routes}: {string.Join(", ", rows)}");
         return rows;
     }
 
     [Theory]
-    [InlineData("lexical")]
-    [InlineData("vector")]
-    [InlineData("both")]
-    public async Task With_the_switch_a_neighbours_growth_leaves_this_owners_candidates_unchanged(string routes)
+    [InlineData("lexical", true)]
+    [InlineData("vector", true)]
+    [InlineData("both", true)]
+    [InlineData("lexical", false)]
+    [InlineData("vector", false)]
+    [InlineData("both", false)]
+    public async Task With_the_switch_a_neighbours_growth_leaves_this_owners_candidates_unchanged(string routes, bool includeShared)
     {
         await SeedBAsync();
         await Seed("Jose Garcia", "owner-a", [1, 0, 0, 0], 99);
-        var before = await BCandidatesAsync(ownerFirst: true, routes, "before");
+        var before = await BCandidatesAsync(ownerFirst: true, routes, "before", includeShared);
         await GrowAAsync();
-        var after = await BCandidatesAsync(ownerFirst: true, routes, "after");
+        var after = await BCandidatesAsync(ownerFirst: true, routes, "after", includeShared);
 
         before.Should().HaveCount(Limit);
         after.Should().Equal(before);
@@ -134,6 +140,27 @@ public sealed class OwnerFirstIdentityCandidatesIntegrationTests : IAsyncLifetim
         var after = await BCandidatesAsync(ownerFirst: false, routes, "after");
 
         after.Should().NotEqual(before);
+    }
+
+    /// <summary>
+    /// With the switch and the planner's default scope, a shared entity (no owner) is still proposed: the owner scan reads
+    /// the owner's entities and the shared ones, never another owner's.
+    /// </summary>
+    [Fact]
+    public async Task With_the_switch_a_shared_entity_is_still_proposed()
+    {
+        await SeedBAsync();
+        await _entities.UpsertAsync(new Entity
+        {
+            EntityId = "shared-jose-garcia", Name = "Jose Garcia", Type = "PERSON", OwnerId = null, Confidence = 1,
+            CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-60), Embedding = [1, 0, 0, 0],
+        });
+        await Seed("Jose Garcia", "owner-a", [1, 0, 0, 0], 99);
+
+        var rows = await BCandidatesAsync(ownerFirst: true, "both", "shared");
+
+        rows.Should().Contain(r => r.StartsWith("shared-jose-garcia:", StringComparison.Ordinal));
+        rows.Should().NotContain(r => r.StartsWith("owner-a-", StringComparison.Ordinal));
     }
 
     /// <summary>

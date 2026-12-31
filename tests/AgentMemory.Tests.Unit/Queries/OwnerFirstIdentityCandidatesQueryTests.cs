@@ -7,8 +7,9 @@ using Xunit;
 namespace AgentMemory.Tests.Unit.Queries;
 
 /// <summary>
-/// OWNERFIRST-ID: the switch is off by default; on, only an owner-only lookup for an owner within the threshold scans the
-/// owner's own entities, and the owner-scan queries never touch the store-wide indexes.
+/// OWNERFIRST-ID: the switch is off by default; on, an owner's lookup whose scope is within the threshold scans that scope
+/// (the owner's entities, with the shared ones when included, never another owner's), and the scan queries never touch the
+/// store-wide indexes.
 /// </summary>
 public sealed class OwnerFirstIdentityCandidatesQueryTests
 {
@@ -17,27 +18,28 @@ public sealed class OwnerFirstIdentityCandidatesQueryTests
         new MemoryOptions().OwnerFirstIdentityCandidates.Should().BeFalse();
 
     [Theory]
-    [InlineData(500, true, false, 0, true)]
-    [InlineData(500, true, false, 500, true)]
-    [InlineData(500, true, false, 501, false)]
-    [InlineData(500, true, true, 10, false)]
-    [InlineData(500, false, true, 10, false)]
-    [InlineData(0, true, false, 10, false)]
-    public void Only_an_owner_only_lookup_within_the_threshold_scans(int threshold, bool owned, bool shared, int own, bool scan) =>
-        Neo4jIdentityEvidenceRepository.UseOwnerScan(threshold, owned, shared, own).Should().Be(scan);
+    [InlineData(500, true, 0, true)]
+    [InlineData(500, true, 500, true)]
+    [InlineData(500, true, 501, false)]
+    [InlineData(500, false, 10, false)]
+    [InlineData(0, true, 10, false)]
+    public void Only_an_owners_lookup_within_the_threshold_scans(int threshold, bool owned, int scopeEntities, bool scan) =>
+        Neo4jIdentityEvidenceRepository.UseOwnerScan(threshold, owned, scopeEntities).Should().Be(scan);
 
     [Fact]
     public void The_owner_scan_queries_read_no_index_and_only_this_owners_entities()
     {
-        foreach (var query in new[] { IdentityEvidenceQueries.OwnScanLexicalIds, IdentityEvidenceQueries.OwnScanVectorIds,
-                     IdentityEvidenceQueries.CountOwnEntitiesCapped })
-        {
-            query.Should().NotContain("queryNodes");
-            query.Should().Contain("e.owner_id = $ownerId");
-            query.Should().NotContain("owner_key = '*'");
-        }
-        IdentityEvidenceQueries.OwnScanLexicalIds.Should().Contain("RETURN 0 AS pool, [] AS pooled, collect(");
-        IdentityEvidenceQueries.OwnScanVectorIds.Should().Contain("vector.similarity.cosine(e.embedding, $embedding)");
+        foreach (var shared in new[] { false, true })
+            foreach (var query in new[] { IdentityEvidenceQueries.OwnScanLexicalIds(shared), IdentityEvidenceQueries.OwnScanVectorIds(shared),
+                         IdentityEvidenceQueries.CountOwnEntitiesCapped(shared) })
+            {
+                query.Should().NotContain("queryNodes");
+                query.Should().StartWith("MATCH (e:Entity) WHERE " + IdentityEvidenceQueries.OwnScope(true, shared));
+                if (shared) query.Should().Contain("(e.owner_key = '*' AND e.owner_id IS NULL)");
+                else query.Should().NotContain("owner_key = '*'");
+            }
+        IdentityEvidenceQueries.OwnScanLexicalIds(false).Should().Contain("RETURN 0 AS pool, [] AS pooled, collect(");
+        IdentityEvidenceQueries.OwnScanVectorIds(false).Should().Contain("vector.similarity.cosine(e.embedding, $embedding)");
     }
 
     [Fact]

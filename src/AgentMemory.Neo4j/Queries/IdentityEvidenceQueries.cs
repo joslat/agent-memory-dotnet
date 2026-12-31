@@ -85,11 +85,12 @@ internal static class IdentityEvidenceQueries
         """;
 
     /// <summary>
-    /// OWNERFIRST-ID: <see cref="LexicalIds"/> without the store-wide index: the owner's own entities scored by the scan
-    /// alone, so the result follows this owner's data only. Same columns (<c>pool</c> 0, <c>pooled</c> empty).
+    /// OWNERFIRST-ID: <see cref="LexicalIds"/> without the store-wide index: the scope's own entities (the owner's, and the
+    /// shared ones when the lookup includes them, never another owner's) scored by the scan alone, so the result follows
+    /// that data only. Same columns (<c>pool</c> 0, <c>pooled</c> empty).
     /// </summary>
-    internal const string OwnScanLexicalIds = $$"""
-        MATCH (e:Entity) WHERE {{OwnScopeOwned}}
+    internal static string OwnScanLexicalIds(bool shared) => $$"""
+        MATCH (e:Entity) WHERE {{OwnScope(true, shared)}}
         WITH e, size([term IN $namePatterns WHERE e.name =~ term]) AS inName,
              size([term IN $namePatterns WHERE coalesce(e.description, '') =~ term]) AS inDescription
         WHERE (inName > 0 OR inDescription > 0) AND {{Typed}}
@@ -97,23 +98,23 @@ internal static class IdentityEvidenceQueries
         RETURN 0 AS pool, [] AS pooled, collect({id: e.id, score: toFloat(score)}) AS scanned
         """;
 
-    /// <summary>OWNERFIRST-ID: <see cref="VectorIds"/> without the store-wide index: the owner's own entities by exact cosine.</summary>
-    internal const string OwnScanVectorIds = $$"""
-        MATCH (e:Entity) WHERE {{OwnScopeOwned}}
+    /// <summary>OWNERFIRST-ID: <see cref="VectorIds"/> without the store-wide index: the scope's own entities by exact cosine.</summary>
+    internal static string OwnScanVectorIds(bool shared) => $$"""
+        MATCH (e:Entity) WHERE {{OwnScope(true, shared)}}
           AND e.embedding IS NOT NULL AND size(e.embedding) = size($embedding) AND {{Typed}}
         WITH e, vector.similarity.cosine(e.embedding, $embedding) AS score ORDER BY score DESC, toLower(e.name), e.type, e.created_at, e.id LIMIT $limit
         RETURN 0 AS pool, [] AS pooled, collect({id: e.id, score: score}) AS scanned
         """;
 
-    /// <summary>OWNERFIRST-ID: the owner's own entities, counted up to <c>$cap</c> (an index seek, bounded by the cap).</summary>
-    internal const string CountOwnEntitiesCapped = $$"""
-        MATCH (e:Entity) WHERE {{OwnScopeOwned}}
+    /// <summary>
+    /// OWNERFIRST-ID: the scope's own entities, counted up to <c>$cap</c> (index seeks: the owner's by
+    /// <c>entity_owner_idx</c>, the shared ones by <c>owner_key = '*'</c>; bounded by the cap).
+    /// </summary>
+    internal static string CountOwnEntitiesCapped(bool shared) => $$"""
+        MATCH (e:Entity) WHERE {{OwnScope(true, shared)}}
         WITH e LIMIT $cap
         RETURN count(e) AS n
         """;
-
-    /// <summary>The owner's own entities alone (<see cref="OwnScope"/> for an owner-only lookup).</summary>
-    private const string OwnScopeOwned = "e.owner_id = $ownerId";
 
     /// <summary>The index's hits as one list, and the visible ones of the right type among them, best first.</summary>
     private const string Pooled = $$"""
