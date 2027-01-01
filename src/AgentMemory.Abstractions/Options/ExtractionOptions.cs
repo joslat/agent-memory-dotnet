@@ -382,7 +382,7 @@ public sealed class ExtractionOptions
     public bool ClassAwareCloseAcrossIdentitiesOnly { get; set; }
 
     /// <summary>
-    /// F04 REOPEN: an identity review made by the library itself (the held-record pass's confirming review) asks for the closes that
+    /// An identity review made by the library itself (the held-record pass's confirming review) asks for the closes that
     /// relied on the reviewed link to be undone when the review moves it (<c>IdentityReviewRequest.ReopenRelyingCloses</c>): a close
     /// whose <see cref="ClosurePremises"/> premise is <c>reopenable</c>, still standing, relied on the reviewed decision, and closed a
     /// fact that was live, is reopened in the review's own transaction. The closed fact gets back what the close overwrote and its

@@ -239,7 +239,7 @@ rejection surviving replay, later operation retry, stale/foreign refusal, concur
 restart, subsequent support and domain-veto combinations. Both later stale-alternative defects now pass with the correction. Final core acceptance remains open; full identity portability was subsequently separated by the owner. Existing contextual links are not automatically
 revoked when later evidence changes; the host must explicitly review that interpretation.
 
-#### Reopening the closes a review moves (F04 REOPEN, opt-in)
+#### Reopening the closes a review moves (opt-in)
 
 A review sent with `IdentityReviewRequest.ReopenRelyingCloses` also undoes the closes that relied on the link it moves, in its own
 transaction, after the revision is committed. A premise (`ClosurePremise`, written by `ExtractionOptions.ClosurePremises`) moves when
@@ -591,7 +591,7 @@ New labels, each stamped with `owner_scope` and `owner_id` like the decision (so
   `source`, `closed_decision_id`, `closed_decision_revision`, `closing_decision_id`, `closing_decision_revision`, `closed_class`,
   `closing_class`, `same_identity`, `judge_confidence`, `prior_valid_until`, `prior_valid_until_precision`,
   `prior_valid_until_recorded_at`, `prior_invalidated_reason`, `prior_period_key`, `prior_invalidated_at`, `prior_confidence`, `created_at`,
-  `reopened_at`, `reopened_by`, and, written only by a review that reopens the close (F04 REOPEN), `reopened_operation_id` and
+  `reopened_at`, `reopened_by`, and, written only by a review that reopens the close, `reopened_operation_id` and
   `reopened_note`. Written by `ExtractionOptions.ClosurePremises`, in the same unit as each close. Links:
   `CLOSED_ON` (from the closed fact), `CLOSED_BY` (to the closing fact) and `RELIED_ON` (to the decision each side relied on, with
   `side` and `identity_revision`). Its `kind` is `hard`, `reopenable`, or, with `ExtractionOptions.ClassAwareClose`, `held`: a close

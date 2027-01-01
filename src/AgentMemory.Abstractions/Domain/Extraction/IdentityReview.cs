@@ -29,7 +29,7 @@ public sealed record IdentityReviewRequest
     /// <summary>Explicit review reason, retained independently of original observations.</summary>
     public required string Reason { get; init; }
     /// <summary>
-    /// F04 REOPEN (opt-in): when this review commits a revision that gives the decision a different confirmed target from the one a
+    /// Opt-in: when this review commits a revision that gives the decision a different confirmed target from the one a
     /// close relied on (<c>ConfirmedEntityId</c> at the revision the close's premise names), or none (a revoke), the close is undone
     /// in the review's own transaction. Only standing <c>reopenable</c> premises whose closed fact was live before the close move:
     /// the closed fact gets back what the close overwrote, the close's <c>SUPERSEDED_BY</c> edge goes, and the premise is marked
