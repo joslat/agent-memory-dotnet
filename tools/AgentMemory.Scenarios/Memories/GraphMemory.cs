@@ -116,6 +116,7 @@ internal sealed class GraphMemory : IMemory
             services.Configure(identity);
             // F07 USER-ROUTE (--assist-answers): the owner's identity questions, registered only for the assisted workload.
             if (Arms.AssistAnswers) services.AddIdentityQuestions();
+            if (Arms.ContractCheck) services.AddIdentityContractCheck();
             if (identityChat is not null)
             {
                 services.AddIdentityAdjudication(_ => identityChat, maxInFlight: RecallOverride.AdjudicatorInFlight);
@@ -272,6 +273,15 @@ internal sealed class GraphMemory : IMemory
     /// code (<see cref="AssistedAnswers"/>), each as the owner, the questions listed again after each answer so a later one sees the person
     /// an earlier answer made. Null when the store is not written or has no identity questions. Returns counts only.
     /// </summary>
+    /// <summary>
+    /// <c>--contract-check</c>: the identity contract's five invariants for this store's owner. Null when the store is not written or the
+    /// check is not registered.
+    /// </summary>
+    public async Task<IdentityContractReport?> ContractCheckAsync(CancellationToken cancellationToken = default) =>
+        _writes && _scope.ServiceProvider.GetService<IIdentityContractCheck>() is { } check
+            ? await check.RunAsync(Owner, cancellationToken).ConfigureAwait(false)
+            : null;
+
     public async Task<AssistedAnswers.Counts?> AssistAnswersAsync(IdentityKindsGold key, Scenario scenario, CancellationToken cancellationToken = default)
     {
         if (!_writes || Arm.Identity is null || _scope.ServiceProvider.GetService<IIdentityQuestions>() is not { } questions) return null;

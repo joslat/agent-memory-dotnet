@@ -160,6 +160,11 @@ if (args.Contains("--assist-answers"))
     Arms.AssistAnswers = true;
     Console.WriteLine("ASSIST-ANSWERS: after the last session the owner's open identity questions are answered from the Identity Kinds key by code, as the owner, one at a time, listed again after each; counts only (--assist-answers).");
 }
+if (args.Contains("--contract-check"))
+{
+    Arms.ContractCheck = true;
+    Console.WriteLine("CONTRACT-CHECK: after the last session, the passes and any assisted answers, each writing store's owner is checked against the identity contract's five invariants; ids and counts only (--contract-check).");
+}
 if (args.Contains("--identity-copy-join"))
 {
     Arms.CopyJoin = true;
@@ -833,6 +838,24 @@ try
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 failures.Add($"assist {graph.Name} {graph.Owner}: {exception.GetType().Name}");
+            }
+        }
+
+    // --contract-check: the five invariants per writing store's owner, after the assisted answers. Ids and counts only.
+    if (Arms.ContractCheck)
+        foreach (var graph in memories.OfType<GraphMemory>().Where(g => g.Writes).Concat(otherMemories.Where(g => g.Writes)))
+        {
+            spans.Scope = log.Scope = $"contract {graph.Name} {graph.Owner}";
+            try
+            {
+                if (await graph.ContractCheckAsync() is { } report)
+                    Console.WriteLine($"\n  contract {graph.Name} {graph.Owner}: " + string.Join("; ", report.Invariants.Select(i =>
+                        $"{i.Id} {i.Countability} violations {(i.Violations?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "n/a")}" +
+                        (i.Counts.Count == 0 ? "" : " (" + string.Join(", ", i.Counts.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key} {c.Value}")) + ")"))));
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                failures.Add($"contract {graph.Name} {graph.Owner}: {exception.GetType().Name}");
             }
         }
 

@@ -231,6 +231,13 @@ internal static class Arms
     public static bool AssistAnswers { get; set; }
 
     /// <summary>
+    /// The identity contract's five invariants (<c>--contract-check</c>, harness only): after the last session, the session-end passes and
+    /// any assisted answers, each writing store's owner is checked (<c>AddIdentityContractCheck()</c>, registered only then). Invariant ids,
+    /// countability, violations and counts only are printed.
+    /// </summary>
+    public static bool ContractCheck { get; set; }
+
+    /// <summary>
     /// WHOLE-RECORD (<c>--identity-whole-record</c>; IdentityResolutionOptions.WholeRecord, design 44 phase 1, the library's default, off):
     /// a held identity record keeps its candidates (CONSIDERED) and source messages (SAID_IN) on the graph, and the held-record pass
     /// writes each answer it gives. Applied to every identity writer arm; off, the options are untouched.
