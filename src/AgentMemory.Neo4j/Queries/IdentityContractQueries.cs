@@ -58,6 +58,19 @@ internal static class IdentityContractQueries
                count(CASE WHEN d.proof_class IS NULL OR NOT d.proof_class IN ['proved', 'presumed', 'open'] THEN 1 END) AS violations
         """;
 
+    /// <summary>
+    /// I4, the decisions part (design 53, section 6.1): revisions that carry an authority rank (proof records on), and those whose rank is
+    /// lower than the rank of an earlier revision of the same decision: a lower rank that replaced a higher one.
+    /// </summary>
+    internal const string LowerRankAfterHigher = """
+        MATCH (d:IdentityDecision)-[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision)
+        WHERE ($ownerId IS NULL OR d.owner_id = $ownerId) AND v.authority_rank IS NOT NULL
+        OPTIONAL MATCH (d)-[:HAS_IDENTITY_REVISION]->(u:IdentityDecisionRevision)
+        WHERE u.identity_revision < v.identity_revision AND u.authority_rank > v.authority_rank
+        WITH v, count(u) AS higherBefore
+        RETURN count(v) AS ranked, count(CASE WHEN higherBefore > 0 THEN 1 END) AS violations
+        """;
+
     /// <summary>I3: closed (invalidated) facts, and those with no closure premise.</summary>
     internal const string ClosesWithoutPremise = """
         MATCH (f:Fact)

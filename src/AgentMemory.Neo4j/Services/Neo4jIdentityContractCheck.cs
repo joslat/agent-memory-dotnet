@@ -13,6 +13,7 @@ internal sealed class Neo4jIdentityContractCheck(INeo4jTransactionRunner tx, Tim
     internal const string NoMentionRecord = "no_mention_record";
     /// <summary>I4 needs each decision's authority rank (and who decided it), which a store written today lacks.</summary>
     internal const string NeedsAuthorityRank = "needs_authority_rank";
+    internal const string DecisionsOnly = "decisions_only";
 
     /// <summary>
     /// I1: the fact count as it always was (named subjects, and those the message does not say). With mention records in the store it
@@ -46,6 +47,7 @@ internal sealed class Neo4jIdentityContractCheck(INeo4jTransactionRunner tx, Tim
             var i1Mentions = await One(IdentityContractQueries.MentionsNotSaid).ConfigureAwait(false);
             var i2 = await One(IdentityContractQueries.DecisionsWithoutProofClass).ConfigureAwait(false);
             var i3 = await One(IdentityContractQueries.ClosesWithoutPremise).ConfigureAwait(false);
+            var i4 = await One(IdentityContractQueries.LowerRankAfterHigher).ConfigureAwait(false);
             var i5 = await One(IdentityContractQueries.SubjectsBoundOrHeld).ConfigureAwait(false);
             return new List<IdentityInvariantResult>
             {
@@ -62,7 +64,7 @@ internal sealed class Neo4jIdentityContractCheck(INeo4jTransactionRunner tx, Tim
                     Violations = i3["violations"].As<long>(),
                     Counts = new Dictionary<string, long> { ["closed"] = i3["closed"].As<long>(), ["without_premise"] = i3["violations"].As<long>() }
                 },
-                new() { Id = "I4", Countability = IdentityInvariantCountability.None, ReasonCode = NeedsAuthorityRank },
+                I4(i4),
                 new()
                 {
                     Id = "I5", Countability = IdentityInvariantCountability.Full,
@@ -76,6 +78,22 @@ internal sealed class Neo4jIdentityContractCheck(INeo4jTransactionRunner tx, Tim
             };
         }, cancellationToken).ConfigureAwait(false);
         return new IdentityContractReport { OwnerId = owner, CheckedAtUtc = clock.GetUtcNow(), Invariants = results };
+    }
+
+    /// <summary>
+    /// I4 from the decisions alone: uncountable while no revision carries a rank (proof records off); otherwise partial, since the
+    /// lines of the excluded person in a prompt and the facts still filed on the old person need the assisted workload.
+    /// </summary>
+    private static IdentityInvariantResult I4(IRecord row)
+    {
+        var ranked = row["ranked"].As<long>();
+        if (ranked == 0) return new() { Id = "I4", Countability = IdentityInvariantCountability.None, ReasonCode = NeedsAuthorityRank };
+        return new()
+        {
+            Id = "I4", Countability = IdentityInvariantCountability.Partial, ReasonCode = DecisionsOnly,
+            Violations = row["violations"].As<long>(),
+            Counts = new Dictionary<string, long> { ["ranked_revisions"] = ranked, ["lower_after_higher"] = row["violations"].As<long>() }
+        };
     }
 }
 
