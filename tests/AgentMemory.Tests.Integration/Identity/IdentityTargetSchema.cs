@@ -18,7 +18,7 @@ internal static class IdentityTargetSchema
 
     /// <summary>The edge types that exist only once a proof-schema switch is on.</summary>
     internal static readonly IReadOnlyList<string> EdgeTypes =
-        ["MENTION_IN", "MENTION_DECIDED_BY", "HELD_AS", "SAID_END", "HAS_HYPOTHESIS", "HYPOTHESIS_OF", "CLOSED_ON", "CLOSED_BY", "RELIED_ON"];
+        ["MENTION_IN", "MENTION_DECIDED_BY", "HELD_AS", "SAID_END", "HAS_HYPOTHESIS", "HYPOTHESIS_OF", "CLOSED_ON", "CLOSED_BY", "RELIED_ON", "POSSIBLY_REPLACED_BY"];
 
     /// <summary>The properties a decision (or its revision) gains, and the binding's, once a proof-schema switch is on.</summary>
     internal static readonly IReadOnlyList<string> DecisionProperties =

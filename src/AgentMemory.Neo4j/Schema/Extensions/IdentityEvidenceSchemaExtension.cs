@@ -52,9 +52,12 @@ internal sealed class IdentityEvidenceSchemaExtension : ISchemaExtension
     public IReadOnlySet<string> DeclaredLabels { get; } = new HashSet<string>(
         ["IdentityEvidenceAssertion", "IdentityDecision", "IdentityDecisionRevision", "IdentityFactBinding", "IdentityEvidenceScopeLock", "IdentityRelationshipObservation",
             "UnresolvedMention", "IdentityMention", "IdentityHypothesis", "IdentityDescriptor", "ClosurePremise"], StringComparer.Ordinal);
+    // POSSIBLY_REPLACED_BY (B-FILE-3, ExtractionOptions.ClassAwareClose): a held close, from the fact that stays live to the fact that
+    // would have closed it. An edge between two facts: no migration, no constraint.
     public IReadOnlySet<string> DeclaredRelationshipTypes { get; } = new HashSet<string>(
         ["HAS_IDENTITY_EVIDENCE", "HAS_IDENTITY_BINDING", "DECIDED_BY", "RESOLVES_TO", "HAS_IDENTITY_REVISION", "POSSIBLE_SAME_AS", "SOURCE_IDENTITY", "TARGET_IDENTITY",
-            "HAS_UNRESOLVED_MENTION", "MENTION_IN", "MENTION_DECIDED_BY", "HELD_AS", "SAID_END", "HAS_HYPOTHESIS", "HYPOTHESIS_OF", "CLOSED_ON", "CLOSED_BY", "RELIED_ON"], StringComparer.Ordinal);
+            "HAS_UNRESOLVED_MENTION", "MENTION_IN", "MENTION_DECIDED_BY", "HELD_AS", "SAID_END", "HAS_HYPOTHESIS", "HYPOTHESIS_OF", "CLOSED_ON", "CLOSED_BY", "RELIED_ON",
+            "POSSIBLY_REPLACED_BY"], StringComparer.Ordinal);
     public IReadOnlyList<string> MigrationScripts { get; } = ["0001_identity_evidence.cypher", "0002_identity_decisions.cypher", "0003_identity_owner_stamps.cypher", "0004_identity_relationship_observations.cypher", "0005_person_surfaces.cypher",
         "0006_unresolved_mentions.cypher", "0007_competing_role_claims.cypher", "0008_repeated_role_receipts.cypher", "0009_proof_classes.cypher"];
     public IReadOnlySet<string> BaseResidentMigrations { get; } = new HashSet<string>(StringComparer.Ordinal);
@@ -62,7 +65,8 @@ internal sealed class IdentityEvidenceSchemaExtension : ISchemaExtension
         addNetOnlyLabels: ["IdentityEvidenceAssertion", "IdentityDecision", "IdentityDecisionRevision", "IdentityFactBinding", "IdentityEvidenceScopeLock", "IdentityRelationshipObservation",
             "UnresolvedMention", "IdentityMention", "IdentityHypothesis", "IdentityDescriptor", "ClosurePremise"],
         addNetOnlyRelationshipTypes: ["HAS_IDENTITY_EVIDENCE", "HAS_IDENTITY_BINDING", "DECIDED_BY", "RESOLVES_TO", "HAS_IDENTITY_REVISION", "POSSIBLE_SAME_AS", "SOURCE_IDENTITY", "TARGET_IDENTITY",
-            "HAS_UNRESOLVED_MENTION", "MENTION_IN", "MENTION_DECIDED_BY", "HELD_AS", "SAID_END", "HAS_HYPOTHESIS", "HYPOTHESIS_OF", "CLOSED_ON", "CLOSED_BY", "RELIED_ON"],
+            "HAS_UNRESOLVED_MENTION", "MENTION_IN", "MENTION_DECIDED_BY", "HELD_AS", "SAID_END", "HAS_HYPOTHESIS", "HYPOTHESIS_OF", "CLOSED_ON", "CLOSED_BY", "RELIED_ON",
+            "POSSIBLY_REPLACED_BY"],
         addNetSupersetProperties: ["identity_evidence_version", "identity_calendar_key", "identity_surfaces", "assertion_kind", "namespace", "authority", "source_id", "owner_scope",
             "payload", "lookup_key", "surface", "subject_kind", "calendar_key", "identity_observation_key", "identity_record_json", "identity_target_snapshot",
             "identity_revision", "identity_lock_version", "identity_decision_id", "identity_fact_role", "identity_observed_surface", "identity_source_ids", "identity_source_decision_id", "identity_target_decision_id",

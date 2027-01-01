@@ -76,6 +76,7 @@
     <Compile Include="../../tools/AgentMemory.Scenarios/JudgeRoute.cs" Link="Scenarios/JudgeRoute.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/IdentityProfiles.cs" Link="Scenarios/IdentityProfiles.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/Checks.cs" Link="Scenarios/Checks.cs" />
+    <Compile Include="../../tools/AgentMemory.Scenarios/Memories/GraphSnapshot.cs" Link="Scenarios/Memories/GraphSnapshot.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/Scenario.cs" Link="Scenarios/Scenario.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/BarilocheValidation.cs" Link="Scenarios/BarilocheValidation.cs" />
     <Compile Include="../../tools/AgentMemory.Scenarios/PublicGold/*.cs" LinkBase="Scenarios/PublicGold" />

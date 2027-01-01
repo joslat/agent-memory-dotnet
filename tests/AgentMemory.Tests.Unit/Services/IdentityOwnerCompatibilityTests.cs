@@ -183,8 +183,9 @@ public sealed class IdentityOwnerCompatibilityTests
         export.IdentityResolutions.Should().NotBeNull();
         // R9-RECORD: the unresolved-mention records are the sixth identity record, their fact link the tenth link.
         // B-SCHEMA-1: the mention, hypothesis and premise records are the seventh to ninth, and eight links join them (eighteen in all).
-        f.Queries.Count.Should().Be(6 + 1 + 9 + 1 + 18 + 1,
-            "the six memory queries, the resolutions, the nine identity records, the entities' identity properties, the eighteen links " +
+        // B-FILE-3: a held close's POSSIBLY_REPLACED_BY between two facts is the nineteenth.
+        f.Queries.Count.Should().Be(6 + 1 + 9 + 1 + 19 + 1,
+            "the six memory queries, the resolutions, the nine identity records, the entities' identity properties, the nineteen links " +
             "and the retired entities identity records point at");
         f.Embeddings.ReceivedCalls().Should().BeEmpty();
     }

@@ -11,7 +11,8 @@ internal static class IdentityProofCodes
     internal static readonly IReadOnlySet<string> DescriptorKinds = Set("relation", "role", "place", "affiliation", "other");
     internal static readonly IReadOnlySet<string> SpeakerRoles = Set("user", "assistant");
     internal static readonly IReadOnlySet<string> HypothesisKinds = Set("existing", "new");
-    internal static readonly IReadOnlySet<string> PremiseKinds = Set("hard", "reopenable", "contested", "refused");
+    // "held": ExtractionOptions.ClassAwareClose kept the closed fact live (a close not applied), marked POSSIBLY_REPLACED_BY.
+    internal static readonly IReadOnlySet<string> PremiseKinds = Set("hard", "reopenable", "contested", "refused", "held");
     internal static readonly IReadOnlySet<string> PremiseStates = Set("standing", "reopened", "confirmed");
     internal static readonly IReadOnlySet<string> SameIdentity = Set("same", "different", "unknown");
     internal static readonly IReadOnlySet<string> Sides = Set("closed", "closing");
@@ -127,7 +128,7 @@ internal sealed record ClosurePremiseRecord
     public string? Id { get; init; }
     public required string ClosedFactId { get; init; }
     public required string ClosingFactId { get; init; }
-    /// <summary><c>hard</c>, <c>reopenable</c>, <c>contested</c> or <c>refused</c>.</summary>
+    /// <summary><c>hard</c>, <c>reopenable</c>, <c>contested</c>, <c>refused</c> or <c>held</c> (a close held, not applied).</summary>
     public required string Kind { get; init; }
     /// <summary><c>standing</c>, <c>reopened</c> or <c>confirmed</c>.</summary>
     public string State { get; init; } = "standing";
@@ -171,6 +172,24 @@ internal sealed record CloseContext
     public double? Confidence { get; init; }
     public IReadOnlyList<SubjectLink> Closed { get; init; } = [];
     public IReadOnlyList<SubjectLink> Closing { get; init; } = [];
+}
+
+/// <summary>
+/// ClassAwareClose: a close held because its premise was not <c>hard</c>, kept as
+/// <c>(closed:Fact)-[:POSSIBLY_REPLACED_BY {source, created_at, closed_class, closing_class, same_identity}]-&gt;(closing:Fact)</c>
+/// beside the <c>held</c> premise. The closed fact stays live.
+/// </summary>
+internal sealed record PossibleReplacementRecord
+{
+    public required string ClosedFactId { get; init; }
+    public required string ClosingFactId { get; init; }
+    /// <summary>The closing source value of the close that was held.</summary>
+    public required string Source { get; init; }
+    public string? ClosedClass { get; init; }
+    public string? ClosingClass { get; init; }
+    /// <summary><c>same</c> or <c>different</c> (a close with no person link on a side is <c>hard</c>, never held).</summary>
+    public required string SameIdentity { get; init; }
+    public required DateTimeOffset CreatedAtUtc { get; init; }
 }
 
 /// <summary>

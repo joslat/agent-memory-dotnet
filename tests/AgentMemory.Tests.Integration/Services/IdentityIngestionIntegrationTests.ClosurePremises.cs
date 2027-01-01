@@ -62,6 +62,8 @@ public sealed partial class IdentityIngestionIntegrationTests
             inner.ReadCloseContextAsync(ownerId, closedFactId, closingFactId, cancellationToken);
         public Task<bool> DeleteClosurePremiseAsync(string ownerId, string closedFactId, string closingFactId, CancellationToken cancellationToken = default) =>
             inner.DeleteClosurePremiseAsync(ownerId, closedFactId, closingFactId, cancellationToken);
+        public Task<bool> SavePossibleReplacementAsync(string ownerId, PossibleReplacementRecord mark, CancellationToken cancellationToken = default) =>
+            inner.SavePossibleReplacementAsync(ownerId, mark, cancellationToken);
     }
 
     /// <summary>
@@ -369,7 +371,8 @@ public sealed partial class IdentityIngestionIntegrationTests
     private sealed record WriterRun(IReadOnlyList<string> Lines, string FirstFactId, Fact Closed);
 
     /// <summary>The scripted writer of the keyed-close tests: two turns about one Emil Strand, or two of them (<paramref name="mode"/> "different").</summary>
-    private async Task<(bool Closed, string PriorFactId)> WriterNamedClose(string mode, bool keyed, bool premises, PremiseSink sink, bool proof = false)
+    private async Task<(bool Closed, string PriorFactId)> WriterNamedClose(string mode, bool keyed, bool premises, PremiseSink sink, bool proof = false,
+        bool classAware = false)
     {
         const string first = "Emil Strand maintains windmills.";
         const string later = "Emil Strand maintains beacons.";
@@ -410,7 +413,7 @@ public sealed partial class IdentityIngestionIntegrationTests
                 o.Proof.Enabled = proof;
             });
             // Core builds the stage's options from MemoryOptions.Extraction (RVW-TEST-IDENTITY-HOST-OPTIONS).
-            services.Configure<MemoryOptions>(o => { o.Extraction.HostKeyedClosings = keyed; o.Extraction.ClosurePremises = premises; });
+            services.Configure<MemoryOptions>(o => { o.Extraction.HostKeyedClosings = keyed; o.Extraction.ClosurePremises = premises; o.Extraction.ClassAwareClose = classAware; });
         });
         async Task Say(string key, string words)
         {
@@ -429,11 +432,15 @@ public sealed partial class IdentityIngestionIntegrationTests
         var prior = (await facts.FindByTripleAsync("Emil Strand", "maintains", "windmills", Scope))!;
         await Say("latest", later);
         var saved = (await facts.GetByIdAsync(prior.FactId))!;
-        WriterNamedResult = (saved, await PremisesOf(view.ServiceProvider, prior.FactId), (await Contract(view.ServiceProvider))["I3"]);
+        WriterNamedReport = await Contract(view.ServiceProvider);
+        WriterNamedResult = (saved, await PremisesOf(view.ServiceProvider, prior.FactId), WriterNamedReport["I3"]);
         return (saved.InvalidatedAtUtc is not null, prior.FactId);
     }
 
     private (Fact Saved, IReadOnlyList<ClosurePremiseRecord> Premises, IdentityInvariantResult I3) WriterNamedResult;
+
+    /// <summary>The whole contract report of the last <see cref="WriterNamedClose"/> run.</summary>
+    private IdentityContractReport WriterNamedReport = null!;
 
     [Fact]
     public async Task A_writer_named_close_through_ingestion_stores_its_premise_and_the_contract_counts_no_close_without_one()

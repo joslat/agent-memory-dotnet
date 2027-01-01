@@ -39,6 +39,30 @@ internal static class PresetArm
         : options;
 
     /// <summary>
+    /// The closing half (B-FILE-3): the opt-in class-aware close the run passed (<c>--class-aware-close</c>), with closure premises,
+    /// which options validation requires of it. Applied to the identity writer arms with and without the preset; neither turns it
+    /// on. With no switch the options are returned unchanged.
+    /// </summary>
+    public static MemoryOptions Closing(MemoryOptions options, bool classAwareClose)
+    {
+        if (!classAwareClose) return options;
+        options.Extraction.ClosurePremises = true;
+        options.Extraction.ClassAwareClose = true;
+        return options;
+    }
+
+    /// <summary>
+    /// The identity side of <see cref="Closing"/>: identity proof classes (<see cref="IdentityResolutionOptions.Proof"/>), record only.
+    /// Without them no link is proved, so a class-aware close would hold every close between two linked people. With no switch the
+    /// options are returned unchanged.
+    /// </summary>
+    public static IdentityResolutionOptions ClosingProof(IdentityResolutionOptions options, bool classAwareClose)
+    {
+        if (classAwareClose) options.Proof.Enabled = true;
+        return options;
+    }
+
+    /// <summary>
     /// The identity switches whose value in the run differs from what the preset itself sets, by their command-line names
     /// (WIRING-AUDIT W11): one the run turns on that the preset leaves off, or one the run leaves off (no flag, no profile)
     /// that the preset turns on. Compared with the preset's own options, so a switch the preset later changes is caught

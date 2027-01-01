@@ -301,6 +301,31 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> SavePossibleReplacementAsync(string ownerId, PossibleReplacementRecord mark, CancellationToken cancellationToken = default)
+    {
+        Check(cancellationToken); Owner(ownerId);
+        ArgumentNullException.ThrowIfNull(mark);
+        Text(mark.ClosedFactId); Text(mark.ClosingFactId); Text(mark.Source);
+        In(mark.SameIdentity, IdentityProofCodes.SameIdentity, "same identity");
+        if (mark.ClosedClass is not null) In(mark.ClosedClass, IdentityProofCodes.ProofClasses, "closed class");
+        if (mark.ClosingClass is not null) In(mark.ClosingClass, IdentityProofCodes.ProofClasses, "closing class");
+        if (!IsEnabled) return false;
+        return await tx.WriteAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(IdentityProofQueries.SavePossibleReplacement, new Dictionary<string, object?>
+            {
+                ["ownerId"] = ownerId, ["closedFactId"] = mark.ClosedFactId, ["closingFactId"] = mark.ClosingFactId,
+                ["createdAt"] = mark.CreatedAtUtc.ToString("O"),
+                ["props"] = new Dictionary<string, object?>
+                {
+                    ["source"] = mark.Source, ["closed_class"] = mark.ClosedClass, ["closing_class"] = mark.ClosingClass,
+                    ["same_identity"] = mark.SameIdentity,
+                },
+            }).ConfigureAwait(false);
+            return (await cursor.SingleAsync().ConfigureAwait(false))["written"].As<long>() == 1;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     private static void ValidateMention(IdentityMentionRecord mention)
     {
         ArgumentNullException.ThrowIfNull(mention);

@@ -205,6 +205,12 @@ public static class ServiceCollectionExtensions
             .Validate(
                 o => o.AccessTrackingQueueCapacity > 0,
                 "MemoryOptions.AccessTrackingQueueCapacity must be positive.")
+            // B-FILE-3. A class-aware close is decided on the close's premise, which only ClosurePremises writes: on alone it would
+            // read as enabled and hold nothing.
+            .Validate(
+                o => !o.Extraction.ClassAwareClose || o.Extraction.ClosurePremises,
+                "MemoryOptions.Extraction.ClassAwareClose needs MemoryOptions.Extraction.ClosurePremises: a close is held or applied "
+                + "on its premise, which only ClosurePremises writes.")
             .Validate(
                 o => o.Extraction.DerivedMemory.MaxDerivedFactsPerBatch > 0,
                 "MemoryOptions.Extraction.DerivedMemory.MaxDerivedFactsPerBatch must be positive.")

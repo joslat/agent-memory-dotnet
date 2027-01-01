@@ -357,6 +357,22 @@ public sealed class ExtractionOptions
     public bool ClosurePremises { get; set; }
 
     /// <summary>
+    /// A close of a fact is applied only when its premise (<see cref="ClosurePremises"/>) is <c>hard</c>: either fact has no person
+    /// subject link, or both are one identity and both links are <c>proved</c>. A close that rests on a link that is only presumed
+    /// or still open, or on two different people, is held instead: the old fact stays live, its premise is stored with the kind
+    /// <c>held</c>, and the old fact is linked to the new one by <c>POSSIBLY_REPLACED_BY</c> (the source, when, both proof classes
+    /// and whether one identity), in the same transaction. A held close is not a close: nothing is journalled for it and the
+    /// caller sees the old fact still live. Recall and prompts do not read the mark yet, so the held old value is simply still
+    /// live and can be recalled beside the new one. A later close of the held fact that is <c>hard</c> closes it as before and
+    /// leaves the mark as history. Proof classes come from <c>IdentityResolutionOptions.Proof</c>: without them no link is
+    /// proved, so every close between two linked people is held. Needs <see cref="ClosurePremises"/>: options validation fails
+    /// when this is on and it is off. Closes of facts with no owner, and closes on a store without the <c>identity-evidence</c>
+    /// extension, are applied as before. Opt-in; off: no query, node, edge or property is added and every close is exactly as
+    /// with <see cref="ClosurePremises"/> alone.
+    /// </summary>
+    public bool ClassAwareClose { get; set; }
+
+    /// <summary>
     /// What a turn gets when the store-aware writer's call fails (<see cref="Services.IMemoryWriter"/>): true by
     /// default, the extractors write that turn as they would without a writer, so a model that is down, slow or answers
     /// without JSON costs the turn its writer, never its memory. The step down is logged as a warning, tagged on the

@@ -1,0 +1,72 @@
+using System.Text.Json;
+using AgentMemory.Abstractions.Options;
+using AgentMemory.Scenarios;
+using AgentMemory.Scenarios.Memories;
+using FluentAssertions;
+
+namespace AgentMemory.Tests.Unit.Resolution;
+
+/// <summary>
+/// Wiring check for <c>--class-aware-close</c> (B-FILE-3): the identity writer arms, and under <c>--preset-evidence-selection</c> the
+/// preset arm, get <see cref="ExtractionOptions.ClassAwareClose"/> with the two switches it rests on (closure premises, which options
+/// validation requires, and identity proof classes, without which no link is proved). With no switch the options are the arm's own,
+/// unchanged, and a store snapshot written without it is serialized exactly as before.
+/// </summary>
+public sealed class PresetClosingArmTests
+{
+    [Fact]
+    public void The_switch_is_off_in_the_library_and_in_the_preset()
+    {
+        new ExtractionOptions().ClassAwareClose.Should().BeFalse();
+        var preset = MemoryOptions.CreateEvidenceSelection();
+        preset.Extraction.ClassAwareClose.Should().BeFalse("the preset leaves it off");
+        preset.Extraction.ClosurePremises.Should().BeFalse("the preset leaves closure premises off too");
+    }
+
+    [Fact]
+    public void With_no_switch_the_options_are_unchanged()
+    {
+        var preset = MemoryOptions.CreateEvidenceSelection();
+
+        PresetArm.Closing(preset, classAwareClose: false).Should().BeSameAs(preset);
+        preset.Extraction.Should().BeEquivalentTo(MemoryOptions.CreateEvidenceSelection().Extraction);
+        var identity = new IdentityResolutionOptions().ApplyEvidenceSelection();
+        PresetArm.ClosingProof(identity, classAwareClose: false).Proof.Enabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_switch_adds_class_aware_close_with_closure_premises_and_nothing_else_moves()
+    {
+        var arm = PresetArm.Closing(MemoryOptions.CreateEvidenceSelection(), classAwareClose: true);
+
+        arm.Extraction.ClassAwareClose.Should().BeTrue();
+        arm.Extraction.ClosurePremises.Should().BeTrue("the close is held on its premise, which only closure premises write");
+        arm.Extraction.Should().BeEquivalentTo(MemoryOptions.CreateEvidenceSelection().Extraction, o => o
+            .Excluding(x => x.ClassAwareClose).Excluding(x => x.ClosurePremises), "only the two switches are added");
+    }
+
+    [Fact]
+    public void The_switch_turns_on_proof_classes_and_nothing_else_of_the_identity_options_moves()
+    {
+        var arm = PresetArm.ClosingProof(new IdentityResolutionOptions().ApplyEvidenceSelection(), classAwareClose: true);
+
+        arm.Proof.Enabled.Should().BeTrue("without proof classes no link is proved, and every close between two linked people is held");
+        arm.Should().BeEquivalentTo(new IdentityResolutionOptions().ApplyEvidenceSelection(), o => o.Excluding(x => x.Proof));
+    }
+
+    [Fact]
+    public void A_snapshot_without_held_closes_is_serialized_as_before_and_one_with_them_lists_them()
+    {
+        var off = new GraphSnapshot([], [], [], [], []);
+        var on = off with { HeldCloses = [new HeldClose("old", "new", "WriterNamed", "presumed", "proved", "same")] };
+
+        JsonSerializer.SerializeToElement(off).EnumerateObject().Select(p => p.Name)
+            .Should().Equal("Facts", "Closed", "Entities", "Relationships", "Preferences", "ClosedFacts");
+        var held = JsonSerializer.SerializeToElement(on).GetProperty("HeldCloses").EnumerateArray().Should().ContainSingle().Subject;
+        held.GetProperty("OldFactId").GetString().Should().Be("old");
+        held.GetProperty("NewFactId").GetString().Should().Be("new");
+        held.GetProperty("ClosedClass").GetString().Should().Be("presumed");
+        held.GetProperty("ClosingClass").GetString().Should().Be("proved");
+        held.GetProperty("SameIdentity").GetString().Should().Be("same");
+    }
+}

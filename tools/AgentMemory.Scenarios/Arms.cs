@@ -249,6 +249,14 @@ internal static class Arms
     /// </summary>
     public static bool OneGateEveryLane { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().Proof.OneGateEveryLane;
 
+    /// <summary>
+    /// CLASS-AWARE-CLOSE (<c>--class-aware-close</c>; <see cref="AgentMemory.Abstractions.Options.ExtractionOptions.ClassAwareClose"/>,
+    /// the library's default, off): a close that rests on a presumed or open link, or on two people, is held and the old value stays
+    /// live. Applied to the identity writer arms, with and without the preset (<see cref="PresetArm.Closing"/>), with the two switches
+    /// it rests on: closure premises and identity proof classes (<see cref="PresetArm.ClosingProof"/>).
+    /// </summary>
+    public static bool ClassAwareClose { get; set; } = new AgentMemory.Abstractions.Options.ExtractionOptions().ClassAwareClose;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -335,7 +343,7 @@ internal static class Arms
         new(
             "graph-identity-writer", "identity-writer",
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
-            IdentityMemoryOptions,
+            () => PresetArm.Closing(IdentityMemoryOptions(), ClassAwareClose),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.ApplyIdentityCoverage();
                 o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterNamesakeView=NamesakeView; o.MemoryWriterGatedCandidates=GatedCandidates;
                 o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
@@ -357,6 +365,7 @@ internal static class Arms
                 if (CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = CopyJoinPending; }
                 if (NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = NewPersonReviewPending; }
                 if (WholeRecord) o.WholeRecord.Enabled = true;
+                PresetArm.ClosingProof(o, ClassAwareClose);
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -371,7 +380,7 @@ internal static class Arms
         new(
             "graph-identity-writer-filled", "identity-writer",
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
-            () => Filled(IdentityMemoryOptions()),
+            () => Filled(PresetArm.Closing(IdentityMemoryOptions(), ClassAwareClose)),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.ApplyIdentityCoverage();
                 o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterNamesakeView=NamesakeView; o.MemoryWriterGatedCandidates=GatedCandidates;
                 o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
@@ -393,6 +402,7 @@ internal static class Arms
                 if (CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = CopyJoinPending; }
                 if (NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = NewPersonReviewPending; }
                 if (WholeRecord) o.WholeRecord.Enabled = true;
+                PresetArm.ClosingProof(o, ClassAwareClose);
                 o.ApplyConversationalPolicies();
             }),
     ];

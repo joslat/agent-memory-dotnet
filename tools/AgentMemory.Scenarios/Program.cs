@@ -42,6 +42,9 @@ using Testcontainers.Neo4j;
 //       switches, the answer judge on (R9-ASK-ONLY), or with "areas" under the sealed run's six arms (AREAS-SEALED-RUN);
 //       reported as variants, each prompt scored like the run's own
 //   ... --one-gate-every-lane: a dropped fact takes its source messages with it; a host key's veto reaches every lane (B-JUDGE-1)
+//   ... --class-aware-close: the identity writer arms hold a close that rests on a presumed or open link, or on two people, and keep
+//       the old value live (B-FILE-3); closure premises and identity proof classes are turned on with it. The store snapshot then
+//       lists the held closes (HeldCloses)
 //   ... --recall-resolve-contested: recall resolves a name two people hold by the question's relation or title (R9-QUESTION-RESOLVE)
 //   ... --memory-writer-unresolved-mentions: the identity-writer arms keep unresolved-mention records (R9-RECORD option 1, no
 //       model call); the identity kinds line then says how many are usable (records; labelled; usable; covered; by origin)
@@ -250,6 +253,10 @@ if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;
 if (args.Contains("--one-gate-every-lane")) Arms.OneGateEveryLane = true;
 if (Arms.OneGateEveryLane)
     Console.WriteLine("ONE-GATE-EVERY-LANE: a fact the line judge drops takes its source messages with it, and a host key's veto reaches every lane (--one-gate-every-lane).");
+// CLASS-AWARE-CLOSE (B-FILE-3): a close that is not hard is held; the identity writer arms only.
+if (args.Contains("--class-aware-close")) Arms.ClassAwareClose = true;
+if (Arms.ClassAwareClose)
+    Console.WriteLine("CLASS-AWARE-CLOSE: the identity writer arms hold a close that rests on a presumed or open link, or on two people, and keep the old value live (--class-aware-close); closure premises and identity proof classes are turned on with it, which it rests on.");
 if (Arms.ResolveContested)
     Console.WriteLine("R9-QUESTION-RESOLVE: recall resolves contested names by the question's own words (--recall-resolve-contested).");
 if (Arms.RelationshipsById)
@@ -505,13 +512,14 @@ if (args.Contains("--preset-evidence-selection"))
         Memory = () =>
         {
             var memory = AgentMemory.Abstractions.Options.MemoryOptions.CreateEvidenceSelection();
-            return memory with { Recall = PresetArm.Recall(memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether }, Arms.OneGateEveryLane) };
+            return PresetArm.Closing(memory with { Recall = PresetArm.Recall(memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether }, Arms.OneGateEveryLane) },
+                Arms.ClassAwareClose);
         },
         // The writer half adds the opt-in writer switches the preset leaves off (WRITER-VIEW's wiring check, 31 Dec 2026).
         Extraction = o => PresetArm.Writer(o, Arms.NamesakeView, requireQuotes),
         // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends,
         // --identity-name-word-review); without them, the preset as it ships (PresetArm).
-        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = Arms.NewPersonReviewPending; } if (Arms.WholeRecord) o.WholeRecord.Enabled = true; },
+        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = Arms.NewPersonReviewPending; } if (Arms.WholeRecord) o.WholeRecord.Enabled = true; PresetArm.ClosingProof(o, Arms.ClassAwareClose); },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
     if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");
@@ -519,6 +527,7 @@ if (args.Contains("--preset-evidence-selection"))
     if (Arms.NewPersonReview) Console.WriteLine("PRESET-EQUALITY: --identity-new-person-review is added on top of the preset, which leaves the pass off.");
     if (Arms.WholeRecord) Console.WriteLine("PRESET-EQUALITY: --identity-whole-record is added on top of the preset, which leaves it off.");
     if (Arms.OneGateEveryLane) Console.WriteLine("PRESET-EQUALITY: --one-gate-every-lane is added on top of the preset, which leaves it off.");
+    if (Arms.ClassAwareClose) Console.WriteLine("PRESET-EQUALITY: --class-aware-close is added on top of the preset, which leaves it off, with closure premises and identity proof classes, which it rests on and the preset leaves off too.");
     if (Arms.NamesakeView) Console.WriteLine("PRESET-EQUALITY: --writer-namesake-view is added on top of the preset, which leaves it off.");
     if (requireQuotes) Console.WriteLine("PRESET-EQUALITY: --writer-require-quotes is added on top of the preset, which leaves it off.");
     var writerIgnored = PresetArm.WriterIgnoredUnderPreset(Arms.FullNameMentions, Arms.GatedCandidates, Arms.UnresolvedMentions);

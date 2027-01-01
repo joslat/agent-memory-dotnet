@@ -280,7 +280,7 @@ public static class OwnerDataQueries
 
     /// <summary>
     /// Every link identity storage makes (IdentityEvidenceSchemaExtension's relationship types), by the kinds of
-    /// record it joins, with its export (the owner's side) and import. Identity links carry no properties, except the proof schema's SAID_END and RELIED_ON. On import each
+    /// record it joins, with its export (the owner's side) and import. Identity links carry no properties, except the proof schema's SAID_END, RELIED_ON and POSSIBLY_REPLACED_BY. On import each
     /// end must be the importing owner's (or, for an entity, shared); the import has already refused any other.
     /// </summary>
     internal static readonly IReadOnlyList<(string FromLabel, string Type, string ToLabel, string Export, string Import)> IdentityLinks =
@@ -341,6 +341,10 @@ public static class OwnerDataQueries
         ("ClosurePremise", "RELIED_ON", "IdentityDecision",
             "MATCH (a:ClosurePremise)-[r:RELIED_ON]->(b:IdentityDecision) WHERE a.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
             "UNWIND $rows AS row MATCH (a:ClosurePremise {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:IdentityDecision {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:RELIED_ON {side: row.props.side}]->(b) SET r.identity_revision = row.props.identity_revision RETURN count(r) AS written"),
+        // B-FILE-3 (ClassAwareClose): a held close, between two of the owner's facts, with its properties.
+        ("Fact", "POSSIBLY_REPLACED_BY", "Fact",
+            "MATCH (a:Fact)-[r:POSSIBLY_REPLACED_BY]->(b:Fact) WHERE a.owner_id = $ownerId AND b.owner_id = $ownerId RETURN a.id AS from, b.id AS to, properties(r) AS props",
+            "UNWIND $rows AS row MATCH (a:Fact {id: row.from}) WHERE a.owner_id = $ownerId MATCH (b:Fact {id: row.to}) WHERE b.owner_id = $ownerId MERGE (a)-[r:POSSIBLY_REPLACED_BY]->(b) SET r += row.props RETURN count(r) AS written"),
     ];
 
     /// <summary>An imported supersession.</summary>

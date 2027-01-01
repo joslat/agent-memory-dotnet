@@ -227,8 +227,8 @@ internal sealed partial class IdentityIngestion
 
     /// <summary>
     /// File step: the premise of one fact close (<see cref="ExtractionOptions.ClosurePremises"/>). The decision is the kind the premise was
-    /// stored with (<c>hard</c>, <c>reopenable</c>), <c>unknown</c> when the two subjects' identity could not be told apart or the premise
-    /// could not be written. Ids and codes only.
+    /// stored with (<c>hard</c>, <c>reopenable</c>, or <c>held</c> for a close <see cref="ExtractionOptions.ClassAwareClose"/> held),
+    /// <c>unknown</c> when the two subjects' identity could not be told apart or the premise could not be written. Ids and codes only.
     /// </summary>
     internal void TraceClosingPremise(string? owner, string closedFactId, string closingFactId, string source, ClosurePremiseOutcome outcome)
     {

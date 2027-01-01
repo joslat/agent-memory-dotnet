@@ -66,12 +66,14 @@ internal sealed class ClosingPipeline(
 
     /// <summary>
     /// ClosurePremises: the premise of the close is written first and the close second, in one unit. The close itself is the
-    /// call above, unchanged. A premise that cannot be written means no close.
+    /// call above, unchanged. A premise that cannot be written means no close. ClassAwareClose: a close whose premise is not
+    /// <c>hard</c> is held by the store instead (the fact stays live), so it reports nothing closed and nothing is journalled.
     /// </summary>
     private async Task<bool> CloseWithPremiseAsync(ClosingProposal.FactClosing fact, string ownerId, CancellationToken cancellationToken)
     {
         var outcome = await premises!.CloseAsync(ownerId,
-            new ClosurePremiseRequest(fact.TargetId, fact.ReplacementId, fact.Source.ToString(), (clock ?? TimeProvider.System).GetUtcNow()),
+            new ClosurePremiseRequest(fact.TargetId, fact.ReplacementId, fact.Source.ToString(), (clock ?? TimeProvider.System).GetUtcNow())
+            { HoldReopenable = options.ClassAwareClose },
             ct => SupersedeAsync(fact, ct), cancellationToken).ConfigureAwait(false);
         identity?.TraceClosingPremise(ownerId, fact.TargetId, fact.ReplacementId, fact.Source.ToString(), outcome);
         return outcome.Closed;

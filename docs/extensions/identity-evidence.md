@@ -575,7 +575,12 @@ New labels, each stamped with `owner_scope` and `owner_id` like the decision (so
   `prior_valid_until_recorded_at`, `prior_invalidated_reason`, `prior_period_key`, `prior_invalidated_at`, `prior_confidence`, `created_at`,
   `reopened_at`, `reopened_by`. Written by `ExtractionOptions.ClosurePremises`, in the same unit as each close. Links:
   `CLOSED_ON` (from the closed fact), `CLOSED_BY` (to the closing fact) and `RELIED_ON` (to the decision each side relied on, with
-  `side` and `identity_revision`).
+  `side` and `identity_revision`). Its `kind` is `hard`, `reopenable`, or, with `ExtractionOptions.ClassAwareClose`, `held`: a close
+  that was not applied because its premise was not `hard`, so the closed fact is still live.
+- `POSSIBLY_REPLACED_BY`: with `ExtractionOptions.ClassAwareClose`, a held close, from the fact that stays live to the fact that would
+  have closed it, written with the `held` premise in the same transaction and only between two facts of the owner. Properties
+  `source`, `created_at`, `closed_class`, `closing_class` and `same_identity`. Nothing reads it yet. Deleting or hard-pruning either
+  fact removes it; a later close of the held fact keeps it as history.
 
 `IdentityDecision` and `IdentityDecisionRevision` gain the properties `proof_class`, `outcome`, `proof_basis`, `decider_kind`,
 `decider_name`, `authority_rank`, `chosen_entity_id`, `chosen_score`, `estimate`, `margin`, `score_profile`, `widened_to`,
@@ -589,7 +594,7 @@ message removes the mentions said in it.
 
 Parity delta: NET-only labels `IdentityMention`, `IdentityHypothesis`, `IdentityDescriptor`, `ClosurePremise`; NET-only relationship
 types `MENTION_IN`, `MENTION_DECIDED_BY`, `HELD_AS`, `SAID_END`, `HAS_HYPOTHESIS`, `HYPOTHESIS_OF`, `CLOSED_ON`, `CLOSED_BY`,
-`RELIED_ON`; and the superset properties named above.
+`RELIED_ON`, `POSSIBLY_REPLACED_BY`; and the superset properties named above.
 
 ### Name filings (AREAS-P1-FILE, opt-in, no migration)
 

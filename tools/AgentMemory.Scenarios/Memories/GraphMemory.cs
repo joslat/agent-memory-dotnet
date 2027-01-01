@@ -481,7 +481,16 @@ internal sealed class GraphMemory : IMemory
             ORDER BY text
             """, row => row["text"].As<string>()).ConfigureAwait(false);
 
-        return new GraphSnapshot(facts, closed, entities, relationships, preferences) { ClosedFacts = closedFacts };
+        // CLASS-AWARE-CLOSE (--class-aware-close): each held close, only for a store written with the switch, so other reports are as before.
+        var heldCloses = !_options.Extraction.ClassAwareClose ? null : await RowsAsync(driver, """
+            MATCH (old:Fact {owner_id: $owner})-[r:POSSIBLY_REPLACED_BY]->(new:Fact {owner_id: $owner})
+            RETURN old.id AS oldId, new.id AS newId, r.source AS source, r.closed_class AS closedClass, r.closing_class AS closingClass,
+                   r.same_identity AS sameIdentity
+            ORDER BY r.created_at, oldId, newId
+            """, row => new HeldClose(row["oldId"].As<string>(), row["newId"].As<string>(), row["source"].As<string?>(),
+                row["closedClass"].As<string?>(), row["closingClass"].As<string?>(), row["sameIdentity"].As<string?>())).ConfigureAwait(false);
+
+        return new GraphSnapshot(facts, closed, entities, relationships, preferences) { ClosedFacts = closedFacts, HeldCloses = heldCloses };
     }
 
     /// <summary>Original scoped decision/relationship receipts for the opt-in validation report.</summary>
@@ -670,19 +679,5 @@ internal sealed class GraphMemory : IMemory
         return result.Result.Select(read).ToList();
     }
 }
-
-internal sealed record GraphSnapshot(
-    IReadOnlyList<StoredFact> Facts,
-    IReadOnlyList<string> Closed,
-    IReadOnlyList<string> Entities,
-    IReadOnlyList<string> Relationships,
-    IReadOnlyList<string> Preferences)
-{
-    /// <summary>CLOSED-CHOOSE: the closed facts with their sources, reason and successors (empty in older reports).</summary>
-    public IReadOnlyList<ClosedFact> ClosedFacts { get; init; } = [];
-}
-
-/// <summary>A closed fact as the snapshot keeps it: the fact (with its sources), why it was closed, and the facts it was superseded by.</summary>
-internal sealed record ClosedFact(StoredFact Fact, string? Reason, IReadOnlyList<string> SupersededBy);
 
 internal sealed record EventDetailProbe(IReadOnlyList<string> DatedSeeds, IReadOnlyList<EventDetailFact> UndatedDetails, IReadOnlyList<string> SeedFactIds);

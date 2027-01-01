@@ -165,6 +165,19 @@ internal static class IdentityProofQueries
         """;
 
     /// <summary>
+    /// ClassAwareClose: marks a held close, only between two facts of the owner. The same pair marked again is the same edge: its
+    /// first <c>created_at</c> stays and the rest is set anew. Nothing is written when either fact is not the owner's.
+    /// </summary>
+    internal const string SavePossibleReplacement = """
+        MATCH (closed:Fact {id: $closedFactId}) WHERE closed.owner_id = $ownerId
+        MATCH (closing:Fact {id: $closingFactId}) WHERE closing.owner_id = $ownerId
+        MERGE (closed)-[r:POSSIBLY_REPLACED_BY]->(closing)
+          ON CREATE SET r.created_at = datetime($createdAt)
+        SET r += $props
+        RETURN count(r) AS written
+        """;
+
+    /// <summary>
     /// Removes the premises that stand on a fact about to be deleted: those of which it is the closed fact, since a premise with no fact to
     /// restore holds nothing. The premises of facts it closed stay: the closed fact is still closed, and its premise keeps what it would
     /// need to be restored (<c>closing_fact_id</c> then names a fact that is gone). A unit subquery: the row count is unchanged.

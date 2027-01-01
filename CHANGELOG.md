@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A replace that rests on a presumed or open identity link keeps the old value live (opt-in).** `ExtractionOptions.ClassAwareClose`,
+  on top of `ClosurePremises`: a close of a fact is applied only when its premise is `hard` (either fact has no person subject link,
+  or both are one person and both links are proved). Any other close (a link only presumed or still open, or two different people,
+  as when two people share a name) is held instead: the old fact stays live, its premise is stored with the kind `held`, and the
+  old fact links to the new one by `POSSIBLY_REPLACED_BY` with the source, when, both proof classes and whether one person, in the
+  same transaction. A held close is not a close: nothing reports it closed and the old value can still be recalled; recall and
+  prompts do not show the mark yet. A later `hard` close of the held fact closes it as before and keeps the mark as history.
+  Proof classes come from `IdentityResolutionOptions.Proof`; without them no link is proved, so every close between two linked
+  people is held. Deleting or hard-pruning either fact removes the mark; owner export and import carry it. With an identity trace
+  attached the `ClosingPremiseGuard` record of a held close has the decision `held`. Options validation fails when the switch is on
+  and `ClosurePremises` is off. Off by default: no query, node, edge or property is added and every close is as with
+  `ClosurePremises` alone.
 - **Every close of a fact stores what it relied on (opt-in).** `ExtractionOptions.ClosurePremises`: each close of a fact, from every
   source that closes one (a deterministic replacement, a correction, a replacement within one extraction, the similarity judge, the
   writer's named close, the date of a withdrawn event and a corrected name), writes a `ClosurePremise` in the same unit as the close. It

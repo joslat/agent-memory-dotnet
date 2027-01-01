@@ -48,4 +48,11 @@ internal interface IIdentityProofRepository
 
     /// <summary>Removes one premise (and its edges) by its ids; false when it does not exist or is not the owner's. Undoes a premise whose close did not apply.</summary>
     Task<bool> DeleteClosurePremiseAsync(string ownerId, string closedFactId, string closingFactId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// ClassAwareClose: marks a held close, <c>(closed:Fact)-[:POSSIBLY_REPLACED_BY]-&gt;(closing:Fact)</c>, only between two facts of
+    /// the owner. Written again for the same pair it is the same edge: its first <c>created_at</c> stays, the rest is set anew.
+    /// False when either fact is not the owner's. Joins the ambient write transaction when there is one.
+    /// </summary>
+    Task<bool> SavePossibleReplacementAsync(string ownerId, PossibleReplacementRecord mark, CancellationToken cancellationToken = default);
 }
