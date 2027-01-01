@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Identity questions, answered by the owner (opt-in).** `services.AddIdentityQuestions()` registers `IIdentityQuestions`, and
+  nothing else does. `ListOpenAsync` lists the owner's open questions about people ("is this Anna the Anna you told me about?"):
+  held person mentions with at least one candidate and no decision or answer yet, and pending person decisions, grouped by canonical
+  said form, candidate set and session, with a stable `QuestionId` over those and the owner. Candidates are read at list time: the
+  mention's own live candidates plus every live person of the owner who goes by the said form, so a person an earlier answer made
+  is offered to later questions. Ranked by the facts an answer would bind, then the latest mention. `AnswerAsync` records the
+  answer as the owner's review (the user's authority rank, 5): the actor must be the owner (`actor_not_owner`), and a question whose
+  candidates changed since it was listed is refused whole (`question_changed`). Same person links each held mention through the
+  decision the held-record pass would make, confirmed by the owner, and confirms each pending decision; someone else proposes every
+  candidate and the owner rejects each, so the mention becomes its own person with its facts bound, and the question's other mentions
+  join that one person. Answered mentions are noted (`identity_answer` `user_linked` or `user_someone_else`) and not asked again.
+  Review operation keys derive from the answer's `OperationId`, so a retry applies nothing. The held-record pass's link step is
+  shared with it, unchanged. `IdentityReviewResult.ClosesReopened` now counts the closes a review reopened. Not registered by
+  default: nothing is read or written.
 - **A review below a decision's authority changes nothing (opt-in).** `IdentityProofOptions.RefuseLowerRank`, with
   `IdentityProofOptions.Enabled`: every decision revision already stores the authority rank of its decider (host key 6, user 5,
   reviewer 4, proved rule 3, model 2, presumed rule 1). A review whose actor ranks below the decision's current rank is refused in its

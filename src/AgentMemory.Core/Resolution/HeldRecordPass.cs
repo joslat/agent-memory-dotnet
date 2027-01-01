@@ -1,10 +1,7 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using AgentMemory.Abstractions.Domain;
 using AgentMemory.Abstractions.Repositories;
 using AgentMemory.Abstractions.Services;
-using AgentMemory.Core.Memory;
 
 namespace AgentMemory.Core.Resolution;
 
@@ -24,7 +21,6 @@ namespace AgentMemory.Core.Resolution;
 internal sealed class HeldRecordPass : IHeldRecordPass
 {
     private const string Actor = "system:held-record-pass";
-    private const string KeyPrefix = "held-record-pass:";
 
     private readonly IdentityConfiguration _configuration;
     private readonly IIdentityDecisionRepository _decisions;
@@ -74,11 +70,9 @@ internal sealed class HeldRecordPass : IHeldRecordPass
     private static IReadOnlyList<IdentityTraceCandidate> Shown(IReadOnlyList<HeldRecordCandidate> candidates) =>
         candidates.Select((c, i) => new IdentityTraceCandidate(c.EntityId, 0, i + 1, "held_candidate")).ToArray();
 
-    internal static string DecisionId(string recordId) => "held-record-pass-decision-" + Hash(recordId)[..32];
+    internal static string DecisionId(string recordId) => HeldRecordLink.DecisionId(recordId);
 
-    internal static string OperationId(string recordId, string entityId) => "held-record-pass-" + Hash(recordId + "|" + entityId)[..32];
-
-    private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+    internal static string OperationId(string recordId, string entityId) => "held-record-pass-" + HeldRecordLink.Hash(recordId + "|" + entityId)[..32];
 
     public async Task<HeldRecordPassReport> RunAsync(string ownerId, string sessionId, CancellationToken cancellationToken = default)
     {
@@ -218,49 +212,21 @@ internal sealed class HeldRecordPass : IHeldRecordPass
     /// <summary>
     /// Following a held record: save a pending decision proposing the pick (the record's message as its source, its said name and type
     /// as the observation, its facts bound by role), then confirm it by review. A veto from either is a refusal; the record stays.
+    /// The save and the withdrawal are the link step the owner's answers share (<see cref="HeldRecordLink"/>).
     /// </summary>
     private async Task<bool> LinkAsync(UnresolvedMention record, string pick, HeldRecordMessage home, HeldRecordDecision decision,
         string ownerId, CancellationToken cancellationToken)
     {
-        var target = await _entities.GetByIdAsync(pick, cancellationToken).ConfigureAwait(false);
-        if (target is null || !string.Equals(target.OwnerId, ownerId, StringComparison.Ordinal)) return false;
-        var type = !string.IsNullOrWhiteSpace(record.SaidType) ? record.SaidType! : target.Type;
-        var key = MemoryTripleCanonicalizer.CanonicalValue(record.Said);
-        var bindings = new List<IdentityFactBinding>();
-        foreach (var factId in record.FactIds.Distinct(StringComparer.Ordinal))
-        {
-            var fact = await _facts.GetByIdAsync(factId, cancellationToken).ConfigureAwait(false);
-            if (fact is null || !string.Equals(fact.OwnerId, ownerId, StringComparison.Ordinal) || fact.InvalidatedAtUtc is not null) continue;
-            if (!fact.SourceMessageIds.Intersect(record.SourceMessageIds, StringComparer.Ordinal).Any()) continue;
-            if (MemoryTripleCanonicalizer.CanonicalValue(fact.Subject) == key) bindings.Add(new() { FactId = fact.FactId, Role = IdentityFactRole.Subject });
-            if (MemoryTripleCanonicalizer.CanonicalValue(fact.Object) == key) bindings.Add(new() { FactId = fact.FactId, Role = IdentityFactRole.Object });
-        }
+        var link = new HeldRecordLink(_decisions, _entities, _facts, _configuration);
+        if (await link.TargetsAsync([pick], ownerId, cancellationToken).ConfigureAwait(false) is not [var target]) return false;
+        var type = HeldRecordLink.TypeOf(record, target);
+        var bindings = await link.BindingsAsync(record, ownerId, cancellationToken).ConfigureAwait(false);
         var now = _clock.GetUtcNow();
-        var observationKey = KeyPrefix + record.Id;
-        var observation = new Entity
-        {
-            EntityId = "held-record-pass-observation-" + Hash(record.Id)[..32], OwnerId = ownerId, Name = record.Said, Type = type,
-            Confidence = 1, SourceMessageIds = record.SourceMessageIds, CreatedAtUtc = record.SaidAtUtc ?? now,
-        };
-        var decisionId = DecisionId(record.Id);
+        var observation = HeldRecordLink.Observation(record, type, ownerId, now);
         try
         {
-            var saved = await _decisions.SaveAsync(new IdentityDecisionWrite
-            {
-                Decision = new IdentityDecision
-                {
-                    DecisionId = decisionId, ObservationKey = observationKey, Status = IdentityDecisionKind.Pending,
-                    PendingEntityIds = [pick], Policy = _configuration.PolicyFor(type), Observation = observation,
-                    Context = new()
-                    {
-                        SourceMessageIds = record.SourceMessageIds,
-                        Sources = [new() { SourceId = home.MessageId, Text = home.Text, OriginIds = [home.MessageId] }],
-                    },
-                    CreatedAtUtc = now, UpdatedAtUtc = now,
-                },
-                ExpectedCandidates = [new IdentityCandidate { Entity = target }],
-                Bindings = bindings,
-            }, ownerId, cancellationToken).ConfigureAwait(false);
+            var saved = await link.SaveAsync(record, [target], observation, bindings, home.MessageId, home.Text, now, ownerId, cancellationToken)
+                .ConfigureAwait(false);
             await _decisions.ReviewAsync(new IdentityReviewRequest
             {
                 DecisionId = saved.DecisionId, OperationId = OperationId(record.Id, pick), ExpectedVersion = saved.Version,
@@ -284,11 +250,8 @@ internal sealed class HeldRecordPass : IHeldRecordPass
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            // W3: the save and the review are separate commits. When the review is refused (or anything else fails after the save), the
-            // pending decision and its observation entity would stay, and the next run would skip the record for good (the decision
-            // exists). Withdraw what the save wrote, so the record stays held and is asked again.
-            try { await _decisions.WithdrawPendingDecisionAsync(decisionId, observation.EntityId, ownerId, cancellationToken).ConfigureAwait(false); }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* Nothing more can be done; the record is refused. */ }
+            // W3: withdraw what the save wrote, so the record stays held and is asked again.
+            await link.WithdrawAsync(record, ownerId, cancellationToken).ConfigureAwait(false);
             return false;
         }
     }

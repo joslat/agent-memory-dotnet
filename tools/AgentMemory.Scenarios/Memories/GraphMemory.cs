@@ -7,6 +7,8 @@ using AgentMemory.Core;
 using AgentMemory.Extraction.Llm;
 using AgentMemory.Gate;
 using AgentMemory.Neo4j.Infrastructure;
+using AgentMemory.Neo4j.Services;
+using AgentMemory.Scenarios.PublicGold;
 using AgentMemory.Reranking.Onnx;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -112,6 +114,8 @@ internal sealed class GraphMemory : IMemory
         if (arm.Identity is { } identity)
         {
             services.Configure(identity);
+            // F07 USER-ROUTE (--assist-answers): the owner's identity questions, registered only for the assisted workload.
+            if (Arms.AssistAnswers) services.AddIdentityQuestions();
             if (identityChat is not null)
             {
                 services.AddIdentityAdjudication(_ => identityChat, maxInFlight: RecallOverride.AdjudicatorInFlight);
@@ -261,6 +265,62 @@ internal sealed class GraphMemory : IMemory
         if (_scope.ServiceProvider.GetService<ICopyJoinPass>() is { } copyJoin)
             Tally(new IdentitySessionEndReport { CopyJoin = await copyJoin.RunAsync(Owner, cancellationToken).ConfigureAwait(false) });
         return _mergeLog.Count - before;
+    }
+
+    /// <summary>
+    /// F07 USER-ROUTE (<c>--assist-answers</c>): the owner's open identity questions, answered one at a time from the Identity Kinds key by
+    /// code (<see cref="AssistedAnswers"/>), each as the owner, the questions listed again after each answer so a later one sees the person
+    /// an earlier answer made. Null when the store is not written or has no identity questions. Returns counts only.
+    /// </summary>
+    public async Task<AssistedAnswers.Counts?> AssistAnswersAsync(IdentityKindsGold key, Scenario scenario, CancellationToken cancellationToken = default)
+    {
+        if (!_writes || Arm.Identity is null || _scope.ServiceProvider.GetService<IIdentityQuestions>() is not { } questions) return null;
+        var statements = AssistedAnswers.Statements(scenario);
+        await using var driver = GraphDatabase.Driver(_neo4j.Uri, AuthTokens.Basic(_neo4j.Username, _neo4j.Password));
+        var texts = (await RowsAsync(driver, """
+            MATCH (c:Conversation {user_id:$owner})-[:HAS_MESSAGE]->(m:Message)
+            WHERE m.conversation_id = c.id
+            RETURN m.id AS id, coalesce(m.content, '') AS text
+            """, row => (Id: row["id"].As<string>(), Text: row["text"].As<string>()))).DistinctBy(m => m.Id, StringComparer.Ordinal)
+            .ToDictionary(m => m.Id, m => m.Text, StringComparer.Ordinal);
+        var tried = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var unmapped = new HashSet<string>(StringComparer.Ordinal);
+        int same = 0, other = 0, notMapped = 0, refused = 0, open = 0;
+        // Each answer closes a question or changes one; a bound keeps a store that keeps asking from looping.
+        for (var step = 0; step < 4096; step++)
+        {
+            var listed = await questions.ListOpenAsync(Owner, 256, cancellationToken).ConfigureAwait(false);
+            static string Members(IdentityQuestion q) => string.Join("|", q.HeldMentionIds.Concat(q.DecisionIds).Order(StringComparer.Ordinal));
+            var next = listed.FirstOrDefault(q => !tried.Contains(q.QuestionId) && !unmapped.Contains(Members(q)));
+            open = listed.Count(q => !unmapped.Contains(Members(q)));
+            if (next is null) break;
+            tried.Add(next.QuestionId);
+            seen.Add(Members(next));
+            var bound = await RowsAsync(driver, """
+                MATCH (f:Fact {owner_id:$owner})-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:DECIDED_BY]->(d:IdentityDecision)
+                WHERE f.invalidated_at IS NULL AND b.owner_id = $owner AND d.owner_id = $owner
+                MATCH (b)-[:RESOLVES_TO]->(e:Entity)
+                WHERE toUpper(coalesce(e.type, '')) = 'PERSON'
+                RETURN f.id AS factId, e.id AS entityId, d.id AS decisionId, coalesce(b.identity_observed_surface, e.name, '') AS surface,
+                       coalesce(f.source_message_ids, []) AS sources
+                LIMIT 8192
+                """, row => new AssistedAnswers.BoundFact(row["factId"].As<string>(), row["entityId"].As<string>(), row["decisionId"].As<string>(),
+                    row["surface"].As<string>(), [.. row["sources"].As<List<string>>().Select(id => texts.GetValueOrDefault(id)).OfType<string>()]))
+                .ConfigureAwait(false);
+            var choice = AssistedAnswers.Choose(key, statements, next, texts, bound);
+            if (choice.Verdict == AssistedAnswers.Verdict.NotMapped) { notMapped++; unmapped.Add(Members(next)); continue; }
+            var result = await questions.AnswerAsync(new IdentityAnswer
+            {
+                QuestionId = next.QuestionId,
+                Kind = choice.Verdict == AssistedAnswers.Verdict.Same ? IdentityAnswerKind.SamePerson : IdentityAnswerKind.SomeoneElse,
+                EntityId = choice.EntityId, Actor = Owner, OperationId = "assist-answers:" + next.QuestionId,
+            }, Owner, cancellationToken).ConfigureAwait(false);
+            if (result.Refused > 0 && result.Applied == 0) refused++;
+            else if (choice.Verdict == AssistedAnswers.Verdict.Same) same++;
+            else other++;
+        }
+        return new AssistedAnswers.Counts(seen.Count, same, other, notMapped, refused, open);
     }
 
     private HeldRecordPassReport? Tally(IdentitySessionEndReport ended)

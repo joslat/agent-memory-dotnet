@@ -155,6 +155,11 @@ if (args.Contains("--identity-consolidate-at-end"))
     Arms.ConsolidateAtEnd = true;
     Console.WriteLine("NPR-PENDING-END: the new-person review and the copy join run once after the last session, session by session; the held pass stays at each session's end (--identity-consolidate-at-end).");
 }
+if (args.Contains("--assist-answers"))
+{
+    Arms.AssistAnswers = true;
+    Console.WriteLine("ASSIST-ANSWERS: after the last session the owner's open identity questions are answered from the Identity Kinds key by code, as the owner, one at a time, listed again after each; counts only (--assist-answers).");
+}
 if (args.Contains("--identity-copy-join"))
 {
     Arms.CopyJoin = true;
@@ -473,6 +478,11 @@ if (Argument("--identity-kinds-other") is { } otherPath)
         return 2;
     }
     otherGold.CheckAgainst(otherScenario);
+}
+if (Arms.AssistAnswers && kindsGold is null)
+{
+    Console.Error.WriteLine("--assist-answers needs an Identity Kinds scenario with its key beside it (--identity-validation --identity-writer).");
+    return 2;
 }
 if (kindsGold is not null && !identityWriter)
 {
@@ -805,6 +815,24 @@ try
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 failures.Add($"consolidate {graph.Name} {graph.Owner}: {exception.Message}");
+            }
+        }
+
+    // F07 USER-ROUTE (--assist-answers): once every session and pass has run, the open identity questions answered from the key by
+    // code, one at a time, before the store is read. Counts only: no key line, mention or message text is printed.
+    if (Arms.AssistAnswers && kindsGold is not null)
+        foreach (var (graph, key, said) in memories.OfType<GraphMemory>().Where(g => g.Writes).Select(g => (g, kindsGold, scenario))
+                     .Concat(otherGold is null || otherScenario is null ? [] : otherMemories.Where(g => g.Writes).Select(g => (g, otherGold, otherScenario))))
+        {
+            spans.Scope = log.Scope = $"assist {graph.Name} {graph.Owner}";
+            try
+            {
+                if (await graph.AssistAnswersAsync(key, said) is { } counts)
+                    Console.WriteLine($"\n  assist {graph.Name} {graph.Owner}: questions {counts.Questions}, answered same {counts.Same}, answered else {counts.SomeoneElse}, not mapped {counts.NotMapped}, refused {counts.Refused}, left open {counts.LeftOpen}");
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                failures.Add($"assist {graph.Name} {graph.Owner}: {exception.GetType().Name}");
             }
         }
 

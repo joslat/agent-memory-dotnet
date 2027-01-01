@@ -81,4 +81,9 @@ public sealed record IdentityReviewResult
     /// are both the unchanged current decision.
     /// </summary>
     public string? RefusedCode { get; init; }
+    /// <summary>
+    /// How many closes this review reopened (<see cref="IdentityReviewRequest.ReopenRelyingCloses"/>): premises it marked reopened whose
+    /// closed fact is live again. Zero when the switch is off, for a retry, and when nothing relied on the moved link.
+    /// </summary>
+    public int ClosesReopened { get; init; }
 }

@@ -267,6 +267,39 @@ the close invalidated are recomputed by the next accountant pass, not by the reo
 premise properties `reopened_operation_id` and `reopened_note`; no migration.
 
 
+#### Identity questions and the owner's answers (opt-in)
+
+`services.AddIdentityQuestions()` (namespace `AgentMemory.Neo4j.Services`) registers `IIdentityQuestions`; nothing else registers it,
+and without it nothing here is read or written. It needs this extension and identity running; otherwise it lists nothing and refuses
+every answer with `not_supported`. No model is called.
+
+`ListOpenAsync(ownerId, limit)` returns the owner's open questions about people. Two sources feed them: held mentions (unresolved
+mention records of a person, or of no type, with at least one candidate, no decision made for them yet and no answer noted) and
+pending decisions whose observation is a person. One question groups those that share the canonical said form, the candidate set and
+the session of their first source message; its `QuestionId` is a hash of the owner, that form, the sorted candidate ids and the
+session. Candidates are read when the questions are listed: the record's or decision's own candidates that are still live people of
+the owner, and every live person of the owner whose name, canonical name, alias or identity surface has the said form. Merged and
+closed entities, and the observations of decisions still pending or confirmed elsewhere, are left out. So a person an earlier answer
+created is offered to a later question, and a new candidate gives the question a new id. Questions are ranked by `FactsAffected`
+(the facts an answer would bind), then by `LastMentionedAtUtc`.
+
+`AnswerAsync(answer, ownerId)` records the answer as the owner's own review, so it carries the user's authority rank (5); with
+`IdentityProofOptions.RefuseLowerRank` a library pass (rank 2) cannot undo it. The answer's `Actor` must be the owner, else
+`actor_not_owner` and nothing changes. The question is read again first: when its id no longer matches (a candidate appeared or
+went), the whole answer is refused with `question_changed`, and the host lists the questions again. `SamePerson` names one of the
+question's candidates (else `not_a_candidate`): each held mention gets the decision the held-record pass would make for it (that
+person as its one pending candidate, the mention's facts as its bindings), confirmed by the owner; each pending decision is
+confirmed by the owner. `SomeoneElse`: the first mention gets that decision with every candidate pending and the owner rejects
+each, so it becomes a person of its own with its facts bound (a pending decision has each candidate rejected the same way); the
+question's other mentions are then linked to that person, so one answer makes one person. Each answered mention is noted on its
+record (`identity_answer` is `user_linked` or `user_someone_else`, `identity_answer_by` is `user`) and is not asked again; the
+held-record pass skips it, as its decision exists. Each review's operation key comes from the answer's `OperationId` and the
+decision, so a retried answer applies nothing and reports `AlreadyApplied`; a retry of a question made only of pending decisions,
+once all were answered, finds the question gone and returns `question_changed`, again applying nothing. A review the store refuses
+(such as `authority_rank`) withdraws the decision the answer made for that mention. The result counts the parts applied, already
+applied and refused (with their codes), the facts bound and, when `ExtractionOptions.ReopenClosesOnReview` is on (the answer's
+reviews then ask for it), `ClosesReopened`, which `IdentityReviewResult.ClosesReopened` now reports for any review.
+
 ### Event details through decision-owned support
 
 `RecallOptions.EventDetails` is an opt-in live recall capability, off by default. After date-window,

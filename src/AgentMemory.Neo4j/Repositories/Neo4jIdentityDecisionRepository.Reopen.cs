@@ -50,9 +50,9 @@ internal sealed partial class Neo4jIdentityDecisionRepository
     /// <summary>
     /// F04 REOPEN: in the review's own transaction, after its revision is committed, undoes every close that relied on the link the
     /// revision moved (<see cref="PremisesToReopen"/>, then <see cref="IdentityReviewQueries.ReopenPremises"/>). The premise records
-    /// the review's time, actor and operation id.
+    /// the review's time, actor and operation id. Returns how many closed facts are live again (premises reopened without a note).
     /// </summary>
-    private static async Task ReopenRelyingClosesAsync(IAsyncQueryRunner runner, IdentityDecision previous, IdentityDecision next,
+    private static async Task<int> ReopenRelyingClosesAsync(IAsyncQueryRunner runner, IdentityDecision previous, IdentityDecision next,
         IdentityReviewRequest request, string ownerId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var ownerScope = Scope(ownerId);
@@ -65,12 +65,13 @@ internal sealed partial class Neo4jIdentityDecisionRepository
         var ids = PremisesToReopen(rows.Select(row => new RelyingPremise(row["id"].As<string>(), row["kind"].As<string>(), row["state"].As<string>(),
             row["liveBefore"].As<bool>(), row["revision"] is long revision ? revision : null, row["recordJson"] as string, row["side"] as string)),
             previous, next);
-        if (ids.Count == 0) return;
+        if (ids.Count == 0) return 0;
         var reopened = await runner.RunAsync(IdentityReviewQueries.ReopenPremises, new
         {
             ids = ids.ToArray(), ownerScope, ownerId, reopenedAt = now.ToString("O"), actor = request.Actor, operationId = request.OperationId,
         }).ConfigureAwait(false);
-        await reopened.ConsumeAsync().ConfigureAwait(false);
+        var applied = await reopened.ToListAsync().ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        return applied.Count(row => row["note"].As<string?>() is null);
     }
 }

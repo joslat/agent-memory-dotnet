@@ -136,10 +136,11 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                 await RecordReviewProofAsync(runner,current,next,frozen,ownerId,cancellationToken).ConfigureAwait(false);
             // F04 REOPEN (IdentityReviewRequest.ReopenRelyingCloses, opt-in): the closes that relied on the link this revision moved are
             // undone in the same transaction. Premises are owned, so a shared-scope review has none. Off: no query is added.
+            var reopened=0;
             if(frozen.ReopenRelyingCloses && ownerId is not null)
-                await ReopenRelyingClosesAsync(runner,current,next,frozen,ownerId,now,cancellationToken).ConfigureAwait(false);
+                reopened=await ReopenRelyingClosesAsync(runner,current,next,frozen,ownerId,now,cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return new IdentityReviewResult { CurrentDecision=next,AppliedRevision=next,AlreadyApplied=false };
+            return new IdentityReviewResult { CurrentDecision=next,AppliedRevision=next,AlreadyApplied=false,ClosesReopened=reopened };
         },cancellationToken).ConfigureAwait(false);
     }
 

@@ -207,6 +207,52 @@ public interface IIdentityDecisionRepository
         throw new NotSupportedException("This identity backend cannot withdraw a pending decision.");
 
     /// <summary>
+    /// Identity questions (<c>IIdentityQuestions</c>, registered only by <c>AddIdentityQuestions()</c>): whether this backend can list an
+    /// owner's held mentions with their answers, the live people a name fits and the sources of pending decisions, and note an owner's
+    /// answer on a held mention. A backend that cannot leaves the questions empty.
+    /// </summary>
+    bool SupportsIdentityQuestions => false;
+
+    /// <summary>
+    /// Identity questions: the owner's unresolved-mention records whose first source message is a live message of one of the owner's
+    /// own conversations, at most <paramref name="limit"/> (1 to 4096), ordered by that message's time then the record id. Each comes
+    /// with every record field and the owner's facts that name it, the session, time and text of that message, who answered the record
+    /// (<c>identity_answer_by</c>, null for no one), and the owner's decision the held-record link made for it, if any.
+    /// </summary>
+    Task<IReadOnlyList<OwnerHeldMention>> ListOwnerHeldMentionsAsync(string ownerId, int limit,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot list an owner's held mentions.");
+
+    /// <summary>
+    /// Identity questions: the owner's live people that are among <paramref name="entityIds"/> or go by one of
+    /// <paramref name="names"/> (compared lower case and trimmed, against the name, the canonical name, each alias and each name identity
+    /// saw the person under), each with all of those names. A live person is an entity of type PERSON that is not retired, not merged
+    /// away, and not the observation of a decision that is confirmed to another entity or still pending. At most 512 ids and 512 names.
+    /// </summary>
+    Task<IReadOnlyList<PersonNames>> ListLivePeopleAsync(string ownerId, IReadOnlyCollection<string> entityIds,
+        IReadOnlyCollection<string> names, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot list an owner's live people by name.");
+
+    /// <summary>
+    /// Identity questions: for each of the owner's decisions in <paramref name="sources"/> (decision id to the id of its first source
+    /// message, at most 512), the session and time of that message when it is a message of one of the owner's own conversations, and
+    /// how many live facts the decision binds. A decision that is not the owner's is absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DecisionQuestionSource>> ReadDecisionQuestionSourcesAsync(IReadOnlyDictionary<string, string> sources,
+        string ownerId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot read the sources of pending decisions.");
+
+    /// <summary>
+    /// Identity questions: notes the owner's answer on the owner's held record <paramref name="recordId"/>: <c>identity_answer</c>
+    /// (<paramref name="answer"/>), <c>identity_answer_by = 'user'</c>, <c>identity_answer_reason = 'user answer'</c>,
+    /// <c>identity_answer_pick</c> and <c>identity_answer_count</c> (one more than before). The record must be the owner's. Nothing
+    /// else changes.
+    /// </summary>
+    Task RecordUserAnswerAsync(string ownerId, string recordId, string answer, string? pickEntityId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This identity backend cannot record a user's answer.");
+
+    /// <summary>
     /// The new-person review (<c>IdentityResolutionOptions.NewPersonReview</c>): for each of <paramref name="entityIds"/> that is
     /// an entity of the owner, the answer an earlier review left on it (<c>identity_answer_by</c>, null for none) and the live
     /// facts it is the subject of by an identity binding (fact id, the text "subject predicate object", its source messages),
@@ -289,6 +335,19 @@ public interface IIdentityDecisionRepository
         string? ownerId, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This backend does not read the identities facts are bound to.");
 }
+
+/// <summary>
+/// One held mention of an owner as identity questions read it: the record, the session, time and text of the message it was said in,
+/// who answered it (null for no one) and the decision the held-record link made for it (null for none).
+/// </summary>
+public sealed record OwnerHeldMention(UnresolvedMention Mention, string SessionId, DateTimeOffset MessageAtUtc, string MessageText,
+    string? AnswerBy, IdentityDecision? HeldDecision);
+
+/// <summary>A live person of an owner and every name it goes by (its name, canonical name, aliases and the names identity saw it under).</summary>
+public sealed record PersonNames(string EntityId, string Name, IReadOnlyList<string> Names);
+
+/// <summary>Where a decision was said (its first source message's session and time) and how many live facts it binds.</summary>
+public sealed record DecisionQuestionSource(string DecisionId, string? SessionId, DateTimeOffset? MessageAtUtc, int BoundFacts);
 
 /// <summary>An identity a fact's subject is bound to, with the host-verified keys asserted on it.</summary>
 public sealed record SubjectIdentity(string EntityId, string Type, IReadOnlyList<VerifiedIdentityKey> Keys);
