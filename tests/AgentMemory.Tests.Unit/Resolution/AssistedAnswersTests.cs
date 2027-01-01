@@ -96,15 +96,29 @@ public sealed class AssistedAnswersTests
     }
 
     [Fact]
-    public void Half_of_the_facts_is_not_most_and_the_question_s_own_decision_does_not_count()
+    public void A_person_split_in_two_is_still_the_same_person_and_the_question_s_own_decision_does_not_count()
     {
+        // The sister's facts sit under two stored identities. A user shown either would say "same person"; a someone-else answer
+        // would mint a third identity for her.
         var split = new[] { Bound("f1", "e-sister", "m1"), Bound("f2", "e-other", "m2") };
-        AssistedAnswers.Choose(Key, Statements, Question("m1", "Anna", ["e-sister", "e-other"]), Texts, split).Verdict
-            .Should().Be(AssistedAnswers.Verdict.SomeoneElse, "one of two is not most");
+        AssistedAnswers.Choose(Key, Statements, Question("m1", "Anna", ["e-sister", "e-other"]), Texts, split)
+            .Should().Be(new AssistedAnswers.Choice(AssistedAnswers.Verdict.Same, "e-other"), "both candidates are the sister; the tie goes to the first id");
 
         var own = new[] { Bound("f1", "e-sister", "m1"), Bound("f2", "e-observation", "m2", decision: "pending-1") };
         AssistedAnswers.Choose(Key, Statements, Question("m2", "Anna", ["e-sister"], ["pending-1"]), Texts, own)
             .Should().Be(new AssistedAnswers.Choice(AssistedAnswers.Verdict.Same, "e-sister"), "the question's own pending decision binds to its own observation");
+    }
+
+    [Fact]
+    public void A_candidate_who_is_mostly_another_person_is_someone_else()
+    {
+        // A stored Anna holding two of the sister's facts and one of the colleague's is the sister, as a user shown her would judge.
+        var merged = new[] { Bound("f1", "e-anna", "m1"), Bound("f2", "e-anna", "m2"), Bound("f3", "e-anna", "m3") };
+
+        AssistedAnswers.Choose(Key, Statements, Question("m4", "Anna", ["e-anna"]), Texts, merged).Verdict
+            .Should().Be(AssistedAnswers.Verdict.SomeoneElse, "the question is about the colleague; the candidate is the sister");
+        AssistedAnswers.Choose(Key, Statements, Question("m2", "Anna", ["e-anna"]), Texts, merged)
+            .Should().Be(new AssistedAnswers.Choice(AssistedAnswers.Verdict.Same, "e-anna"));
     }
 
     [Fact]

@@ -7,8 +7,9 @@ namespace AgentMemory.Scenarios.PublicGold;
 /// F07 USER-ROUTE, the assisted workload (<c>--assist-answers</c>; F06 section 2, step 2): an open identity question answered from the
 /// Identity Kinds answer key, by code, as a user who knows who is who would answer it. The question's real thing is the thing of the key
 /// mention in the question's message whose words are the said form (the same canonical form, else the same first word).
-/// <see cref="Verdict.Same"/> names the candidate that holds most of that thing's other bound facts (facts bound to a stored person whose
-/// statement's key mention, by the binding's words, is that thing); with none holding most, <see cref="Verdict.SomeoneElse"/>. A question
+/// <see cref="Verdict.Same"/> names a candidate who is that thing, as a user shown the stored person would judge: most of the
+/// candidate's own bound facts (each placed by the binding's words in its statement) are about that thing, so a person split over two
+/// stored identities is still that person. With no such candidate, <see cref="Verdict.SomeoneElse"/>. A question
 /// the key cannot place is <see cref="Verdict.NotMapped"/>. Reads texts only to find statements; it returns codes and ids, never text.
 /// </summary>
 internal static class AssistedAnswers
@@ -71,14 +72,21 @@ internal static class AssistedAnswers
             return new(Verdict.NotMapped, null);
         var thing = things[0]!;
         var own = question.DecisionIds.ToHashSet(StringComparer.Ordinal);
-        // The thing's other bound facts: one per fact and person, placed by the binding's own words in one of the fact's statements.
-        var held = bound.Where(b => !own.Contains(b.DecisionId))
-            .Where(b => b.SourceTexts.Select(text => ThingOf(key, statements, text, b.Surface)).Any(found => found == thing))
-            .Select(b => (b.FactId, b.EntityId)).Distinct().ToList();
-        var total = held.Select(b => b.FactId).Distinct(StringComparer.Ordinal).Count();
-        if (total == 0 || question.Candidates.Count == 0) return new(Verdict.SomeoneElse, null);
-        var best = question.Candidates.Select(c => (c.EntityId, Count: held.Count(b => b.EntityId == c.EntityId)))
-            .OrderByDescending(c => c.Count).ThenBy(c => c.EntityId, StringComparer.Ordinal).First();
-        return best.Count * 2 > total ? new(Verdict.Same, best.EntityId) : new(Verdict.SomeoneElse, null);
+        // Who each candidate is, as a user shown that stored person would judge: the key thing most of its own bound facts are about
+        // (each fact placed by the binding's own words in one of the fact's statements; the question's own decisions do not count).
+        // A person split over two stored identities is still that person, so a split does not mint a third; a stored person who is
+        // mostly another thing is not the one asked about.
+        var placed = bound.Where(b => !own.Contains(b.DecisionId))
+            .Select(b => (b.FactId, b.EntityId, Thing: b.SourceTexts.Select(text => ThingOf(key, statements, text, b.Surface)).FirstOrDefault(found => found is not null)))
+            .Where(b => b.Thing is not null).Distinct().ToList();
+        var same = question.Candidates
+            .Select(c => (c.EntityId, Things: placed.Where(b => b.EntityId == c.EntityId).GroupBy(b => b.Thing!, StringComparer.Ordinal)
+                .Select(g => (Thing: g.Key, Count: g.Select(b => b.FactId).Distinct(StringComparer.Ordinal).Count())).ToList()))
+            .Where(c => c.Things.Count > 0)
+            .Select(c => (c.EntityId, Top: c.Things.Max(t => t.Count), Mine: c.Things.FirstOrDefault(t => t.Thing == thing).Count,
+                Tied: c.Things.Count(t => t.Count == c.Things.Max(x => x.Count))))
+            .Where(c => c.Mine > 0 && c.Mine == c.Top && c.Tied == 1)
+            .OrderByDescending(c => c.Mine).ThenBy(c => c.EntityId, StringComparer.Ordinal).ToList();
+        return same.Count > 0 ? new(Verdict.Same, same[0].EntityId) : new(Verdict.SomeoneElse, null);
     }
 }
