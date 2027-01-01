@@ -41,6 +41,7 @@ using Testcontainers.Neo4j;
 //   ... --ask-variants [areas]: after asking, the identity arms' stores are asked again under every subset of the wave-59 recall
 //       switches, the answer judge on (R9-ASK-ONLY), or with "areas" under the sealed run's six arms (AREAS-SEALED-RUN);
 //       reported as variants, each prompt scored like the run's own
+//   ... --one-gate-every-lane: a dropped fact takes its source messages with it; a host key's veto reaches every lane (B-JUDGE-1)
 //   ... --recall-resolve-contested: recall resolves a name two people hold by the question's relation or title (R9-QUESTION-RESOLVE)
 //   ... --memory-writer-unresolved-mentions: the identity-writer arms keep unresolved-mention records (R9-RECORD option 1, no
 //       model call); the identity kinds line then says how many are usable (records; labelled; usable; covered; by origin)
@@ -245,6 +246,10 @@ if (Arms.OwnerFirstIdentity)
 if (Arms.OrderedIds)
     Console.WriteLine("DETERMINISTIC-IDS: each store's ids sort in the order they were made; on the run's own database they and the owner suffixes are the same on every rebuild, so a rebuilt store keeps the same ties (--ordered-ids).");
 if (args.Contains("--recall-resolve-contested")) Arms.ResolveContested = true;
+// ONE-GATE-EVERY-LANE: the verdict follows a dropped fact to its source messages; the host key's veto reaches every lane.
+if (args.Contains("--one-gate-every-lane")) Arms.OneGateEveryLane = true;
+if (Arms.OneGateEveryLane)
+    Console.WriteLine("ONE-GATE-EVERY-LANE: a fact the line judge drops takes its source messages with it, and a host key's veto reaches every lane (--one-gate-every-lane).");
 if (Arms.ResolveContested)
     Console.WriteLine("R9-QUESTION-RESOLVE: recall resolves contested names by the question's own words (--recall-resolve-contested).");
 if (Arms.RelationshipsById)
@@ -500,7 +505,7 @@ if (args.Contains("--preset-evidence-selection"))
         Memory = () =>
         {
             var memory = AgentMemory.Abstractions.Options.MemoryOptions.CreateEvidenceSelection();
-            return memory with { Recall = memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether } };
+            return memory with { Recall = PresetArm.Recall(memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether }, Arms.OneGateEveryLane) };
         },
         // The writer half adds the opt-in writer switches the preset leaves off (WRITER-VIEW's wiring check, 31 Dec 2026).
         Extraction = o => PresetArm.Writer(o, Arms.NamesakeView, requireQuotes),
@@ -513,6 +518,7 @@ if (args.Contains("--preset-evidence-selection"))
     if (Arms.CopyJoin) Console.WriteLine("PRESET-EQUALITY: --identity-copy-join is added on top of the preset, which leaves the pass off.");
     if (Arms.NewPersonReview) Console.WriteLine("PRESET-EQUALITY: --identity-new-person-review is added on top of the preset, which leaves the pass off.");
     if (Arms.WholeRecord) Console.WriteLine("PRESET-EQUALITY: --identity-whole-record is added on top of the preset, which leaves it off.");
+    if (Arms.OneGateEveryLane) Console.WriteLine("PRESET-EQUALITY: --one-gate-every-lane is added on top of the preset, which leaves it off.");
     if (Arms.NamesakeView) Console.WriteLine("PRESET-EQUALITY: --writer-namesake-view is added on top of the preset, which leaves it off.");
     if (requireQuotes) Console.WriteLine("PRESET-EQUALITY: --writer-require-quotes is added on top of the preset, which leaves it off.");
     var writerIgnored = PresetArm.WriterIgnoredUnderPreset(Arms.FullNameMentions, Arms.GatedCandidates, Arms.UnresolvedMentions);

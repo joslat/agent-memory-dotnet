@@ -22,6 +22,9 @@ internal sealed partial class MemoryContextAssembler
         private readonly ILogger _logger;
         private readonly Dictionary<string, bool> _apart = new(StringComparer.Ordinal);
         private readonly RecallTrace? _trace;
+        private readonly HashSet<string> _apartIdentities = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _apartMessages = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _keptMessages = new(StringComparer.Ordinal);
         private bool _failed;
 
         internal AskedIdentityFilter(IIdentityDecisionRepository decisions, IReadOnlyList<VerifiedIdentityKey> keys,
@@ -37,6 +40,10 @@ internal sealed partial class MemoryContextAssembler
 
         internal int Removed { get; private set; }
 
+        /// <summary>The items of the non-fact lanes the host's keys set apart, from what <see cref="ApplyAsync"/> has read.</summary>
+        internal IReadOnlyList<LaneGate.Drop> Veto(MemoryContext context) =>
+            LaneGate.KeyedVeto(context, _apartIdentities, _apartMessages, _keptMessages);
+
         internal async Task<(IReadOnlyList<Fact> Facts, IReadOnlyList<(Fact Fact, double Score)> Scores)> ApplyAsync(
             IReadOnlyList<Fact> facts, IReadOnlyList<(Fact Fact, double Score)> scores, CancellationToken cancellationToken)
         {
@@ -46,12 +53,22 @@ internal sealed partial class MemoryContextAssembler
                 .Distinct(StringComparer.Ordinal).ToList();
             try
             {
+                var byId = facts.Where(f => !string.IsNullOrWhiteSpace(f.FactId)).GroupBy(f => f.FactId, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
                 foreach (var chunk in unread.Chunk(64))
                 {
                     var subjects = await _decisions.ReadSubjectIdentitiesAsync(chunk, _ownerId, cancellationToken).ConfigureAwait(false);
                     foreach (var id in chunk)
+                    {
                         _apart[id] = subjects.TryGetValue(id, out var bound) && bound.Count > 0
                             && bound.All(identity => IdentityPolicy.KeysConflict(identity.Keys, _keys, _policy));
+                        // OneGateEveryLane reads these back; what the fact pass read is all the other lanes use.
+                        if (subjects.TryGetValue(id, out var identities))
+                            foreach (var identity in identities.Where(i => IdentityPolicy.KeysConflict(i.Keys, _keys, _policy)))
+                                _apartIdentities.Add(identity.EntityId);
+                        if (byId.TryGetValue(id, out var fact))
+                            (_apart[id] ? _apartMessages : _keptMessages).UnionWith(fact.SourceMessageIds);
+                    }
                 }
             }
             catch (NotSupportedException)
@@ -78,6 +95,23 @@ internal sealed partial class MemoryContextAssembler
             Removed += facts.Count - kept.Length;
             return (kept, scores.Where(s => !Apart(s.Fact)).ToArray());
         }
+    }
+
+    /// <summary>
+    /// <see cref="RecallProofOptions.OneGateEveryLane"/>: the keyed veto on the lanes the fact filter did not reach. The
+    /// context without the entities, relationships and messages that belong to an identity the host's keys set apart
+    /// (<see cref="LaneGate.KeyedVeto"/>), one trace record for each item dropped. Nothing is read: the fact pass's own reads
+    /// are used. The same context when the fact pass read nothing, or nothing is set apart.
+    /// </summary>
+    private MemoryContext ApplyKeyedVetoToLanes(AskedIdentityFilter? filter, MemoryContext context, RecallTrace? trace)
+    {
+        if (filter is null) return context;
+        var drops = filter.Veto(context);
+        if (drops.Count == 0) return context;
+        foreach (var drop in drops)
+            trace?.Emit(IdentityTraceStage.Judge, "LaneGate", "dropped", inputIds: [drop.Id],
+                reasonCodes: ["gate:keyed", "lane:" + drop.Lane]);
+        return LaneGate.Without(context, drops);
     }
 
     /// <summary>The filter for this recall, or null (no hint, no complete key, identity off, no decision store).</summary>

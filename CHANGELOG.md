@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stores no premise. Needs the identity-evidence extension; without it the option is on and inert, with one warning. The contract
   check's I3 counts no close without a premise for a store written with the switch on. Off by default: no query, node, edge or
   property is added and every close is as before.
+- **A dropped fact takes its source messages with it, and a host key's veto reaches every lane (opt-in).**
+  `RecallOptions.Proof.OneGateEveryLane` (`RecallProofOptions`). With the namesake line judge on, a recalled message that is a
+  source of a fact line the judge marked as another person's, and of no judged line it left in, leaves the context with that fact;
+  a message that also sources a kept line, or that no judged line cites, stays, and a judge that fails or runs out of time drops
+  nothing. With `RecallRequest.AskedIdentity`, the host key's veto, which filtered facts only, also removes the entities and
+  relationships of an identity the keys set apart and the messages that only its removed facts came from. It uses only what the
+  fact pass already read: no new model call and no new query. Each item dropped adds one trace record (`gate:verdict_source` or
+  `gate:keyed`, with its lane). Preferences and the profile block carry no identity link and are not touched. Off by default: no
+  query, request, prompt or trace record is added. The scenario runner takes `--one-gate-every-lane`, also under
+  `--preset-evidence-selection`.
 - **Every identity decision records why it holds (opt-in).** With `IdentityResolutionOptions.Proof.Enabled`, each decision and each
   review revision stores a proof class (`proved`, `presumed` or `open`), an outcome (`linked`, `minted` or `held`), a basis code, the
   decider's kind and name, an authority rank (host key 6, user 5, reviewer 4, proved rule 3, model 2, presumed rule 1) and the chosen

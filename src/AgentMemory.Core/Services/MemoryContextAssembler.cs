@@ -1581,10 +1581,13 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         // RECALL-LINE-JUDGE: last, on the context as it will reach the prompt (after the budget, the working memory and the
         // relationships), the lines about a namesake of the one the question asks about leave. Off by default: nothing read.
+        // ONE-GATE-EVERY-LANE: the host key's veto reaches the lanes after the facts, before the judge reads them.
+        if (includeMemory && recallOpts.Proof.OneGateEveryLane)
+            context = ApplyKeyedVetoToLanes(askedIdentity, context, trace);
         if (includeMemory && recallOpts.NamesakeLineJudge)
             context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
                 recallOpts.NamesakeLineJudgePreferences, resolved, scope, cancellationToken,
-                Remaining(recallOpts.LatencyBudget, budgetClock), trace).ConfigureAwait(false);
+                Remaining(recallOpts.LatencyBudget, budgetClock), trace, recallOpts.Proof.OneGateEveryLane).ConfigureAwait(false);
 
         // EVIDENCE-EDITOR: after the line judge, on the context as it will reach the prompt; a question naming a contested
         // person gets its evidence written. Off by default: nothing read.
@@ -2085,10 +2088,12 @@ internal sealed partial class MemoryContextAssembler : IMemoryContextAssembler
 
         // AREAS-P3-WHY: a question with a date in it routes here, and its namesake lines were never judged. The judge only
         // leaves lines out, so the reconstruction gains nothing of the present; with the option off nothing is read.
+        if (recallOpts.Proof.OneGateEveryLane)
+            context = ApplyKeyedVetoToLanes(asOfAsked, context, trace);
         if (recallOpts.NamesakeLineJudge)
             context = await JudgeNamesakeLinesAsync(request.Question ?? request.Query, context, recallOpts.NamesakeLineJudgeTurns,
                 recallOpts.NamesakeLineJudgePreferences, resolved: null, scope, cancellationToken,
-                remaining: null, trace).ConfigureAwait(false);
+                remaining: null, trace, recallOpts.Proof.OneGateEveryLane).ConfigureAwait(false);
 
         // ENTITIES-AFTER-PICKS: last, as on the current path.
         if (asOfSelection?.PicksKept is not null)

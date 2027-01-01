@@ -30,6 +30,15 @@ internal static class PresetArm
     }
 
     /// <summary>
+    /// The recall half: the library's evidence-selection recall options, then the opt-in recall switch the run passed that the
+    /// preset leaves off (<c>--one-gate-every-lane</c>). Before this the preset's recall options replaced the run's, and a new
+    /// recall switch passed with <c>--preset-evidence-selection</c> changed nothing. With no switch the recall is unchanged.
+    /// </summary>
+    public static RecallOptions Recall(RecallOptions options, bool oneGateEveryLane) => oneGateEveryLane
+        ? options with { Proof = options.Proof with { OneGateEveryLane = true } }
+        : options;
+
+    /// <summary>
     /// The identity switches whose value in the run differs from what the preset itself sets, by their command-line names
     /// (WIRING-AUDIT W11): one the run turns on that the preset leaves off, or one the run leaves off (no flag, no profile)
     /// that the preset turns on. Compared with the preset's own options, so a switch the preset later changes is caught

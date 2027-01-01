@@ -20,7 +20,7 @@ internal sealed partial class MemoryContextAssembler
     /// </summary>
     private async Task<MemoryContext> JudgeNamesakeLinesAsync(string question, MemoryContext context, bool turns, bool preferences,
         QuestionResolution? resolved, MemoryScope? scope, CancellationToken cancellationToken, TimeSpan? remaining,
-        RecallTrace? trace = null)
+        RecallTrace? trace = null, bool verdictFollowsSource = false)
     {
         if (_lineJudge is null)
         {
@@ -74,7 +74,14 @@ internal sealed partial class MemoryContextAssembler
             var different = NamesakeLineJudge.Different(reply, lines.Count);
             Activity.Current?.SetTag("memory.recall.line_judge.dropped", different.Count);
             if (trace is not null) TraceLineJudge(trace, lines, different, resolution is not null, started);
-            return NamesakeLineJudge.Drop(context, lines, different);
+            var kept = NamesakeLineJudge.Drop(context, lines, different);
+            if (!verdictFollowsSource) return kept;
+            // OneGateEveryLane: a message that is a source of a fact the judge dropped, and of no line it left in, goes with it.
+            var sourced = LaneGate.VerdictSources(kept, lines, different);
+            foreach (var drop in sourced)
+                trace?.Emit(IdentityTraceStage.Judge, "NamesakeLineJudge", "dropped", inputIds: [drop.Id],
+                    reasonCodes: ["gate:verdict_source", "lane:" + drop.Lane]);
+            return LaneGate.Without(kept, sourced);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

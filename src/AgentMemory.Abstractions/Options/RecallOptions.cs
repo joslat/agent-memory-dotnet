@@ -848,4 +848,10 @@ public sealed record RecallOptions
     /// <see cref="MaxExpandedFacts"/> so the two expansions cannot mask each other's cost.
     /// </remarks>
     public int MaxIdentityExpandedFacts { get; init; } = 50;
+
+    /// <summary>
+    /// Recall's proof-based gates (<see cref="RecallProofOptions.OneGateEveryLane"/>). Off by default: nothing is read,
+    /// dropped or traced beyond today's recall.
+    /// </summary>
+    public RecallProofOptions Proof { get; init; } = new();
 }

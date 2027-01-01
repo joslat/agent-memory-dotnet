@@ -242,6 +242,13 @@ internal static class Arms
     /// <summary>R9-QUESTION-RESOLVE: contested names resolved by the question's own words (<c>--recall-resolve-contested</c>; the library's default, off).</summary>
     public static bool ResolveContested { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().ResolveContestedNames;
 
+    /// <summary>
+    /// ONE-GATE-EVERY-LANE (<c>--one-gate-every-lane</c>; <see cref="AgentMemory.Abstractions.Options.RecallProofOptions.OneGateEveryLane"/>,
+    /// the library's default, off): the verdict follows a dropped fact to its source messages, and the host key's veto reaches
+    /// every lane. Applied to every identity arm's recall, with and without the preset (<see cref="PresetArm.Recall"/>).
+    /// </summary>
+    public static bool OneGateEveryLane { get; set; } = new AgentMemory.Abstractions.Options.RecallOptions().Proof.OneGateEveryLane;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -258,7 +265,7 @@ internal static class Arms
         // extracted from. Four turns, as the option documents; the frozen gold reaches 12 of 13 same-session follow-ups at 3.
         options.Extraction.ExtractionContextTurns = 4;
         // REV4-1: recall for people is opt-in; the identity arms measure it.
-        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, NamesakeLineJudgePreferences = LineJudgePreferences, FactRerankPool = FactRerankPool, RelationshipsByBoundIdentity = RelationshipsById, ResolveContestedNames = ResolveContested } };
+        return options with { Recall = options.Recall with { EventDetails = true, PersonDetails = true, NamesakeLineJudge = LineJudge, NamesakeLineJudgeTurns = LineJudgeTurns, NamesakeLineJudgePreferences = LineJudgePreferences, FactRerankPool = FactRerankPool, RelationshipsByBoundIdentity = RelationshipsById, ResolveContestedNames = ResolveContested, Proof = options.Recall.Proof with { OneGateEveryLane = OneGateEveryLane } } };
     }
 
     public static readonly IReadOnlyList<GraphArm> Graph =
