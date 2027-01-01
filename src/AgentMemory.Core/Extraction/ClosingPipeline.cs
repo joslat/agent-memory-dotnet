@@ -13,7 +13,11 @@ internal sealed class ClosingPipeline(
     IPreferenceRepository preferences,
     IRelationshipRepository relationships,
     IEntityRepository entities,
-    ExtractionOptions options)
+    ExtractionOptions options,
+    // ClosurePremises (opt-in): where what a fact close relied on is kept, and who traces it. Null leaves every close exactly as it was.
+    IClosurePremiseStore? premises = null,
+    IdentityIngestion? identity = null,
+    TimeProvider? clock = null)
 {
     public async Task<bool> ApplyAsync(ClosingProposal proposal, CancellationToken cancellationToken = default)
     {
@@ -27,10 +31,9 @@ internal sealed class ClosingPipeline(
             case ClosingProposal.EntityRetirement retirement:
                 return await entities.InvalidateAsync(retirement.TargetId, retirement.Scope, cancellationToken).ConfigureAwait(false);
             case ClosingProposal.FactClosing fact:
-                closed = options.BitemporalChanges
-                    ? await facts.SupersedeAsync(fact.TargetId, fact.ReplacementId, fact.Reason, fact.ChangedAtUtc,
-                        fact.Scope, cancellationToken).ConfigureAwait(false)
-                    : await facts.SupersedeAsync(fact.TargetId, fact.ReplacementId, fact.Scope, cancellationToken).ConfigureAwait(false);
+                closed = options.ClosurePremises && premises is { IsEnabled: true } && fact.Scope is { HasOwnerFilter: true, OwnerId: { } premiseOwner }
+                    ? await CloseWithPremiseAsync(fact, premiseOwner, cancellationToken).ConfigureAwait(false)
+                    : await SupersedeAsync(fact, cancellationToken).ConfigureAwait(false);
                 winner = fact.ReplacementId;
                 record = true;
                 break;
@@ -53,6 +56,25 @@ internal sealed class ClosingPipeline(
         // not report Closed outcomes; adding them belongs to a separate observable policy change.
         if (closed && record && winner is not null) PersistenceClosingJournal.Record(winner, proposal.TargetId);
         return closed;
+    }
+
+    private async Task<bool> SupersedeAsync(ClosingProposal.FactClosing fact, CancellationToken cancellationToken) =>
+        options.BitemporalChanges
+            ? await facts.SupersedeAsync(fact.TargetId, fact.ReplacementId, fact.Reason, fact.ChangedAtUtc,
+                fact.Scope, cancellationToken).ConfigureAwait(false)
+            : await facts.SupersedeAsync(fact.TargetId, fact.ReplacementId, fact.Scope, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// ClosurePremises: the premise of the close is written first and the close second, in one unit. The close itself is the
+    /// call above, unchanged. A premise that cannot be written means no close.
+    /// </summary>
+    private async Task<bool> CloseWithPremiseAsync(ClosingProposal.FactClosing fact, string ownerId, CancellationToken cancellationToken)
+    {
+        var outcome = await premises!.CloseAsync(ownerId,
+            new ClosurePremiseRequest(fact.TargetId, fact.ReplacementId, fact.Source.ToString(), (clock ?? TimeProvider.System).GetUtcNow()),
+            ct => SupersedeAsync(fact, ct), cancellationToken).ConfigureAwait(false);
+        identity?.TraceClosingPremise(ownerId, fact.TargetId, fact.ReplacementId, fact.Source.ToString(), outcome);
+        return outcome.Closed;
     }
 
     /// <summary>The new value's stated start, else the day it happened, else when it was said.</summary>

@@ -211,7 +211,8 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
             {
                 ["id"] = id, ["closedFactId"] = premise.ClosedFactId, ["closingFactId"] = premise.ClosingFactId,
                 ["createdAt"] = premise.CreatedAtUtc.ToString("O"), ["priorValidUntil"] = premise.PriorValidUntil?.ToString("O"),
-                ["priorRecordedAt"] = premise.PriorValidUntilRecordedAt?.ToString("O"), ["reopenedAt"] = premise.ReopenedAtUtc?.ToString("O"),
+                ["priorRecordedAt"] = premise.PriorValidUntilRecordedAt?.ToString("O"), ["priorInvalidatedAt"] = premise.PriorInvalidatedAt?.ToString("O"),
+                ["reopenedAt"] = premise.ReopenedAtUtc?.ToString("O"),
                 ["relied"] = relied,
                 ["props"] = new Dictionary<string, object?>
                 {
@@ -220,7 +221,7 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
                     ["closing_decision_id"] = premise.ClosingDecisionId, ["closing_decision_revision"] = premise.ClosingDecisionRevision,
                     ["closed_class"] = premise.ClosedClass, ["closing_class"] = premise.ClosingClass, ["same_identity"] = premise.SameIdentity,
                     ["judge_confidence"] = premise.JudgeConfidence, ["prior_valid_until_precision"] = premise.PriorValidUntilPrecision,
-                    ["prior_invalidated_reason"] = premise.PriorInvalidatedReason, ["prior_period_key"] = premise.PriorPeriodKey, ["reopened_by"] = premise.ReopenedBy,
+                    ["prior_invalidated_reason"] = premise.PriorInvalidatedReason, ["prior_period_key"] = premise.PriorPeriodKey, ["prior_confidence"] = premise.PriorConfidence, ["reopened_by"] = premise.ReopenedBy,
                 },
             });
         }
@@ -253,9 +254,50 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
                     SameIdentity = Str(p, "same_identity")!, JudgeConfidence = Num(p, "judge_confidence"), PriorValidUntil = Time(p, "prior_valid_until"),
                     PriorValidUntilPrecision = Str(p, "prior_valid_until_precision"), PriorValidUntilRecordedAt = Time(p, "prior_valid_until_recorded_at"),
                     PriorInvalidatedReason = Str(p, "prior_invalidated_reason"), PriorPeriodKey = Str(p, "prior_period_key"),
+                    PriorInvalidatedAt = Time(p, "prior_invalidated_at"), PriorConfidence = Num(p, "prior_confidence"),
                     CreatedAtUtc = Time(p, "created_at") ?? default, ReopenedAtUtc = Time(p, "reopened_at"), ReopenedBy = Str(p, "reopened_by"),
                 };
             }).ToList();
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<CloseContext?> ReadCloseContextAsync(string ownerId, string closedFactId, string closingFactId, CancellationToken cancellationToken = default)
+    {
+        Check(cancellationToken); Owner(ownerId); Text(closedFactId); Text(closingFactId);
+        if (!IsEnabled) return null;
+        return await tx.ReadAsync(async runner =>
+        {
+            var rows = await (await runner.RunAsync(IdentityProofQueries.CloseContext, new Dictionary<string, object?>
+            { ["ownerId"] = ownerId, ["scope"] = Scope(ownerId), ["closedFactId"] = closedFactId, ["closingFactId"] = closingFactId })
+                .ConfigureAwait(false)).ToListAsync().ConfigureAwait(false);
+            var closed = rows.Where(row => row["side"].As<string>() == "closed").ToList();
+            if (closed.Count == 0 || rows.All(row => row["side"].As<string>() != "closing")) return null;
+            static List<SubjectLink> Links(IEnumerable<IRecord> side) =>
+                [.. side.Where(row => row["entityId"] is not null).Select(row => new SubjectLink(row["entityId"].As<string>(),
+                    row["decisionId"].As<string?>(), row["revision"] is long revision ? (int)revision : null, row["proofClass"].As<string?>()))];
+            var first = closed[0];
+            static DateTimeOffset? At(object? value) => Neo4jDateTimeHelper.ReadNullableDateTimeOffset(value);
+            return new CloseContext
+            {
+                InvalidatedAt = At(first["invalidatedAt"]), InvalidatedReason = first["invalidatedReason"].As<string?>(),
+                PeriodKey = first["periodKey"].As<string?>(), ValidUntil = At(first["validUntil"]),
+                ValidUntilPrecision = first["validUntilPrecision"].As<string?>(), ValidUntilRecordedAt = At(first["validUntilRecordedAt"]),
+                Confidence = first["confidence"] switch { double d => d, long l => l, _ => null },
+                Closed = Links(closed), Closing = Links(rows.Where(row => row["side"].As<string>() == "closing")),
+            };
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> DeleteClosurePremiseAsync(string ownerId, string closedFactId, string closingFactId, CancellationToken cancellationToken = default)
+    {
+        Check(cancellationToken); Owner(ownerId); Text(closedFactId); Text(closingFactId);
+        if (!IsEnabled) return false;
+        var scope = Scope(ownerId);
+        return await tx.WriteAsync(async runner =>
+        {
+            var cursor = await runner.RunAsync(IdentityProofQueries.DeleteClosurePremise, new Dictionary<string, object?>
+            { ["id"] = IdentityProofIds.ClosurePremise(scope, closedFactId, closingFactId), ["ownerId"] = ownerId, ["scope"] = scope }).ConfigureAwait(false);
+            return (await cursor.SingleAsync().ConfigureAwait(false))["deleted"].As<long>() > 0;
         }, cancellationToken).ConfigureAwait(false);
     }
 

@@ -572,7 +572,8 @@ New labels, each stamped with `owner_scope` and `owner_id` like the decision (so
 - `ClosurePremise`: what a close relied on, with what it overwrote. Properties `closed_fact_id`, `closing_fact_id`, `kind`, `state`,
   `source`, `closed_decision_id`, `closed_decision_revision`, `closing_decision_id`, `closing_decision_revision`, `closed_class`,
   `closing_class`, `same_identity`, `judge_confidence`, `prior_valid_until`, `prior_valid_until_precision`,
-  `prior_valid_until_recorded_at`, `prior_invalidated_reason`, `prior_period_key`, `created_at`, `reopened_at`, `reopened_by`. Links:
+  `prior_valid_until_recorded_at`, `prior_invalidated_reason`, `prior_period_key`, `prior_invalidated_at`, `prior_confidence`, `created_at`,
+  `reopened_at`, `reopened_by`. Written by `ExtractionOptions.ClosurePremises`, in the same unit as each close. Links:
   `CLOSED_ON` (from the closed fact), `CLOSED_BY` (to the closing fact) and `RELIED_ON` (to the decision each side relied on, with
   `side` and `identity_revision`).
 

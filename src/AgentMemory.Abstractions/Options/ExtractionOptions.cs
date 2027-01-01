@@ -345,6 +345,18 @@ public sealed class ExtractionOptions
     public bool HostKeyedClosings { get; set; }
 
     /// <summary>
+    /// Every close of a fact stores what it relied on, in the same transaction as the close: a <c>ClosurePremise</c> holding both
+    /// fact ids, the closing source, whether the two facts' subjects are one identity (<c>same</c>, <c>different</c>, or
+    /// <c>unknown</c> when either has no person subject link), the identity decision and revision each side came from with its
+    /// proof class, and exactly what the close overwrote on the closed fact, so it can be restored as it was. The close is applied
+    /// exactly as before. Record only: no close is refused, delayed or changed, nothing reads the premise back, and prompts do not
+    /// change. If the premise cannot be written, the close is not applied. Closes of facts with no owner write no premise. Needs the
+    /// <c>identity-evidence</c> storage extension; without it the option is on and inert (warned once). Opt-in; off: no query, node,
+    /// edge or property is added and every close is exactly as before.
+    /// </summary>
+    public bool ClosurePremises { get; set; }
+
+    /// <summary>
     /// What a turn gets when the store-aware writer's call fails (<see cref="Services.IMemoryWriter"/>): true by
     /// default, the extractors write that turn as they would without a writer, so a model that is down, slow or answers
     /// without JSON costs the turn its writer, never its memory. The step down is logged as a warning, tagged on the

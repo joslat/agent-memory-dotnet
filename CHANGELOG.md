@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Every close of a fact stores what it relied on (opt-in).** `ExtractionOptions.ClosurePremises`: each close of a fact, from every
+  source that closes one (a deterministic replacement, a correction, a replacement within one extraction, the similarity judge, the
+  writer's named close, the date of a withdrawn event and a corrected name), writes a `ClosurePremise` in the same unit as the close. It
+  holds both fact ids, the source, a `standing` state, whether the two subjects are one person (`same`, `different`, or `unknown` when
+  either has no person subject link), the decision and revision each side came from with its proof class, and exactly what the close
+  overwrote on the closed fact (`prior_valid_until`, its precision and recorded time, `prior_invalidated_reason`, `prior_period_key`,
+  `prior_invalidated_at` and `prior_confidence`), so a later change of identity can restore it. Its kind records what happened: `hard`
+  when either side has no person link or both are the same person with both classes proved, otherwise `reopenable`. No close is
+  refused, delayed or changed, and nothing reads the premise back. If a premise cannot be written the close is not applied. The
+  closed fact links to it by `CLOSED_ON`, it links to the closing fact by `CLOSED_BY` and to each side's decision by `RELIED_ON`.
+  Deleting the closed fact, or hard-pruning it, removes its premise; deleting the closing fact keeps it. With an identity trace
+  attached each premise adds one `ClosingPremiseGuard` record (ids and codes only). Ending a relationship edge closes no fact and
+  stores no premise. Needs the identity-evidence extension; without it the option is on and inert, with one warning. The contract
+  check's I3 counts no close without a premise for a store written with the switch on. Off by default: no query, node, edge or
+  property is added and every close is as before.
 - **Every identity decision records why it holds (opt-in).** With `IdentityResolutionOptions.Proof.Enabled`, each decision and each
   review revision stores a proof class (`proved`, `presumed` or `open`), an outcome (`linked`, `minted` or `held`), a basis code, the
   decider's kind and name, an authority rank (host key 6, user 5, reviewer 4, proved rule 3, model 2, presumed rule 1) and the chosen

@@ -624,7 +624,10 @@ internal static class FactQueries
         "CALL (" + fact + ") { MATCH (" + fact + ")-[:HAS_IDENTITY_BINDING]->(binding:IdentityFactBinding) " +
         "WHERE NOT EXISTS { MATCH (other:Fact)-[:HAS_IDENTITY_BINDING]->(binding) WHERE other <> " + fact + " } DETACH DELETE binding }";
 
-    public static string Delete(bool hasOwnerFilter)
+    public static string Delete(bool hasOwnerFilter) => Delete(hasOwnerFilter, premises: false);
+
+    /// <summary><see cref="Delete(bool)"/>; with <paramref name="premises"/> the premise the fact stands on (ClosurePremises) goes with it.</summary>
+    public static string Delete(bool hasOwnerFilter, bool premises)
     {
         var owner = hasOwnerFilter ? " AND f.owner_id = $ownerId" : string.Empty;
         // P231-A F2: the fact's identity bindings go with it (one no other fact uses). Left behind, a binding kept the fact's
@@ -633,7 +636,8 @@ internal static class FactQueries
             MATCH (f:Fact {id: $factId})
             WHERE true" + owner + @"
             " + DeleteOwnBindings("f") + @"
-            DETACH DELETE f
+            " + (premises ? IdentityProofQueries.DeleteOwnPremises("f") + @"
+            " : string.Empty) + @"DETACH DELETE f
             RETURN count(f) > 0 AS deleted";
     }
 

@@ -1512,7 +1512,7 @@ internal sealed partial class Neo4jFactRepository : IFactRepository, IUpsertPers
         bool hasOwner = scope?.HasOwnerFilter == true;
         _logger.LogDebug("Deleting fact {Id}, owner={Owner}", factId, scope?.OwnerId);
 
-        var cypher = FactQueries.Delete(hasOwner);
+        var cypher = FactQueries.Delete(hasOwner, _identityEventDetailsEnabled);
 
         return await _tx.WriteAsync(async runner =>
         {

@@ -56,7 +56,9 @@ internal sealed class PersistenceStage : IPersistenceStage
         IMemoryUpdateJudgeFallback? fallbackJudge = null,
         IdentityIngestion? identity = null,
         // R2. Optional and last: only an applied-once write (ExtractionRequest.OperationId) reads or writes receipts.
-        IMemoryOperationReceiptStore? receipts = null)
+        IMemoryOperationReceiptStore? receipts = null,
+        // ClosurePremises (opt-in): where what each fact close relied on is kept. Unregistered by a store that keeps none.
+        IClosurePremiseStore? closurePremises = null)
     {
         _identity = identity;
         _receipts = receipts;
@@ -68,7 +70,12 @@ internal sealed class PersistenceStage : IPersistenceStage
         _options = extractionOptions?.Value ?? new ExtractionOptions();
         _embeddingPreparation = new MemoryEmbeddingPreparation(embeddingOrchestrator, _options, logger);
         _entityPersistence = new EntityPersistence(entityRepository, factRepository, embeddingOrchestrator, _options, logger);
-        var closings = new ClosingPipeline(factRepository, preferenceRepository, relationshipRepository, entityRepository, _options);
+        if (_options.ClosurePremises && closurePremises is not { IsEnabled: true } && Interlocked.Exchange(ref s_warnedInertPremises, 1) == 0)
+            _logger.LogWarning(
+                "ExtractionOptions.ClosurePremises is ENABLED but the store keeps no closure premises (it needs the identity-evidence "
+                + "schema extension), so no premise is written and the option is on and inert. Closes are applied as before.");
+        var closings = new ClosingPipeline(factRepository, preferenceRepository, relationshipRepository, entityRepository, _options,
+            _options.ClosurePremises ? closurePremises : null, _identity, clock);
         _relationshipPersistence = new RelationshipPersistence(entityRepository, relationshipRepository, clock, idGenerator, _options, logger, closings, requireResolvedIdentity: _identity?.Enabled == true);
         _preferencePersistence = new PreferencePersistence(preferenceRepository, clock, idGenerator, _options, logger, closings);
         var factPreparation = new FactPreparation(factRepository, idGenerator, clock, logger);
@@ -93,6 +100,7 @@ internal sealed class PersistenceStage : IPersistenceStage
     }
 
     private static int s_warnedInertBitemporal;
+    private static int s_warnedInertPremises;
 
     /// <summary>
     /// R2. An applied-once write needs every effect inside one store transaction that rolls back atomically, a receipt

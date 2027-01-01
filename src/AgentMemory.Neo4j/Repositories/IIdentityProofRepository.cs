@@ -38,4 +38,14 @@ internal interface IIdentityProofRepository
 
     /// <summary>The premises a closed fact stands on (<c>CLOSED_ON</c>), with the decision and revision each side relied on.</summary>
     Task<IReadOnlyList<ClosurePremiseRecord>> ListClosurePremisesAsync(string ownerId, string closedFactId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// What a close of <paramref name="closedFactId"/> by <paramref name="closingFactId"/> is about to overwrite, and the person-subject links of
+    /// both facts. Null when either fact is not the owner's. Joins the ambient write transaction when there is one, so the read and the
+    /// close see the same store.
+    /// </summary>
+    Task<CloseContext?> ReadCloseContextAsync(string ownerId, string closedFactId, string closingFactId, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes one premise (and its edges) by its ids; false when it does not exist or is not the owner's. Undoes a premise whose close did not apply.</summary>
+    Task<bool> DeleteClosurePremiseAsync(string ownerId, string closedFactId, string closingFactId, CancellationToken cancellationToken = default);
 }

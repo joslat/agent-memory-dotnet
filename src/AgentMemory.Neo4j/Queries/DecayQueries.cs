@@ -70,6 +70,10 @@ internal static class DecayQueries
     /// <summary>Prunes Fact nodes whose retention score falls below the threshold (owner-scoped when set; soft-invalidate when <paramref name="nonDestructive"/>).</summary>
     public static string PruneFacts(bool hasOwnerFilter, bool nonDestructive = false) => BuildPrune("f", "Fact", hasOwnerFilter, nonDestructive);
 
+    /// <summary><see cref="PruneFacts(bool, bool)"/>, and a hard prune also removes the closure premise a deleted fact stands on.</summary>
+    public static string PruneFacts(bool hasOwnerFilter, bool nonDestructive, bool premises) =>
+        BuildPrune("f", "Fact", hasOwnerFilter, nonDestructive, premises);
+
     /// <summary>Prunes Preference nodes whose retention score falls below the threshold (owner-scoped when set; soft-invalidate when <paramref name="nonDestructive"/>).</summary>
     public static string PrunePreferences(bool hasOwnerFilter, bool nonDestructive = false) => BuildPrune("p", "Preference", hasOwnerFilter, nonDestructive);
 
@@ -79,7 +83,7 @@ internal static class DecayQueries
     /// </summary>
     private static string Instant(string value) => "(CASE WHEN " + value + " IS :: STRING THEN datetime(" + value + ") ELSE " + value + " END)";
 
-    private static string BuildPrune(string a, string label, bool hasOwnerFilter, bool nonDestructive)
+    private static string BuildPrune(string a, string label, bool hasOwnerFilter, bool nonDestructive, bool premises = false)
     {
         var owner = hasOwnerFilter ? " AND " + a + ".owner_id = $ownerId" : string.Empty;
         // Non-destructive mode only acts on not-yet-invalidated nodes so a re-run doesn't re-count (and
@@ -97,7 +101,8 @@ internal static class DecayQueries
         // P231-A F2: a hard prune also deletes the identity bindings that would be left without their fact or their person.
         var bindings = label switch
         {
-            "Fact" => FactQueries.DeleteOwnBindings(a) + "\n            ",
+            // ClosurePremises: the premise a deleted fact stands on goes with it (only asked for when the store keeps premises).
+            "Fact" => FactQueries.DeleteOwnBindings(a) + "\n            " + (premises ? IdentityProofQueries.DeleteOwnPremises(a) + "\n            " : string.Empty),
             "Entity" => "CALL (" + a + ") { MATCH (binding:IdentityFactBinding)-[:RESOLVES_TO]->(" + a + ") DETACH DELETE binding }\n            ",
             _ => string.Empty,
         };

@@ -27,6 +27,7 @@ internal sealed class Neo4jMemoryDecayService : IMemoryDecayService, IMemoryRead
     private readonly ILogger<Neo4jMemoryDecayService> _logger;
     private readonly bool _workingMemoryEnabled;
     private readonly IMemoryAccessTracker? _accessTracker;
+    private readonly bool _premises;
 
     public Neo4jMemoryDecayService(
         INeo4jTransactionRunner tx,
@@ -34,8 +35,11 @@ internal sealed class Neo4jMemoryDecayService : IMemoryDecayService, IMemoryRead
         IOptions<MemoryDecayOptions> options,
         ILogger<Neo4jMemoryDecayService> logger,
         IOptions<MemoryOptions>? memoryOptions = null,
-        IMemoryAccessTracker? accessTracker = null)
+        IMemoryAccessTracker? accessTracker = null,
+        // A hard prune of a fact also removes the premise it stands on (ClosurePremises), when the store keeps them.
+        IOptions<Neo4jOptions>? neo4jOptions = null)
     {
+        _premises = neo4jOptions?.Value.Extensions.Contains("identity-evidence") ?? false;
         _workingMemoryEnabled = memoryOptions?.Value.WorkingMemory.Enabled ?? false;
         _accessTracker = accessTracker;
         _tx = tx ?? throw new ArgumentNullException(nameof(tx));
@@ -70,7 +74,7 @@ internal sealed class Neo4jMemoryDecayService : IMemoryDecayService, IMemoryRead
         var queries = new[]
         {
             DecayQueries.PruneEntities(hasOwner, nonDestructive),
-            DecayQueries.PruneFacts(hasOwner, nonDestructive),
+            DecayQueries.PruneFacts(hasOwner, nonDestructive, _premises),
             DecayQueries.PrunePreferences(hasOwner, nonDestructive),
         };
 

@@ -115,6 +115,7 @@ internal static class IdentityProofQueries
         SET p += r.props,
             p.prior_valid_until = CASE WHEN r.priorValidUntil IS NULL THEN null ELSE datetime(r.priorValidUntil) END,
             p.prior_valid_until_recorded_at = CASE WHEN r.priorRecordedAt IS NULL THEN null ELSE datetime(r.priorRecordedAt) END,
+            p.prior_invalidated_at = CASE WHEN r.priorInvalidatedAt IS NULL THEN null ELSE datetime(r.priorInvalidatedAt) END,
             p.reopened_at = CASE WHEN r.reopenedAt IS NULL THEN null ELSE datetime(r.reopenedAt) END
         MERGE (closed)-[:CLOSED_ON]->(p)
         MERGE (p)-[:CLOSED_BY]->(closing)
@@ -135,4 +136,39 @@ internal static class IdentityProofQueries
                [(p)-[e:RELIED_ON]->(d:IdentityDecision) | {side: e.side, decisionId: d.id, revision: e.identity_revision}] AS relied
         ORDER BY p.id
         """;
+
+    /// <summary>
+    /// What a close overwrites on the closed fact, and each side's person-subject links (current bindings, in the owner's scope, to a live
+    /// person), oldest first. One row for each link, and one row with no link for a side that has none. Nothing when either fact is not
+    /// the owner's.
+    /// </summary>
+    internal const string CloseContext = $$"""
+        UNWIND [{side: 'closed', id: $closedFactId}, {side: 'closing', id: $closingFactId}] AS s
+        MATCH (f:Fact {id: s.id}) WHERE f.owner_id = $ownerId
+        OPTIONAL MATCH (f)-[:HAS_IDENTITY_BINDING]->(b:IdentityFactBinding)-[:RESOLVES_TO]->(e:Entity)
+        WHERE b.identity_fact_role = 'Subject' AND b.owner_scope = $scope AND {{IdentityDecisionQueries.CurrentBinding}}
+          AND e.invalidated_at IS NULL AND e.merged_into IS NULL AND toUpper(coalesce(e.type, '')) = 'PERSON'
+        OPTIONAL MATCH (b)-[:DECIDED_BY]->(d:IdentityDecision {owner_scope: $scope})
+        RETURN s.side AS side,
+               f.invalidated_at AS invalidatedAt, f.invalidated_reason AS invalidatedReason, f.period_key AS periodKey,
+               f.valid_until AS validUntil, f.valid_until_precision AS validUntilPrecision,
+               f.valid_until_recorded_at AS validUntilRecordedAt, f.confidence AS confidence,
+               e.id AS entityId, d.id AS decisionId, d.identity_revision AS revision, d.proof_class AS proofClass
+        ORDER BY side DESC, b.created_at, b.id
+        """;
+
+    /// <summary>Removes one premise of the owner by the ids of its two facts, with its edges.</summary>
+    internal const string DeleteClosurePremise = """
+        MATCH (p:ClosurePremise {id: $id, owner_scope: $scope}) WHERE p.owner_id = $ownerId
+        DETACH DELETE p
+        RETURN count(p) AS deleted
+        """;
+
+    /// <summary>
+    /// Removes the premises that stand on a fact about to be deleted: those of which it is the closed fact, since a premise with no fact to
+    /// restore holds nothing. The premises of facts it closed stay: the closed fact is still closed, and its premise keeps what it would
+    /// need to be restored (<c>closing_fact_id</c> then names a fact that is gone). A unit subquery: the row count is unchanged.
+    /// </summary>
+    internal static string DeleteOwnPremises(string fact) =>
+        "CALL (" + fact + ") { MATCH (" + fact + ")-[:CLOSED_ON]->(premise:ClosurePremise) DETACH DELETE premise }";
 }

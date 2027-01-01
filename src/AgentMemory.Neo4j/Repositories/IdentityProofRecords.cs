@@ -147,7 +147,34 @@ internal sealed record ClosurePremiseRecord
     public DateTimeOffset? PriorValidUntilRecordedAt { get; init; }
     public string? PriorInvalidatedReason { get; init; }
     public string? PriorPeriodKey { get; init; }
+    /// <summary>When the closed fact was already invalidated before the close (a close keeps the first time); null for a live fact.</summary>
+    public DateTimeOffset? PriorInvalidatedAt { get; init; }
+    /// <summary>The closed fact's confidence before the close, which a close lowers when reinforcement is on.</summary>
+    public double? PriorConfidence { get; init; }
     public required DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset? ReopenedAtUtc { get; init; }
     public string? ReopenedBy { get; init; }
 }
+
+/// <summary>
+/// What a close is about to overwrite on the closed fact, and the subject link of each of the two facts, read in the unit that writes
+/// the premise (<see cref="IIdentityProofRepository.ReadCloseContextAsync"/>). A fact with no person subject link has an empty list.
+/// </summary>
+internal sealed record CloseContext
+{
+    public DateTimeOffset? InvalidatedAt { get; init; }
+    public string? InvalidatedReason { get; init; }
+    public string? PeriodKey { get; init; }
+    public DateTimeOffset? ValidUntil { get; init; }
+    public string? ValidUntilPrecision { get; init; }
+    public DateTimeOffset? ValidUntilRecordedAt { get; init; }
+    public double? Confidence { get; init; }
+    public IReadOnlyList<SubjectLink> Closed { get; init; } = [];
+    public IReadOnlyList<SubjectLink> Closing { get; init; } = [];
+}
+
+/// <summary>
+/// A current subject binding of a fact: the person it resolves to, the decision that bound it, that decision's current revision and its
+/// proof class (null when the decision has none: an old one, or written with the proof switch off).
+/// </summary>
+internal sealed record SubjectLink(string EntityId, string? DecisionId, int? Revision, string? ProofClass);

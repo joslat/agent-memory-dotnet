@@ -225,6 +225,29 @@ internal sealed partial class IdentityIngestion
             ElapsedMs = IdentityTrace.ElapsedMs(start), TimestampUtc = _clock.GetUtcNow(),
         });
 
+    /// <summary>
+    /// File step: the premise of one fact close (<see cref="ExtractionOptions.ClosurePremises"/>). The decision is the kind the premise was
+    /// stored with (<c>hard</c>, <c>reopenable</c>), <c>unknown</c> when the two subjects' identity could not be told apart or the premise
+    /// could not be written. Ids and codes only.
+    /// </summary>
+    internal void TraceClosingPremise(string? owner, string closedFactId, string closingFactId, string source, ClosurePremiseOutcome outcome)
+    {
+        if (_trace is null) return;
+        var codes = new List<string>(5);
+        if (outcome.SameIdentity == "same") codes.Add("same_identity");
+        else if (outcome.SameIdentity == "different") codes.Add("different_identity");
+        if (outcome.ClosedClass is not null) codes.Add("closed_class:" + outcome.ClosedClass);
+        if (outcome.ClosingClass is not null) codes.Add("closing_class:" + outcome.ClosingClass);
+        codes.Add("source:" + source);
+        if (outcome.Failed) codes.Add("premise_failed");
+        IdentityTrace.Emit(_trace, new IdentityTraceRecord
+        {
+            Stage = IdentityTraceStage.File, Component = "ClosingPremiseGuard", OwnerId = owner,
+            Decision = outcome.Failed || outcome.SameIdentity is null or "unknown" ? "unknown" : outcome.Kind ?? "unknown",
+            ReasonCodes = codes, InputIds = [closedFactId, closingFactId], TimestampUtc = _clock.GetUtcNow(),
+        });
+    }
+
     /// <summary>Identify step: a reference the writer implied that the identity checks refused: no decision is kept for it.</summary>
     internal void TraceRefusedReference(IdentityDecisionWrite plan, string? owner, IReadOnlyList<string> sourceIds, string code) =>
         IdentityTrace.Emit(_trace, new IdentityTraceRecord
