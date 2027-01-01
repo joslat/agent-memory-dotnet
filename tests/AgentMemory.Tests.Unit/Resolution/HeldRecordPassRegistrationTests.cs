@@ -156,6 +156,60 @@ public sealed class HeldRecordPassRegistrationTests
         report.None.Should().Be(1);
     }
 
+    // F04 REOPEN: the registered pass reads ExtractionOptions.ReopenClosesOnReview from the host's MemoryOptions.Extraction.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_resolved_pass_s_confirming_review_carries_ReopenClosesOnReview_set_the_way_a_host_sets_it(bool reopen)
+    {
+        var repository = Substitute.For<IIdentityDecisionRepository>();
+        repository.SupportsHeldRecordPass.Returns(true);
+        repository.ListSessionUnresolvedMentionsAsync("o", "s", Arg.Any<CancellationToken>()).Returns(
+            [new AgentMemory.Abstractions.Domain.UnresolvedMention { Id = "r", OwnerId = "o", Said = "Ana", SaidCanonical = "ana", Origin = "scan",
+                SourceMessageIds = ["m2"], CandidateIds = ["a"], CreatedAtUtc = DateTimeOffset.UnixEpoch }]);
+        repository.ListOwnerMessagesAsync("o", Arg.Any<CancellationToken>()).Returns(
+        [
+            new AgentMemory.Abstractions.Domain.OwnerMessageText("m1", "s", "Ana is here", DateTimeOffset.UnixEpoch),
+            new AgentMemory.Abstractions.Domain.OwnerMessageText("m2", "s", "Ana called", DateTimeOffset.UnixEpoch.AddMinutes(2)),
+        ]);
+        repository.GetEntityEvidenceMessageIdsAsync(Arg.Any<IReadOnlyCollection<string>>(), "o", Arg.Any<CancellationToken>()).Returns(
+            new Dictionary<string, IReadOnlyList<string>> { ["a"] = ["m1"] });
+        repository.SaveAsync(Arg.Any<AgentMemory.Abstractions.Domain.IdentityDecisionWrite>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<AgentMemory.Abstractions.Domain.IdentityDecisionWrite>(0).Decision with { Version = 1 });
+        var reviews = new List<AgentMemory.Abstractions.Domain.IdentityReviewRequest>();
+        repository.ReviewAsync(Arg.Any<AgentMemory.Abstractions.Domain.IdentityReviewRequest>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                reviews.Add(call.ArgAt<AgentMemory.Abstractions.Domain.IdentityReviewRequest>(0));
+                var decision = new AgentMemory.Abstractions.Domain.IdentityDecision
+                {
+                    DecisionId = "d", ObservationKey = "k", Status = AgentMemory.Abstractions.Domain.IdentityDecisionKind.Confirmed, ConfirmedEntityId = "a",
+                    Policy = new(), Version = 2,
+                    Observation = new() { EntityId = "obs", OwnerId = "o", Name = "Ana", Type = "PERSON", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch },
+                    Context = new(), CreatedAtUtc = DateTimeOffset.UnixEpoch, UpdatedAtUtc = DateTimeOffset.UnixEpoch,
+                };
+                return new AgentMemory.Abstractions.Domain.IdentityReviewResult { CurrentDecision = decision, AppliedRevision = decision, AlreadyApplied = false };
+            });
+        var entities = Substitute.For<IEntityRepository>();
+        entities.GetByIdAsync("a", Arg.Any<CancellationToken>()).Returns(new AgentMemory.Abstractions.Domain.Entity
+        { EntityId = "a", Name = "Ana", Type = "PERSON", OwnerId = "o", Confidence = 1, CreatedAtUtc = DateTimeOffset.UnixEpoch });
+        var custom = Substitute.For<IHeldRecordDecider>();
+        custom.DecideAsync(Arg.Any<HeldRecordCase>(), Arg.Any<CancellationToken>())
+            .Returns(new HeldRecordDecision("a", HeldRecordOutcomes.Pick, 1.0, "the only Ana"));
+        using var provider = Build(o => o.HeldRecordPass.Enabled = true, repository: repository, adjudicator: Substitute.For<IIdentityAdjudicator>(),
+            more: services =>
+            {
+                services.AddSingleton(entities); services.AddSingleton(custom);
+                services.Configure<MemoryOptions>(o => { o.Extraction.ClosurePremises = true; o.Extraction.ReopenClosesOnReview = reopen; });
+            });
+        using var scope = provider.CreateScope();
+
+        var report = await scope.ServiceProvider.GetRequiredService<IHeldRecordPass>().RunAsync("o", "s");
+
+        report.Linked.Should().Be(1);
+        reviews.Should().ContainSingle().Which.ReopenRelyingCloses.Should().Be(reopen);
+    }
+
     [Fact]
     public void The_options_are_captured_with_the_identity_switches()
     {

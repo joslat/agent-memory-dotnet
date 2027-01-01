@@ -216,6 +216,12 @@ public static class ServiceCollectionExtensions
                 o => !o.Extraction.ClassAwareCloseAcrossIdentitiesOnly || o.Extraction.ClassAwareClose,
                 "MemoryOptions.Extraction.ClassAwareCloseAcrossIdentitiesOnly needs MemoryOptions.Extraction.ClassAwareClose: it narrows "
                 + "which closes ClassAwareClose holds.")
+            // F04 REOPEN (1 Jan 2027): a review reopens a close from its premise, which only ClosurePremises writes: on alone it would
+            // read as enabled and reopen nothing.
+            .Validate(
+                o => !o.Extraction.ReopenClosesOnReview || o.Extraction.ClosurePremises,
+                "MemoryOptions.Extraction.ReopenClosesOnReview needs MemoryOptions.Extraction.ClosurePremises: a review reopens a close "
+                + "from its premise, which only ClosurePremises writes.")
             .Validate(
                 o => o.Extraction.DerivedMemory.MaxDerivedFactsPerBatch > 0,
                 "MemoryOptions.Extraction.DerivedMemory.MaxDerivedFactsPerBatch must be positive.")
@@ -535,7 +541,9 @@ public static class ServiceCollectionExtensions
             var facts = sp.GetService<Abstractions.Repositories.IFactRepository>();
             return decider is null || decisions is null || entities is null || facts is null ? null!
                 : new HeldRecordPass(IdentityConfiguration.Capture(options, active, contextRootedLookup: false), decisions, entities, facts, decider,
-                    sp.GetRequiredService<TimeProvider>(), sp.GetService<IIdentityTraceSink>());
+                    sp.GetRequiredService<TimeProvider>(), sp.GetService<IIdentityTraceSink>(),
+                    // F04 REOPEN (opt-in): the pass's confirming review asks for the closes relying on a moved link to be undone.
+                    sp.GetService<IOptions<ExtractionOptions>>()?.Value.ReopenClosesOnReview == true);
         });
         // The copy-join pass (MERGE-CEILING): opt-in, so off, nothing resolves it and nothing is read or written.
         services.TryAddScoped<ICopyJoinPass>(sp =>

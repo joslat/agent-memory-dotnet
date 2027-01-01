@@ -207,6 +207,18 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
                 relied.Add(new Dictionary<string, object?> { ["side"] = "closed", ["decisionId"] = premise.ClosedDecisionId, ["revision"] = premise.ClosedDecisionRevision });
             if (premise.ClosingDecisionId is not null)
                 relied.Add(new Dictionary<string, object?> { ["side"] = "closing", ["decisionId"] = premise.ClosingDecisionId, ["revision"] = premise.ClosingDecisionRevision });
+            var props = new Dictionary<string, object?>
+            {
+                ["closed_fact_id"] = premise.ClosedFactId, ["closing_fact_id"] = premise.ClosingFactId, ["kind"] = premise.Kind, ["state"] = premise.State,
+                ["source"] = premise.Source, ["closed_decision_id"] = premise.ClosedDecisionId, ["closed_decision_revision"] = premise.ClosedDecisionRevision,
+                ["closing_decision_id"] = premise.ClosingDecisionId, ["closing_decision_revision"] = premise.ClosingDecisionRevision,
+                ["closed_class"] = premise.ClosedClass, ["closing_class"] = premise.ClosingClass, ["same_identity"] = premise.SameIdentity,
+                ["judge_confidence"] = premise.JudgeConfidence, ["prior_valid_until_precision"] = premise.PriorValidUntilPrecision,
+                ["prior_invalidated_reason"] = premise.PriorInvalidatedReason, ["prior_period_key"] = premise.PriorPeriodKey, ["prior_confidence"] = premise.PriorConfidence, ["reopened_by"] = premise.ReopenedBy,
+            };
+            // F04 REOPEN: written only when a record carries them, so a close's premise is written exactly as before.
+            if (premise.ReopenedOperationId is not null) props["reopened_operation_id"] = premise.ReopenedOperationId;
+            if (premise.ReopenedNote is not null) props["reopened_note"] = premise.ReopenedNote;
             rows.Add(new Dictionary<string, object?>
             {
                 ["id"] = id, ["closedFactId"] = premise.ClosedFactId, ["closingFactId"] = premise.ClosingFactId,
@@ -214,15 +226,7 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
                 ["priorRecordedAt"] = premise.PriorValidUntilRecordedAt?.ToString("O"), ["priorInvalidatedAt"] = premise.PriorInvalidatedAt?.ToString("O"),
                 ["reopenedAt"] = premise.ReopenedAtUtc?.ToString("O"),
                 ["relied"] = relied,
-                ["props"] = new Dictionary<string, object?>
-                {
-                    ["closed_fact_id"] = premise.ClosedFactId, ["closing_fact_id"] = premise.ClosingFactId, ["kind"] = premise.Kind, ["state"] = premise.State,
-                    ["source"] = premise.Source, ["closed_decision_id"] = premise.ClosedDecisionId, ["closed_decision_revision"] = premise.ClosedDecisionRevision,
-                    ["closing_decision_id"] = premise.ClosingDecisionId, ["closing_decision_revision"] = premise.ClosingDecisionRevision,
-                    ["closed_class"] = premise.ClosedClass, ["closing_class"] = premise.ClosingClass, ["same_identity"] = premise.SameIdentity,
-                    ["judge_confidence"] = premise.JudgeConfidence, ["prior_valid_until_precision"] = premise.PriorValidUntilPrecision,
-                    ["prior_invalidated_reason"] = premise.PriorInvalidatedReason, ["prior_period_key"] = premise.PriorPeriodKey, ["prior_confidence"] = premise.PriorConfidence, ["reopened_by"] = premise.ReopenedBy,
-                },
+                ["props"] = props,
             });
         }
         var written = await tx.WriteAsync(async runner =>
@@ -256,6 +260,7 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
                     PriorInvalidatedReason = Str(p, "prior_invalidated_reason"), PriorPeriodKey = Str(p, "prior_period_key"),
                     PriorInvalidatedAt = Time(p, "prior_invalidated_at"), PriorConfidence = Num(p, "prior_confidence"),
                     CreatedAtUtc = Time(p, "created_at") ?? default, ReopenedAtUtc = Time(p, "reopened_at"), ReopenedBy = Str(p, "reopened_by"),
+                    ReopenedOperationId = Str(p, "reopened_operation_id"), ReopenedNote = Str(p, "reopened_note"),
                 };
             }).ToList();
         }, cancellationToken).ConfigureAwait(false);
@@ -380,6 +385,7 @@ internal sealed class Neo4jIdentityProofRepository(INeo4jTransactionRunner tx, I
         In(premise.SameIdentity, IdentityProofCodes.SameIdentity, "same identity");
         if (premise.ClosedClass is not null) In(premise.ClosedClass, IdentityProofCodes.ProofClasses, "closed class");
         if (premise.ClosingClass is not null) In(premise.ClosingClass, IdentityProofCodes.ProofClasses, "closing class");
+        if (premise.ReopenedNote is not null) In(premise.ReopenedNote, IdentityProofCodes.ReopenNotes, "reopen note");
         if ((premise.ClosedDecisionId is null) != (premise.ClosedDecisionRevision is null) ||
             (premise.ClosingDecisionId is null) != (premise.ClosingDecisionRevision is null))
             throw new ArgumentException("A decision and its revision come together.", nameof(premise));

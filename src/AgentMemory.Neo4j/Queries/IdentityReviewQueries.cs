@@ -99,6 +99,51 @@ internal static class IdentityReviewQueries
         DELETE r
         """;
 
+    /// <summary>
+    /// F04 REOPEN (<c>IdentityReviewRequest.ReopenRelyingCloses</c>, opt-in): the owner's standing closure premises that relied on the
+    /// decision, one row for each <c>RELIED_ON</c> edge, with the stored record of the decision revision that edge names (null when the
+    /// decision holds no revision of that number). Bounded by <c>$limit</c>.
+    /// </summary>
+    internal const string StandingPremisesRelyingOn = """
+        MATCH (p:ClosurePremise {owner_scope:$ownerScope})-[e:RELIED_ON]->(d:IdentityDecision {id:$decisionId,owner_scope:$ownerScope})
+        WHERE p.owner_id=$ownerId AND p.state='standing'
+        RETURN p.id AS id,p.kind AS kind,p.state AS state,p.prior_invalidated_at IS NULL AS liveBefore,e.identity_revision AS revision,
+            head([(d)-[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision)
+                WHERE v.owner_scope=$ownerScope AND v.identity_revision=e.identity_revision | v.identity_record_json]) AS recordJson
+        ORDER BY id,revision LIMIT $limit
+        """;
+
+    /// <summary>
+    /// F04 REOPEN: undoes the closes of the given premises: only the owner's standing <c>reopenable</c> premises whose closed fact was
+    /// live before the close. The close's own <c>SUPERSEDED_BY</c> edge goes. The closed fact gets back what the close overwrote
+    /// (<c>invalidated_at</c>, <c>invalidated_reason</c>, <c>period_key</c>, <c>valid_until</c>, <c>valid_until_recorded_at</c>,
+    /// <c>confidence</c>), unless another fact of the owner holds the same value in the period it would go back to (the value was said
+    /// again: <c>restated</c>) or another close still stands on it (<c>closed_again</c>); then it stays closed and the premise says
+    /// why. The closing fact is not touched. One row for each premise reopened.
+    /// </summary>
+    internal const string ReopenPremises = """
+        UNWIND $ids AS premiseId
+        MATCH (closed:Fact)-[:CLOSED_ON]->(p:ClosurePremise {id:premiseId,owner_scope:$ownerScope})
+        WHERE p.owner_id=$ownerId AND closed.owner_id=$ownerId AND closed.id=p.closed_fact_id
+          AND p.state='standing' AND p.kind='reopenable' AND p.prior_invalidated_at IS NULL
+        WITH p,closed,
+            EXISTS { MATCH (t:Fact {subject_key:closed.subject_key,predicate_key:closed.predicate_key,object_key:closed.object_key,
+                owner_key:closed.owner_key,period_key:coalesce(p.prior_period_key,'')}) WHERE t<>closed } AS restated,
+            EXISTS { MATCH (closed)-[:SUPERSEDED_BY]->(other:Fact) WHERE other.id<>p.closing_fact_id } AS closedAgain
+        CALL (p,closed) {
+            MATCH (closed)-[s:SUPERSEDED_BY]->(:Fact {id:p.closing_fact_id})
+            DELETE s
+        }
+        WITH p,closed,CASE WHEN restated THEN 'restated' WHEN closedAgain THEN 'closed_again' ELSE null END AS note
+        FOREACH (_ IN CASE WHEN note IS NULL THEN [1] ELSE [] END |
+            SET closed.invalidated_at=p.prior_invalidated_at,closed.invalidated_reason=p.prior_invalidated_reason,
+                closed.period_key=p.prior_period_key,closed.valid_until=p.prior_valid_until,
+                closed.valid_until_recorded_at=p.prior_valid_until_recorded_at,closed.confidence=p.prior_confidence)
+        SET p.state='reopened',p.reopened_at=datetime($reopenedAt),p.reopened_by=$actor,p.reopened_operation_id=$operationId,
+            p.reopened_note=note
+        RETURN p.id AS id,note
+        """;
+
     internal const string CommitRevision = """
         MATCH (d:IdentityDecision {id:$decisionId,owner_scope:$ownerScope})
         WHERE d.identity_revision=$expectedVersion

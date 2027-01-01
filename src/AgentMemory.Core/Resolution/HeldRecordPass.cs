@@ -33,13 +33,17 @@ internal sealed class HeldRecordPass : IHeldRecordPass
     private readonly IHeldRecordDecider _decider;
     private readonly TimeProvider _clock;
     private readonly IIdentityTraceSink? _trace;
+    private readonly bool _reopenClosesOnReview;
 
     public HeldRecordPass(IdentityConfiguration configuration, IIdentityDecisionRepository decisions, IEntityRepository entities,
         IFactRepository facts, IHeldRecordDecider decider, TimeProvider clock,
         // TRACE-2a: opt-in; null leaves every path as it was.
-        IIdentityTraceSink? trace = null)
+        IIdentityTraceSink? trace = null,
+        // F04 REOPEN (ExtractionOptions.ReopenClosesOnReview, opt-in): false leaves the confirming review as it was.
+        bool reopenClosesOnReview = false)
     {
         _trace = trace;
+        _reopenClosesOnReview = reopenClosesOnReview;
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _decisions = decisions ?? throw new ArgumentNullException(nameof(decisions));
         _entities = entities ?? throw new ArgumentNullException(nameof(entities));
@@ -262,6 +266,7 @@ internal sealed class HeldRecordPass : IHeldRecordPass
                 DecisionId = saved.DecisionId, OperationId = OperationId(record.Id, pick), ExpectedVersion = saved.Version,
                 Action = IdentityReviewAction.Confirm, CandidateEntityId = pick, Actor = Actor,
                 Reason = $"Held-record pass: record {record.Id}; {decision.Reason}",
+                ReopenRelyingCloses = _reopenClosesOnReview,
             }, ownerId, includeShared: false, cancellationToken).ConfigureAwait(false);
             if (_trace is not null && bindings.Count > 0)
                 try

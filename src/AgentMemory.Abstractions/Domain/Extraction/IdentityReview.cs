@@ -28,6 +28,19 @@ public sealed record IdentityReviewRequest
     public required string Actor { get; init; }
     /// <summary>Explicit review reason, retained independently of original observations.</summary>
     public required string Reason { get; init; }
+    /// <summary>
+    /// F04 REOPEN (opt-in): when this review commits a revision that gives the decision a different confirmed target from the one a
+    /// close relied on (<c>ConfirmedEntityId</c> at the revision the close's premise names), or none (a revoke), the close is undone
+    /// in the review's own transaction. Only standing <c>reopenable</c> premises whose closed fact was live before the close move:
+    /// the closed fact gets back what the close overwrote, the close's <c>SUPERSEDED_BY</c> edge goes, and the premise is marked
+    /// <c>reopened</c> with the time, the actor and the operation id. The closing fact stays live. When the same value is live again
+    /// in its open period (it was said again), or another close still stands on the fact, the fact stays closed and the premise
+    /// records why (<c>reopened_note</c>). Needs closure premises (<c>ExtractionOptions.ClosurePremises</c>); without any, nothing is
+    /// reopened. Part of the retry fingerprint only when true: the same operation key sent again with this changed is a different
+    /// request. Off (default): the review writes exactly what it wrote before.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReopenRelyingCloses { get; init; }
 }
 
 /// <summary>Backend-generated immutable receipt for the operation that created a revision.</summary>

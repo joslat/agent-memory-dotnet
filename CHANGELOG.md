@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A review that moves the link a close relied on can undo the close (opt-in).** `IdentityReviewRequest.ReopenRelyingCloses`: when
+  a review commits a revision that gives the decision a different confirmed target from the one at the revision a close's premise
+  relied on, or none (a revoke), every standing `reopenable` premise that relied on that decision and closed a fact that was live is
+  reopened in the review's own transaction. The closed fact gets back what the close overwrote (`invalidated_at`,
+  `invalidated_reason`, `period_key`, `valid_until`, `valid_until_recorded_at` and `confidence`), the close's `SUPERSEDED_BY` edge
+  goes, and the premise becomes `reopened` with `reopened_at`, `reopened_by` (the actor) and `reopened_operation_id`. The closing
+  fact stays live. When the same value was said again after the close, or another close still stands on the fact, the fact stays
+  closed and the premise says why (`reopened_note`: `restated` or `closed_again`). `hard` and `held` premises never reopen, and a
+  retried review reopens nothing again. The switch is part of the retry fingerprint only when it is true. Core's own review (the
+  held-record pass) sets it from `ExtractionOptions.ReopenClosesOnReview`; options validation fails when that is on and
+  `ClosurePremises` is off. Off by default: a review writes exactly what it wrote before.
 - **A class-aware close can hold only a close between two people (opt-in).** `ExtractionOptions.ClassAwareCloseAcrossIdentitiesOnly`,
   on top of `ClassAwareClose`: only a close whose two facts sit on different identities is held (two people who share a name; one's
   new value no longer closes the other's fact). A close within one identity, whatever its proof classes, and a close with no person

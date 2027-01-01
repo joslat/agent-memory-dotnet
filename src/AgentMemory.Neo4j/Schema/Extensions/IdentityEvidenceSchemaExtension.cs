@@ -47,7 +47,9 @@ internal sealed class IdentityEvidenceSchemaExtension : ISchemaExtension
             ["ClosurePremise"] = new HashSet<string>(["id", "owner_id", "owner_scope", "closed_fact_id", "closing_fact_id", "kind", "state", "source",
                 "closed_decision_id", "closed_decision_revision", "closing_decision_id", "closing_decision_revision", "closed_class", "closing_class",
                 "same_identity", "judge_confidence", "prior_valid_until", "prior_valid_until_precision", "prior_valid_until_recorded_at",
-                "prior_invalidated_reason", "prior_period_key", "prior_invalidated_at", "prior_confidence", "created_at", "reopened_at", "reopened_by"], StringComparer.Ordinal)
+                "prior_invalidated_reason", "prior_period_key", "prior_invalidated_at", "prior_confidence", "created_at", "reopened_at", "reopened_by",
+                // F04 REOPEN (IdentityReviewRequest.ReopenRelyingCloses, opt-in): written only by a review that reopens a close.
+                "reopened_operation_id", "reopened_note"], StringComparer.Ordinal)
         };
     public IReadOnlySet<string> DeclaredLabels { get; } = new HashSet<string>(
         ["IdentityEvidenceAssertion", "IdentityDecision", "IdentityDecisionRevision", "IdentityFactBinding", "IdentityEvidenceScopeLock", "IdentityRelationshipObservation",
@@ -81,7 +83,7 @@ internal sealed class IdentityEvidenceSchemaExtension : ISchemaExtension
             "support_class", "count", "first_said_at", "last_said_at", "closed_fact_id", "closing_fact_id", "state", "closed_decision_id",
             "closed_decision_revision", "closing_decision_id", "closing_decision_revision", "closed_class", "closing_class", "same_identity", "judge_confidence",
             "prior_valid_until", "prior_valid_until_precision", "prior_valid_until_recorded_at", "prior_invalidated_reason", "prior_period_key", "prior_invalidated_at", "prior_confidence", "reopened_at",
-            "reopened_by"]);
+            "reopened_by", "reopened_operation_id", "reopened_note"]);
     public IReadOnlySet<string> DependsOn { get; } = new HashSet<string>(StringComparer.Ordinal);
     public TckProfileDescriptor TckProfile => TckProfileDescriptor.None;
 }

@@ -382,6 +382,17 @@ public sealed class ExtractionOptions
     public bool ClassAwareCloseAcrossIdentitiesOnly { get; set; }
 
     /// <summary>
+    /// F04 REOPEN: an identity review made by the library itself (the held-record pass's confirming review) asks for the closes that
+    /// relied on the reviewed link to be undone when the review moves it (<c>IdentityReviewRequest.ReopenRelyingCloses</c>): a close
+    /// whose <see cref="ClosurePremises"/> premise is <c>reopenable</c>, still standing, relied on the reviewed decision, and closed a
+    /// fact that was live, is reopened in the review's own transaction. The closed fact gets back what the close overwrote and its
+    /// <c>SUPERSEDED_BY</c> edge goes; the closing fact stays live. A host calling <c>IIdentityDecisionRepository.ReviewAsync</c>
+    /// itself sets the request's flag. Needs <see cref="ClosurePremises"/>: options validation fails when this is on and it is off.
+    /// Opt-in; off: every review writes exactly what it wrote before.
+    /// </summary>
+    public bool ReopenClosesOnReview { get; set; }
+
+    /// <summary>
     /// What a turn gets when the store-aware writer's call fails (<see cref="Services.IMemoryWriter"/>): true by
     /// default, the extractors write that turn as they would without a writer, so a model that is down, slow or answers
     /// without JSON costs the turn its writer, never its memory. The step down is logged as a warning, tagged on the

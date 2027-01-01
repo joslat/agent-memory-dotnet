@@ -14,6 +14,8 @@ internal static class IdentityProofCodes
     // "held": ExtractionOptions.ClassAwareClose kept the closed fact live (a close not applied), marked POSSIBLY_REPLACED_BY.
     internal static readonly IReadOnlySet<string> PremiseKinds = Set("hard", "reopenable", "contested", "refused", "held");
     internal static readonly IReadOnlySet<string> PremiseStates = Set("standing", "reopened", "confirmed");
+    // F04 REOPEN: why a reopened premise left its closed fact closed: the same value is live again (said again), or another close stands on it.
+    internal static readonly IReadOnlySet<string> ReopenNotes = Set("restated", "closed_again");
     internal static readonly IReadOnlySet<string> SameIdentity = Set("same", "different", "unknown");
     internal static readonly IReadOnlySet<string> Sides = Set("closed", "closing");
     internal static readonly IReadOnlySet<string> FactEndRoles = Set("subject", "object");
@@ -154,7 +156,15 @@ internal sealed record ClosurePremiseRecord
     public double? PriorConfidence { get; init; }
     public required DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset? ReopenedAtUtc { get; init; }
+    /// <summary>The actor of the review that reopened the close (F04 REOPEN).</summary>
     public string? ReopenedBy { get; init; }
+    /// <summary>The operation id of the review that reopened the close (F04 REOPEN).</summary>
+    public string? ReopenedOperationId { get; init; }
+    /// <summary>
+    /// F04 REOPEN: null when the reopen restored the closed fact; <c>restated</c> when the same value was live again, or
+    /// <c>closed_again</c> when another close stood on the fact, so it stayed closed.
+    /// </summary>
+    public string? ReopenedNote { get; init; }
 }
 
 /// <summary>

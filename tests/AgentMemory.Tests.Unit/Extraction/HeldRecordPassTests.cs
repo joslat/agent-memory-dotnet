@@ -273,6 +273,33 @@ public sealed class HeldRecordPassTests
         review.OperationId.Should().Be("held-record-pass-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("rec-1|ana-b"))).ToLowerInvariant()[..32]);
     }
 
+    // F04 REOPEN: the confirming review asks for relying closes to be reopened exactly when ExtractionOptions.ReopenClosesOnReview is on.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_confirming_review_asks_to_reopen_relying_closes_only_with_the_option(bool reopen)
+    {
+        Records(Record());
+        Decide(Pick("ana-a"));
+        var pass = new HeldRecordPass(IdentityConfiguration.Capture(new IdentityResolutionOptions { Enabled = true, HeldRecordPass = new() { Enabled = true } }),
+            _decisions, _entities, _facts, _decider, TimeProvider.System, reopenClosesOnReview: reopen);
+
+        (await pass.RunAsync(Owner, Session)).Linked.Should().Be(1);
+
+        _reviews.Should().ContainSingle().Which.ReopenRelyingCloses.Should().Be(reopen);
+    }
+
+    [Fact]
+    public async Task By_default_the_confirming_review_does_not_ask_to_reopen()
+    {
+        Records(Record());
+        Decide(Pick("ana-a"));
+
+        await Pass().RunAsync(Owner, Session);
+
+        _reviews.Should().ContainSingle().Which.ReopenRelyingCloses.Should().BeFalse();
+    }
+
     private static Fact Fact(string id, string subject, string predicate, string obj, string[] sources) => new()
     { FactId = id, OwnerId = Owner, Subject = subject, Predicate = predicate, Object = obj, Confidence = 1, SourceMessageIds = sources, CreatedAtUtc = DateTimeOffset.UnixEpoch };
 

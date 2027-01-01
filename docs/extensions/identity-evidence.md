@@ -239,6 +239,24 @@ rejection surviving replay, later operation retry, stale/foreign refusal, concur
 restart, subsequent support and domain-veto combinations. Both later stale-alternative defects now pass with the correction. Final core acceptance remains open; full identity portability was subsequently separated by the owner. Existing contextual links are not automatically
 revoked when later evidence changes; the host must explicitly review that interpretation.
 
+#### Reopening the closes a review moves (F04 REOPEN, opt-in)
+
+A review sent with `IdentityReviewRequest.ReopenRelyingCloses` also undoes the closes that relied on the link it moves, in its own
+transaction, after the revision is committed. A premise (`ClosurePremise`, written by `ExtractionOptions.ClosurePremises`) moves when
+it is `standing` and `reopenable`, it `RELIED_ON` the reviewed decision, its closed fact was live before the close
+(`prior_invalidated_at` is null), and the decision's `ConfirmedEntityId` at the revision the edge names (`identity_revision`, read
+from that revision's stored record) differs from the one the new revision gives it, or the new revision gives none (a revoke). When
+the decision holds no revision of that number, its target before the review stands in. The reopen removes the close's own
+`SUPERSEDED_BY` edge, restores `invalidated_at`, `invalidated_reason`, `period_key`, `valid_until`, `valid_until_recorded_at` and
+`confidence` from the premise's `prior_*` values, and sets `state = reopened`, `reopened_at` (the review's time), `reopened_by`
+(the actor) and `reopened_operation_id`. The closing fact is not touched. Two cases leave the closed fact closed and say why in
+`reopened_note`: `restated` when another fact of the owner holds the same value in the period it would go back to (it was said
+again), and `closed_again` when another close still stands on the fact. An idempotent retry (`AlreadyApplied`) reopens nothing, and
+the switch is part of the retry fingerprint only when it is true. A shared-scope review reopens nothing: premises are owned. Aggregates
+the close invalidated are recomputed by the next accountant pass, not by the reopen. Core's held-record pass sets the switch from
+`ExtractionOptions.ReopenClosesOnReview` (needs `ClosurePremises`). Off, a review adds no query. The extension declares the two new
+premise properties `reopened_operation_id` and `reopened_note`; no migration.
+
 
 ### Event details through decision-owned support
 
@@ -573,7 +591,8 @@ New labels, each stamped with `owner_scope` and `owner_id` like the decision (so
   `source`, `closed_decision_id`, `closed_decision_revision`, `closing_decision_id`, `closing_decision_revision`, `closed_class`,
   `closing_class`, `same_identity`, `judge_confidence`, `prior_valid_until`, `prior_valid_until_precision`,
   `prior_valid_until_recorded_at`, `prior_invalidated_reason`, `prior_period_key`, `prior_invalidated_at`, `prior_confidence`, `created_at`,
-  `reopened_at`, `reopened_by`. Written by `ExtractionOptions.ClosurePremises`, in the same unit as each close. Links:
+  `reopened_at`, `reopened_by`, and, written only by a review that reopens the close (F04 REOPEN), `reopened_operation_id` and
+  `reopened_note`. Written by `ExtractionOptions.ClosurePremises`, in the same unit as each close. Links:
   `CLOSED_ON` (from the closed fact), `CLOSED_BY` (to the closing fact) and `RELIED_ON` (to the decision each side relied on, with
   `side` and `identity_revision`). Its `kind` is `hard`, `reopenable`, or, with `ExtractionOptions.ClassAwareClose`, `held`: a close
   that was not applied because its premise was not `hard`, so the closed fact is still live. With
