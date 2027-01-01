@@ -1196,6 +1196,21 @@ internal static class TypedMemEvalProgram
                 "then 36.0% against 62.0% uncontaminated. Run one process per band member instead " +
                 "(each gets its own container), then band the artifacts.");
         }
+        // AN UNSEEDED SAMPLE CANNOT BE ATTRIBUTED, SO THE MEMORY ARM REFUSES IT.
+        //
+        // Measured 2027-01-01 on Temporal and Prospective: the evidence index loads the corpus with
+        // the same options as the runner (LongMemEvalEvidenceIndex.CreateTypedMemEval), so an
+        // unseeded --max-questions sample is drawn twice, independently. The runner's question is
+        // absent from the index, every question ends agent_error ("Injected LongMemEval history does
+        // not match the evaluator-side evidence index"), and the run still exits 0. With a seed both
+        // draws agree. The oracle arm builds no index, so it keeps the unseeded form.
+        if (options.MaxQuestions is not null && options.RandomSeed is null && !options.Oracle)
+        {
+            throw new ArgumentException(
+                "--max-questions without --random-seed is REFUSED on the memory arm: the runner and " +
+                "the evidence index would each draw their own unseeded sample, so no question " +
+                "resolves and every one ends agent_error while the run exits 0. Pass --random-seed.");
+        }
         if (options.Control &&
             (options.Verticals.Count != 1 ||
              options.Verticals[0] != TypedMemEvalVertical.Prospective))

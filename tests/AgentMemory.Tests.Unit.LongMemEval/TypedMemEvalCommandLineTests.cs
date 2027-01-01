@@ -74,8 +74,27 @@ public sealed class TypedMemEvalCommandLineTests
     [Fact]
     public void MaxQuestionsIsCarried()
     {
-        Parse("--typedmemeval", "forgetting", "--max-questions", "4")
+        Parse("--typedmemeval", "forgetting", "--max-questions", "4", "--random-seed", "1")
             .MaxQuestions.Should().Be(4);
+    }
+
+    [Fact]
+    public void AnUnseededSampleIsRefusedOnTheMemoryArm()
+    {
+        // Measured 2027-01-01: the evidence index loads the corpus with the same options as the
+        // runner, so an unseeded sample is drawn twice, differently. The runner's question is not in
+        // the index, every question ends agent_error, and the run still exits 0.
+        var act = () => Parse("--typedmemeval", "temporal", "--max-questions", "3");
+
+        act.Should().Throw<ArgumentException>().WithMessage("*--max-questions*--random-seed*");
+    }
+
+    [Fact]
+    public void AnUnseededSampleStaysAllowedOnTheOracleArm()
+    {
+        // The oracle arm builds no evidence index, so there is no second draw to disagree with.
+        Parse("--typedmemeval", "temporal", "--max-questions", "3", "--oracle")
+            .MaxQuestions.Should().Be(3);
     }
 
     [Theory]
