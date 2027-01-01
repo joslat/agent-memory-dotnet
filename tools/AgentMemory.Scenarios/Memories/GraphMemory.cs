@@ -318,7 +318,17 @@ internal sealed class GraphMemory : IMemory
                 """, row => new AssistedAnswers.BoundFact(row["factId"].As<string>(), row["entityId"].As<string>(), row["decisionId"].As<string>(),
                     row["surface"].As<string>(), [.. row["sources"].As<List<string>>().Select(id => texts.GetValueOrDefault(id)).OfType<string>()]))
                 .ConfigureAwait(false);
-            var choice = AssistedAnswers.Choose(key, statements, next, texts, bound);
+            // Each live person is also placed by its own mention (its source messages, by its name), as a user shown that stored person
+            // would judge: a candidate holding no bound fact is otherwise never "the same", and a someone-else answer mints a duplicate.
+            var selves = await RowsAsync(driver, """
+                MATCH (e:Entity {owner_id:$owner})
+                WHERE e.invalidated_at IS NULL AND e.merged_into IS NULL AND toUpper(coalesce(e.type, '')) = 'PERSON'
+                RETURN e.id AS entityId, coalesce(e.name, '') AS name, coalesce(e.source_message_ids, []) AS sources
+                LIMIT 8192
+                """, row => new AssistedAnswers.BoundFact("entity:" + row["entityId"].As<string>(), row["entityId"].As<string>(), "", row["name"].As<string>(),
+                    [.. row["sources"].As<List<string>>().Select(id => texts.GetValueOrDefault(id)).OfType<string>()]))
+                .ConfigureAwait(false);
+            var choice = AssistedAnswers.Choose(key, statements, next, texts, [.. bound, .. selves]);
             if (choice.Verdict == AssistedAnswers.Verdict.NotMapped) { notMapped++; unmapped.Add(Members(next)); continue; }
             var result = await questions.AnswerAsync(new IdentityAnswer
             {

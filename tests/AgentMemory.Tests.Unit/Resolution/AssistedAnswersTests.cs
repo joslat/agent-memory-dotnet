@@ -110,6 +110,18 @@ public sealed class AssistedAnswersTests
     }
 
     [Fact]
+    public void A_candidate_with_no_bound_fact_is_judged_by_its_own_mention()
+    {
+        // The stored sister holds no fact; the harness places each person by its own source messages too ("entity:" rows).
+        var selves = new[] { Bound("entity:e-sister", "e-sister", "m1", decision: "") };
+
+        AssistedAnswers.Choose(Key, Statements, Question("m2", "Anna", ["e-sister"]), Texts, selves)
+            .Should().Be(new AssistedAnswers.Choice(AssistedAnswers.Verdict.Same, "e-sister"));
+        AssistedAnswers.Choose(Key, Statements, Question("m3", "Anna", ["e-sister"]), Texts, selves).Verdict
+            .Should().Be(AssistedAnswers.Verdict.SomeoneElse, "the colleague is not the stored sister");
+    }
+
+    [Fact]
     public void A_candidate_who_is_mostly_another_person_is_someone_else()
     {
         // A stored Anna holding two of the sister's facts and one of the colleague's is the sister, as a user shown her would judge.
