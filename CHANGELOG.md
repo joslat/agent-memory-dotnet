@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A review below a decision's authority changes nothing (opt-in).** `IdentityProofOptions.RefuseLowerRank`, with
+  `IdentityProofOptions.Enabled`: every decision revision already stores the authority rank of its decider (host key 6, user 5,
+  reviewer 4, proved rule 3, model 2, presumed rule 1). A review whose actor ranks below the decision's current rank is refused in its
+  own transaction: no revision, no rewire, no proof record, and `IdentityReviewResult.RefusedCode` is `authority_rank`. So a library
+  pass (an actor starting `system:`) can no longer undo what the user (the owner as actor) or a reviewer decided. Equal or higher rank
+  may change a decision, and a decision with no stored rank may be changed by anyone. A retry is refused the same way. The identity
+  contract check now counts I4 for decisions (partial, `decisions_only`): revisions whose rank is lower than an earlier revision's.
+  Off by default: a review runs no new query.
 - **A review that moves the link a close relied on can undo the close (opt-in).** `IdentityReviewRequest.ReopenRelyingCloses`: when
   a review commits a revision that gives the decision a different confirmed target from the one at the revision a close's premise
   relied on, or none (a revoke), every standing `reopenable` premise that relied on that decision and closed a fact that was live is

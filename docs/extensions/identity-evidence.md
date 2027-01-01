@@ -239,6 +239,15 @@ rejection surviving replay, later operation retry, stale/foreign refusal, concur
 restart, subsequent support and domain-veto combinations. Both later stale-alternative defects now pass with the correction. Final core acceptance remains open; full identity portability was subsequently separated by the owner. Existing contextual links are not automatically
 revoked when later evidence changes; the host must explicitly review that interpretation.
 
+#### Refusing a review below the decision's authority (opt-in)
+
+With `IdentityProofOptions.Enabled`, each decision and each review revision records the authority rank of its decider: host key 6,
+user 5 (the owner as the review's actor), reviewer 4 (any other actor the host authorized), proved rule 3, model 2 (an actor
+starting `system:`, such as the held-record pass), presumed rule 1. With `IdentityProofOptions.RefuseLowerRank` also on, a review
+whose actor ranks below the decision's current rank changes nothing: no revision is written, and the result carries
+`RefusedCode = "authority_rank"` with the unchanged decision. Equal or higher rank may change it; the newer review then wins and the
+older stays in the history. The check is read in the review's own transaction, after the version check.
+
 #### Reopening the closes a review moves (opt-in)
 
 A review sent with `IdentityReviewRequest.ReopenRelyingCloses` also undoes the closes that relied on the link it moves, in its own

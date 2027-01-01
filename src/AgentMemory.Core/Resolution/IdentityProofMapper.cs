@@ -130,6 +130,9 @@ internal static class IdentityProofMapper
         return new("presumed", "minted", basis, "rule", "no_candidate", RankPresumedRule, own);
     }
 
+    /// <summary>The authority rank of a review's actor (design 53, section 6.1): user, model or reviewer, as a review's record ranks it.</summary>
+    internal static int ReviewRank(string? actor, string? ownerId) => DeciderOf(actor, ownerId).Rank;
+
     private static (string Kind, string Name, int Rank) DeciderOf(string? actor, string? ownerId)
     {
         var kind = ReviewerKind(actor, ownerId);

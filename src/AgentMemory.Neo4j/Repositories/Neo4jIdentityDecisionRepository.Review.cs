@@ -62,6 +62,12 @@ internal sealed partial class Neo4jIdentityDecisionRepository
                 return new() { CurrentDecision=current,AppliedRevision=applied,AlreadyApplied=true };
             }
             if(current.Version!=frozen.ExpectedVersion) throw new InvalidOperationException("The identity review version is stale; read the current revision.");
+            // AUTHORITY (IdentityProofOptions.RefuseLowerRank, opt-in; design 53, section 6.1): a review below the decision's current
+            // authority rank changes nothing. Read in this transaction, after the version check. Off: no query is added.
+            if(RefusesLowerRank && ownerId is not null &&
+                await CurrentAuthorityRankAsync(runner,frozen.DecisionId,ownerId).ConfigureAwait(false) is { } held &&
+                IdentityProofMapper.ReviewRank(frozen.Actor,ownerId) < held)
+                return new() { CurrentDecision=current,AppliedRevision=current,AlreadyApplied=false,RefusedCode=AuthorityRankRefusal };
             cancellationToken.ThrowIfCancellationRequested();
             IdentityDecision next; string? targetSnapshot=null;
             if(frozen.Action==IdentityReviewAction.Confirm)

@@ -12,4 +12,14 @@ public sealed record IdentityProofOptions
 {
     /// <summary>Writes the said form of every person mention of an ingestion. Off by default.</summary>
     public bool Enabled { get; set; }
+
+    /// <summary>
+    /// A review below the decision's current authority rank changes nothing: a model (an actor starting <c>system:</c>) may not
+    /// undo what the user (the owner as actor) or a reviewer the host authorized decided. The ranks are the ones written with
+    /// <see cref="Enabled"/>: host key 6, user 5, reviewer 4, proved rule 3, model 2, presumed rule 1; equal or higher rank
+    /// may change the decision, and a decision with no stored rank may be changed by anyone. A refused review writes no revision
+    /// and returns <c>IdentityReviewResult.RefusedCode</c> <c>authority_rank</c>. Needs <see cref="Enabled"/>; without it nothing
+    /// is refused. Off by default. <b>What off costs: nothing.</b> No query is added.
+    /// </summary>
+    public bool RefuseLowerRank { get; set; }
 }

@@ -100,6 +100,16 @@ internal static class IdentityReviewQueries
         """;
 
     /// <summary>
+    /// AUTHORITY (<c>IdentityProofOptions.RefuseLowerRank</c>, opt-in): the authority rank of the decision's current revision, written with
+    /// its proof record; null when it has none.
+    /// </summary>
+    internal const string DecisionAuthorityRank = """
+        MATCH (d:IdentityDecision {id:$decisionId,owner_scope:$ownerScope})
+        WHERE d.owner_id=$ownerId
+        RETURN d.authority_rank AS rank
+        """;
+
+    /// <summary>
     /// F04 REOPEN (<c>IdentityReviewRequest.ReopenRelyingCloses</c>, opt-in): the owner's standing closure premises that relied on the
     /// decision, one row for each <c>RELIED_ON</c> edge, with the stored record of the decision revision that edge names (null when the
     /// decision holds no revision of that number). Bounded by <c>$limit</c>.

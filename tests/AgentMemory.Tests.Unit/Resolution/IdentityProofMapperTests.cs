@@ -229,4 +229,16 @@ public sealed class IdentityProofMapperTests
         Hypotheses(Decision(IdentityDecisionKind.Confirmed), [Candidate("t")], stated)[0].Features["f_writer_offered"].Should().Be("offered");
         Hypotheses(Decision(IdentityDecisionKind.Confirmed), [Candidate("t")])[0].Features["f_writer_offered"].Should().Be("none");
     }
+
+    [Theory]
+    [InlineData("pablito", 5)]                 // the owner as actor: the user
+    [InlineData("system:held-record-pass", 2)] // a pass of the library: a model
+    [InlineData("host:support-desk", 4)]       // any other actor the host authorized: a reviewer
+    [InlineData(null, 4)]
+    public void A_review_s_rank_follows_its_actor(string? actor, int rank) =>
+        IdentityProofMapper.ReviewRank(actor, "pablito").Should().Be(rank);
+
+    [Fact]
+    public void Refusing_a_lower_rank_is_off_by_default() =>
+        new IdentityProofOptions().RefuseLowerRank.Should().BeFalse();
 }

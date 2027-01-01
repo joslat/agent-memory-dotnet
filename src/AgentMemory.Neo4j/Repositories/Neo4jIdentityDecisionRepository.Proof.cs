@@ -12,6 +12,21 @@ internal sealed partial class Neo4jIdentityDecisionRepository
     /// </summary>
     private bool RecordsProof => IsEnabled && identity?.Value.Proof.Enabled == true;
 
+    /// <summary>AUTHORITY (<c>IdentityProofOptions.RefuseLowerRank</c>, opt-in): a review below the decision's current rank is refused.</summary>
+    private bool RefusesLowerRank => RecordsProof && identity!.Value.Proof.RefuseLowerRank;
+
+    /// <summary>The code a review refused for its actor's authority returns.</summary>
+    internal const string AuthorityRankRefusal = "authority_rank";
+
+    /// <summary>The authority rank of the decision's current revision, read on the review's runner; null when it has none.</summary>
+    private static async Task<long?> CurrentAuthorityRankAsync(IAsyncQueryRunner runner, string decisionId, string ownerId)
+    {
+        var cursor = await runner.RunAsync(Queries.IdentityReviewQueries.DecisionAuthorityRank,
+            new { decisionId, ownerScope = Scope(ownerId), ownerId }).ConfigureAwait(false);
+        var rows = await cursor.ToListAsync().ConfigureAwait(false);
+        return rows.Count == 1 && rows[0]["rank"] is long rank ? rank : null;
+    }
+
     /// <summary>
     /// The record of the revision a review just committed: its class, basis, decider (the actor of the review) and candidates, written in
     /// the review's own transaction on the runner it holds. The candidates are those of the revision the review replaced (their features

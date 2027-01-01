@@ -75,4 +75,10 @@ public sealed record IdentityReviewResult
     public required IdentityDecision AppliedRevision { get; init; }
     /// <summary>True when the same operation had already committed, without another revision or rewire.</summary>
     public required bool AlreadyApplied { get; init; }
+    /// <summary>
+    /// Why the review changed nothing, or null when it was applied: <c>authority_rank</c> when its actor ranks below the decision's
+    /// current authority (<c>IdentityProofOptions.RefuseLowerRank</c>). Then <see cref="CurrentDecision"/> and <see cref="AppliedRevision"/>
+    /// are both the unchanged current decision.
+    /// </summary>
+    public string? RefusedCode { get; init; }
 }
