@@ -46,6 +46,18 @@ public sealed class PresetClosingArmTests
     }
 
     [Fact]
+    public void Premises_only_adds_closure_premises_and_proof_classes_and_holds_nothing()
+    {
+        var arm = PresetArm.Closing(MemoryOptions.CreateEvidenceSelection(), classAwareClose: false, premisesOnly: true);
+
+        arm.Extraction.ClosurePremises.Should().BeTrue("every close records its premise, with its same-person or two-people label");
+        arm.Extraction.ClassAwareClose.Should().BeFalse("nothing is held, so the store is the same as without it");
+        arm.Extraction.Should().BeEquivalentTo(MemoryOptions.CreateEvidenceSelection().Extraction, o => o.Excluding(x => x.ClosurePremises));
+        PresetArm.ClosingProof(new IdentityResolutionOptions().ApplyEvidenceSelection(), classAwareClose: false, premisesOnly: true)
+            .Proof.Enabled.Should().BeTrue("the premise's hard or reopenable kind rests on proof classes, as under the class-aware close");
+    }
+
+    [Fact]
     public void The_across_identities_switch_adds_only_its_option_on_top_of_class_aware_close()
     {
         var plain = PresetArm.Closing(MemoryOptions.CreateEvidenceSelection(), classAwareClose: true);

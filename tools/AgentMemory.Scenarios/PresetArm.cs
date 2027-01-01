@@ -43,10 +43,12 @@ internal static class PresetArm
     /// which options validation requires of it. Applied to the identity writer arms with and without the preset; neither turns it
     /// on. With no switch the options are returned unchanged.
     /// </summary>
-    public static MemoryOptions Closing(MemoryOptions options, bool classAwareClose, bool acrossIdentitiesOnly = false)
+    public static MemoryOptions Closing(MemoryOptions options, bool classAwareClose, bool acrossIdentitiesOnly = false, bool premisesOnly = false)
     {
-        if (!classAwareClose) return options;
+        if (!classAwareClose && !premisesOnly) return options;
         options.Extraction.ClosurePremises = true;
+        // --closure-premises-only: every close records its premise (and its same-person or two-people label); nothing is held.
+        if (!classAwareClose) return options;
         options.Extraction.ClassAwareClose = true;
         // CLOSE-ACROSS (--class-aware-close-across-only): only a close between two identities is held.
         if (acrossIdentitiesOnly) options.Extraction.ClassAwareCloseAcrossIdentitiesOnly = true;
@@ -58,9 +60,9 @@ internal static class PresetArm
     /// Without them no link is proved, so a class-aware close would hold every close between two linked people. With no switch the
     /// options are returned unchanged.
     /// </summary>
-    public static IdentityResolutionOptions ClosingProof(IdentityResolutionOptions options, bool classAwareClose)
+    public static IdentityResolutionOptions ClosingProof(IdentityResolutionOptions options, bool classAwareClose, bool premisesOnly = false)
     {
-        if (classAwareClose) options.Proof.Enabled = true;
+        if (classAwareClose || premisesOnly) options.Proof.Enabled = true;
         return options;
     }
 

@@ -326,4 +326,62 @@ public sealed partial class IdentityIngestionIntegrationTests
         (await Count($"(:Fact {{id:'{priorId}'}})-[:POSSIBLY_REPLACED_BY {{same_identity:'different'}}]->(:Fact)")).Should().Be(1);
         WriterNamedReport.TotalViolations.Should().Be(0);
     }
+    // ── CLOSE-ACROSS (1 Jan 2027): only a close between two identities is held ──
+
+    /// <summary>A ClassAwareClose host with ClassAwareCloseAcrossIdentitiesOnly set the way a host sets it.</summary>
+    private ServiceProvider AcrossHost(IIdentityTraceSink? sink = null) =>
+        PremiseHost(premises: true, identity: true, proof: true, sink: sink,
+            more: services => services.Configure<MemoryOptions>(options =>
+            {
+                options.Extraction.ClassAwareClose = true;
+                options.Extraction.ClassAwareCloseAcrossIdentitiesOnly = true;
+            }));
+
+    [Fact]
+    public void Across_identities_only_set_the_way_a_host_sets_it_reaches_the_options_and_needs_ClassAwareClose()
+    {
+        using var host = AcrossHost();
+        host.GetRequiredService<IOptions<ExtractionOptions>>().Value.ClassAwareCloseAcrossIdentitiesOnly.Should().BeTrue();
+        using var bare = PremiseHost(premises: true,
+            more: services => services.Configure<MemoryOptions>(options => options.Extraction.ClassAwareCloseAcrossIdentitiesOnly = true));
+
+        var act = () => bare.GetRequiredService<IOptions<ExtractionOptions>>().Value;
+
+        act.Should().Throw<OptionsValidationException>().WithMessage("*ClassAwareCloseAcrossIdentitiesOnly*ClassAwareClose*");
+    }
+
+    [Fact]
+    public async Task Across_identities_only_a_presumed_replace_of_one_person_closes_as_with_ClosurePremises_alone()
+    {
+        var sink = new PremiseSink();
+        using var host = AcrossHost(sink); using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        var (first, second, _) = await ThreeMentionsOfOnePerson(services);
+
+        (await Close(services, first.FactId, second.FactId, ClosingSource.WriterNamed)).Should().BeTrue("one identity: a true update closes");
+
+        (await services.GetRequiredService<IFactRepository>().GetByIdAsync(first.FactId))!.InvalidatedAtUtc.Should().NotBeNull();
+        (await PremisesOf(services, first.FactId)).Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new { Kind = "reopenable", SameIdentity = "same" }, o => o.ExcludingMissingMembers());
+        (await Marks()).Should().Be(0);
+        (await Count("(p:ClosurePremise {kind:'held'})")).Should().Be(0);
+        sink.Of("ClosingPremiseGuard").Should().ContainSingle().Which.Decision.Should().Be("reopenable");
+        (await Contract(services))["I3"].Violations.Should().Be(0, "the closed fact has its premise");
+    }
+
+    [Fact]
+    public async Task Across_identities_only_two_different_people_are_held_apart_and_the_mark_says_different()
+    {
+        using var host = AcrossHost(); using var scope = host.CreateScope(); var services = scope.ServiceProvider;
+        await StoreContractTurns(("ca-1", "Tomás Ruiz lives in Lyon."), ("ca-2", "Irene Vega lives in Lyon now."));
+        await Ingest(services, Said("Tomás Ruiz", "lives in", "Lyon"), messageId: "ca-1", content: "Tomás Ruiz lives in Lyon.");
+        await Ingest(services, Said("Irene Vega", "lives in", "Lyon now"), messageId: "ca-2", content: "Irene Vega lives in Lyon now.");
+        var closed = await TheFact(services, "Tomás Ruiz", "Lyon"); var closing = await TheFact(services, "Irene Vega", "Lyon now");
+
+        (await Close(services, closed.FactId, closing.FactId, ClosingSource.WriterNamed)).Should().BeFalse("two people: held");
+
+        (await services.GetRequiredService<IFactRepository>().GetByIdAsync(closed.FactId))!.InvalidatedAtUtc.Should().BeNull("another person's value is not closed");
+        (await PremisesOf(services, closed.FactId)).Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new { Kind = "held", SameIdentity = "different" }, o => o.ExcludingMissingMembers());
+        (await MarkOf(closed.FactId, closing.FactId))["same_identity"].Should().Be("different");
+    }
 }

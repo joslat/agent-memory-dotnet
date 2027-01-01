@@ -44,6 +44,7 @@ using Testcontainers.Neo4j;
 //   ... --one-gate-every-lane: a dropped fact takes its source messages with it; a host key's veto reaches every lane (B-JUDGE-1)
 //   ... --keep-mentions-judged-different: the identity writer arms keep a gated reference the identity reader judged a different
 //       person as its own pending mention (B4a) instead of dropping it
+//   ... --closure-premises-only: closure premises and proof classes, nothing held (with --identity-trace-out, each close's label)
 //   ... --class-aware-close-across-only: as --class-aware-close, but only a close between two different identities is held
 //   ... --class-aware-close: the identity writer arms hold a close that rests on a presumed or open link, or on two people, and keep
 //       the old value live (B-FILE-3); closure premises and identity proof classes are turned on with it. The store snapshot then
@@ -260,6 +261,9 @@ if (Arms.OneGateEveryLane)
 if (args.Contains("--class-aware-close")) Arms.ClassAwareClose = true;
 // CLOSE-ACROSS (1 Jan 2027): class-aware close that holds only a close between two identities.
 if (args.Contains("--class-aware-close-across-only")) { Arms.ClassAwareClose = true; Arms.CloseAcrossIdentitiesOnly = true; }
+if (args.Contains("--closure-premises-only")) Arms.ClosurePremisesOnly = true;
+if (Arms.ClosurePremisesOnly)
+    Console.WriteLine("PREMISES-ONLY: the identity writer arms record every close's premise with proof classes and hold nothing (--closure-premises-only).");
 if (Arms.CloseAcrossIdentitiesOnly)
     Console.WriteLine("CLOSE-ACROSS: the class-aware close holds only a close between two different identities; one identity closes as before (--class-aware-close-across-only).");
 // B4a KEEP-DIFFERENT: a gated reference the identity reader judged a different person is kept as its own pending mention.
@@ -524,13 +528,13 @@ if (args.Contains("--preset-evidence-selection"))
         {
             var memory = AgentMemory.Abstractions.Options.MemoryOptions.CreateEvidenceSelection();
             return PresetArm.Closing(memory with { Recall = PresetArm.Recall(memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether }, Arms.OneGateEveryLane) },
-                Arms.ClassAwareClose, Arms.CloseAcrossIdentitiesOnly);
+                Arms.ClassAwareClose, Arms.CloseAcrossIdentitiesOnly, Arms.ClosurePremisesOnly);
         },
         // The writer half adds the opt-in writer switches the preset leaves off (WRITER-VIEW's wiring check, 31 Dec 2026).
         Extraction = o => PresetArm.Writer(o, Arms.NamesakeView, requireQuotes),
         // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends,
         // --identity-name-word-review); without them, the preset as it ships (PresetArm).
-        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = Arms.NewPersonReviewPending; } if (Arms.WholeRecord) o.WholeRecord.Enabled = true; PresetArm.ClosingProof(o, Arms.ClassAwareClose); PresetArm.KeepDifferent(o, Arms.KeepMentionsJudgedDifferent); },
+        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = Arms.NewPersonReviewPending; } if (Arms.WholeRecord) o.WholeRecord.Enabled = true; PresetArm.ClosingProof(o, Arms.ClassAwareClose, Arms.ClosurePremisesOnly); PresetArm.KeepDifferent(o, Arms.KeepMentionsJudgedDifferent); },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
     if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");
