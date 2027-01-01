@@ -7,7 +7,7 @@ using AgentMemory.Core.Memory;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// Following a held record (HELD-FOLLOW): the one link step the held-record pass and the owner's answers (identity questions) share. A
+/// Following a held record: the one link step the held-record pass and the owner's answers (identity questions) share. A
 /// held record's decision is always the same one: its id, observation and key follow the record, so whoever decides a record first
 /// decides it for good (the pass skips a record that has one). The step saves a decision for the record (its message as the source, its
 /// said name and type as the observation, its facts bound by role) proposing the given candidates, then the caller reviews it.

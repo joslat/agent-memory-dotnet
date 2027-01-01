@@ -7,7 +7,7 @@ using AgentMemory.Core.Memory;
 namespace AgentMemory.Core.Resolution;
 
 /// <summary>
-/// F07 USER-ROUTE (minimal; design 53, section 6.7): the owner's open identity questions and the owner's answers, recorded as reviews
+/// The owner's open identity questions and the owner's answers, recorded as reviews
 /// by the owner (authority rank 5). A question groups the held person mentions (unresolved-mention records with candidates, no decision
 /// yet, not answered) and the pending person decisions that share the owner, the canonical said form, the candidate set and the session.
 /// Candidates are read at list time: the record's or decision's own, and the owner's live people who go by the said form, so a person an
