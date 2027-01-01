@@ -63,6 +63,18 @@ internal static class PresetArm
     }
 
     /// <summary>
+    /// B4a KEEP-DIFFERENT (<c>--keep-mentions-judged-different</c>): a gated reference the identity reader judged a different person
+    /// is kept as its own pending mention instead of being dropped (<see cref="IdentityResolutionOptions.KeepMentionsJudgedDifferent"/>).
+    /// Applied to the identity writer arms with and without the preset; neither turns it on. With no switch the options are returned
+    /// unchanged.
+    /// </summary>
+    public static IdentityResolutionOptions KeepDifferent(IdentityResolutionOptions options, bool keepMentionsJudgedDifferent)
+    {
+        if (keepMentionsJudgedDifferent) options.KeepMentionsJudgedDifferent = true;
+        return options;
+    }
+
+    /// <summary>
     /// The identity switches whose value in the run differs from what the preset itself sets, by their command-line names
     /// (WIRING-AUDIT W11): one the run turns on that the preset leaves off, or one the run leaves off (no flag, no profile)
     /// that the preset turns on. Compared with the preset's own options, so a switch the preset later changes is caught

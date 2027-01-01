@@ -257,6 +257,13 @@ internal static class Arms
     /// </summary>
     public static bool ClassAwareClose { get; set; } = new AgentMemory.Abstractions.Options.ExtractionOptions().ClassAwareClose;
 
+    /// <summary>
+    /// B4a KEEP-DIFFERENT (<c>--keep-mentions-judged-different</c>; <see cref="IdentityResolutionOptions.KeepMentionsJudgedDifferent"/>,
+    /// the library's default, off): a gated reference the identity reader judged a different person is kept as its own pending
+    /// mention. Applied to the identity writer arms, with and without the preset (<see cref="PresetArm.KeepDifferent"/>).
+    /// </summary>
+    public static bool KeepMentionsJudgedDifferent { get; set; } = new IdentityResolutionOptions().KeepMentionsJudgedDifferent;
+
     private static MemoryOptions Without(MemoryOptions options, bool lookAhead) =>
         options with { Recall = options.Recall with { Upcoming = lookAhead, TimeWindows = lookAhead, OverlapExpansion = lookAhead } };
 
@@ -366,6 +373,7 @@ internal static class Arms
                 if (NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = NewPersonReviewPending; }
                 if (WholeRecord) o.WholeRecord.Enabled = true;
                 PresetArm.ClosingProof(o, ClassAwareClose);
+                PresetArm.KeepDifferent(o, KeepMentionsJudgedDifferent);
                 o.ApplyConversationalPolicies();
             }),
         // IBP-1b: the freed entity places given back (RecallOptions.FillFoldedEntityPlaces), recalled from the same store as
@@ -403,6 +411,7 @@ internal static class Arms
                 if (NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = NewPersonReviewPending; }
                 if (WholeRecord) o.WholeRecord.Enabled = true;
                 PresetArm.ClosingProof(o, ClassAwareClose);
+                PresetArm.KeepDifferent(o, KeepMentionsJudgedDifferent);
                 o.ApplyConversationalPolicies();
             }),
     ];

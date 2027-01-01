@@ -42,6 +42,8 @@ using Testcontainers.Neo4j;
 //       switches, the answer judge on (R9-ASK-ONLY), or with "areas" under the sealed run's six arms (AREAS-SEALED-RUN);
 //       reported as variants, each prompt scored like the run's own
 //   ... --one-gate-every-lane: a dropped fact takes its source messages with it; a host key's veto reaches every lane (B-JUDGE-1)
+//   ... --keep-mentions-judged-different: the identity writer arms keep a gated reference the identity reader judged a different
+//       person as its own pending mention (B4a) instead of dropping it
 //   ... --class-aware-close: the identity writer arms hold a close that rests on a presumed or open link, or on two people, and keep
 //       the old value live (B-FILE-3); closure premises and identity proof classes are turned on with it. The store snapshot then
 //       lists the held closes (HeldCloses)
@@ -255,6 +257,10 @@ if (Arms.OneGateEveryLane)
     Console.WriteLine("ONE-GATE-EVERY-LANE: a fact the line judge drops takes its source messages with it, and a host key's veto reaches every lane (--one-gate-every-lane).");
 // CLASS-AWARE-CLOSE (B-FILE-3): a close that is not hard is held; the identity writer arms only.
 if (args.Contains("--class-aware-close")) Arms.ClassAwareClose = true;
+// B4a KEEP-DIFFERENT: a gated reference the identity reader judged a different person is kept as its own pending mention.
+if (args.Contains("--keep-mentions-judged-different")) Arms.KeepMentionsJudgedDifferent = true;
+if (Arms.KeepMentionsJudgedDifferent)
+    Console.WriteLine("KEEP-DIFFERENT: the identity writer arms keep a gated reference the identity reader judged a different person as its own pending mention (--keep-mentions-judged-different).");
 if (Arms.ClassAwareClose)
     Console.WriteLine("CLASS-AWARE-CLOSE: the identity writer arms hold a close that rests on a presumed or open link, or on two people, and keep the old value live (--class-aware-close); closure premises and identity proof classes are turned on with it, which it rests on.");
 if (Arms.ResolveContested)
@@ -519,7 +525,7 @@ if (args.Contains("--preset-evidence-selection"))
         Extraction = o => PresetArm.Writer(o, Arms.NamesakeView, requireQuotes),
         // Opt-in additions the preset leaves off (--identity-place-names, --identity-bind-fact-ends,
         // --identity-name-word-review); without them, the preset as it ships (PresetArm).
-        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = Arms.NewPersonReviewPending; } if (Arms.WholeRecord) o.WholeRecord.Enabled = true; PresetArm.ClosingProof(o, Arms.ClassAwareClose); },
+        Identity = o => { PresetArm.Identity(o, Arms.PlaceSharedNames, Arms.BindFactEnds, Arms.NameWordReview); Arms.HeldPass.Apply(o); if (Arms.CopyJoin) { o.CopyJoinPass.Enabled = true; o.CopyJoinPass.JoinPendingIdentities = Arms.CopyJoinPending; } if (Arms.NewPersonReview) { o.NewPersonReview.Enabled = true; o.NewPersonReview.IncludePendingIdentities = Arms.NewPersonReviewPending; } if (Arms.WholeRecord) o.WholeRecord.Enabled = true; PresetArm.ClosingProof(o, Arms.ClassAwareClose); PresetArm.KeepDifferent(o, Arms.KeepMentionsJudgedDifferent); },
     })];
     Console.WriteLine("PRESET-EQUALITY: the identity writer arm uses the evidence-selection preset (--preset-evidence-selection).");
     if (heldPass.Enabled) Console.WriteLine("PRESET-EQUALITY: --identity-held-pass and its options are added on top of the preset, which leaves the pass off.");
@@ -527,6 +533,7 @@ if (args.Contains("--preset-evidence-selection"))
     if (Arms.NewPersonReview) Console.WriteLine("PRESET-EQUALITY: --identity-new-person-review is added on top of the preset, which leaves the pass off.");
     if (Arms.WholeRecord) Console.WriteLine("PRESET-EQUALITY: --identity-whole-record is added on top of the preset, which leaves it off.");
     if (Arms.OneGateEveryLane) Console.WriteLine("PRESET-EQUALITY: --one-gate-every-lane is added on top of the preset, which leaves it off.");
+    if (Arms.KeepMentionsJudgedDifferent) Console.WriteLine("PRESET-EQUALITY: --keep-mentions-judged-different is added on top of the preset, which leaves it off.");
     if (Arms.ClassAwareClose) Console.WriteLine("PRESET-EQUALITY: --class-aware-close is added on top of the preset, which leaves it off, with closure premises and identity proof classes, which it rests on and the preset leaves off too.");
     if (Arms.NamesakeView) Console.WriteLine("PRESET-EQUALITY: --writer-namesake-view is added on top of the preset, which leaves it off.");
     if (requireQuotes) Console.WriteLine("PRESET-EQUALITY: --writer-require-quotes is added on top of the preset, which leaves it off.");
