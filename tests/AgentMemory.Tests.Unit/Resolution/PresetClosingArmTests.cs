@@ -46,6 +46,20 @@ public sealed class PresetClosingArmTests
     }
 
     [Fact]
+    public void The_across_identities_switch_adds_only_its_option_on_top_of_class_aware_close()
+    {
+        var plain = PresetArm.Closing(MemoryOptions.CreateEvidenceSelection(), classAwareClose: true);
+        plain.Extraction.ClassAwareCloseAcrossIdentitiesOnly.Should().BeFalse("--class-aware-close alone holds every close that is not hard");
+
+        var arm = PresetArm.Closing(MemoryOptions.CreateEvidenceSelection(), classAwareClose: true, acrossIdentitiesOnly: true);
+
+        arm.Extraction.ClassAwareCloseAcrossIdentitiesOnly.Should().BeTrue();
+        arm.Extraction.Should().BeEquivalentTo(plain.Extraction, o => o.Excluding(x => x.ClassAwareCloseAcrossIdentitiesOnly), "only the one switch is added");
+        new ExtractionOptions().ClassAwareCloseAcrossIdentitiesOnly.Should().BeFalse();
+        MemoryOptions.CreateEvidenceSelection().Extraction.ClassAwareCloseAcrossIdentitiesOnly.Should().BeFalse("the preset leaves it off");
+    }
+
+    [Fact]
     public void The_switch_turns_on_proof_classes_and_nothing_else_of_the_identity_options_moves()
     {
         var arm = PresetArm.ClosingProof(new IdentityResolutionOptions().ApplyEvidenceSelection(), classAwareClose: true);

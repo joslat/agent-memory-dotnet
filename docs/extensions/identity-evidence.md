@@ -576,7 +576,9 @@ New labels, each stamped with `owner_scope` and `owner_id` like the decision (so
   `reopened_at`, `reopened_by`. Written by `ExtractionOptions.ClosurePremises`, in the same unit as each close. Links:
   `CLOSED_ON` (from the closed fact), `CLOSED_BY` (to the closing fact) and `RELIED_ON` (to the decision each side relied on, with
   `side` and `identity_revision`). Its `kind` is `hard`, `reopenable`, or, with `ExtractionOptions.ClassAwareClose`, `held`: a close
-  that was not applied because its premise was not `hard`, so the closed fact is still live.
+  that was not applied because its premise was not `hard`, so the closed fact is still live. With
+  `ExtractionOptions.ClassAwareCloseAcrossIdentitiesOnly` as well, only a premise whose two facts sit on different identities is
+  `held`; a `reopenable` premise within one identity is applied and keeps its kind.
 - `POSSIBLY_REPLACED_BY`: with `ExtractionOptions.ClassAwareClose`, a held close, from the fact that stays live to the fact that would
   have closed it, written with the `held` premise in the same transaction and only between two facts of the owner. Properties
   `source`, `created_at`, `closed_class`, `closing_class` and `same_identity`. Nothing reads it yet. Deleting or hard-pruning either

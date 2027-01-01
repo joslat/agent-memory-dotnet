@@ -258,6 +258,12 @@ internal static class Arms
     public static bool ClassAwareClose { get; set; } = new AgentMemory.Abstractions.Options.ExtractionOptions().ClassAwareClose;
 
     /// <summary>
+    /// CLOSE-ACROSS (<c>--class-aware-close-across-only</c>; <see cref="AgentMemory.Abstractions.Options.ExtractionOptions.ClassAwareCloseAcrossIdentitiesOnly"/>):
+    /// with <see cref="ClassAwareClose"/>, only a close between two identities is held.
+    /// </summary>
+    public static bool CloseAcrossIdentitiesOnly { get; set; } = new AgentMemory.Abstractions.Options.ExtractionOptions().ClassAwareCloseAcrossIdentitiesOnly;
+
+    /// <summary>
     /// B4a KEEP-DIFFERENT (<c>--keep-mentions-judged-different</c>; <see cref="IdentityResolutionOptions.KeepMentionsJudgedDifferent"/>,
     /// the library's default, off): a gated reference the identity reader judged a different person is kept as its own pending
     /// mention. Applied to the identity writer arms, with and without the preset (<see cref="PresetArm.KeepDifferent"/>).
@@ -350,7 +356,7 @@ internal static class Arms
         new(
             "graph-identity-writer", "identity-writer",
             "Store-aware writer + DatesFromText + chat update-judge fallback + evidence-based identity; no external retrieval judge",
-            () => PresetArm.Closing(IdentityMemoryOptions(), ClassAwareClose),
+            () => PresetArm.Closing(IdentityMemoryOptions(), ClassAwareClose, CloseAcrossIdentitiesOnly),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.ApplyIdentityCoverage();
                 o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterNamesakeView=NamesakeView; o.MemoryWriterGatedCandidates=GatedCandidates;
                 o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },
@@ -388,7 +394,7 @@ internal static class Arms
         new(
             "graph-identity-writer-filled", "identity-writer",
             "The identity writer's store and recall, with the entity places the fold frees given to the next entities (IBP-1b)",
-            () => Filled(PresetArm.Closing(IdentityMemoryOptions(), ClassAwareClose)),
+            () => Filled(PresetArm.Closing(IdentityMemoryOptions(), ClassAwareClose, CloseAcrossIdentitiesOnly)),
             o => { o.ApplyRecommended(); o.MaxRetries=0; o.ApplyIdentityCoverage();
                 o.MemoryWriterFullNameMentions=FullNameMentions; o.MemoryWriterNamesakeView=NamesakeView; o.MemoryWriterGatedCandidates=GatedCandidates;
                 o.MemoryWriterUnresolvedMentions=UnresolvedMentions; },

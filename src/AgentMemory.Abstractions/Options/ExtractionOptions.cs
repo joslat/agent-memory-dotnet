@@ -373,6 +373,15 @@ public sealed class ExtractionOptions
     public bool ClassAwareClose { get; set; }
 
     /// <summary>
+    /// With <see cref="ClassAwareClose"/>: only a close between two different identities is held, the case of two people who share a
+    /// name, where one's new value must not close the other's fact. A close within one identity, whatever its proof classes, and a
+    /// close where either fact has no person subject link, are applied as with <see cref="ClosurePremises"/> alone, so a true update of
+    /// one person still closes the old value. Needs <see cref="ClassAwareClose"/>: options validation fails when this is on and it is
+    /// off. Opt-in; off: <see cref="ClassAwareClose"/> holds every close that is not <c>hard</c>, as before.
+    /// </summary>
+    public bool ClassAwareCloseAcrossIdentitiesOnly { get; set; }
+
+    /// <summary>
     /// What a turn gets when the store-aware writer's call fails (<see cref="Services.IMemoryWriter"/>): true by
     /// default, the extractors write that turn as they would without a writer, so a model that is down, slow or answers
     /// without JSON costs the turn its writer, never its memory. The step down is logged as a warning, tagged on the

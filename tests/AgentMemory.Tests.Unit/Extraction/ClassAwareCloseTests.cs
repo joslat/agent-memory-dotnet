@@ -26,9 +26,9 @@ public sealed class ClassAwareCloseTests
     private readonly IFactRepository _facts = Substitute.For<IFactRepository>();
     private readonly IClosurePremiseStore _store = Substitute.For<IClosurePremiseStore>();
 
-    private ClosingPipeline Pipeline(bool classAware) => new(_facts, Substitute.For<IPreferenceRepository>(),
+    private ClosingPipeline Pipeline(bool classAware, bool acrossOnly = false) => new(_facts, Substitute.For<IPreferenceRepository>(),
         Substitute.For<IRelationshipRepository>(), Substitute.For<IEntityRepository>(),
-        new ExtractionOptions { ClosurePremises = true, ClassAwareClose = classAware }, _store);
+        new ExtractionOptions { ClosurePremises = true, ClassAwareClose = classAware, ClassAwareCloseAcrossIdentitiesOnly = acrossOnly }, _store);
 
     [Fact]
     public void The_switch_is_off_by_default()
@@ -50,6 +50,31 @@ public sealed class ClassAwareCloseTests
             .Should().BeTrue();
 
         await _store.Received(1).CloseAsync("owner", Arg.Is<ClosurePremiseRequest>(r => r.HoldReopenable == classAware),
+            Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
+    }
+
+    // CLOSE-ACROSS (1 Jan 2027): with ClassAwareCloseAcrossIdentitiesOnly, only a close between two identities is held.
+    [Fact]
+    public void The_across_identities_switch_is_off_by_default()
+    {
+        new ExtractionOptions().ClassAwareCloseAcrossIdentitiesOnly.Should().BeFalse();
+        new ClosurePremiseRequest("old", "new", "WriterNamed", DateTimeOffset.UnixEpoch).HoldOnlyAcrossIdentities.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task The_pipeline_asks_for_a_hold_across_identities_only_with_both_switches_on(bool classAware, bool acrossOnly, bool expected)
+    {
+        _store.IsEnabled.Returns(true);
+        _store.CloseAsync("owner", Arg.Any<ClosurePremiseRequest>(), Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>())
+            .Returns(new ClosurePremiseOutcome { Closed = true, Kind = "hard", SameIdentity = "unknown" });
+
+        await Pipeline(classAware, acrossOnly).ApplyAsync(ClosingProposal.Fact("old", "new", FactClosureReason.Change, null, Owned, ClosingSource.WriterNamed));
+
+        await _store.Received(1).CloseAsync("owner",
+            Arg.Is<ClosurePremiseRequest>(r => r.HoldReopenable == classAware && r.HoldOnlyAcrossIdentities == expected),
             Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
@@ -128,12 +153,12 @@ public sealed class ClassAwareCloseTests
     private static readonly CloseContext Unlinked = new() { Closed = [Link("a", "presumed", "d1")], Closing = [] };
 
     /// <summary>Runs one close through the store, which runs outside a transaction here (the runner is not an atomic one).</summary>
-    private static async Task<(ClosurePremiseOutcome Outcome, int Closes)> CloseAsync(Proofs proofs, bool hold, bool closes = true)
+    private static async Task<(ClosurePremiseOutcome Outcome, int Closes)> CloseAsync(Proofs proofs, bool hold, bool closes = true, bool acrossOnly = false)
     {
         var store = new Neo4jClosurePremiseStore(proofs, Substitute.For<INeo4jTransactionRunner>());
         var calls = 0;
         var outcome = await store.CloseAsync("owner",
-            new ClosurePremiseRequest("old", "new", "WriterNamed", DateTimeOffset.UnixEpoch) { HoldReopenable = hold },
+            new ClosurePremiseRequest("old", "new", "WriterNamed", DateTimeOffset.UnixEpoch) { HoldReopenable = hold, HoldOnlyAcrossIdentities = acrossOnly },
             _ => { calls++; return Task.FromResult(closes); }, CancellationToken.None);
         return (outcome, calls);
     }
@@ -178,6 +203,35 @@ public sealed class ClassAwareCloseTests
         proofs.Deleted.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("presumed")]
+    [InlineData("proved")]
+    [InlineData("unlinked")]
+    public async Task Across_identities_only_a_close_within_one_identity_or_without_links_is_applied(string which)
+    {
+        var proofs = new Proofs(which switch { "presumed" => Presumed, "proved" => Proved, _ => Unlinked });
+
+        var (outcome, closes) = await CloseAsync(proofs, hold: true, acrossOnly: true);
+
+        closes.Should().Be(1, "one identity (or no person link) on both sides: the close is applied, whatever the proof classes");
+        outcome.Should().BeEquivalentTo(new { Closed = true, Held = false, Failed = false }, o => o.ExcludingMissingMembers());
+        proofs.Saved.Should().ContainSingle().Which.Kind.Should().Be(which == "presumed" ? "reopenable" : "hard", "the premise keeps its own kind");
+        proofs.Marks.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Across_identities_only_a_close_between_two_identities_is_held_with_its_mark()
+    {
+        var proofs = new Proofs(TwoPeople);
+
+        var (outcome, closes) = await CloseAsync(proofs, hold: true, acrossOnly: true);
+
+        closes.Should().Be(0, "two people: one's new value does not close the other's fact");
+        outcome.Should().BeEquivalentTo(new { Closed = false, Held = true, Failed = false, Kind = "held", SameIdentity = "different" }, o => o.ExcludingMissingMembers());
+        proofs.Saved.Should().ContainSingle().Which.Kind.Should().Be("held");
+        proofs.Marks.Should().ContainSingle().Which.SameIdentity.Should().Be("different");
+    }
+
     [Fact]
     public async Task Off_a_reopenable_premise_closes_exactly_as_ClosurePremises_alone_and_no_mark_is_written()
     {
@@ -205,11 +259,11 @@ public sealed class ClassAwareCloseTests
 
     // ── options validation ──
 
-    private static MemoryOptions Validate(bool premises, bool classAware)
+    private static MemoryOptions Validate(bool premises, bool classAware, bool acrossOnly = false)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddAgentMemoryCore(o => { o.Extraction.ClosurePremises = premises; o.Extraction.ClassAwareClose = classAware; });
+        services.AddAgentMemoryCore(o => { o.Extraction.ClosurePremises = premises; o.Extraction.ClassAwareClose = classAware; o.Extraction.ClassAwareCloseAcrossIdentitiesOnly = acrossOnly; });
         using var provider = services.BuildServiceProvider();
         return provider.GetRequiredService<IOptions<MemoryOptions>>().Value;
     }
@@ -228,4 +282,16 @@ public sealed class ClassAwareCloseTests
     [InlineData(false, false)]
     public void ClassAwareClose_with_ClosurePremises_or_off_passes_options_validation(bool premises, bool classAware) =>
         Validate(premises, classAware).Extraction.ClassAwareClose.Should().Be(classAware);
+
+    [Fact]
+    public void Across_identities_only_without_ClassAwareClose_fails_options_validation()
+    {
+        var act = () => Validate(premises: true, classAware: false, acrossOnly: true);
+
+        act.Should().Throw<OptionsValidationException>().Which.Message.Should().Contain("ClassAwareCloseAcrossIdentitiesOnly").And.Contain("ClassAwareClose");
+    }
+
+    [Fact]
+    public void Across_identities_only_with_ClassAwareClose_passes_options_validation() =>
+        Validate(premises: true, classAware: true, acrossOnly: true).Extraction.ClassAwareCloseAcrossIdentitiesOnly.Should().BeTrue();
 }

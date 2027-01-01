@@ -31,7 +31,9 @@ internal sealed class Neo4jClosurePremiseStore(IIdentityProofRepository proof, I
             shape = Decide(context);
             // ClassAwareClose decides here, on the premise's kind: a premise that is not hard holds the close. Off, this is never true
             // and the unit is the one ClosurePremises alone runs, query for query.
-            var hold = request.HoldReopenable && shape.Kind != "hard";
+            var hold = request.HoldReopenable && shape.Kind != "hard" &&
+                // ClassAwareCloseAcrossIdentitiesOnly: only two different people hold a close; one identity closes as before.
+                (!request.HoldOnlyAcrossIdentities || shape.SameIdentity == "different");
             var ids = await proof.SaveClosurePremisesAsync(ownerId, [ToRecord(request, context, shape, hold ? HeldKind : shape.Kind)], ct).ConfigureAwait(false);
             if (ids.Count != 1) return false;
             if (hold)

@@ -30,6 +30,12 @@ internal sealed record ClosurePremiseRequest(string ClosedFactId, string Closing
     /// passed in is not run. False: every close is applied as before.
     /// </summary>
     public bool HoldReopenable { get; init; }
+
+    /// <summary>
+    /// <c>ExtractionOptions.ClassAwareCloseAcrossIdentitiesOnly</c>, with <see cref="HoldReopenable"/>: only a premise whose two facts
+    /// sit on different identities is held; every other close is applied as with <see cref="HoldReopenable"/> off.
+    /// </summary>
+    public bool HoldOnlyAcrossIdentities { get; init; }
 }
 
 /// <summary>

@@ -73,7 +73,7 @@ internal sealed class ClosingPipeline(
     {
         var outcome = await premises!.CloseAsync(ownerId,
             new ClosurePremiseRequest(fact.TargetId, fact.ReplacementId, fact.Source.ToString(), (clock ?? TimeProvider.System).GetUtcNow())
-            { HoldReopenable = options.ClassAwareClose },
+            { HoldReopenable = options.ClassAwareClose, HoldOnlyAcrossIdentities = options.ClassAwareClose && options.ClassAwareCloseAcrossIdentitiesOnly },
             ct => SupersedeAsync(fact, ct), cancellationToken).ConfigureAwait(false);
         identity?.TraceClosingPremise(ownerId, fact.TargetId, fact.ReplacementId, fact.Source.ToString(), outcome);
         return outcome.Closed;

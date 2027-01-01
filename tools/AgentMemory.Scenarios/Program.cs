@@ -44,6 +44,7 @@ using Testcontainers.Neo4j;
 //   ... --one-gate-every-lane: a dropped fact takes its source messages with it; a host key's veto reaches every lane (B-JUDGE-1)
 //   ... --keep-mentions-judged-different: the identity writer arms keep a gated reference the identity reader judged a different
 //       person as its own pending mention (B4a) instead of dropping it
+//   ... --class-aware-close-across-only: as --class-aware-close, but only a close between two different identities is held
 //   ... --class-aware-close: the identity writer arms hold a close that rests on a presumed or open link, or on two people, and keep
 //       the old value live (B-FILE-3); closure premises and identity proof classes are turned on with it. The store snapshot then
 //       lists the held closes (HeldCloses)
@@ -257,6 +258,10 @@ if (Arms.OneGateEveryLane)
     Console.WriteLine("ONE-GATE-EVERY-LANE: a fact the line judge drops takes its source messages with it, and a host key's veto reaches every lane (--one-gate-every-lane).");
 // CLASS-AWARE-CLOSE (B-FILE-3): a close that is not hard is held; the identity writer arms only.
 if (args.Contains("--class-aware-close")) Arms.ClassAwareClose = true;
+// CLOSE-ACROSS (1 Jan 2027): class-aware close that holds only a close between two identities.
+if (args.Contains("--class-aware-close-across-only")) { Arms.ClassAwareClose = true; Arms.CloseAcrossIdentitiesOnly = true; }
+if (Arms.CloseAcrossIdentitiesOnly)
+    Console.WriteLine("CLOSE-ACROSS: the class-aware close holds only a close between two different identities; one identity closes as before (--class-aware-close-across-only).");
 // B4a KEEP-DIFFERENT: a gated reference the identity reader judged a different person is kept as its own pending mention.
 if (args.Contains("--keep-mentions-judged-different")) Arms.KeepMentionsJudgedDifferent = true;
 if (Arms.KeepMentionsJudgedDifferent)
@@ -519,7 +524,7 @@ if (args.Contains("--preset-evidence-selection"))
         {
             var memory = AgentMemory.Abstractions.Options.MemoryOptions.CreateEvidenceSelection();
             return PresetArm.Closing(memory with { Recall = PresetArm.Recall(memory.Recall with { ReadersTogether = RecallOverride.ReadersTogether }, Arms.OneGateEveryLane) },
-                Arms.ClassAwareClose);
+                Arms.ClassAwareClose, Arms.CloseAcrossIdentitiesOnly);
         },
         // The writer half adds the opt-in writer switches the preset leaves off (WRITER-VIEW's wiring check, 31 Dec 2026).
         Extraction = o => PresetArm.Writer(o, Arms.NamesakeView, requireQuotes),

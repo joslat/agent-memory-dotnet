@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **A class-aware close can hold only a close between two people (opt-in).** `ExtractionOptions.ClassAwareCloseAcrossIdentitiesOnly`,
+  on top of `ClassAwareClose`: only a close whose two facts sit on different identities is held (two people who share a name; one's
+  new value no longer closes the other's fact). A close within one identity, whatever its proof classes, and a close with no person
+  subject link are applied as with `ClosurePremises` alone, so a true update of one person still closes the old value. Options
+  validation fails when it is on and `ClassAwareClose` is off. Off by default; off, `ClassAwareClose` behaves exactly as before.
+  The scenario runner's `--class-aware-close-across-only` turns it on for the identity writer arms.
 - **A replace that rests on a presumed or open identity link keeps the old value live (opt-in).** `ExtractionOptions.ClassAwareClose`,
   on top of `ClosurePremises`: a close of a fact is applied only when its premise is `hard` (either fact has no person subject link,
   or both are one person and both links are proved). Any other close (a link only presumed or still open, or two different people,

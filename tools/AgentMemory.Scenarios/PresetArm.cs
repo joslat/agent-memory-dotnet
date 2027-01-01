@@ -43,11 +43,13 @@ internal static class PresetArm
     /// which options validation requires of it. Applied to the identity writer arms with and without the preset; neither turns it
     /// on. With no switch the options are returned unchanged.
     /// </summary>
-    public static MemoryOptions Closing(MemoryOptions options, bool classAwareClose)
+    public static MemoryOptions Closing(MemoryOptions options, bool classAwareClose, bool acrossIdentitiesOnly = false)
     {
         if (!classAwareClose) return options;
         options.Extraction.ClosurePremises = true;
         options.Extraction.ClassAwareClose = true;
+        // CLOSE-ACROSS (--class-aware-close-across-only): only a close between two identities is held.
+        if (acrossIdentitiesOnly) options.Extraction.ClassAwareCloseAcrossIdentitiesOnly = true;
         return options;
     }
 

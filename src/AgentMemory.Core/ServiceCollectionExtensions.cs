@@ -211,6 +211,11 @@ public static class ServiceCollectionExtensions
                 o => !o.Extraction.ClassAwareClose || o.Extraction.ClosurePremises,
                 "MemoryOptions.Extraction.ClassAwareClose needs MemoryOptions.Extraction.ClosurePremises: a close is held or applied "
                 + "on its premise, which only ClosurePremises writes.")
+            // CLOSE-ACROSS (1 Jan 2027): the narrower hold is a mode of ClassAwareClose.
+            .Validate(
+                o => !o.Extraction.ClassAwareCloseAcrossIdentitiesOnly || o.Extraction.ClassAwareClose,
+                "MemoryOptions.Extraction.ClassAwareCloseAcrossIdentitiesOnly needs MemoryOptions.Extraction.ClassAwareClose: it narrows "
+                + "which closes ClassAwareClose holds.")
             .Validate(
                 o => o.Extraction.DerivedMemory.MaxDerivedFactsPerBatch > 0,
                 "MemoryOptions.Extraction.DerivedMemory.MaxDerivedFactsPerBatch must be positive.")
