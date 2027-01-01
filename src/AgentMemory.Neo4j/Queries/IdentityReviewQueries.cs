@@ -107,7 +107,7 @@ internal static class IdentityReviewQueries
     internal const string StandingPremisesRelyingOn = """
         MATCH (p:ClosurePremise {owner_scope:$ownerScope})-[e:RELIED_ON]->(d:IdentityDecision {id:$decisionId,owner_scope:$ownerScope})
         WHERE p.owner_id=$ownerId AND p.state='standing'
-        RETURN p.id AS id,p.kind AS kind,p.state AS state,p.prior_invalidated_at IS NULL AS liveBefore,e.identity_revision AS revision,
+        RETURN p.id AS id,p.kind AS kind,p.state AS state,p.prior_invalidated_at IS NULL AS liveBefore,e.identity_revision AS revision,e.side AS side,
             head([(d)-[:HAS_IDENTITY_REVISION]->(v:IdentityDecisionRevision)
                 WHERE v.owner_scope=$ownerScope AND v.identity_revision=e.identity_revision | v.identity_record_json]) AS recordJson
         ORDER BY id,revision LIMIT $limit

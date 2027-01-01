@@ -93,7 +93,7 @@ public sealed class ReopenOnReviewTests
     private static string Record(string? target) => IdentityDecisionPayload.Encode(Decision(1, target));
 
     private static Neo4jIdentityDecisionRepository.RelyingPremise Premise(string id, string kind = "reopenable", string state = "standing",
-        bool live = true, long? revision = 1, string? record = null) => new(id, kind, state, live, revision, record);
+        bool live = true, long? revision = 1, string? record = null, string? side = "closed") => new(id, kind, state, live, revision, record, side);
 
     private static IReadOnlyList<string> Moved(IdentityDecision previous, IdentityDecision next, params Neo4jIdentityDecisionRepository.RelyingPremise[] premises) =>
         Neo4jIdentityDecisionRepository.PremisesToReopen(premises, previous, next);
@@ -104,6 +104,18 @@ public sealed class ReopenOnReviewTests
         var moved = Moved(Decision(1, "anna-a"), Decision(2, null), Premise("p", record: Record("anna-a")));
 
         moved.Should().Equal("p");
+    }
+
+    [Fact]
+    public void A_premise_whose_two_sides_both_relied_on_the_reviewed_decision_does_not_move()
+    {
+        // Both facts move with the decision, so they stay on one identity and the close's premise still holds (design 53, I3:
+        // a moved premise is one whose two sides now go to different identities).
+        var moved = Moved(Decision(1, "anna-a"), Decision(2, null),
+            Premise("both", record: Record("anna-a"), side: "closed"), Premise("both", record: Record("anna-a"), side: "closing"),
+            Premise("one", record: Record("anna-a"), side: "closing"));
+
+        moved.Should().Equal("one");
     }
 
     [Fact]
